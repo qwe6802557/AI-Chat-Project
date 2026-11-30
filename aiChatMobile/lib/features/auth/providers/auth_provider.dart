@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/dio_client.dart';
+import '../../../core/storage/hive_storage_service.dart';
 import '../../../core/storage/secure_storage_service.dart';
 import '../data/auth_repository.dart';
 import '../domain/user_model.dart';
@@ -23,12 +24,13 @@ class AuthState {
   AuthState copyWith({
     AuthStatus? status,
     UserModel? user,
+    bool clearUser = false,
     String? errorMessage,
     bool clearError = false,
   }) {
     return AuthState(
       status: status ?? this.status,
-      user: user ?? this.user,
+      user: clearUser ? null : (user ?? this.user),
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     );
   }
@@ -56,15 +58,22 @@ final Provider<AuthRepository> authRepositoryProvider = Provider<AuthRepository>
 final StateNotifierProvider<AuthNotifier, AuthState> authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {
   final repo = ref.watch(authRepositoryProvider);
   final storage = ref.watch(secureStorageProvider);
-  return AuthNotifier(repo, storage)..initialize();
+  final hiveStorage = ref.watch(hiveStorageServiceProvider);
+  return AuthNotifier(repo, storage, hiveStorage: hiveStorage)..initialize();
 });
 
 /// 认证状态机管理
 class AuthNotifier extends StateNotifier<AuthState> {
   final AuthRepository _repository;
   final SecureStorageService _storage;
+  final HiveStorageService? _hiveStorage;
 
-  AuthNotifier(this._repository, this._storage) : super(const AuthState());
+  AuthNotifier(
+    this._repository,
+    this._storage, {
+    HiveStorageService? hiveStorage,
+  })  : _hiveStorage = hiveStorage,
+        super(const AuthState());
 
   Future<void> initialize() async {
     final token = await _storage.getToken();
@@ -93,10 +102,12 @@ class AuthNotifier extends StateNotifier<AuthState> {
         user: user,
       );
     } catch (e) {
-      // 3. 只有明确服务器返回 401（未授权/Token无效）时才清除本地凭据
+      // 3. 只有明确服务器返回 401（未授权/Token无效）时才清除本地凭据与该账号离线缓存
       if (e is DioException && e.response?.statusCode == 401) {
+        final expiredUserId = state.user?.id ?? await _storage.getUserId();
         await _storage.clearAuthCredentials();
-        state = state.copyWith(status: AuthStatus.unauthenticated, user: null);
+        await _hiveStorage?.clearUserCache(expiredUserId);
+        state = state.copyWith(status: AuthStatus.unauthenticated, clearUser: true);
       } else if (cachedUser != null) {
         state = state.copyWith(status: AuthStatus.authenticated, user: cachedUser);
       }
@@ -109,6 +120,11 @@ class AuthNotifier extends StateNotifier<AuthState> {
     required String password,
     required bool rememberAccount,
   }) async {
+    final previousUserId = state.user?.id ?? await _storage.getUserId();
+    if (previousUserId != null && previousUserId != res.user.id) {
+      await _hiveStorage?.clearUserCache(previousUserId);
+    }
+
     await _storage.saveAuthCredentials(
       token: res.token,
       userId: res.user.id,
@@ -193,17 +209,20 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   Future<void> logout() async {
+    final outgoingUserId = state.user?.id ?? await _storage.getUserId();
     await _storage.clearAuthCredentials();
+    await _hiveStorage?.clearUserCache(outgoingUserId);
     state = state.copyWith(
       status: AuthStatus.unauthenticated,
-      user: null,
+      clearUser: true,
+      clearError: true,
     );
   }
 
   void handleUnauthorized() {
     state = state.copyWith(
       status: AuthStatus.unauthenticated,
-      user: null,
+      clearUser: true,
     );
   }
 }

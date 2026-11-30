@@ -21,14 +21,14 @@ class ChatRepository {
 
   ChatRepository(this._client, this._hiveStorage);
 
-  /// 快速读取本地缓存的会话列表
-  List<ChatSessionModel> getCachedSessions() {
-    return _hiveStorage.getSessions();
+  /// 快速读取指定用户本地缓存的会话列表
+  List<ChatSessionModel> getCachedSessions(String userId) {
+    return _hiveStorage.getSessions(userId: userId);
   }
 
-  /// 快速读取本地缓存的会话消息
-  List<ChatMessageModel> getCachedMessages(String sessionId) {
-    return _hiveStorage.getMessages(sessionId);
+  /// 快速读取指定用户本地缓存的会话消息
+  List<ChatMessageModel> getCachedMessages(String sessionId, {String? userId}) {
+    return _hiveStorage.getMessages(sessionId, userId: userId);
   }
 
   Future<List<KnowledgeBaseModel>> getKnowledgeBases() async {
@@ -55,15 +55,15 @@ class ChatRepository {
         final sessions = list
             .map((item) => ChatSessionModel.fromJson(item as Map<String, dynamic>))
             .toList();
-        await _hiveStorage.saveSessions(sessions);
+        await _hiveStorage.saveSessions(sessions, userId: userId);
         return sessions;
       }
     } catch (_) {
-      // 弱网或离线时平滑回退本地快照
-      final cached = _hiveStorage.getSessions();
+      // 弱网或离线时仅回退当前用户自身的本地快照
+      final cached = _hiveStorage.getSessions(userId: userId);
       if (cached.isNotEmpty) return cached;
     }
-    return _hiveStorage.getSessions();
+    return _hiveStorage.getSessions(userId: userId);
   }
 
   Future<ChatSessionModel> createSession({
@@ -84,7 +84,10 @@ class ChatRepository {
     throw Exception(data['message'] ?? '创建会话失败');
   }
 
-  Future<List<ChatMessageModel>> getSessionMessages(String sessionId) async {
+  Future<List<ChatMessageModel>> getSessionMessages(
+    String sessionId, {
+    String? userId,
+  }) async {
     try {
       final response = await _client.dio.get(
         '/chat/session/messages',
@@ -184,14 +187,22 @@ class ChatRepository {
             );
           }
         }
-        await _hiveStorage.saveMessages(sessionId, result);
+        await _hiveStorage.saveMessages(sessionId, result, userId: userId);
         return result;
       }
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      if (status == 401 || status == 403 || status == 404) {
+        await _hiveStorage.deleteMessages(sessionId, userId: userId);
+        return [];
+      }
+      final cached = _hiveStorage.getMessages(sessionId, userId: userId);
+      if (cached.isNotEmpty) return cached;
     } catch (_) {
-      final cached = _hiveStorage.getMessages(sessionId);
+      final cached = _hiveStorage.getMessages(sessionId, userId: userId);
       if (cached.isNotEmpty) return cached;
     }
-    return _hiveStorage.getMessages(sessionId);
+    return _hiveStorage.getMessages(sessionId, userId: userId);
   }
 
   Future<Stream<SseChunk>> sendStreamMessage({
@@ -241,15 +252,19 @@ class ChatRepository {
     return stream.cast<List<int>>().transform(const SseStreamTransformer());
   }
 
-  Future<void> deleteSession(String sessionId) async {
+  Future<void> deleteSession(String sessionId, {String? userId}) async {
     await _client.dio.post(
       '/chat/session/delete',
       data: {'id': sessionId},
     );
+    await _hiveStorage.deleteMessages(sessionId, userId: userId);
   }
 
-  Future<void> clearAllSessions() async {
+  Future<void> clearAllSessions({String? userId}) async {
     await _client.dio.post('/chat/session/clear-all');
+    if (userId != null) {
+      await _hiveStorage.clearUserCache(userId);
+    }
   }
 
   /// 从后端实时拉取已启用的对话模型列表，与 PC 端保持同源筛选与排序

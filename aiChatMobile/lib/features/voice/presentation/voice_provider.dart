@@ -163,14 +163,16 @@ final voiceRepositoryProvider = Provider<VoiceRepository>((ref) {
 
 final voiceProvider = StateNotifierProvider<VoiceNotifier, VoiceState>((ref) {
   final repository = ref.watch(voiceRepositoryProvider);
-  final chatNotifier = ref.watch(chatProvider.notifier);
-  final chatState = ref.watch(chatProvider);
-
-  return VoiceNotifier(
+  final userId = ref.watch(authProvider.select((s) => s.user?.id));
+  final notifier = VoiceNotifier(
     repository,
-    chatNotifier,
-    () => chatState.creditsRemaining,
-  )..init();
+    ref.read(chatProvider.notifier),
+    () => ref.read(chatProvider).creditsRemaining,
+  );
+  if (userId != null) {
+    notifier.init();
+  }
+  return notifier;
 });
 
 /// 语音工作台状态机
@@ -201,6 +203,7 @@ class VoiceNotifier extends StateNotifier<VoiceState> {
   Future<void> fetchVoices() async {
     try {
       final list = await _repository.getVoices();
+      if (!mounted) return;
       if (list.isNotEmpty) {
         state = state.copyWith(
           voices: list,
@@ -214,14 +217,17 @@ class VoiceNotifier extends StateNotifier<VoiceState> {
 
   /// 获取历史任务
   Future<void> fetchHistory() async {
+    if (!mounted) return;
     state = state.copyWith(isLoading: true, clearErrorMessage: true);
     try {
       final filterString = state.currentFilter == VoiceFilter.all
           ? 'all'
           : (state.currentFilter == VoiceFilter.tts ? 'tts' : 'stt');
       final tasks = await _repository.getVoiceHistory(page: 1, pageSize: 50, type: filterString);
+      if (!mounted) return;
       state = state.copyWith(tasks: tasks, isLoading: false);
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: '获取历史记录失败: $e',

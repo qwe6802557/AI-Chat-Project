@@ -44,10 +44,16 @@ final imageRepositoryProvider = Provider<ImageRepository>((ref) {
 
 final exploreProvider = StateNotifierProvider<ExploreNotifier, ExploreState>((ref) {
   final repo = ref.watch(imageRepositoryProvider);
-  final chatNotifier = ref.watch(chatProvider.notifier);
-  final chatState = ref.watch(chatProvider);
-
-  return ExploreNotifier(repo, chatNotifier, () => chatState.creditsRemaining)..loadHistory();
+  final userId = ref.watch(authProvider.select((s) => s.user?.id));
+  final notifier = ExploreNotifier(
+    repo,
+    ref.read(chatProvider.notifier),
+    () => ref.read(chatProvider).creditsRemaining,
+  );
+  if (userId != null) {
+    notifier.loadHistory();
+  }
+  return notifier;
 });
 
 /// 探索与灵感生图状态机
@@ -73,6 +79,7 @@ class ExploreNotifier extends StateNotifier<ExploreState> {
   Future<void> loadHistory() async {
     try {
       final tasks = await _repository.getImageHistory();
+      if (!mounted) return;
       state = state.copyWith(tasks: tasks);
     } catch (_) {}
   }

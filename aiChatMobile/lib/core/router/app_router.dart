@@ -18,12 +18,14 @@ import '../../features/orchestration/presentation/trace_center_page.dart';
 import '../../features/orchestration/presentation/trace_detail_page.dart';
 import '../../features/orchestration/presentation/workflow_directory_page.dart';
 import '../../features/chat/providers/chat_provider.dart';
+import '../../features/knowledge_base/providers/knowledge_base_providers.dart';
+import '../../features/memory/providers/memory_providers.dart';
 import '../../shared/widgets/animated_branch_fade.dart';
 import '../../shared/widgets/floating_glass_nav_bar.dart';
 
 final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
 
-/// 路由监听器：桥接 Riverpod 认证状态与 GoRouter 的 refreshListenable 机制
+/// 路由监听器：桥接 Riverpod 认证状态与 GoRouter 的 refreshListenable 机制，并在切号时重置未直接监听 authProvider 的全局状态
 class RouterNotifier extends ChangeNotifier {
   final Ref _ref;
 
@@ -31,6 +33,15 @@ class RouterNotifier extends ChangeNotifier {
     _ref.listen<AuthState>(
       authProvider,
       (_, __) => notifyListeners(),
+    );
+    _ref.listen<String?>(
+      authProvider.select((s) => s.user?.id),
+      (prev, next) {
+        if (prev != next) {
+          _ref.invalidate(knowledgeBasesProvider);
+          _ref.invalidate(memoryVaultProvider);
+        }
+      },
     );
   }
 }

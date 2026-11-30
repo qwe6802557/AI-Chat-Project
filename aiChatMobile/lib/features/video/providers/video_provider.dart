@@ -88,14 +88,16 @@ final videoRepositoryProvider = Provider<VideoRepository>((ref) {
 
 final videoProvider = StateNotifierProvider<VideoNotifier, VideoState>((ref) {
   final repository = ref.watch(videoRepositoryProvider);
-  final chatNotifier = ref.watch(chatProvider.notifier);
-  final chatState = ref.watch(chatProvider);
-
-  return VideoNotifier(
+  final userId = ref.watch(authProvider.select((s) => s.user?.id));
+  final notifier = VideoNotifier(
     repository,
-    chatNotifier,
-    () => chatState.creditsRemaining,
-  )..loadHistory();
+    ref.read(chatProvider.notifier),
+    () => ref.read(chatProvider).creditsRemaining,
+  );
+  if (userId != null) {
+    notifier.loadHistory();
+  }
+  return notifier;
 });
 
 /// 视频创作工作台状态机
@@ -167,12 +169,15 @@ class VideoNotifier extends StateNotifier<VideoState> {
 
   /// 拉取视频历史记录并自动激活未完结任务轮询
   Future<void> loadHistory() async {
+    if (!mounted) return;
     state = state.copyWith(isLoading: true, clearErrorMessage: true);
     try {
       final list = await _repository.getVideoHistory(page: 1, pageSize: 30);
+      if (!mounted) return;
       state = state.copyWith(tasks: list, isLoading: false);
       _checkAndStartPolling();
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: '加载视频历史记录失败: $e',

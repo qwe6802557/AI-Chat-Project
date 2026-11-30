@@ -108,13 +108,25 @@ final chatProvider = StateNotifierProvider<ChatNotifier, ChatState>((ref) {
   final repo = ref.watch(chatRepositoryProvider);
   final fileUploadRepo = ref.watch(fileUploadRepositoryProvider);
   final hiveStorage = ref.watch(hiveStorageServiceProvider);
-  final authState = ref.watch(authProvider);
-  final notifier = ChatNotifier(repo, fileUploadRepo, hiveStorage, ref, authState.user?.id);
-  if (authState.user != null) {
-    notifier.updateCredits(authState.user!.credits.remaining);
+  final userId = ref.watch(authProvider.select((s) => s.user?.id));
+  final notifier = ChatNotifier(repo, fileUploadRepo, hiveStorage, ref, userId);
+
+  final currentUser = ref.read(authProvider).user;
+  if (userId != null && currentUser != null) {
+    notifier.updateCredits(currentUser.credits.remaining);
     notifier.loadSessions();
     notifier.loadActiveModels();
   }
+
+  ref.listen<(String?, int?)>(
+    authProvider.select((s) => (s.user?.id, s.user?.credits.remaining)),
+    (prev, next) {
+      if (next.$1 == userId && next.$2 != null) {
+        notifier.updateCredits(next.$2!);
+      }
+    },
+  );
+
   ref.listen<NetworkState>(connectivityProvider, (prev, next) {
     if (prev != null && !prev.isOnline && next.isOnline) {
       notifier.flushOfflineQueue();
@@ -134,6 +146,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
   final String? _currentUserId;
   CancelToken? _cancelToken;
   StreamSubscription? _streamSubscription;
+  bool _disposed = false;
 
   ChatNotifier(
     this._repository,
@@ -144,6 +157,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
   ) : super(const ChatState());
 
   void updateCredits(int remaining) {
+    if (_disposed || !mounted) return;
     state = state.copyWith(creditsRemaining: remaining);
   }
 
@@ -155,6 +169,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
   Future<void> loadActiveModels() async {
     try {
       final models = await _repository.getActiveChatModels();
+      if (_disposed || !mounted) return;
       String nextModel = state.selectedModel;
       if (models.isNotEmpty && !models.any((m) => m.id == nextModel)) {
         final defaults = models.where((m) => m.isDefault);
@@ -465,30 +480,59 @@ class ChatNotifier extends StateNotifier<ChatState> {
   }
 
   Future<void> loadSessions() async {
-    if (_currentUserId == null) return;
-    // 优先加载本地快照 (SWR) 秒开
-    final cached = _repository.getCachedSessions();
+    final userId = _currentUserId;
+    if (userId == null || _disposed) return;
+
+    // 优先加载当前账号的本地快照 (SWR) 秒开
+    final cached = _repository.getCachedSessions(userId);
     if (cached.isNotEmpty && state.sessions.isEmpty) {
       state = state.copyWith(sessions: cached);
       if (state.activeSessionId == null) {
-        selectSession(cached.first.id);
+        unawaited(selectSession(cached.first.id));
       }
     }
 
     try {
-      final sessions = await _repository.getSessions(_currentUserId);
+      final sessions = await _repository.getSessions(userId);
+      if (_disposed) return;
+
+      if (sessions.isEmpty) {
+        // 新账号或无会话用户必须显式复位激活态与消息列表，避免残留本地预加载画面
+        state = state.copyWith(
+          sessions: const [],
+          clearActiveSessionId: true,
+          messages: const [],
+          selectedKnowledgeBaseIds: const [],
+          clearWorkflowId: true,
+          clearRoleId: true,
+        );
+        return;
+      }
+
       state = state.copyWith(sessions: sessions);
-      if (sessions.isNotEmpty && state.activeSessionId == null) {
-        selectSession(sessions.first.id);
+      final activeStillExists =
+          state.activeSessionId != null &&
+          sessions.any((s) => s.id == state.activeSessionId);
+      if (!activeStillExists) {
+        await selectSession(sessions.first.id);
       }
     } catch (_) {}
   }
 
   Future<void> selectSession(String sessionId) async {
+    final userId = _currentUserId;
+    if (userId == null || _disposed) return;
+
     final matches = state.sessions.where((s) => s.id == sessionId);
     final session = matches.isNotEmpty ? matches.first : null;
+    final cachedMessages = _repository.getCachedMessages(
+      sessionId,
+      userId: userId,
+    );
+
     state = state.copyWith(
       activeSessionId: sessionId,
+      messages: cachedMessages,
       selectedKnowledgeBaseIds: session?.knowledgeBaseIds ?? [],
       selectedWorkflowId: session?.activeWorkflowId,
       clearWorkflowId: session?.activeWorkflowId == null,
@@ -496,14 +540,12 @@ class ChatNotifier extends StateNotifier<ChatState> {
       clearRoleId: session?.activeRoleId == null,
     );
 
-    // 优先读取本地会话消息快照 (SWR) 秒开
-    final cachedMessages = _repository.getCachedMessages(sessionId);
-    if (cachedMessages.isNotEmpty) {
-      state = state.copyWith(messages: cachedMessages);
-    }
-
     try {
-      final messages = await _repository.getSessionMessages(sessionId);
+      final messages = await _repository.getSessionMessages(
+        sessionId,
+        userId: userId,
+      );
+      if (_disposed || state.activeSessionId != sessionId) return;
       state = state.copyWith(messages: messages);
     } catch (_) {}
   }
@@ -612,9 +654,13 @@ class ChatNotifier extends StateNotifier<ChatState> {
         isGenerating: false,
         errorMessage: '处于离线模式，消息已暂存至待发队列',
       );
-      await _hiveStorage.enqueueOfflineMessage(offlineUserMsg);
+      await _hiveStorage.enqueueOfflineMessage(offlineUserMsg, userId: _currentUserId);
       if (state.activeSessionId != null) {
-        await _hiveStorage.saveMessages(state.activeSessionId!, updatedMsgs);
+        await _hiveStorage.saveMessages(
+          state.activeSessionId!,
+          updatedMsgs,
+          userId: _currentUserId,
+        );
       }
       return;
     }
@@ -816,7 +862,11 @@ class ChatNotifier extends StateNotifier<ChatState> {
       }).toList(),
     );
     if (state.activeSessionId != null) {
-      _hiveStorage.saveMessages(state.activeSessionId!, state.messages);
+      _hiveStorage.saveMessages(
+        state.activeSessionId!,
+        state.messages,
+        userId: _currentUserId,
+      );
     }
   }
 
@@ -834,7 +884,11 @@ class ChatNotifier extends StateNotifier<ChatState> {
       }).toList(),
     );
     if (state.activeSessionId != null) {
-      _hiveStorage.saveMessages(state.activeSessionId!, state.messages);
+      _hiveStorage.saveMessages(
+        state.activeSessionId!,
+        state.messages,
+        userId: _currentUserId,
+      );
     }
   }
 
@@ -844,8 +898,8 @@ class ChatNotifier extends StateNotifier<ChatState> {
     if (matches.isEmpty) return;
     final target = matches.first;
 
-    // 从离线队列与当前列表中清除该消息
-    await _hiveStorage.dequeueOfflineMessage(messageId);
+    // 从当前用户的离线队列与消息列表中清除该消息
+    await _hiveStorage.dequeueOfflineMessage(messageId, userId: _currentUserId);
     state = state.copyWith(
       messages: state.messages.where((m) => m.id != messageId).toList(),
     );
@@ -854,14 +908,15 @@ class ChatNotifier extends StateNotifier<ChatState> {
     await sendMessage(target.content);
   }
 
-  /// 网络恢复时自动冲刷离线待发队列
+  /// 网络恢复时自动冲刷当前用户的离线待发队列
   Future<void> flushOfflineQueue() async {
-    final queue = _hiveStorage.getOfflineQueue();
+    if (_disposed || !mounted || _currentUserId == null) return;
+    final queue = _hiveStorage.getOfflineQueue(userId: _currentUserId);
     if (queue.isEmpty || state.isGenerating) return;
 
     for (final offlineMsg in queue) {
       if (offlineMsg.sessionId == state.activeSessionId) {
-        await _hiveStorage.dequeueOfflineMessage(offlineMsg.id);
+        await _hiveStorage.dequeueOfflineMessage(offlineMsg.id, userId: _currentUserId);
         state = state.copyWith(
           messages: state.messages.where((m) => m.id != offlineMsg.id).toList(),
         );
@@ -872,16 +927,18 @@ class ChatNotifier extends StateNotifier<ChatState> {
   }
 
   Future<void> deleteSession(String sessionId) async {
-    await _repository.deleteSession(sessionId);
+    await _repository.deleteSession(sessionId, userId: _currentUserId);
+    final deletingActive = state.activeSessionId == sessionId;
     state = state.copyWith(
       sessions: state.sessions.where((s) => s.id != sessionId).toList(),
-      activeSessionId: state.activeSessionId == sessionId ? null : state.activeSessionId,
-      messages: state.activeSessionId == sessionId ? [] : state.messages,
+      clearActiveSessionId: deletingActive,
+      messages: deletingActive ? const [] : state.messages,
     );
   }
 
   @override
   void dispose() {
+    _disposed = true;
     _cancelToken?.cancel();
     _streamSubscription?.cancel();
     super.dispose();
