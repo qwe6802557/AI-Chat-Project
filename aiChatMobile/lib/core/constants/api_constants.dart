@@ -76,8 +76,8 @@ class ApiConstants {
   static const String memoryDistill = '/memory/distill';
 
   // 业务默认值与阈值
-  static const String appVersion = '1.4.0';
-  static const int appBuildNumber = 16;
+  static const String appVersion = '1.4.1';
+  static const int appBuildNumber = 17;
   static const String defaultChatModel = 'spark-x2.6-4b';
   static const int chatMessageCost = 10;
   static const int imageGenerationCost = 100;

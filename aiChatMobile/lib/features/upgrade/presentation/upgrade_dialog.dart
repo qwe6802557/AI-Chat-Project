@@ -17,6 +17,7 @@ class UpgradeDialog extends StatefulWidget {
   });
 
   static bool _isShowing = false;
+  static _UpgradeDialogState? _activeState;
 
   static Future<void> show(BuildContext context, AppVersionInfo versionInfo) async {
     if (_isShowing) return;
@@ -30,6 +31,7 @@ class UpgradeDialog extends StatefulWidget {
       );
     } finally {
       _isShowing = false;
+      _activeState = null;
     }
   }
 
@@ -48,12 +50,17 @@ class _UpgradeDialogState extends State<UpgradeDialog> with WidgetsBindingObserv
   @override
   void initState() {
     super.initState();
+    UpgradeDialog._activeState = this;
     WidgetsBinding.instance.addObserver(this);
     _checkPermission();
   }
 
   @override
   void dispose() {
+    if (identical(UpgradeDialog._activeState, this)) {
+      UpgradeDialog._activeState = null;
+      UpgradeDialog._isShowing = false;
+    }
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }

@@ -41,20 +41,20 @@ export class AppVersionService {
     );
 
     return {
-      latestVersion: '1.4.0',
-      latestVersionCode: 16,
+      latestVersion: '1.4.1',
+      latestVersionCode: 17,
       minSupportedVersion: '1.0.0',
       downloadUrl: isAndroid
         ? `${baseUrl}/downloads/aichat-latest.apk`
         : `${baseUrl}/downloads/aichat-latest.apk`,
-      packageSize: '21.9 MB',
+      packageSize: '25.5 MB',
       releaseNotes: [
-        '移动端全面对齐智能体阶段 4：支持对话切换已发布 DAG 工作流与 Swarm 团队，实时展示 Stitch 浅色自动折叠协同时间线',
-        '新增全链路分布式 Trace 观测中心与原生比例 Gantt Span 瀑布流检视，支持脱敏输入输出快照复制',
-        '新增五大 IM 智能助理通道移动控制台，联合 Web 与服务端全面打通企业微信智能机器人 (wecom_bot) WebSocket 长连接',
+        '新增 Stitch 风格移动端独立注册页面 (/register)，支持邮箱验证码 60s 防抖倒计时与自动登录直达对话',
+        '升级登录页交互体验：新增密码显隐切换、记住账号密码开关及输入即时校验反馈',
+        '修复「我的」页面手动检查更新未协同巡检热更新补丁的问题，正式接入 Shorebird OTA 热更新基线',
       ],
       forceUpdate: false,
-      publishedAt: '2026-11-28T10:20:00.000Z',
+      publishedAt: '2026-11-30T23:20:00.000Z',
     };
   }
 

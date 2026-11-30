@@ -7,8 +7,7 @@ import '../../../shared/widgets/site_icp_footer.dart';
 import '../../../shared/widgets/cyber_button.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../chat/providers/chat_provider.dart';
-import '../../upgrade/presentation/upgrade_dialog.dart';
-import '../../upgrade/services/upgrade_service.dart';
+import '../../upgrade/services/update_coordinator.dart';
 import '../../../core/constants/api_constants.dart';
 
 /// Stitch 个人中心与账户设置页
@@ -210,7 +209,7 @@ class ProfilePage extends ConsumerWidget {
                           ],
                         ),
                         OutlinedButton.icon(
-                          onPressed: () => _handleCheckUpdate(context),
+                          onPressed: () => _handleCheckUpdate(context, ref),
                           icon: const Icon(Icons.sync_rounded, size: 16.0),
                           label: const Text('检查更新'),
                           style: OutlinedButton.styleFrom(
@@ -342,28 +341,28 @@ class ProfilePage extends ConsumerWidget {
     );
   }
 
-  Future<void> _handleCheckUpdate(BuildContext context) async {
+  Future<void> _handleCheckUpdate(BuildContext context, WidgetRef ref) async {
     final scaffoldMessenger = ScaffoldMessenger.of(context);
     scaffoldMessenger.showSnackBar(
       const SnackBar(
-        content: Text('正在连接服务器检查更新...'),
+        content: Text('正在检查热更新与最新版本...'),
         duration: Duration(seconds: 1),
       ),
     );
 
-    final info = await UpgradeService().checkUpdate(currentVersion: ApiConstants.appVersion);
+    final outcome = await ref
+        .read(updateCoordinatorProvider)
+        .checkForUpdates(currentVersion: ApiConstants.appVersion);
     if (!context.mounted) return;
 
-    if (info != null && info.hasUpdate) {
-      await UpgradeDialog.show(context, info);
-    } else if (info != null) {
+    if (outcome == UpdateCheckOutcome.alreadyLatest) {
       scaffoldMessenger.showSnackBar(
-        SnackBar(
-          content: Text('当前已是最新版本 (v${info.currentVersion})'),
+        const SnackBar(
+          content: Text('当前已是最新版本 (v${ApiConstants.appVersion})'),
           backgroundColor: StitchTokens.primary,
         ),
       );
-    } else {
+    } else if (outcome == UpdateCheckOutcome.failed) {
       scaffoldMessenger.showSnackBar(
         const SnackBar(
           content: Text('检查更新失败，请检查网络连接'),

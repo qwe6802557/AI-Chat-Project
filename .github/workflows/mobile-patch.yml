@@ -10,9 +10,9 @@ on:
   workflow_dispatch:
     inputs:
       release_version:
-        description: 'Target Release Version (e.g. 1.0.0+1)'
+        description: 'Target Release Version (e.g. 1.4.1+17)'
         required: true
-        default: '1.0.0+1'
+        default: '1.4.1+17'
       track:
         description: 'Track to publish patch (stable/beta)'
         required: true
@@ -95,9 +95,9 @@ jobs:
             EXTRA_ARGS="$EXTRA_ARGS --dry-run"
           fi
 
-          echo "Running shorebird patch android for release-version: ${{ github.event.inputs.release_version || '1.0.0+1' }}..."
+          echo "Running shorebird patch android for release-version: ${{ github.event.inputs.release_version || '1.4.1+17' }}..."
           shorebird patch android \
-            --release-version=${{ github.event.inputs.release_version || '1.0.0+1' }} \
+            --release-version=${{ github.event.inputs.release_version || '1.4.1+17' }} \
             --track=${{ github.event.inputs.track || 'stable' }} \
             $EXTRA_ARGS
 
@@ -105,7 +105,7 @@ jobs:
         if: always()
         run: |
           echo "### 📱 Shorebird Android Patch Build Result" >> $GITHUB_STEP_SUMMARY
-          echo "- **Release Version**: ${{ github.event.inputs.release_version || '1.0.0+1' }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Release Version**: ${{ github.event.inputs.release_version || '1.4.1+17' }}" >> $GITHUB_STEP_SUMMARY
           echo "- **Track**: ${{ github.event.inputs.track || 'stable' }}" >> $GITHUB_STEP_SUMMARY
           echo "- **Allow Asset Diffs**: ${{ github.event.inputs.allow_asset_diffs }}" >> $GITHUB_STEP_SUMMARY
           echo "- **Status**: ${{ job.status }}" >> $GITHUB_STEP_SUMMARY

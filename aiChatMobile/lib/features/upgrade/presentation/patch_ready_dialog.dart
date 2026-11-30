@@ -72,7 +72,10 @@ class PatchReadyDialog extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
+                          Wrap(
+                            spacing: 8.0,
+                            runSpacing: 4.0,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               const Text(
                                 '新功能已就绪',
@@ -82,8 +85,7 @@ class PatchReadyDialog extends StatelessWidget {
                                   color: StitchTokens.onSurface,
                                 ),
                               ),
-                              if (patchNumber != null) ...[
-                                const SizedBox(width: 8.0),
+                              if (patchNumber != null)
                                 Container(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 6.0,
@@ -102,7 +104,6 @@ class PatchReadyDialog extends StatelessWidget {
                                     ),
                                   ),
                                 ),
-                              ],
                             ],
                           ),
                           const SizedBox(height: 2.0),
