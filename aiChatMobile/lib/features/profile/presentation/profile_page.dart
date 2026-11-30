@@ -7,6 +7,7 @@ import '../../../shared/widgets/site_icp_footer.dart';
 import '../../../shared/widgets/cyber_button.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../chat/providers/chat_provider.dart';
+import '../../upgrade/services/shorebird_update_service.dart';
 import '../../upgrade/services/update_coordinator.dart';
 import '../../../core/constants/api_constants.dart';
 
@@ -18,6 +19,7 @@ class ProfilePage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final authState = ref.watch(authProvider);
     final chatState = ref.watch(chatProvider);
+    final patchInfo = ref.watch(shorebirdPatchInfoProvider).valueOrNull;
     final user = authState.user;
 
     return Scaffold(
@@ -187,27 +189,44 @@ class ProfilePage extends ConsumerWidget {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'ERJ Chat 移动客户端',
-                              style: TextStyle(
-                                fontSize: 14.0,
-                                fontWeight: FontWeight.w600,
-                                color: StitchTokens.onSurface,
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'ERJ Chat 移动客户端',
+                                style: TextStyle(
+                                  fontSize: 14.0,
+                                  fontWeight: FontWeight.w600,
+                                  color: StitchTokens.onSurface,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 2.0),
-                            Text(
-                              'v${ApiConstants.appVersion} (Build ${ApiConstants.appBuildNumber}) 生产正式版',
-                              style: const TextStyle(
-                                fontSize: 12.0,
-                                color: StitchTokens.onSurfaceVariant,
+                              const SizedBox(height: 2.0),
+                              Text(
+                                patchInfo?.current != null
+                                    ? 'v${ApiConstants.appVersion} (Build ${ApiConstants.appBuildNumber}) · Patch #${patchInfo!.current}'
+                                    : 'v${ApiConstants.appVersion} (Build ${ApiConstants.appBuildNumber}) 生产正式版',
+                                style: const TextStyle(
+                                  fontSize: 12.0,
+                                  color: StitchTokens.onSurfaceVariant,
+                                ),
                               ),
-                            ),
-                          ],
+                              if (patchInfo?.next != null &&
+                                  patchInfo!.next != patchInfo.current) ...[
+                                const SizedBox(height: 4.0),
+                                Text(
+                                  '新补丁 #${patchInfo.next} 已就绪，重启后自动生效',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: StitchTokens.primary,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
                         ),
+                        const SizedBox(width: 12.0),
                         OutlinedButton.icon(
                           onPressed: () => _handleCheckUpdate(context, ref),
                           icon: const Icon(Icons.sync_rounded, size: 16.0),
@@ -346,19 +365,33 @@ class ProfilePage extends ConsumerWidget {
     scaffoldMessenger.showSnackBar(
       const SnackBar(
         content: Text('正在检查热更新与最新版本...'),
-        duration: Duration(seconds: 1),
+        duration: Duration(seconds: 2),
       ),
     );
 
     final outcome = await ref
         .read(updateCoordinatorProvider)
         .checkForUpdates(currentVersion: ApiConstants.appVersion);
+    ref.invalidate(shorebirdPatchInfoProvider);
     if (!context.mounted) return;
 
+    if (outcome == UpdateCheckOutcome.patchRestartRequired ||
+        outcome == UpdateCheckOutcome.patchDownloadedRestartRequired ||
+        outcome == UpdateCheckOutcome.fullUpgradePrompted) {
+      scaffoldMessenger.hideCurrentSnackBar();
+      return;
+    }
+
     if (outcome == UpdateCheckOutcome.alreadyLatest) {
+      final currentPatch =
+          await ref.read(shorebirdUpdateServiceProvider).getCurrentPatchNumber();
+      if (!context.mounted) return;
+      final versionTag = currentPatch != null
+          ? 'v${ApiConstants.appVersion} · Patch #$currentPatch'
+          : 'v${ApiConstants.appVersion}';
       scaffoldMessenger.showSnackBar(
-        const SnackBar(
-          content: Text('当前已是最新版本 (v${ApiConstants.appVersion})'),
+        SnackBar(
+          content: Text('当前已是最新版本 ($versionTag)'),
           backgroundColor: StitchTokens.primary,
         ),
       );

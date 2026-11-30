@@ -40,16 +40,42 @@ class AiChatMobileApp extends ConsumerStatefulWidget {
   ConsumerState<AiChatMobileApp> createState() => _AiChatMobileAppState();
 }
 
-class _AiChatMobileAppState extends ConsumerState<AiChatMobileApp> {
+class _AiChatMobileAppState extends ConsumerState<AiChatMobileApp>
+    with WidgetsBindingObserver {
+  DateTime? _lastUpdateCheckAt;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       Future.delayed(const Duration(milliseconds: 1500), () {
         if (!mounted) return;
-        ref.read(updateCoordinatorProvider).checkForUpdates();
+        _triggerSilentUpdateCheck();
       });
     });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      final last = _lastUpdateCheckAt;
+      if (last == null ||
+          DateTime.now().difference(last) >= const Duration(minutes: 2)) {
+        _triggerSilentUpdateCheck();
+      }
+    }
+  }
+
+  void _triggerSilentUpdateCheck() {
+    _lastUpdateCheckAt = DateTime.now();
+    ref.read(updateCoordinatorProvider).checkForUpdates();
   }
 
   @override
