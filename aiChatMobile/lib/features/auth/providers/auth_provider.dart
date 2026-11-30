@@ -24,11 +24,12 @@ class AuthState {
     AuthStatus? status,
     UserModel? user,
     String? errorMessage,
+    bool clearError = false,
   }) {
     return AuthState(
       status: status ?? this.status,
       user: user ?? this.user,
-      errorMessage: errorMessage ?? this.errorMessage,
+      errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     );
   }
 }
@@ -102,13 +103,39 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
   }
 
+  Future<void> _persistSession(
+    AuthResponse res, {
+    required String username,
+    required String password,
+    required bool rememberAccount,
+  }) async {
+    await _storage.saveAuthCredentials(
+      token: res.token,
+      userId: res.user.id,
+      username: res.user.username,
+    );
+    await _storage.saveCachedUser(res.user);
+    if (rememberAccount) {
+      await _storage.saveSavedAccount(username: username, password: password);
+    } else {
+      await _storage.clearSavedAccount();
+    }
+
+    state = state.copyWith(
+      status: AuthStatus.authenticated,
+      user: res.user,
+      clearError: true,
+    );
+  }
+
   Future<void> login({
     required String username,
     required String password,
     required String captcha,
     required String captchaId,
+    bool rememberAccount = true,
   }) async {
-    state = state.copyWith(status: AuthStatus.loading, errorMessage: null);
+    state = state.copyWith(status: AuthStatus.loading, clearError: true);
 
     try {
       final res = await _repository.login(
@@ -118,17 +145,43 @@ class AuthNotifier extends StateNotifier<AuthState> {
         captchaId: captchaId,
       );
 
-      await _storage.saveAuthCredentials(
-        token: res.token,
-        userId: res.user.id,
-        username: res.user.username,
+      await _persistSession(
+        res,
+        username: username,
+        password: password,
+        rememberAccount: rememberAccount,
       );
-      await _storage.saveCachedUser(res.user);
-      await _storage.saveSavedAccount(username: username, password: password);
-
+    } catch (e) {
       state = state.copyWith(
-        status: AuthStatus.authenticated,
-        user: res.user,
+        status: AuthStatus.error,
+        errorMessage: e.toString().replaceAll('Exception: ', ''),
+      );
+      rethrow;
+    }
+  }
+
+  /// 提交注册并在成功后自动登录写入会话
+  Future<void> register({
+    required String username,
+    required String password,
+    required String email,
+    required String emailCode,
+  }) async {
+    state = state.copyWith(status: AuthStatus.loading, clearError: true);
+
+    try {
+      final res = await _repository.register(
+        username: username,
+        password: password,
+        email: email,
+        emailCode: emailCode,
+      );
+
+      await _persistSession(
+        res,
+        username: username.trim(),
+        password: password,
+        rememberAccount: true,
       );
     } catch (e) {
       state = state.copyWith(

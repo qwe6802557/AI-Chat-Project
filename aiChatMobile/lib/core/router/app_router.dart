@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../features/auth/presentation/login_page.dart';
+import '../../features/auth/presentation/register_page.dart';
 import '../../features/auth/providers/auth_provider.dart';
 import '../../features/chat/presentation/chat_page.dart';
 import '../../features/history/presentation/history_page.dart';
@@ -49,17 +50,18 @@ final routerProvider = Provider<GoRouter>((ref) {
     initialLocation: '/chat',
     redirect: (context, state) {
       final authState = ref.read(authProvider);
-      final isLoggingIn = state.uri.path == '/login';
+      final isAuthRoute =
+          state.uri.path == '/login' || state.uri.path == '/register';
 
       if (authState.status == AuthStatus.initial || authState.status == AuthStatus.loading) {
         return null;
       }
 
       if (!authState.isAuthenticated) {
-        return isLoggingIn ? null : '/login';
+        return isAuthRoute ? null : '/login';
       }
 
-      if (isLoggingIn) {
+      if (isAuthRoute) {
         return '/chat';
       }
 
@@ -69,6 +71,31 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/login',
         builder: (context, state) => const LoginPage(),
+      ),
+      GoRoute(
+        path: '/register',
+        pageBuilder: (context, state) => CustomTransitionPage<void>(
+          key: state.pageKey,
+          transitionDuration: const Duration(milliseconds: 220),
+          reverseTransitionDuration: const Duration(milliseconds: 180),
+          child: const RegisterPage(),
+          transitionsBuilder: (context, animation, secondaryAnimation, child) {
+            final curved = CurvedAnimation(
+              parent: animation,
+              curve: Curves.easeOutCubic,
+            );
+            return FadeTransition(
+              opacity: curved,
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: const Offset(0, 0.04),
+                  end: Offset.zero,
+                ).animate(curved),
+                child: child,
+              ),
+            );
+          },
+        ),
       ),
       GoRoute(
         path: '/profile',

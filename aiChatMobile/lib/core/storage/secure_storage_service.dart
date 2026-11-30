@@ -111,6 +111,13 @@ class SecureStorageService {
     return null;
   }
 
+  /// 清除已记住的账号与密码（取消记住账号开关时调用）
+  Future<void> clearSavedAccount() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_keySavedAccount);
+    await prefs.remove(_keySavedPassword);
+  }
+
   Future<void> clearAuthCredentials() async {
     if (!kIsWeb) {
       try {
