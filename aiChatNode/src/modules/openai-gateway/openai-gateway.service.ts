@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import type { Response } from 'express';
 import { AIClientService } from '../chat/services/ai-client.service';
@@ -6,6 +6,8 @@ import { AiModelService } from '../ai-provider/ai-model.service';
 import { OpenAiChatCompletionDto } from './dto/openai-chat-completion.dto';
 import type { ChatMessage } from '../chat/types/completion.types';
 import { sanitizeAssistantContent } from '../chat/utils/assistant-content.util';
+import { resolveEffectiveSupportsVision } from '../chat/utils/vision-profile.util';
+import { resolveModelReasoningProfile } from '../chat/utils/reasoning-profile.util';
 
 @Injectable()
 export class OpenaiGatewayService {
@@ -18,17 +20,16 @@ export class OpenaiGatewayService {
   ) {}
 
   /**
-   * 智能解析并映射模型 ID（支持别名容错与平滑回退）
+   * 校验并解析网关请求的模型 ID（保留兼容别名映射，未启用或未知模型直接拒绝）
    */
   async resolveModelId(requestedModel?: string): Promise<string> {
-    if (!requestedModel || typeof requestedModel !== 'string') {
-      return this.defaultFallbackModel;
+    const trimmed = typeof requestedModel === 'string' ? requestedModel.trim() : '';
+    if (!trimmed) {
+      throw new BadRequestException('model 参数不能为空');
     }
 
-    const trimmed = requestedModel.trim();
     const lower = trimmed.toLowerCase();
 
-    // 1. 深度思考模型别名
     if (
       lower.includes('deepseek-reasoner') ||
       lower.includes('deepseek-r1') ||
@@ -37,16 +38,14 @@ export class OpenaiGatewayService {
       return 'deepseek-ai/DeepSeek-R1-Distill-Qwen-7B';
     }
 
-    // 2. 代码/通义模型别名
     if (
       lower.includes('qwen2.5-coder') ||
       lower.includes('qwen-coder') ||
-      lower.includes('coder')
+      lower === 'coder'
     ) {
       return 'Qwen/Qwen2.5-Coder-7B-Instruct';
     }
 
-    // 3. 通用写作/极速免费模型别名
     if (
       lower === 'deepseek-chat' ||
       lower === 'gpt-3.5-turbo' ||
@@ -56,38 +55,62 @@ export class OpenaiGatewayService {
       return this.defaultFallbackModel;
     }
 
-    // 4. 尝试精确查找数据库已启用的模型
-    try {
-      const existing = await this.aiModelService.findByModelIdOrNull(trimmed, false);
-      if (existing && existing.isActive) {
-        return trimmed;
-      }
-    } catch {
-      // 忽略未找到异常，继续后续回退
+    const existing = await this.aiModelService.findByModelIdOrNull(trimmed, true);
+    if (
+      existing &&
+      existing.isActive &&
+      (existing.provider ? existing.provider.isActive !== false : true)
+    ) {
+      return trimmed;
     }
 
-    this.logger.warn(
-      `未找到完全匹配的模型: "${trimmed}"，自动回退到默认高可用模型: "${this.defaultFallbackModel}"`,
-    );
-    return this.defaultFallbackModel;
+    this.logger.warn(`拒绝未知或未启用的网关模型请求: "${trimmed}"`);
+    throw new BadRequestException(`模型 "${trimmed}" 不存在或已停用，请刷新模型列表后重试`);
   }
 
   /**
-   * 获取兼容 OpenAI 的模型列表
+   * 获取兼容 OpenAI 的模型列表（含能力与展示扩展元数据）
    */
   async getModelsList() {
     const activeModels = await this.aiModelService.findActiveModels(true, 'chat');
     const now = Math.floor(Date.now() / 1000);
 
-    const modelEntries = activeModels.map((m) => ({
-      id: m.modelId,
-      object: 'model',
-      created: now,
-      owned_by: m.provider?.name || 'system',
-      permission: [],
-      root: m.modelId,
-      parent: null,
-    }));
+    const modelEntries = activeModels
+      .filter((m) => m.isActive !== false && m.provider?.isActive !== false)
+      .map((m) => {
+        const providerName = m.provider?.name || 'system';
+        const adapterType = m.provider?.adapterType || 'builtin';
+        const supportsVision = resolveEffectiveSupportsVision({
+          providerName,
+          adapterType,
+          modelId: m.modelId,
+          category: m.category,
+          supportsVision: m.supportsVision,
+        });
+        const reasoningProfile = resolveModelReasoningProfile({
+          providerName,
+          adapterType,
+          supportsReasoning: m.supportsReasoning,
+          modelId: m.modelId,
+        });
+
+        return {
+          id: m.modelId,
+          object: 'model',
+          created: now,
+          owned_by: providerName,
+          permission: [],
+          root: m.modelId,
+          parent: null,
+          display_name: m.modelName || m.modelId,
+          description: m.description || '',
+          supports_vision: supportsVision,
+          supports_reasoning: reasoningProfile.capability !== 'none',
+          sort_order: Number.isFinite(Number(m.sortOrder))
+            ? Number(m.sortOrder)
+            : 100,
+        };
+      });
 
     // 补充常用别名模型，方便外部客户端直接选择
     const aliasEntries = [

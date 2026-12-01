@@ -426,6 +426,9 @@ export class AiModelService {
 
     if (includeProvider) {
       query.leftJoinAndSelect('model.provider', 'provider');
+      query.andWhere('provider.isActive = :providerIsActive', {
+        providerIsActive: true,
+      });
       if (includeProviderSecret) {
         query.addSelect('provider.apiKey');
       }

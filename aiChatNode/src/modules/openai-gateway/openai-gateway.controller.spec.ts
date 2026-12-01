@@ -5,7 +5,7 @@ import { OpenaiGatewayService } from './openai-gateway.service';
 import { GatewayAuthGuard } from './guards/gateway-auth.guard';
 import { AIClientService } from '../chat/services/ai-client.service';
 import { AiModelService } from '../ai-provider/ai-model.service';
-import { UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 
 describe('OpenaiGatewayController & GatewayAuthGuard', () => {
   let controller: OpenaiGatewayController;
@@ -37,11 +37,84 @@ describe('OpenaiGatewayController & GatewayAuthGuard', () => {
 
     aiModelService = {
       findActiveModels: jest.fn().mockResolvedValue([
-        { modelId: 'glm-4-flash', provider: { name: 'zhipu' } },
-        { modelId: 'deepseek-ai/DeepSeek-R1-Distill-Qwen-7B', provider: { name: 'siliconflow' } },
+        {
+          modelId: 'glm-4-flash',
+          modelName: '智谱 GLM-4-Flash',
+          description: '轻量高速模型',
+          category: 'chat',
+          supportsVision: false,
+          supportsReasoning: false,
+          sortOrder: 30,
+          isActive: true,
+          provider: { name: 'zhipu', adapterType: 'builtin', isActive: true },
+        },
+        {
+          modelId: 'deepseek-ai/DeepSeek-R1-Distill-Qwen-7B',
+          modelName: 'DeepSeek R1 7B',
+          description: '深度推理模型',
+          category: 'chat',
+          supportsVision: false,
+          supportsReasoning: true,
+          sortOrder: 60,
+          isActive: true,
+          provider: { name: 'siliconflow', adapterType: 'builtin', isActive: true },
+        },
+        {
+          modelId: 'z-ai/glm-5.4',
+          modelName: 'GLM-5.4 (Qiniu)',
+          description: '思考加视觉综合模型',
+          category: 'chat',
+          supportsVision: true,
+          supportsReasoning: true,
+          sortOrder: 18,
+          isActive: true,
+          provider: {
+            name: 'Qiniu',
+            adapterType: 'openai_compatible',
+            isActive: true,
+          },
+        },
+        {
+          modelId: 'qiniu/disabled-provider-model',
+          modelName: '已停用供应商模型',
+          category: 'chat',
+          isActive: true,
+          provider: {
+            name: 'DisabledVendor',
+            adapterType: 'openai_compatible',
+            isActive: false,
+          },
+        },
       ]),
       findByModelIdOrNull: jest.fn().mockImplementation(async (id: string) => {
-        if (id === 'glm-4-flash') return { modelId: 'glm-4-flash', isActive: true };
+        if (id === 'glm-4-flash') {
+          return {
+            modelId: 'glm-4-flash',
+            isActive: true,
+            provider: { name: 'zhipu', isActive: true },
+          };
+        }
+        if (id === 'z-ai/glm-5.4') {
+          return {
+            modelId: 'z-ai/glm-5.4',
+            isActive: true,
+            provider: { name: 'Qiniu', isActive: true },
+          };
+        }
+        if (id === 'inactive-model') {
+          return {
+            modelId: 'inactive-model',
+            isActive: false,
+            provider: { name: 'Qiniu', isActive: true },
+          };
+        }
+        if (id === 'disabled-provider-model') {
+          return {
+            modelId: 'disabled-provider-model',
+            isActive: true,
+            provider: { name: 'Qiniu', isActive: false },
+          };
+        }
         return null;
       }),
     };
@@ -100,12 +173,41 @@ describe('OpenaiGatewayController & GatewayAuthGuard', () => {
   });
 
   describe('OpenaiGatewayController.getModels', () => {
-    it('返回兼容 OpenAI 标准格式的模型列表', async () => {
+    it('返回兼容 OpenAI 标准格式及动态供应商能力元数据并过滤停用供应商模型', async () => {
       const result = await controller.getModels();
       expect(result.object).toBe('list');
-      expect(result.data.length).toBeGreaterThanOrEqual(2);
+      expect(result.data.length).toBeGreaterThanOrEqual(3);
       expect(result.data.some((m) => m.id === 'glm-4-flash')).toBe(true);
       expect(result.data.some((m) => m.id === 'deepseek-chat')).toBe(true);
+      expect(result.data.some((m) => m.id === 'qiniu/disabled-provider-model')).toBe(
+        false,
+      );
+
+      const qiniuGlm = result.data.find((m) => m.id === 'z-ai/glm-5.4') as any;
+      expect(qiniuGlm).toBeDefined();
+      expect(qiniuGlm.owned_by).toBe('Qiniu');
+      expect(qiniuGlm.display_name).toBe('GLM-5.4 (Qiniu)');
+      expect(qiniuGlm.supports_vision).toBe(true);
+      expect(qiniuGlm.supports_reasoning).toBe(true);
+      expect(qiniuGlm.sort_order).toBe(18);
+    });
+  });
+
+  describe('OpenaiGatewayService.resolveModelId 零兜底校验', () => {
+    it('放行已启用的动态模型并拒绝空模型、未知模型、停用模型与停用供应商模型', async () => {
+      await expect(service.resolveModelId('z-ai/glm-5.4')).resolves.toBe(
+        'z-ai/glm-5.4',
+      );
+      await expect(service.resolveModelId('')).rejects.toThrow(BadRequestException);
+      await expect(service.resolveModelId('unknown/model-x')).rejects.toThrow(
+        BadRequestException,
+      );
+      await expect(service.resolveModelId('inactive-model')).rejects.toThrow(
+        BadRequestException,
+      );
+      await expect(service.resolveModelId('disabled-provider-model')).rejects.toThrow(
+        BadRequestException,
+      );
     });
   });
 
