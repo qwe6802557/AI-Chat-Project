@@ -97,6 +97,7 @@ deploy/
 .agents/
 .mcp.json
 CLAUDE.md
+.codegraph/
 
 # ===== 项目根目录下的历史记录与会话导出 JSON =====
 *__*.json
