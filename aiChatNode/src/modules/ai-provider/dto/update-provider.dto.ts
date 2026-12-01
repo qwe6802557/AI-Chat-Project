@@ -6,8 +6,10 @@ import {
   IsUrl,
   IsBoolean,
   IsNumber,
+  IsIn,
   Min,
 } from 'class-validator';
+import type { AiProviderAdapterType } from '../entities/ai-provider.entity';
 
 /**
  * 更新AI供应商 DTO
@@ -62,6 +64,43 @@ export class UpdateProviderDto {
   @Min(0, { message: '访问量不能为负数' })
   @IsNumber({}, { message: '访问量必须是数字' })
   accessCount?: number;
+
+  /**
+   * 适配器模式
+   */
+  @ApiProperty({
+    description: '适配器模式：builtin 或 openai_compatible',
+    required: false,
+  })
+  @IsOptional()
+  @IsIn(['builtin', 'openai_compatible'], {
+    message: 'adapterType 仅支持 builtin 或 openai_compatible',
+  })
+  adapterType?: AiProviderAdapterType;
+
+  /**
+   * 动态接口 Base URL
+   */
+  @ApiProperty({
+    description: 'OpenAI 兼容接口 Base URL',
+    required: false,
+  })
+  @IsOptional()
+  @IsString({ message: 'Base URL 必须是字符串' })
+  @MaxLength(500, { message: 'Base URL 不能超过500个字符' })
+  baseUrl?: string;
+
+  /**
+   * 动态接口密钥（留空表示保持原有密钥）
+   */
+  @ApiProperty({
+    description: '供应商 API Key，编辑时留空则保持原有密钥不变',
+    required: false,
+  })
+  @IsOptional()
+  @IsString({ message: 'API Key 必须是字符串' })
+  @MaxLength(1000, { message: 'API Key 长度不能超过1000个字符' })
+  apiKey?: string;
 
   /**
    * 是否启用

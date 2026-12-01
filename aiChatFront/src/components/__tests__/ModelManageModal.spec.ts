@@ -4,9 +4,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import ModelManageModal from '../ModelManageModal.vue'
 import type { BackendAiModel } from '@/interface/model'
 
-const { getAllModelsMock, updateModelMock, messageSuccessMock, messageErrorMock } = vi.hoisted(() => ({
+const {
+  getAllModelsMock,
+  updateModelMock,
+  getAdminProvidersMock,
+  deleteModelMock,
+  messageSuccessMock,
+  messageErrorMock,
+} = vi.hoisted(() => ({
   getAllModelsMock: vi.fn(),
   updateModelMock: vi.fn(),
+  getAdminProvidersMock: vi.fn(),
+  deleteModelMock: vi.fn(),
   messageSuccessMock: vi.fn(),
   messageErrorMock: vi.fn(),
 }))
@@ -16,6 +25,15 @@ vi.mock('@/api/model', () => ({
   updateModel: updateModelMock,
   setDefaultModel: vi.fn(),
   testModelLatency: vi.fn(),
+  getAdminProviders: getAdminProvidersMock,
+  deleteModel: deleteModelMock,
+  createModel: vi.fn(),
+  batchCreateModels: vi.fn(),
+  createProvider: vi.fn(),
+  updateProvider: vi.fn(),
+  deleteProvider: vi.fn(),
+  testProviderConnection: vi.fn(),
+  fetchProviderModels: vi.fn(),
 }))
 
 vi.mock('ant-design-vue', () => ({
@@ -80,6 +98,30 @@ const sampleModels: BackendAiModel[] = [
     providerId: 'p-grok',
     provider: { id: 'p-grok', name: 'Grok2API', isActive: true },
   },
+  {
+    id: 'm-qiniu-glm',
+    modelName: 'GLM-5.4',
+    modelId: 'qiniu/glm-5.4',
+    upstreamModelId: 'GLM-5.4',
+    inputPrice: 0.008,
+    outputPrice: 0.028,
+    contextLength: 1000000,
+    maxOutput: 16384,
+    availability: 100,
+    tps: 0,
+    isActive: true,
+    category: 'chat',
+    supportsReasoning: true,
+    supportsVision: true,
+    visionCapability: 'supported',
+    providerId: 'p-qiniu',
+    provider: {
+      id: 'p-qiniu',
+      name: 'Qiniu',
+      isActive: true,
+      adapterType: 'openai_compatible',
+    },
+  },
 ]
 
 const ATableStub = defineComponent({
@@ -127,11 +169,40 @@ const ASwitchStub = defineComponent({
   },
 })
 
-describe('ModelManageModal 视觉能力列展示', () => {
+const ASegmentedStub = defineComponent({
+  name: 'ASegmented',
+  props: {
+    value: { type: String, default: 'models' },
+    options: { type: Array, default: () => [] },
+  },
+  emits: ['update:value'],
+  setup(props, { emit }) {
+    return () =>
+      h(
+        'div',
+        { class: 'a-segmented-stub' },
+        (props.options as Array<{ label: string; value: string }>).map((opt) =>
+          h(
+            'button',
+            {
+              type: 'button',
+              'data-tab': opt.value,
+              onClick: () => emit('update:value', opt.value),
+            },
+            opt.label,
+          ),
+        ),
+      )
+  },
+})
+
+describe('ModelManageModal 双视图与动态能力开关展示', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     getAllModelsMock.mockResolvedValue({ code: 0, data: sampleModels })
     updateModelMock.mockResolvedValue({ code: 0, data: {} })
+    getAdminProvidersMock.mockResolvedValue({ code: 0, data: [] })
+    deleteModelMock.mockResolvedValue({ code: 0, data: { message: 'ok' } })
   })
 
   it('支持视觉的对话模型展示切换开关，纯文本对话与非对话模型展示 -', async () => {
@@ -140,16 +211,24 @@ describe('ModelManageModal 视觉能力列展示', () => {
       global: {
         stubs: {
           'a-modal': { template: '<div><slot /></div>' },
+          'a-segmented': ASegmentedStub,
           'a-radio-group': { template: '<div><slot /></div>' },
           'a-radio-button': { template: '<div><slot /></div>' },
           'a-input-search': true,
           'a-button': { template: '<button><slot /></button>' },
           'a-tag': { template: '<span><slot /></span>' },
           'a-spin': true,
+          'a-popconfirm': { template: '<div><slot /></div>' },
           'a-table': ATableStub,
           'a-switch': ASwitchStub,
           StarFilled: true,
+          PlusOutlined: true,
+          ReloadOutlined: true,
+          ThunderboltOutlined: true,
+          ThunderboltFilled: true,
           ModelLatencyDetailModal: true,
+          ProviderManagePanel: { template: '<div class="provider-panel-stub" />' },
+          ModelFormModal: true,
         },
       },
     })
@@ -173,5 +252,17 @@ describe('ModelManageModal 视觉能力列展示', () => {
     await geminiSwitch.trigger('click')
     await flushPromises()
     expect(updateModelMock).toHaveBeenCalledWith('m-gemini', { supportsVision: false })
+
+    const qiniuReasoningSwitch = wrapper.find('[data-model-id="qiniu/glm-5.4"] [data-col="supportsReasoning"] .a-switch-stub')
+    expect(qiniuReasoningSwitch.exists()).toBe(true)
+    expect(qiniuReasoningSwitch.attributes('data-checked')).toBe('true')
+    await qiniuReasoningSwitch.trigger('click')
+    await flushPromises()
+    expect(updateModelMock).toHaveBeenCalledWith('m-qiniu-glm', { supportsReasoning: false })
+
+    const providerTabBtn = wrapper.find('button[data-tab="providers"]')
+    await providerTabBtn.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.provider-panel-stub').exists()).toBe(true)
   })
 })

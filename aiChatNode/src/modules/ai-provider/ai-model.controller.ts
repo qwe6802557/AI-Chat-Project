@@ -11,6 +11,7 @@ import {
 import { AiModelService } from './ai-model.service';
 import { CreateModelDto } from './dto/create-model.dto';
 import { UpdateModelDto } from './dto/update-model.dto';
+import { BatchCreateModelsDto } from './dto/batch-create-models.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
@@ -36,18 +37,34 @@ export class AiModelController {
   private serializeModel(model: AiModel) {
     const reasoningProfile = resolveModelReasoningProfile({
       providerName: model.provider?.name,
+      adapterType: model.provider?.adapterType,
+      supportsReasoning: model.supportsReasoning,
       modelId: model.modelId,
     });
     const visionProfile = resolveModelVisionProfile({
       providerName: model.provider?.name,
+      adapterType: model.provider?.adapterType,
       modelId: model.modelId,
       category: model.category,
     });
+    const safeProvider = model.provider
+      ? {
+          id: model.provider.id,
+          name: model.provider.name,
+          description: model.provider.description,
+          website: model.provider.website,
+          isActive: model.provider.isActive,
+          adapterType: model.provider.adapterType || 'builtin',
+        }
+      : undefined;
 
     return {
       ...model,
+      provider: safeProvider,
+      supportsReasoning: Boolean(model.supportsReasoning),
       supportsVision: resolveEffectiveSupportsVision({
         providerName: model.provider?.name,
+        adapterType: model.provider?.adapterType,
         modelId: model.modelId,
         category: model.category,
         supportsVision: model.supportsVision,
@@ -102,7 +119,25 @@ export class AiModelController {
   @ApiResponse({ status: 401, description: '未授权，请先登录' })
   @ApiResponse({ status: 403, description: '无权限操作' })
   async create(@Body() createModelDto: CreateModelDto) {
-    return this.modelService.create(createModelDto);
+    const created = await this.modelService.create(createModelDto);
+    return this.serializeModel(created);
+  }
+
+  /**
+   * 批量导入上游模型（超管）
+   */
+  @Post('batch-create')
+  @UseGuards(RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({
+    summary: '批量导入模型',
+    description: '将从动态供应商拉取勾选的上游模型批量写入系统。',
+  })
+  @ApiBody({ type: BatchCreateModelsDto })
+  @ApiResponse({ status: 200, description: '批量导入成功' })
+  async batchCreate(@Body() batchCreateModelsDto: BatchCreateModelsDto) {
+    const created = await this.modelService.batchCreate(batchCreateModelsDto);
+    return created.map((model) => this.serializeModel(model));
   }
 
   /**
@@ -141,8 +176,14 @@ export class AiModelController {
     },
   })
   @ApiResponse({ status: 401, description: '未授权，请先登录' })
-  async findAll(@Query('includeProvider') includeProvider?: string) {
-    const models = await this.modelService.findAll(includeProvider === 'true');
+  async findAll(
+    @Query('includeProvider') includeProvider?: string,
+    @Query('includeInactiveProviders') includeInactiveProviders?: string,
+  ) {
+    const models = await this.modelService.findAll(
+      includeProvider === 'true',
+      includeInactiveProviders === 'true',
+    );
     return models.map((model) => this.serializeModel(model));
   }
 

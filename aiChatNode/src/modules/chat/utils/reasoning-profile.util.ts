@@ -40,11 +40,35 @@ const matchesAnyPattern = (value: string, patterns: RegExp[]): boolean => {
  */
 export const resolveModelReasoningProfile = (params: {
   providerName?: string | null;
+  adapterType?: string | null;
+  supportsReasoning?: boolean | null;
   modelId: string;
 }): ModelReasoningProfile => {
   const providerName = params.providerName || null;
   const normalizedProviderName = providerName?.trim().toLowerCase() || '';
   const modelId = params.modelId;
+
+  // 动态 OpenAI 兼容供应商的思考能力由模型显式配置控制
+  if (params.adapterType === 'openai_compatible') {
+    if (params.supportsReasoning) {
+      return {
+        capability: 'raw',
+        strategy: 'provider_preferred',
+        integration: 'inline_tag',
+        modelId,
+        providerName,
+        badgeLabel: '支持思考过程',
+      };
+    }
+
+    return {
+      capability: 'none',
+      strategy: 'summary_preferred',
+      integration: 'none',
+      modelId,
+      providerName,
+    };
+  }
 
   if (
     normalizedProviderName.includes('openai') ||

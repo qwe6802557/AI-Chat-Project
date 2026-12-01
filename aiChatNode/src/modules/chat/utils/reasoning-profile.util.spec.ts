@@ -85,6 +85,34 @@ describe('resolveModelReasoningProfile', () => {
       integration: 'none',
     });
   });
+
+  it('uses explicit supportsReasoning flag for openai_compatible dynamic providers', () => {
+    expect(
+      resolveModelReasoningProfile({
+        providerName: 'Qiniu',
+        adapterType: 'openai_compatible',
+        supportsReasoning: true,
+        modelId: 'deepseek-flash',
+      }),
+    ).toMatchObject({
+      capability: 'raw',
+      strategy: 'provider_preferred',
+      integration: 'inline_tag',
+      badgeLabel: '支持思考过程',
+    });
+
+    expect(
+      resolveModelReasoningProfile({
+        providerName: 'Qiniu',
+        adapterType: 'openai_compatible',
+        supportsReasoning: false,
+        modelId: 'deepseek-flash',
+      }),
+    ).toMatchObject({
+      capability: 'none',
+      integration: 'none',
+    });
+  });
 });
 
 describe('resolveReasoningPanelTitle', () => {

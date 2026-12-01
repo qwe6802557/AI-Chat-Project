@@ -7,6 +7,9 @@ import {
   OneToMany,
 } from 'typeorm';
 import { AiModel } from './ai-model.entity';
+import { EncryptedStringTransformer } from '../transformers/encrypted-string.transformer';
+
+export type AiProviderAdapterType = 'builtin' | 'openai_compatible';
 
 /**
  * AI供应商实体
@@ -39,6 +42,29 @@ export class AiProvider {
    */
   @Column({ type: 'varchar', length: 255, nullable: true })
   website?: string;
+
+  /**
+   * 适配器模式：builtin 为环境变量内置渠道，openai_compatible 为数据库动态接入渠道
+   */
+  @Column({ type: 'varchar', length: 32, default: 'builtin' })
+  adapterType: AiProviderAdapterType;
+
+  /**
+   * 动态 OpenAI 兼容接口 Base URL
+   */
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  baseUrl?: string | null;
+
+  /**
+   * 对称加密保存的供应商 API Key，常规查询默认不选出
+   */
+  @Column({
+    type: 'text',
+    nullable: true,
+    select: false,
+    transformer: new EncryptedStringTransformer(),
+  })
+  apiKey?: string | null;
 
   /**
    * 是否启用

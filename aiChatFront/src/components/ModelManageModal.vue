@@ -8,180 +8,251 @@
     @update:open="emit('update:open', $event)"
   >
     <div class="model-manage-container">
-      <!-- 顶部工具栏 -->
-      <div class="toolbar">
-        <div class="filter-group">
-          <a-radio-group v-model:value="selectedCategory" button-style="solid" size="small">
-            <a-radio-button value="all">全部 ({{ modelList.length }})</a-radio-button>
-            <a-radio-button value="chat">对话 ({{ chatCount }})</a-radio-button>
-            <a-radio-button value="image">图像 ({{ imageCount }})</a-radio-button>
-            <a-radio-button value="video">视频 ({{ videoCount }})</a-radio-button>
-            <a-radio-button value="voice">语音 ({{ voiceCount }})</a-radio-button>
-          </a-radio-group>
-
-          <a-input-search
-            v-model:value="searchKeyword"
-            placeholder="搜索模型名称或标识..."
-            size="small"
-            style="width: 220px;"
-            allow-clear
-          />
-        </div>
-
-        <div class="action-group">
-          <a-button
-            type="primary"
-            size="small"
-            :loading="batchTesting"
-            @click="handleBatchTest"
-          >
-            <template #icon><ThunderboltOutlined /></template>
-            {{ batchTesting ? `批量测速中 (${testedCount}/${filteredModels.length})...` : '一键全测所有模型' }}
-          </a-button>
-
-          <a-button
-            size="small"
-            :loading="loading"
-            @click="fetchModels"
-          >
-            <template #icon><ReloadOutlined /></template>
-            刷新列表
-          </a-button>
-        </div>
+      <div class="workbench-header-bar">
+        <a-segmented
+          v-model:value="activeTab"
+          :options="tabOptions"
+          size="middle"
+        />
+        <span class="workbench-caption">
+          {{ activeTab === 'models' ? '管理启用状态、多模态能力与实时测速' : '动态接入 OpenAI 兼容接口并同步上游模型' }}
+        </span>
       </div>
 
-      <!-- 模型数据表格 -->
-      <a-table
-        :data-source="filteredModels"
-        :columns="columns"
-        :loading="loading"
-        row-key="id"
-        size="middle"
-        :pagination="{ pageSize: 8, showTotal: (total: number) => `共 ${total} 个模型` }"
-      >
-        <!-- 模型信息列 -->
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'modelName'">
-            <div class="model-name-cell">
-              <div class="model-title-line">
-                <span class="model-display-name">{{ record.modelName }}</span>
-                <a-tag v-if="record.isDefault" color="gold" class="default-badge">
-                  <StarFilled /> 默认
-                </a-tag>
-              </div>
-              <code class="model-id-code">{{ record.modelId }}</code>
-            </div>
-          </template>
+      <template v-if="activeTab === 'models'">
+        <div class="toolbar">
+          <div class="filter-group">
+            <a-radio-group v-model:value="selectedCategory" button-style="solid" size="small">
+              <a-radio-button value="all">全部 ({{ modelList.length }})</a-radio-button>
+              <a-radio-button value="chat">对话 ({{ chatCount }})</a-radio-button>
+              <a-radio-button value="image">图像 ({{ imageCount }})</a-radio-button>
+              <a-radio-button value="video">视频 ({{ videoCount }})</a-radio-button>
+              <a-radio-button value="voice">语音 ({{ voiceCount }})</a-radio-button>
+            </a-radio-group>
 
-          <!-- 供应商列 -->
-          <template v-else-if="column.key === 'provider'">
-            <a-tag color="blue">
-              {{ record.provider?.name || '未知供应商' }}
-            </a-tag>
-          </template>
-
-          <!-- 分类列 -->
-          <template v-else-if="column.key === 'category'">
-            <a-tag v-if="record.category === 'image'" color="purple">图像生成</a-tag>
-            <a-tag v-else-if="record.category === 'video'" color="orange">视频生成</a-tag>
-            <a-tag v-else-if="record.category === 'voice'" color="green">语音交互</a-tag>
-            <a-tag v-else color="cyan">对话补全</a-tag>
-          </template>
-
-          <!-- 视觉能力开关 -->
-          <template v-else-if="column.key === 'supportsVision'">
-            <a-switch
-              v-if="isVisionCapable(record)"
+            <a-input-search
+              v-model:value="searchKeyword"
+              placeholder="搜索模型名称或标识..."
               size="small"
-              :checked="Boolean(record.supportsVision)"
-              :loading="updatingIds.has(record.id)"
-              @change="(checked: boolean | string | number) => handleToggleVision(record, Boolean(checked))"
+              style="width: 210px;"
+              allow-clear
             />
-            <span
-              v-else
-              class="untested-text"
-              :title="record.visionUnsupportedReason || '当前模型不支持视觉图像输入'"
-            >-</span>
-          </template>
+          </div>
 
-          <!-- 启用状态开关 -->
-          <template v-else-if="column.key === 'isActive'">
-            <a-switch
-              :checked="record.isActive"
-              :loading="updatingIds.has(record.id)"
-              checked-children="启用"
-              un-checked-children="停用"
-              @change="(checked: boolean | string | number) => handleToggleActive(record, Boolean(checked))"
-            />
-          </template>
+          <div class="action-group">
+            <a-button
+              size="small"
+              @click="openCreateModelModal"
+            >
+              <template #icon><PlusOutlined /></template>
+              新增模型
+            </a-button>
 
-          <!-- 响应速度列 -->
-          <template v-else-if="column.key === 'speed'">
-            <div class="speed-cell">
-              <template v-if="testingIds.has(record.id)">
-                <a-spin size="small" />
-                <span class="testing-hint">测速中...</span>
-              </template>
-              <template v-else-if="latencyMap[record.id]">
-                <a-tag
-                  :color="getLatencyTagColor(latencyMap[record.id])"
-                  class="latency-tag"
+            <a-button
+              type="primary"
+              size="small"
+              :loading="batchTesting"
+              @click="handleBatchTest"
+            >
+              <template #icon><ThunderboltOutlined /></template>
+              {{ batchTesting ? `批量测速中 (${testedCount}/${filteredModels.length})...` : '一键全测所有模型' }}
+            </a-button>
+
+            <a-button
+              size="small"
+              :loading="loading"
+              @click="fetchModels"
+            >
+              <template #icon><ReloadOutlined /></template>
+              刷新列表
+            </a-button>
+          </div>
+        </div>
+
+        <a-table
+          :data-source="filteredModels"
+          :columns="columns"
+          :loading="loading"
+          row-key="id"
+          size="middle"
+          :pagination="{ pageSize: 8, showTotal: (total: number) => `共 ${total} 个模型` }"
+        >
+          <template #bodyCell="{ column, record }">
+            <template v-if="column.key === 'modelName'">
+              <div class="model-name-cell">
+                <div class="model-title-line">
+                  <span class="model-display-name">{{ record.modelName }}</span>
+                  <a-tag v-if="record.isDefault" color="gold" class="default-badge">
+                    <StarFilled /> 默认
+                  </a-tag>
+                </div>
+                <code class="model-id-code">{{ record.modelId }}</code>
+                <span
+                  v-if="record.upstreamModelId && record.upstreamModelId !== record.modelId"
+                  class="upstream-map-hint"
                 >
-                  <ThunderboltFilled v-if="latencyMap[record.id]?.status === 'healthy'" />
-                  {{ formatLatencyTag(latencyMap[record.id]) }}
+                  上游: {{ record.upstreamModelId }}
+                </span>
+              </div>
+            </template>
+
+            <template v-else-if="column.key === 'provider'">
+              <div class="provider-cell">
+                <a-tag :color="record.provider?.adapterType === 'openai_compatible' ? 'geekblue' : 'blue'">
+                  {{ record.provider?.name || '未知供应商' }}
                 </a-tag>
-              </template>
-              <template v-else>
-                <span class="untested-text">-</span>
-              </template>
-            </div>
-          </template>
+                <span v-if="record.provider && !record.provider.isActive" class="inactive-provider-note">
+                  供应商已停用
+                </span>
+              </div>
+            </template>
 
-          <!-- 操作列 -->
-          <template v-else-if="column.key === 'actions'">
-            <div class="action-cell">
-              <a-button
-                v-if="!record.isDefault"
-                type="link"
+            <template v-else-if="column.key === 'category'">
+              <a-tag v-if="record.category === 'image'" color="purple">图像生成</a-tag>
+              <a-tag v-else-if="record.category === 'video'" color="orange">视频生成</a-tag>
+              <a-tag v-else-if="record.category === 'voice'" color="green">语音交互</a-tag>
+              <a-tag v-else color="cyan">对话补全</a-tag>
+            </template>
+
+            <template v-else-if="column.key === 'supportsReasoning'">
+              <a-switch
+                v-if="isDynamicChatModel(record)"
                 size="small"
-                :loading="settingDefaultId === record.id"
-                class="set-default-btn"
-                @click="handleSetDefault(record)"
+                :checked="Boolean(record.supportsReasoning)"
+                :loading="updatingIds.has(record.id)"
+                @change="(checked: boolean | string | number) => handleToggleReasoning(record, Boolean(checked))"
+              />
+              <a-tag
+                v-else-if="record.reasoningCapability && record.reasoningCapability !== 'none'"
+                color="blue"
+                class="reasoning-readonly-tag"
               >
-                设为默认
-              </a-button>
-              <a-tag v-else color="success" class="current-default-tag">
-                当前默认
+                内置支持
               </a-tag>
+              <span v-else class="untested-text">-</span>
+            </template>
 
-              <a-button
-                type="link"
+            <template v-else-if="column.key === 'supportsVision'">
+              <a-switch
+                v-if="isVisionCapable(record)"
                 size="small"
-                :loading="testingIds.has(record.id)"
-                :disabled="batchTesting"
-                @click="handleTestSingle(record)"
-              >
-                测试
-              </a-button>
+                :checked="Boolean(record.supportsVision)"
+                :loading="updatingIds.has(record.id)"
+                @change="(checked: boolean | string | number) => handleToggleVision(record, Boolean(checked))"
+              />
+              <span
+                v-else
+                class="untested-text"
+                :title="record.visionUnsupportedReason || '当前模型不支持视觉图像输入'"
+              >-</span>
+            </template>
 
-              <a-button
-                type="link"
-                size="small"
-                :disabled="!latencyMap[record.id]"
-                @click="handleViewDetail(record)"
-              >
-                查看详情
-              </a-button>
-            </div>
+            <template v-else-if="column.key === 'isActive'">
+              <a-switch
+                :checked="record.isActive"
+                :loading="updatingIds.has(record.id)"
+                checked-children="启用"
+                un-checked-children="停用"
+                @change="(checked: boolean | string | number) => handleToggleActive(record, Boolean(checked))"
+              />
+            </template>
+
+            <template v-else-if="column.key === 'speed'">
+              <div class="speed-cell">
+                <template v-if="testingIds.has(record.id)">
+                  <a-spin size="small" />
+                  <span class="testing-hint">测速中...</span>
+                </template>
+                <template v-else-if="latencyMap[record.id]">
+                  <a-tag
+                    :color="getLatencyTagColor(latencyMap[record.id])"
+                    class="latency-tag"
+                  >
+                    <ThunderboltFilled v-if="latencyMap[record.id]?.status === 'healthy'" />
+                    {{ formatLatencyTag(latencyMap[record.id]) }}
+                  </a-tag>
+                </template>
+                <template v-else>
+                  <span class="untested-text">-</span>
+                </template>
+              </div>
+            </template>
+
+            <template v-else-if="column.key === 'actions'">
+              <div class="action-cell">
+                <a-button
+                  v-if="!record.isDefault"
+                  type="link"
+                  size="small"
+                  :loading="settingDefaultId === record.id"
+                  class="set-default-btn"
+                  @click="handleSetDefault(record)"
+                >
+                  设为默认
+                </a-button>
+                <a-tag v-else color="success" class="current-default-tag">
+                  当前默认
+                </a-tag>
+
+                <a-button
+                  type="link"
+                  size="small"
+                  :loading="testingIds.has(record.id)"
+                  :disabled="batchTesting"
+                  @click="handleTestSingle(record)"
+                >
+                  测试
+                </a-button>
+
+                <a-button
+                  v-if="latencyMap[record.id]"
+                  type="link"
+                  size="small"
+                  @click="handleViewDetail(record)"
+                >
+                  详情
+                </a-button>
+
+                <a-button
+                  type="link"
+                  size="small"
+                  @click="openEditModelModal(record)"
+                >
+                  编辑
+                </a-button>
+
+                <a-popconfirm
+                  title="确认删除该模型？"
+                  ok-text="删除"
+                  cancel-text="取消"
+                  @confirm="handleDeleteModel(record)"
+                >
+                  <a-button type="link" size="small" danger>删除</a-button>
+                </a-popconfirm>
+              </div>
+            </template>
           </template>
-        </template>
-      </a-table>
+        </a-table>
+      </template>
+
+      <ProviderManagePanel
+        v-else
+        ref="providerPanelRef"
+        @providers-changed="fetchModels"
+        @models-imported="fetchModels"
+      />
     </div>
 
-    <!-- 测速三维诊断详情子弹层 -->
     <ModelLatencyDetailModal
       v-model:open="showDetailModal"
       :detail="currentDetail"
+    />
+
+    <ModelFormModal
+      v-model:open="showModelFormModal"
+      :providers="providerList"
+      :editing-model="editingModel"
+      @saved="fetchModels"
     />
   </a-modal>
 </template>
@@ -190,13 +261,28 @@
 import { ref, computed, watch, reactive } from 'vue'
 import { message } from 'ant-design-vue'
 import {
-  ThunderboltOutlined,
-  ThunderboltFilled,
+  PlusOutlined,
   ReloadOutlined,
+  StarFilled,
+  ThunderboltFilled,
+  ThunderboltOutlined,
 } from '@ant-design/icons-vue'
-import { getAllModels, updateModel, setDefaultModel, testModelLatency } from '@/api/model'
-import type { BackendAiModel, ModelLatencyResult } from '@/interface/model'
+import {
+  deleteModel,
+  getAdminProviders,
+  getAllModels,
+  setDefaultModel,
+  testModelLatency,
+  updateModel,
+} from '@/api/model'
+import type {
+  AdminAiProvider,
+  BackendAiModel,
+  ModelLatencyResult,
+} from '@/interface/model'
 import ModelLatencyDetailModal from './ModelLatencyDetailModal.vue'
+import ProviderManagePanel from './ProviderManagePanel.vue'
+import ModelFormModal from './ModelFormModal.vue'
 
 const props = defineProps<{
   open: boolean
@@ -206,7 +292,13 @@ const emit = defineEmits<{
   (e: 'update:open', val: boolean): void
 }>()
 
-// 表格列定义
+const tabOptions = [
+  { label: '模型管理', value: 'models' },
+  { label: '供应商管理', value: 'providers' },
+]
+
+const activeTab = ref<'models' | 'providers'>('models')
+
 const columns = [
   {
     title: '模型名称 / ID',
@@ -217,42 +309,48 @@ const columns = [
   {
     title: '供应商',
     key: 'provider',
-    width: 140,
+    width: 125,
   },
   {
     title: '类型',
     key: 'category',
-    width: 100,
+    width: 96,
+  },
+  {
+    title: '思考',
+    key: 'supportsReasoning',
+    width: 78,
+    align: 'center' as const,
   },
   {
     title: '视觉',
     key: 'supportsVision',
-    width: 78,
+    width: 70,
     align: 'center' as const,
   },
   {
     title: '状态开关',
     key: 'isActive',
-    width: 105,
+    width: 96,
     align: 'center' as const,
   },
   {
     title: '响应速度',
     key: 'speed',
-    width: 130,
+    width: 108,
     align: 'center' as const,
   },
   {
     title: '操作',
     key: 'actions',
-    width: 230,
+    width: 245,
     align: 'center' as const,
   },
 ]
 
-// 状态数据
 const loading = ref(false)
 const modelList = ref<BackendAiModel[]>([])
+const providerList = ref<AdminAiProvider[]>([])
 const selectedCategory = ref<'all' | 'chat' | 'image' | 'video' | 'voice'>('all')
 const searchKeyword = ref('')
 
@@ -262,6 +360,13 @@ const latencyMap = reactive<Record<string, ModelLatencyResult>>({})
 
 const batchTesting = ref(false)
 const settingDefaultId = ref<string | null>(null)
+const testedCount = ref(0)
+
+const showDetailModal = ref(false)
+const currentDetail = ref<ModelLatencyResult | null>(null)
+const showModelFormModal = ref(false)
+const editingModel = ref<BackendAiModel | null>(null)
+const providerPanelRef = ref<{ fetchProviders: () => Promise<void> } | null>(null)
 
 const sortModelList = () => {
   modelList.value.sort((a, b) => {
@@ -273,32 +378,25 @@ const sortModelList = () => {
     return (a.modelName || a.modelId).localeCompare(b.modelName || b.modelId, 'zh-CN')
   })
 }
-const testedCount = ref(0)
 
-const showDetailModal = ref(false)
-const currentDetail = ref<ModelLatencyResult | null>(null)
-
-// 数量统计
 const chatCount = computed(() => modelList.value.filter(m => (m.category || 'chat') === 'chat').length)
 const imageCount = computed(() => modelList.value.filter(m => m.category === 'image').length)
 const videoCount = computed(() => modelList.value.filter(m => m.category === 'video').length)
 const voiceCount = computed(() => modelList.value.filter(m => m.category === 'voice').length)
 
-// 过滤后的模型列表
 const filteredModels = computed(() => {
   return modelList.value.filter(m => {
-    // 分类筛选
     if (selectedCategory.value !== 'all') {
       const cat = m.category || 'chat'
       if (cat !== selectedCategory.value) return false
     }
-    // 关键字搜索
     if (searchKeyword.value.trim()) {
       const kw = searchKeyword.value.trim().toLowerCase()
       const matchName = m.modelName?.toLowerCase().includes(kw)
       const matchId = m.modelId?.toLowerCase().includes(kw)
+      const matchUpstream = m.upstreamModelId?.toLowerCase().includes(kw)
       const matchProvider = m.provider?.name?.toLowerCase().includes(kw)
-      if (!matchName && !matchId && !matchProvider) return false
+      if (!matchName && !matchId && !matchUpstream && !matchProvider) return false
     }
     return true
   })
@@ -308,11 +406,10 @@ const getErrorMessage = (err: unknown, fallback: string): string => {
   return (err instanceof Error && err.message) ? err.message : fallback
 }
 
-// 获取模型全量数据
 const fetchModels = async () => {
   loading.value = true
   try {
-    const res = await getAllModels(true)
+    const res = await getAllModels(true, true)
     if (res && res.code === 0 && Array.isArray(res.data)) {
       modelList.value = res.data
       sortModelList()
@@ -326,11 +423,65 @@ const fetchModels = async () => {
   }
 }
 
-// 切换模型开关
+const ensureProvidersLoaded = async (): Promise<boolean> => {
+  try {
+    const res = await getAdminProviders()
+    if (res && res.code === 0 && Array.isArray(res.data)) {
+      providerList.value = res.data
+      return true
+    }
+    return false
+  } catch {
+    return false
+  }
+}
+
+const openCreateModelModal = async () => {
+  const loaded = await ensureProvidersLoaded()
+  if (!loaded && providerList.value.length === 0) return
+  editingModel.value = null
+  showModelFormModal.value = true
+}
+
+const openEditModelModal = async (record: BackendAiModel) => {
+  await ensureProvidersLoaded()
+  editingModel.value = record
+  showModelFormModal.value = true
+}
+
+const isDynamicChatModel = (record: BackendAiModel): boolean => {
+  return (
+    (record.category || 'chat') === 'chat' &&
+    record.provider?.adapterType === 'openai_compatible'
+  )
+}
+
+const handleToggleReasoning = async (record: BackendAiModel, nextReasoning: boolean) => {
+  if (!isDynamicChatModel(record)) return
+  updatingIds.add(record.id)
+  const previous = Boolean(record.supportsReasoning)
+  record.supportsReasoning = nextReasoning
+
+  try {
+    const res = await updateModel(record.id, { supportsReasoning: nextReasoning })
+    if (res && res.code === 0) {
+      message.success(`已${nextReasoning ? '开启' : '关闭'}思考过程展示: ${record.modelName}`)
+      window.dispatchEvent(new CustomEvent('aichat:models-updated'))
+    } else {
+      record.supportsReasoning = previous
+      message.error(res?.message || '修改思考能力失败')
+    }
+  } catch (err: unknown) {
+    record.supportsReasoning = previous
+    message.error(getErrorMessage(err, '修改思考能力接口异常'))
+  } finally {
+    updatingIds.delete(record.id)
+  }
+}
+
 const handleToggleActive = async (record: BackendAiModel, newActive: boolean) => {
   updatingIds.add(record.id)
   const previousStatus = record.isActive
-  // 乐观更新
   record.isActive = newActive
 
   try {
@@ -350,7 +501,6 @@ const handleToggleActive = async (record: BackendAiModel, newActive: boolean) =>
   }
 }
 
-/** 判断当前模型在接入能力上是否支持切换视觉开关 */
 const isVisionCapable = (record: BackendAiModel): boolean => {
   if ((record.category || 'chat') !== 'chat') return false
   if (record.visionCapability) {
@@ -382,7 +532,6 @@ const handleToggleVision = async (record: BackendAiModel, nextVision: boolean) =
   }
 }
 
-// 设为系统默认模型
 const handleSetDefault = async (record: BackendAiModel) => {
   settingDefaultId.value = record.id
   try {
@@ -411,7 +560,19 @@ const handleSetDefault = async (record: BackendAiModel) => {
   }
 }
 
-// 单模型测速
+const handleDeleteModel = async (record: BackendAiModel) => {
+  try {
+    const res = await deleteModel(record.id)
+    if (res && res.code === 0) {
+      message.success(`已删除模型: ${record.modelName}`)
+      modelList.value = modelList.value.filter((item) => item.id !== record.id)
+      window.dispatchEvent(new CustomEvent('aichat:models-updated'))
+    }
+  } catch {
+    // 全局请求拦截器已负责错误提示
+  }
+}
+
 const handleTestSingle = async (record: BackendAiModel) => {
   testingIds.add(record.id)
   try {
@@ -428,7 +589,6 @@ const handleTestSingle = async (record: BackendAiModel) => {
   }
 }
 
-// 一键全测
 const handleBatchTest = async () => {
   if (batchTesting.value) return
   const targets = filteredModels.value
@@ -448,7 +608,7 @@ const handleBatchTest = async () => {
         latencyMap[model.id] = res.data
       }
     } catch {
-      // 容错继续测试下一个
+      // 批量探测单项超时或异常时继续后续节点
     } finally {
       testingIds.delete(model.id)
       testedCount.value++
@@ -459,7 +619,6 @@ const handleBatchTest = async () => {
   message.success(`批量测速完成，共测试 ${targets.length} 个模型`)
 }
 
-// 打开诊断详情
 const handleViewDetail = (record: BackendAiModel) => {
   const detail = latencyMap[record.id]
   if (detail) {
@@ -468,7 +627,6 @@ const handleViewDetail = (record: BackendAiModel) => {
   }
 }
 
-// 格式化测速结果标签
 const formatLatencyTag = (result?: ModelLatencyResult): string => {
   if (!result) return ''
   if (result.status === 'timeout') return '超时 15s'
@@ -477,7 +635,6 @@ const formatLatencyTag = (result?: ModelLatencyResult): string => {
   return `${(result.totalTimeMs / 1000).toFixed(2)}s`
 }
 
-// 获取测速标签颜色
 const getLatencyTagColor = (result?: ModelLatencyResult): string => {
   if (!result) return 'default'
   if (result.status === 'healthy') return 'success'
@@ -485,15 +642,17 @@ const getLatencyTagColor = (result?: ModelLatencyResult): string => {
   return 'error'
 }
 
-// 监听弹窗打开时加载数据
 watch(
   () => props.open,
   (val) => {
     if (val) {
       fetchModels()
+      if (activeTab.value === 'providers') {
+        providerPanelRef.value?.fetchProviders()
+      }
     }
   },
-  { immediate: true }
+  { immediate: true },
 )
 </script>
 
@@ -501,8 +660,22 @@ watch(
 .model-manage-container {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  min-height: 420px;
+  gap: 14px;
+  min-height: 460px;
+}
+
+.workbench-header-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.workbench-caption {
+  font-size: 12px;
+  color: #64748b;
 }
 
 .toolbar {
@@ -511,7 +684,7 @@ watch(
   align-items: center;
   flex-wrap: wrap;
   gap: 12px;
-  padding: 4px 0;
+  padding: 2px 0;
 }
 
 .filter-group {
@@ -564,6 +737,29 @@ watch(
   color: #64748b;
 }
 
+.upstream-map-hint {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  color: #1570ef;
+}
+
+.provider-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.inactive-provider-note {
+  font-size: 11px;
+  color: #b42318;
+}
+
+.reasoning-readonly-tag {
+  font-size: 11px;
+  margin: 0;
+}
+
 .speed-cell {
   display: flex;
   align-items: center;
@@ -595,5 +791,6 @@ watch(
   align-items: center;
   justify-content: center;
   gap: 2px;
+  flex-wrap: wrap;
 }
 </style>

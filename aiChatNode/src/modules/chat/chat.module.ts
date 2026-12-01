@@ -18,6 +18,7 @@ import { SiliconFlowAdapter } from './adapters/siliconflow.adapter';
 import { OFMAdapter } from './adapters/ofm.adapter';
 import { XfyunMaaSAdapter } from './adapters/xfyun-maas.adapter';
 import { GeminiAdapter } from './adapters/gemini.adapter';
+import { DynamicOpenAIAdapterRegistry } from './adapters/openai-compatible.adapter';
 import { ChatMessage } from './entities/chat.entity';
 import { ChatSession } from './entities/chat-session.entity';
 import { ChatAttachment } from './entities/chat-attachment.entity';
@@ -60,6 +61,7 @@ import { WorkflowModule } from '../workflow/workflow.module';
     OFMAdapter,
     XfyunMaaSAdapter,
     GeminiAdapter,
+    DynamicOpenAIAdapterRegistry,
     AgentExecutorService,
     ApprovalManagerService,
     SwarmOrchestratorService,
@@ -71,6 +73,7 @@ import { WorkflowModule } from '../workflow/workflow.module';
     ChatSessionService,
     AIClientService,
     GeminiAdapter,
+    DynamicOpenAIAdapterRegistry,
     AgentExecutorService,
     ApprovalManagerService,
     SwarmOrchestratorService,

@@ -32,6 +32,12 @@ export class AiModel {
   modelId: string;
 
   /**
+   * 上游实际调用模型ID（多平台同名模型改别名时使用）
+   */
+  @Column({ type: 'varchar', length: 120, nullable: true })
+  upstreamModelId?: string | null;
+
+  /**
    * 输入价格
    * 兼容当前供应商侧的大倍率型数值，保留 6 位小数
    */
@@ -98,6 +104,12 @@ export class AiModel {
    */
   @Column({ type: 'boolean', default: false })
   supportsVision: boolean;
+
+  /**
+   * 是否显式支持深度思考展示（动态 OpenAI 兼容模型使用）
+   */
+  @Column({ type: 'boolean', default: false })
+  supportsReasoning: boolean;
 
   /**
    * 计费模式

@@ -8,10 +8,15 @@ import { SiliconFlowAdapter } from '../adapters/siliconflow.adapter';
 import { OFMAdapter } from '../adapters/ofm.adapter';
 import { XfyunMaaSAdapter } from '../adapters/xfyun-maas.adapter';
 import { GeminiAdapter } from '../adapters/gemini.adapter';
+import { DynamicOpenAIAdapterRegistry } from '../adapters/openai-compatible.adapter';
 import { IProviderAdapter } from '../adapters/provider-adapter.interface';
 import { AiModel } from '../../ai-provider/entities/ai-model.entity';
+import { AiProvider } from '../../ai-provider/entities/ai-provider.entity';
 import { AiModelService } from '../../ai-provider/ai-model.service';
 import { AiProviderService } from '../../ai-provider/ai-provider.service';
+import { TestProviderConnectionDto } from '../../ai-provider/dto/test-provider-connection.dto';
+import { FetchProviderModelsDto } from '../../ai-provider/dto/fetch-provider-models.dto';
+import { normalizeAndValidateBaseUrl } from '../../ai-provider/utils/provider-url.util';
 import { RedisService } from '../../../common/redis/redis.service';
 import {
   ChatMessage,
@@ -81,6 +86,8 @@ export class AIClientService {
     private readonly configService: ConfigService,
     @Optional()
     private readonly traceContext?: TraceContextService,
+    @Optional()
+    private readonly dynamicOpenAIAdapterRegistry?: DynamicOpenAIAdapterRegistry,
   ) {}
 
   /**
@@ -170,12 +177,23 @@ export class AIClientService {
     return transientKeywords.some((kw) => msg.includes(kw));
   }
 
-  private isProviderAdapterConfigured(providerName: string): boolean {
+  /**
+   * 判定指定供应商当前是否已具备可用调用凭据
+   */
+  isProviderConfigured(provider: AiProvider): boolean {
+    if (provider.adapterType === 'openai_compatible') {
+      return Boolean(provider.baseUrl?.trim() && provider.apiKey?.trim());
+    }
+
     try {
-      return this.resolveAdapter(providerName).isConfigured;
+      return this.resolveAdapter(provider).isConfigured;
     } catch {
       return false;
     }
+  }
+
+  private resolveUpstreamModelId(model: AiModel, fallbackModelId: string): string {
+    return model.upstreamModelId?.trim() || model.modelId || fallbackModelId;
   }
 
   private hasImageContent(messages: ChatMessage[]): boolean {
@@ -195,7 +213,11 @@ export class AIClientService {
     options?: { requireVision?: boolean },
   ): Promise<AiModel | null> {
     try {
-      const activeModels = await this.aiModelService.findActiveModels(true, 'chat');
+      const activeModels = await this.aiModelService.findActiveModels(
+        true,
+        'chat',
+        true,
+      );
       const candidates = activeModels.filter(
         (m) =>
           m.modelId !== primaryModelId &&
@@ -205,11 +227,12 @@ export class AIClientService {
           (!options?.requireVision ||
             resolveEffectiveSupportsVision({
               providerName: m.provider.name,
+              adapterType: m.provider.adapterType,
               modelId: m.modelId,
               category: m.category,
               supportsVision: m.supportsVision,
             })) &&
-          this.isProviderAdapterConfigured(m.provider.name) &&
+          this.isProviderConfigured(m.provider) &&
           !this.isProviderCircuitOpen(m.provider.name),
       );
 
@@ -350,8 +373,16 @@ export class AIClientService {
   ): CompletionResponse {
     this.logReasoningDebug('non-stream', profile, completion.content);
     const extracted = extractAssistantContent(completion.content);
+    const candidateReasoning: ExtractedAssistantReasoning | null =
+      completion.reasoning?.content
+        ? {
+            mode: completion.reasoning.mode || 'raw',
+            source: completion.reasoning.source || 'provider_block',
+            content: completion.reasoning.content,
+          }
+        : extracted.reasoning;
     const normalizedReasoning = this.normalizeReasoningForProfile(
-      extracted.reasoning,
+      candidateReasoning,
       profile,
     );
 
@@ -399,6 +430,36 @@ export class AIClientService {
     let hasLoggedThink = false;
 
     for await (const chunk of stream) {
+      if (
+        chunk.type === 'reasoning_start' ||
+        chunk.type === 'reasoning_delta' ||
+        chunk.type === 'reasoning_done'
+      ) {
+        if (profile.capability === 'none') {
+          continue;
+        }
+
+        const mode = chunk.reasoning?.mode || 'raw';
+        const title =
+          chunk.reasoning?.title ||
+          resolveReasoningPanelTitle(mode, profile.strategy);
+
+        yield {
+          ...chunk,
+          reasoning: chunk.reasoning
+            ? {
+                ...chunk.reasoning,
+                title,
+              }
+            : {
+                mode,
+                source: 'provider_block',
+                title,
+              },
+        };
+        continue;
+      }
+
       if (chunk.type && chunk.type !== 'answer_delta') {
         yield chunk;
         continue;
@@ -477,9 +538,21 @@ export class AIClientService {
   }
 
   /**
-   * 根据供应商选择适配器
+   * 根据供应商配置或名称路由适配器：动态供应商由数据库驱动，内置供应商走环境变量渠道
    */
-  private resolveAdapter(providerName: string): IProviderAdapter {
+  private resolveAdapter(providerOrName: AiProvider | string): IProviderAdapter {
+    if (
+      typeof providerOrName !== 'string' &&
+      providerOrName.adapterType === 'openai_compatible'
+    ) {
+      if (!this.dynamicOpenAIAdapterRegistry) {
+        throw new BadRequestException('动态 OpenAI 兼容适配器注册表未初始化');
+      }
+      return this.dynamicOpenAIAdapterRegistry.getOrCreate(providerOrName);
+    }
+
+    const providerName =
+      typeof providerOrName === 'string' ? providerOrName : providerOrName.name;
     const normalizedProviderName = providerName.trim().toLowerCase();
 
     if (
@@ -600,17 +673,20 @@ export class AIClientService {
     messages: ChatMessage[],
     options?: CompletionOptions,
   ): Promise<CompletionResponse> {
-    const model = await this.aiModelService.findByModelId(modelId, true);
+    const model = await this.aiModelService.findByModelId(modelId, true, true);
 
     if (!model.isActive) {
       throw new BadRequestException(`模型 ${modelId} 未启用`);
     }
 
-    if (!model.provider.isActive) {
-      throw new BadRequestException(`供应商 ${model.provider.name} 未启用`);
+    if (!model.provider?.isActive) {
+      throw new BadRequestException(
+        `供应商 ${model.provider?.name || '未知'} 未启用`,
+      );
     }
 
     const providerName = model.provider.name;
+    const upstreamModelId = this.resolveUpstreamModelId(model, modelId);
 
     if (this.isProviderCircuitOpen(providerName)) {
       this.logger.warn(`供应商 ${providerName} 处于熔断冷却中，自动调度备用通道`);
@@ -636,23 +712,31 @@ export class AIClientService {
         `使用供应商: ${providerName}, 模型: ${model.modelName} (${modelId})`,
       );
 
-      const adapter = this.resolveAdapter(providerName);
+      const adapter = this.resolveAdapter(model.provider);
       const reasoningProfile = resolveModelReasoningProfile({
         providerName,
+        adapterType: model.provider.adapterType,
+        supportsReasoning: model.supportsReasoning,
         modelId,
       });
 
       const completion = await adapter.createChatCompletion(
         messages,
-        modelId,
+        upstreamModelId,
         options,
       );
 
       this.recordProviderSuccess(providerName);
       await this.aiProviderService.incrementAccessCount(model.provider.id);
 
+      const normalized = this.normalizeCompletionResponse(
+        completion,
+        reasoningProfile,
+      );
+
       return {
-        ...this.normalizeCompletionResponse(completion, reasoningProfile),
+        ...normalized,
+        model: model.modelId || modelId,
         usage: this.buildUsageWithEstimatedCost(completion.usage, {
           inputPrice: Number(model.inputPrice || 0),
           outputPrice: Number(model.outputPrice || 0),
@@ -694,15 +778,21 @@ export class AIClientService {
       reason: string;
     },
   ): Promise<CompletionResponse> {
-    const adapter = this.resolveAdapter(fallbackModel.provider.name);
+    const adapter = this.resolveAdapter(fallbackModel.provider);
     const reasoningProfile = resolveModelReasoningProfile({
       providerName: fallbackModel.provider.name,
+      adapterType: fallbackModel.provider.adapterType,
+      supportsReasoning: fallbackModel.supportsReasoning,
       modelId: fallbackModel.modelId,
     });
+    const upstreamModelId = this.resolveUpstreamModelId(
+      fallbackModel,
+      fallbackModel.modelId,
+    );
 
     const completion = await adapter.createChatCompletion(
       messages,
-      fallbackModel.modelId,
+      upstreamModelId,
       options,
     );
 
@@ -763,17 +853,20 @@ export class AIClientService {
     messages: ChatMessage[],
     options?: CompletionOptions,
   ): Promise<AsyncIterable<CompletionChunk>> {
-    const model = await this.aiModelService.findByModelId(modelId, true);
+    const model = await this.aiModelService.findByModelId(modelId, true, true);
 
     if (!model.isActive) {
       throw new BadRequestException(`模型 ${modelId} 未启用`);
     }
 
-    if (!model.provider.isActive) {
-      throw new BadRequestException(`供应商 ${model.provider.name} 未启用`);
+    if (!model.provider?.isActive) {
+      throw new BadRequestException(
+        `供应商 ${model.provider?.name || '未知'} 未启用`,
+      );
     }
 
     const providerName = model.provider.name;
+    const upstreamModelId = this.resolveUpstreamModelId(model, modelId);
 
     if (this.isProviderCircuitOpen(providerName)) {
       this.logger.warn(`供应商 ${providerName} 处于熔断冷却中，流式自动调度备用通道`);
@@ -799,9 +892,11 @@ export class AIClientService {
         `使用供应商: ${providerName}, 模型: ${model.modelName} (${modelId}) - 流式模式`,
       );
 
-      const adapter = this.resolveAdapter(providerName);
+      const adapter = this.resolveAdapter(model.provider);
       const reasoningProfile = resolveModelReasoningProfile({
         providerName,
+        adapterType: model.provider.adapterType,
+        supportsReasoning: model.supportsReasoning,
         modelId,
       });
 
@@ -809,7 +904,7 @@ export class AIClientService {
 
       const stream = await adapter.createStreamChatCompletion(
         messages,
-        modelId,
+        upstreamModelId,
         options,
       );
 
@@ -870,17 +965,23 @@ export class AIClientService {
       };
     }
 
-    const adapter = this.resolveAdapter(fallbackModel.provider.name);
+    const adapter = this.resolveAdapter(fallbackModel.provider);
     const reasoningProfile = resolveModelReasoningProfile({
       providerName: fallbackModel.provider.name,
+      adapterType: fallbackModel.provider.adapterType,
+      supportsReasoning: fallbackModel.supportsReasoning,
       modelId: fallbackModel.modelId,
     });
+    const upstreamModelId = this.resolveUpstreamModelId(
+      fallbackModel,
+      fallbackModel.modelId,
+    );
 
     await this.aiProviderService.incrementAccessCount(fallbackModel.provider.id);
 
     const stream = await adapter.createStreamChatCompletion(
       messages,
-      fallbackModel.modelId,
+      upstreamModelId,
       options,
     );
 
@@ -932,7 +1033,7 @@ export class AIClientService {
     cacheTtlSeconds?: number;
     bypassCache?: boolean;
   }): Promise<ProviderHealthStatus[]> {
-    const providers = await this.aiProviderService.findAll(false);
+    const providers = await this.aiProviderService.findAllWithSecrets(false);
     const targetProviders =
       options?.activeOnly === false
         ? providers
@@ -946,7 +1047,7 @@ export class AIClientService {
         let adapter: IProviderAdapter;
 
         try {
-          adapter = this.resolveAdapter(provider.name);
+          adapter = this.resolveAdapter(provider);
         } catch (error) {
           const result: ProviderHealthStatus = {
             providerId: provider.id,
@@ -1016,14 +1117,140 @@ export class AIClientService {
   }
 
   /**
+   * 清理供应商动态客户端缓存与健康检查缓存
+   */
+  async invalidateProviderCache(providerId: string): Promise<void> {
+    this.dynamicOpenAIAdapterRegistry?.invalidate(providerId);
+    try {
+      await this.redisService.del(this.buildProviderHealthCacheKey(providerId));
+    } catch {
+      // 忽略缓存清理异常
+    }
+  }
+
+  private async resolveDynamicEndpointCredentials(params: {
+    providerId?: string;
+    baseUrl?: string;
+    apiKey?: string;
+  }): Promise<{ providerName: string; baseUrl: string; apiKey: string }> {
+    let storedProvider: AiProvider | null = null;
+    if (params.providerId) {
+      storedProvider = await this.aiProviderService.findOneWithSecret(
+        params.providerId,
+      );
+      if (storedProvider.adapterType !== 'openai_compatible') {
+        throw new BadRequestException(
+          `供应商 ${storedProvider.name} 非动态 OpenAI 兼容模式，无需外部探测`,
+        );
+      }
+    }
+
+    const rawBaseUrl = params.baseUrl?.trim()
+      ? params.baseUrl
+      : storedProvider?.baseUrl || '';
+    const baseUrl = normalizeAndValidateBaseUrl(rawBaseUrl);
+
+    const apiKey = params.apiKey?.trim()
+      ? params.apiKey.trim()
+      : storedProvider?.apiKey?.trim() || '';
+    if (!apiKey) {
+      throw new BadRequestException('请提供有效的 API Key 后再执行探测');
+    }
+
+    return {
+      providerName: storedProvider?.name || 'DynamicOpenAI',
+      baseUrl,
+      apiKey,
+    };
+  }
+
+  /**
+   * 零 Token 实时测试动态供应商接口连通性
+   */
+  async testProviderConnection(dto: TestProviderConnectionDto): Promise<{
+    ok: boolean;
+    latencyMs: number;
+    modelCount: number;
+    sampleModels: string[];
+    errorMessage?: string;
+    testedAt: string;
+  }> {
+    const credentials = await this.resolveDynamicEndpointCredentials(dto);
+    if (!this.dynamicOpenAIAdapterRegistry) {
+      throw new BadRequestException('动态 OpenAI 兼容适配器注册表未初始化');
+    }
+
+    const adapter =
+      this.dynamicOpenAIAdapterRegistry.createEphemeral(credentials);
+    const startTime = Date.now();
+
+    try {
+      const models = await adapter.listModels({ timeoutMs: 8000 });
+      return {
+        ok: true,
+        latencyMs: Date.now() - startTime,
+        modelCount: models.length,
+        sampleModels: models.slice(0, 8).map((item) => item.id),
+        testedAt: new Date().toISOString(),
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        latencyMs: Date.now() - startTime,
+        modelCount: 0,
+        sampleModels: [],
+        errorMessage: error instanceof Error ? error.message : String(error),
+        testedAt: new Date().toISOString(),
+      };
+    }
+  }
+
+  /**
+   * 拉取上游 /models 列表并对比库内模型标出已存在状态
+   */
+  async fetchUpstreamProviderModels(dto: FetchProviderModelsDto): Promise<{
+    providerId?: string;
+    baseUrl: string;
+    total: number;
+    models: Array<{ id: string; ownedBy?: string; alreadyExists: boolean }>;
+  }> {
+    const credentials = await this.resolveDynamicEndpointCredentials(dto);
+    if (!this.dynamicOpenAIAdapterRegistry) {
+      throw new BadRequestException('动态 OpenAI 兼容适配器注册表未初始化');
+    }
+
+    const adapter =
+      this.dynamicOpenAIAdapterRegistry.createEphemeral(credentials);
+    const upstreamModels = await adapter.listModels({ timeoutMs: 10000 });
+    const existingIds = await this.aiModelService.findExistingModelIds(
+      upstreamModels.map((item) => item.id),
+    );
+
+    return {
+      providerId: dto.providerId,
+      baseUrl: credentials.baseUrl,
+      total: upstreamModels.length,
+      models: upstreamModels.map((item) => ({
+        id: item.id,
+        ownedBy: item.ownedBy,
+        alreadyExists: existingIds.has(item.id),
+      })),
+    };
+  }
+
+  /**
    * 测试单个模型的响应速度与健康状态（超管专用探针）
    */
   async testModelLatency(idOrModelId: string): Promise<ModelLatencyResult> {
     let model: AiModel | null = null;
     try {
-      model = await this.aiModelService.findOne(idOrModelId, true);
+      model = await this.aiModelService.findOne(idOrModelId, true, true);
     } catch {
-      model = await this.aiModelService.findByModelIdOrNull(idOrModelId, true);
+      model = await this.aiModelService.findByModelIdOrNull(
+        idOrModelId,
+        true,
+        true,
+      );
     }
 
     if (!model) {
@@ -1031,7 +1258,7 @@ export class AIClientService {
     }
 
     const providerName = model.provider?.name || '';
-    if (!providerName) {
+    if (!providerName || !model.provider) {
       throw new BadRequestException(`模型 ${model.modelName} 未关联有效供应商`);
     }
 
@@ -1083,10 +1310,11 @@ export class AIClientService {
         };
       }
 
-      const adapter = this.resolveAdapter(providerName);
+      const adapter = this.resolveAdapter(model.provider);
+      const upstreamModelId = this.resolveUpstreamModelId(model, model.modelId);
 
       if (model.category === 'image' || model.category === 'video' || model.category === 'voice') {
-        const healthResult = await adapter.healthCheck({ timeoutMs: 10000 });
+        await adapter.healthCheck({ timeoutMs: 10000 });
         clearTimeout(timeoutHandle);
         const totalTimeMs = Date.now() - startTime;
         const categoryLabel =
@@ -1113,7 +1341,7 @@ export class AIClientService {
 
       const stream = await adapter.createStreamChatCompletion(
         [{ role: 'user', content: 'hi' }],
-        model.modelId,
+        upstreamModelId,
         {
           maxTokens: 5,
           temperature: 0.1,

@@ -187,6 +187,7 @@ export class ChatService {
       providerName: model.provider?.name || null,
       supportsVision: resolveEffectiveSupportsVision({
         providerName: model.provider?.name,
+        adapterType: model.provider?.adapterType,
         modelId: model.modelId,
         category: model.category,
         supportsVision: model.supportsVision,

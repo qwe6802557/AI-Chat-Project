@@ -79,6 +79,7 @@ const PROVIDER_VISION_RULES: Array<{
  */
 export const resolveModelVisionProfile = (params: {
   providerName?: string | null;
+  adapterType?: string | null;
   modelId: string;
   category?: string | null;
 }): ModelVisionProfile => {
@@ -88,6 +89,11 @@ export const resolveModelVisionProfile = (params: {
       capability: 'unsupported',
       reason: '非对话补全类模型不支持多模态看图对话',
     };
+  }
+
+  // 动态 OpenAI 兼容供应商的视觉能力由管理员在模型控制台显式配置决定
+  if (params.adapterType === 'openai_compatible') {
+    return { capability: 'supported' };
   }
 
   const normalizedProvider = params.providerName?.trim().toLowerCase() || '';
@@ -117,6 +123,7 @@ export const resolveModelVisionProfile = (params: {
  */
 export const resolveEffectiveSupportsVision = (params: {
   providerName?: string | null;
+  adapterType?: string | null;
   modelId: string;
   category?: string | null;
   supportsVision?: boolean | null;

@@ -320,8 +320,12 @@ class ChatRepository {
     String tag = base?.tag ?? '在线可用';
     IconData icon = base?.icon ?? Icons.auto_awesome_rounded;
 
+    final supportsReasoning = raw['supportsReasoning'] == true ||
+        raw['reasoningCapability'] == 'raw' ||
+        raw['reasoningCapability'] == 'summary';
+
     if (base == null) {
-      if (lower.contains('r1') || lower.contains('x2.6') || lower.contains('reason')) {
+      if (supportsReasoning || lower.contains('r1') || lower.contains('x2.6') || lower.contains('reason')) {
         category = '深度推理 (Reasoning)';
         tag = creditCost == 0 ? '免费推理' : '深度思考';
         icon = Icons.psychology_alt_rounded;

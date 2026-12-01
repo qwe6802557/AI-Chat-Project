@@ -124,4 +124,35 @@ describe('vision-profile.util', () => {
       }),
     ).toBe(false);
   });
+
+  it('动态 OpenAI 兼容对话模型解除白名单拦截并由 supportsVision 开关门控', () => {
+    expect(
+      resolveModelVisionProfile({
+        providerName: 'Qiniu',
+        adapterType: 'openai_compatible',
+        modelId: 'GLM-5.4',
+        category: 'chat',
+      }),
+    ).toEqual({ capability: 'supported' });
+
+    expect(
+      resolveEffectiveSupportsVision({
+        providerName: 'Qiniu',
+        adapterType: 'openai_compatible',
+        modelId: 'Qwen4-Max',
+        category: 'chat',
+        supportsVision: true,
+      }),
+    ).toBe(true);
+
+    expect(
+      resolveEffectiveSupportsVision({
+        providerName: 'Qiniu',
+        adapterType: 'openai_compatible',
+        modelId: 'Qwen4-Max',
+        category: 'chat',
+        supportsVision: false,
+      }),
+    ).toBe(false);
+  });
 });

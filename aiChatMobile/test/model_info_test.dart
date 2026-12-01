@@ -1,6 +1,42 @@
+import 'dart:convert';
+import 'dart:typed_data';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ai_chat_mobile/core/network/dio_client.dart';
+import 'package:ai_chat_mobile/core/storage/hive_storage_service.dart';
+import 'package:ai_chat_mobile/core/storage/secure_storage_service.dart';
+import 'package:ai_chat_mobile/features/chat/data/chat_repository.dart';
 import 'package:ai_chat_mobile/features/chat/presentation/widgets/model_switcher_bottom_sheet.dart';
+
+class _MockModelHttpAdapter implements HttpClientAdapter {
+  final Map<String, dynamic> payload;
+
+  _MockModelHttpAdapter(this.payload);
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    return ResponseBody.fromString(
+      jsonEncode(payload),
+      200,
+      headers: {
+        Headers.contentTypeHeader: ['application/json; charset=utf-8'],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+class _DummySecureStorage extends SecureStorageService {
+  @override
+  Future<String?> getToken() async => 'test-token';
+}
 
 void main() {
   group('ModelSwitcher Configuration', () {
@@ -124,6 +160,61 @@ void main() {
       expect(find.text('Gemini 系列'), findsNothing);
       expect(find.text('其它模型'), findsNothing);
       expect(find.text('Grok Chat Fast'), findsOneWidget);
+    });
+
+    test('动态供应商模型依据 supportsReasoning/reasoningCapability 识别深度思考分类', () async {
+      final dio = Dio(BaseOptions(baseUrl: 'http://localhost:3000'))
+        ..httpClientAdapter = _MockModelHttpAdapter({
+          'code': 0,
+          'data': [
+            {
+              'id': 'm-qiniu-glm54',
+              'modelId': 'qiniu/glm-5.4',
+              'modelName': 'GLM-5.4',
+              'category': 'chat',
+              'isActive': true,
+              'creditCost': 20,
+              'contextLength': 1000000,
+              'supportsReasoning': true,
+              'reasoningCapability': 'raw',
+              'provider': {
+                'id': 'p-qiniu',
+                'name': 'Qiniu',
+                'isActive': true,
+                'adapterType': 'openai_compatible',
+              },
+            },
+            {
+              'id': 'm-qiniu-conatus',
+              'modelId': 'qiniu/conatus-free',
+              'modelName': 'Conatus Free',
+              'category': 'chat',
+              'isActive': true,
+              'creditCost': 0,
+              'contextLength': 128000,
+              'supportsReasoning': true,
+              'reasoningCapability': 'raw',
+              'provider': {
+                'id': 'p-qiniu',
+                'name': 'Qiniu',
+                'isActive': true,
+                'adapterType': 'openai_compatible',
+              },
+            },
+          ],
+        });
+
+      final repo = ChatRepository(
+        DioClient(storageService: _DummySecureStorage(), customDio: dio),
+        HiveStorageService(),
+      );
+
+      final models = await repo.getActiveChatModels();
+      expect(models.length, 2);
+      expect(models[0].category, '深度推理 (Reasoning)');
+      expect(models[0].tag, '免费推理');
+      expect(models[1].category, '深度推理 (Reasoning)');
+      expect(models[1].tag, '深度思考');
     });
   });
 }

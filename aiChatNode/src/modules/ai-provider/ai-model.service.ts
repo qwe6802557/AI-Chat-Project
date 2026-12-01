@@ -1,15 +1,16 @@
 import {
+  BadRequestException,
+  ConflictException,
   Injectable,
   Logger,
-  ConflictException,
   NotFoundException,
-  BadRequestException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { AiModel } from './entities/ai-model.entity';
 import { CreateModelDto } from './dto/create-model.dto';
 import { UpdateModelDto } from './dto/update-model.dto';
+import { BatchCreateModelsDto } from './dto/batch-create-models.dto';
 import { AiProviderService } from './ai-provider.service';
 import { resolveModelVisionProfile } from '../chat/utils/vision-profile.util';
 
@@ -23,17 +24,27 @@ export class AiModelService {
     private providerService: AiProviderService,
   ) {}
 
+  private normalizeUpstreamModelId(rawId?: string | null): string | null {
+    if (typeof rawId !== 'string') {
+      return null;
+    }
+    const trimmed = rawId.trim();
+    return trimmed ? trimmed : null;
+  }
+
   /**
    * 校验模型视觉能力配置，禁止对不支持视觉的纯文本或非对话模型开启视觉开关
    */
   private assertVisionSettingAllowed(params: {
     providerName?: string | null;
+    adapterType?: string | null;
     modelId: string;
     category?: string | null;
     requestedSupportsVision?: boolean;
   }) {
     const visionProfile = resolveModelVisionProfile({
       providerName: params.providerName,
+      adapterType: params.adapterType,
       modelId: params.modelId,
       category: params.category,
     });
@@ -54,26 +65,25 @@ export class AiModelService {
    * 创建模型
    */
   async create(createModelDto: CreateModelDto): Promise<AiModel> {
-    // 供应商是否存在
     const provider = await this.providerService.findOne(createModelDto.providerId);
 
     this.assertVisionSettingAllowed({
       providerName: provider.name,
+      adapterType: provider.adapterType,
       modelId: createModelDto.modelId,
       category: createModelDto.category ?? 'chat',
       requestedSupportsVision: createModelDto.supportsVision,
     });
 
-    // 检查模型ID是否已存在
+    const normalizedModelId = createModelDto.modelId.trim();
     const existingModel = await this.modelRepository.findOne({
-      where: { modelId: createModelDto.modelId },
+      where: { modelId: normalizedModelId },
     });
 
     if (existingModel) {
       throw new ConflictException('模型ID已存在');
     }
 
-    // 验证可用性范围
     if (
       createModelDto.availability !== undefined &&
       (createModelDto.availability < 0 || createModelDto.availability > 100)
@@ -81,10 +91,15 @@ export class AiModelService {
       throw new BadRequestException('可用性必须在0-100之间');
     }
 
-    // 创建模型
     const model = this.modelRepository.create({
       ...createModelDto,
+      modelName: createModelDto.modelName.trim(),
+      modelId: normalizedModelId,
+      upstreamModelId: this.normalizeUpstreamModelId(
+        createModelDto.upstreamModelId,
+      ),
       supportsVision: Boolean(createModelDto.supportsVision),
+      supportsReasoning: Boolean(createModelDto.supportsReasoning),
     });
     const savedModel = await this.modelRepository.save(model);
     savedModel.provider = provider;
@@ -95,17 +110,123 @@ export class AiModelService {
   }
 
   /**
+   * 批量导入动态供应商上游模型（单事务写入并检查站内 modelId 冲突）
+   */
+  async batchCreate(dto: BatchCreateModelsDto): Promise<AiModel[]> {
+    const provider = await this.providerService.findOne(dto.providerId);
+
+    const seenIds = new Set<string>();
+    const preparedItems = dto.models.map((item) => {
+      const modelId = item.modelId.trim();
+      if (!modelId) {
+        throw new BadRequestException('模型ID不能为空');
+      }
+      if (seenIds.has(modelId)) {
+        throw new BadRequestException(`导入列表存在重复模型ID: ${modelId}`);
+      }
+      seenIds.add(modelId);
+
+      const category = item.category ?? 'chat';
+      this.assertVisionSettingAllowed({
+        providerName: provider.name,
+        adapterType: provider.adapterType,
+        modelId,
+        category,
+        requestedSupportsVision: item.supportsVision,
+      });
+
+      const upstreamModelId = this.normalizeUpstreamModelId(
+        item.upstreamModelId,
+      );
+
+      return {
+        modelName: item.modelName.trim() || modelId,
+        modelId,
+        upstreamModelId:
+          upstreamModelId && upstreamModelId !== modelId
+            ? upstreamModelId
+            : null,
+        category,
+        supportsVision: Boolean(item.supportsVision),
+        supportsReasoning: Boolean(item.supportsReasoning),
+        creditCost: item.creditCost ?? 100,
+        inputPrice: item.inputPrice ?? 0,
+        outputPrice: item.outputPrice ?? 0,
+        contextLength: item.contextLength ?? 0,
+        maxOutput: item.maxOutput ?? 0,
+        sortOrder: item.sortOrder ?? 0,
+        description: item.description?.trim() || undefined,
+        providerId: provider.id,
+        isActive: true,
+      };
+    });
+
+    const existingModels = await this.modelRepository.find({
+      where: { modelId: In(Array.from(seenIds)) },
+      select: ['modelId'],
+    });
+    if (existingModels.length > 0) {
+      const conflicts = existingModels.map((item) => item.modelId).join(', ');
+      throw new ConflictException(`以下站内模型ID已存在，请先修改别名: ${conflicts}`);
+    }
+
+    const saved = await this.modelRepository.manager.transaction(
+      async (manager) => {
+        const repo = manager.getRepository(AiModel);
+        const entities = preparedItems.map((item) => repo.create(item));
+        return repo.save(entities);
+      },
+    );
+
+    return saved.map((entity) => {
+      entity.provider = provider;
+      return entity;
+    });
+  }
+
+  /**
+   * 批量查询给定标识集合中已入库的模型 ID（供同步上游模型去重标示）
+   */
+  async findExistingModelIds(candidateIds: string[]): Promise<Set<string>> {
+    const cleaned = candidateIds
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0);
+    if (cleaned.length === 0) {
+      return new Set();
+    }
+
+    const rows = await this.modelRepository.find({
+      where: [
+        { modelId: In(cleaned) },
+        { upstreamModelId: In(cleaned) },
+      ],
+      select: ['modelId', 'upstreamModelId'],
+    });
+
+    const result = new Set<string>();
+    for (const row of rows) {
+      if (row.modelId) result.add(row.modelId);
+      if (row.upstreamModelId) result.add(row.upstreamModelId);
+    }
+    return result;
+  }
+
+  /**
    * 获取所有模型
    */
-  async findAll(includeProvider = false): Promise<AiModel[]> {
+  async findAll(
+    includeProvider = false,
+    includeInactiveProviders = false,
+  ): Promise<AiModel[]> {
     const query = this.modelRepository.createQueryBuilder('model');
 
     if (includeProvider) {
-      query
-        .leftJoinAndSelect('model.provider', 'provider')
-        .andWhere('(provider.id IS NULL OR provider.isActive = :providerActive)', {
+      query.leftJoinAndSelect('model.provider', 'provider');
+      if (!includeInactiveProviders) {
+        query.andWhere('(provider.id IS NULL OR provider.isActive = :providerActive)', {
           providerActive: true,
         });
+      }
     }
 
     query
@@ -129,13 +250,20 @@ export class AiModelService {
   /**
    * 根据ID获取模型
    */
-  async findOne(id: string, includeProvider = false): Promise<AiModel> {
+  async findOne(
+    id: string,
+    includeProvider = false,
+    includeProviderSecret = false,
+  ): Promise<AiModel> {
     const query = this.modelRepository.createQueryBuilder('model');
 
     query.where('model.id = :id', { id });
 
     if (includeProvider) {
       query.leftJoinAndSelect('model.provider', 'provider');
+      if (includeProviderSecret) {
+        query.addSelect('provider.apiKey');
+      }
     }
 
     const model = await query.getOne();
@@ -153,6 +281,7 @@ export class AiModelService {
   async findByModelId(
     modelId: string,
     includeProvider = false,
+    includeProviderSecret = false,
   ): Promise<AiModel> {
     const query = this.modelRepository.createQueryBuilder('model');
 
@@ -160,6 +289,9 @@ export class AiModelService {
 
     if (includeProvider) {
       query.leftJoinAndSelect('model.provider', 'provider');
+      if (includeProviderSecret) {
+        query.addSelect('provider.apiKey');
+      }
     }
 
     const model = await query.getOne();
@@ -177,6 +309,7 @@ export class AiModelService {
   async findByModelIdOrNull(
     modelId: string,
     includeProvider = false,
+    includeProviderSecret = false,
   ): Promise<AiModel | null> {
     const query = this.modelRepository.createQueryBuilder('model');
 
@@ -184,6 +317,9 @@ export class AiModelService {
 
     if (includeProvider) {
       query.leftJoinAndSelect('model.provider', 'provider');
+      if (includeProviderSecret) {
+        query.addSelect('provider.apiKey');
+      }
     }
 
     return query.getOne();
@@ -193,26 +329,26 @@ export class AiModelService {
    * 更新模型
    */
   async update(id: string, updateModelDto: UpdateModelDto): Promise<AiModel> {
-    // 检查模型是否存在并加载所属供应商用于能力校验
     const model = await this.findOne(id, true);
 
     let targetProviderName = model.provider?.name;
-    // 如果要更新供应商ID，检查新供应商是否存在
+    let targetAdapterType = model.provider?.adapterType;
     if (updateModelDto.providerId) {
       const targetProvider = await this.providerService.findOne(
         updateModelDto.providerId,
       );
       targetProviderName = targetProvider.name;
+      targetAdapterType = targetProvider.adapterType;
     }
 
     const visionProfile = this.assertVisionSettingAllowed({
       providerName: targetProviderName,
+      adapterType: targetAdapterType,
       modelId: updateModelDto.modelId ?? model.modelId,
       category: updateModelDto.category ?? model.category,
       requestedSupportsVision: updateModelDto.supportsVision,
     });
 
-    // 如果要更新模型ID，检查新模型ID是否已被其他模型使用
     if (updateModelDto.modelId && updateModelDto.modelId !== model.modelId) {
       const existingModel = await this.modelRepository.findOne({
         where: { modelId: updateModelDto.modelId },
@@ -223,7 +359,6 @@ export class AiModelService {
       }
     }
 
-    // 验证可用性范围
     if (
       updateModelDto.availability !== undefined &&
       (updateModelDto.availability < 0 || updateModelDto.availability > 100)
@@ -231,13 +366,21 @@ export class AiModelService {
       throw new BadRequestException('可用性必须在0-100之间');
     }
 
-    const payload: UpdateModelDto =
-      visionProfile.capability === 'unsupported' && model.supportsVision
-        ? { ...updateModelDto, supportsVision: false }
-        : updateModelDto;
+    const normalizedPayload: UpdateModelDto = {
+      ...updateModelDto,
+      ...(updateModelDto.upstreamModelId !== undefined
+        ? {
+            upstreamModelId: this.normalizeUpstreamModelId(
+              updateModelDto.upstreamModelId,
+            ),
+          }
+        : {}),
+      ...(visionProfile.capability === 'unsupported' && model.supportsVision
+        ? { supportsVision: false }
+        : {}),
+    };
 
-    // 更新模型
-    await this.modelRepository.update(id, payload);
+    await this.modelRepository.update(id, normalizedPayload);
 
     this.logger.log(`模型更新成功: ${id}`);
 
@@ -248,12 +391,8 @@ export class AiModelService {
    * 删除模型
    */
   async remove(id: string): Promise<void> {
-    // 检查模型是否存在
     await this.findOne(id);
-
-    // 删除模型
     await this.modelRepository.delete(id);
-
     this.logger.log(`模型删除成功: ${id}`);
   }
 
@@ -271,6 +410,7 @@ export class AiModelService {
   async findActiveModels(
     includeProvider = false,
     category?: 'chat' | 'image' | 'video' | 'voice',
+    includeProviderSecret = false,
   ): Promise<AiModel[]> {
     const query = this.modelRepository.createQueryBuilder('model');
 
@@ -286,6 +426,9 @@ export class AiModelService {
 
     if (includeProvider) {
       query.leftJoinAndSelect('model.provider', 'provider');
+      if (includeProviderSecret) {
+        query.addSelect('provider.apiKey');
+      }
     }
 
     return query.getMany();
@@ -306,13 +449,11 @@ export class AiModelService {
       throw new NotFoundException(`模型 ${id} 不存在`);
     }
 
-    // 1. 取消同类已有默认标记
     await this.modelRepository.update(
       { category: targetModel.category },
       { isDefault: false },
     );
 
-    // 2. 将目标模型设为默认，同时确保其启用且 sortOrder 设为 0
     await this.modelRepository.update(targetModel.id, {
       isDefault: true,
       isActive: true,

@@ -11,6 +11,7 @@ import type { SiliconFlowAdapter } from '../adapters/siliconflow.adapter';
 import type { OFMAdapter } from '../adapters/ofm.adapter';
 import type { XfyunMaaSAdapter } from '../adapters/xfyun-maas.adapter';
 import type { GeminiAdapter } from '../adapters/gemini.adapter';
+import { DynamicOpenAIAdapterRegistry } from '../adapters/openai-compatible.adapter';
 import type { CompletionChunk } from '../types/completion.types';
 import { AIClientService } from './ai-client.service';
 
@@ -157,36 +158,53 @@ describe('AIClientService', () => {
   };
   const findByModelIdMock = jest.fn<AiModelService['findByModelId']>();
   const findActiveModelsMock = jest.fn<AiModelService['findActiveModels']>();
-  const aiModelService: Pick<AiModelService, 'findByModelId' | 'findActiveModels'> = {
+  const findExistingModelIdsMock =
+    jest.fn<AiModelService['findExistingModelIds']>();
+  const aiModelService: Pick<
+    AiModelService,
+    'findByModelId' | 'findActiveModels' | 'findExistingModelIds'
+  > = {
     findByModelId: findByModelIdMock,
     findActiveModels: findActiveModelsMock,
+    findExistingModelIds: findExistingModelIdsMock,
   };
   const incrementAccessCountMock =
     jest.fn<AiProviderService['incrementAccessCount']>();
   const findAllProvidersMock = jest.fn<AiProviderService['findAll']>();
+  const findOneWithSecretMock =
+    jest.fn<AiProviderService['findOneWithSecret']>();
   const aiProviderService: Pick<
     AiProviderService,
-    'incrementAccessCount' | 'findAll'
+    | 'incrementAccessCount'
+    | 'findAll'
+    | 'findAllWithSecrets'
+    | 'findOneWithSecret'
   > = {
     incrementAccessCount: incrementAccessCountMock,
     findAll: findAllProvidersMock,
+    findAllWithSecrets: findAllProvidersMock,
+    findOneWithSecret: findOneWithSecretMock,
   };
   const redisGetMock = jest.fn<RedisService['get']>();
   const redisSetMock = jest.fn<RedisService['set']>();
-  const redisService: Pick<RedisService, 'get' | 'set'> = {
+  const redisDelMock = jest.fn<RedisService['del']>();
+  const redisService: Pick<RedisService, 'get' | 'set' | 'del'> = {
     get: redisGetMock,
     set: redisSetMock,
+    del: redisDelMock,
   };
   const configGetMock = jest.fn<ConfigService['get']>();
   const configService: Pick<ConfigService, 'get'> = {
     get: configGetMock,
   };
+  const dynamicRegistry = new DynamicOpenAIAdapterRegistry();
 
   let service: AIClientService;
 
   beforeEach(() => {
     jest.clearAllMocks();
     configGetMock.mockReturnValue(undefined);
+    redisDelMock.mockResolvedValue(1);
     service = new AIClientService(
       claudeAdapter as ClaudeAdapter,
       zaiwenAdapter as ZaiwenAdapter,
@@ -200,6 +218,8 @@ describe('AIClientService', () => {
       aiProviderService as AiProviderService,
       redisService as RedisService,
       configService as ConfigService,
+      undefined,
+      dynamicRegistry,
     );
   });
 
@@ -761,6 +781,123 @@ describe('AIClientService', () => {
         { requireVision: true },
       );
       expect(noVisionFallback).toBeNull();
+    });
+
+    it('动态 OpenAI 兼容供应商支持 upstreamModelId 映射与 supportsReasoning 门控', async () => {
+      const dynamicCompletionMock = jest.fn().mockResolvedValue({
+        content: '最终答复',
+        model: 'GLM-5.4',
+        usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 },
+        reasoning: {
+          mode: 'raw',
+          source: 'provider_block',
+          content: '思考推理',
+        },
+      });
+      const getOrCreateSpy = jest
+        .spyOn(dynamicRegistry, 'getOrCreate')
+        .mockReturnValue({
+          providerName: 'Qiniu',
+          isConfigured: true,
+          createChatCompletion: dynamicCompletionMock,
+          createStreamChatCompletion: jest.fn(),
+          healthCheck: jest.fn(),
+        } as never);
+
+      findByModelIdMock.mockResolvedValue({
+        id: 'm-qiniu-glm54',
+        modelId: 'qiniu/glm-5.4',
+        upstreamModelId: 'GLM-5.4',
+        modelName: 'GLM-5.4',
+        isActive: true,
+        supportsReasoning: true,
+        inputPrice: 0.008,
+        outputPrice: 0.028,
+        provider: {
+          id: 'p-qiniu',
+          name: 'Qiniu',
+          adapterType: 'openai_compatible',
+          baseUrl: 'https://api.qnaigc.com/v1',
+          apiKey: 'sk-qiniu-secret',
+          isActive: true,
+        },
+      });
+
+      const response = await service.createChatCompletion('qiniu/glm-5.4', [
+        { role: 'user', content: 'hi' },
+      ]);
+
+      expect(getOrCreateSpy).toHaveBeenCalled();
+      expect(dynamicCompletionMock).toHaveBeenCalledWith(
+        [{ role: 'user', content: 'hi' }],
+        'GLM-5.4',
+        undefined,
+      );
+      expect(response.model).toBe('qiniu/glm-5.4');
+      expect(response.reasoning?.content).toBe('思考推理');
+      expect(response.reasoning?.title).toBe('思考过程');
+
+      getOrCreateSpy.mockRestore();
+    });
+
+    it('流式调用在 supportsReasoning=false 时过滤思考链事件', async () => {
+      jest.spyOn(dynamicRegistry, 'getOrCreate').mockReturnValue({
+        providerName: 'Qiniu',
+        isConfigured: true,
+        createChatCompletion: jest.fn(),
+        createStreamChatCompletion: jest.fn().mockResolvedValue(
+          createAsyncChunks([
+            {
+              type: 'reasoning_start',
+              reasoning: { mode: 'raw', source: 'provider_block', content: '' },
+            },
+            {
+              type: 'reasoning_delta',
+              delta: { content: '隐藏思考' },
+            },
+            {
+              type: 'reasoning_done',
+              reasoning: { mode: 'raw', source: 'provider_block', content: '' },
+            },
+            {
+              type: 'answer_delta',
+              delta: { content: '可见正文' },
+              finish_reason: 'stop',
+            },
+          ]),
+        ),
+        healthCheck: jest.fn(),
+      } as never);
+
+      findByModelIdMock.mockResolvedValue({
+        id: 'm-qiniu-conatus',
+        modelId: 'qiniu/conatus-free',
+        modelName: 'Conatus Free',
+        isActive: true,
+        supportsReasoning: false,
+        inputPrice: 0,
+        outputPrice: 0,
+        provider: {
+          id: 'p-qiniu',
+          name: 'Qiniu',
+          adapterType: 'openai_compatible',
+          baseUrl: 'https://api.qnaigc.com/v1',
+          apiKey: 'sk-qiniu-secret',
+          isActive: true,
+        },
+      });
+
+      const stream = await service.createStreamChatCompletion(
+        'qiniu/conatus-free',
+        [{ role: 'user', content: 'hello' }],
+      );
+      const chunks: CompletionChunk[] = [];
+      for await (const chunk of stream) {
+        chunks.push(chunk);
+      }
+
+      expect(chunks.map((item) => item.type)).toEqual(['answer_delta']);
+      expect(chunks[0]?.delta?.content).toBe('可见正文');
     });
   });
 });

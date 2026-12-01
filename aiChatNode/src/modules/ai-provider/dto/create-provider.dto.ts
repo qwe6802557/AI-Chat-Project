@@ -6,7 +6,9 @@ import {
   IsOptional,
   IsUrl,
   IsBoolean,
+  IsIn,
 } from 'class-validator';
+import type { AiProviderAdapterType } from '../entities/ai-provider.entity';
 
 /**
  * 创建AI供应商 DTO
@@ -48,6 +50,46 @@ export class CreateProviderDto {
   @IsOptional()
   @IsUrl({}, { message: '请输入有效的URL地址' })
   website?: string;
+
+  /**
+   * 适配器模式
+   */
+  @ApiProperty({
+    description: '适配器模式：builtin 或 openai_compatible',
+    example: 'openai_compatible',
+    default: 'builtin',
+    required: false,
+  })
+  @IsOptional()
+  @IsIn(['builtin', 'openai_compatible'], {
+    message: 'adapterType 仅支持 builtin 或 openai_compatible',
+  })
+  adapterType?: AiProviderAdapterType;
+
+  /**
+   * 动态接口 Base URL
+   */
+  @ApiProperty({
+    description: 'OpenAI 兼容接口 Base URL',
+    example: 'https://api.qnaigc.com/v1',
+    required: false,
+  })
+  @IsOptional()
+  @IsString({ message: 'Base URL 必须是字符串' })
+  @MaxLength(500, { message: 'Base URL 不能超过500个字符' })
+  baseUrl?: string;
+
+  /**
+   * 动态接口密钥
+   */
+  @ApiProperty({
+    description: '供应商 API Key（入库前自动对称加密）',
+    required: false,
+  })
+  @IsOptional()
+  @IsString({ message: 'API Key 必须是字符串' })
+  @MaxLength(1000, { message: 'API Key 长度不能超过1000个字符' })
+  apiKey?: string;
 
   /**
    * 是否启用

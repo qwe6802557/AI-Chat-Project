@@ -42,6 +42,19 @@ export class CreateModelDto {
   modelId: string;
 
   /**
+   * 上游模型ID
+   */
+  @ApiProperty({
+    description: '上游真实调用模型ID（不填默认使用 modelId）',
+    example: 'GLM-5.4',
+    required: false,
+  })
+  @IsOptional()
+  @MaxLength(120, { message: '上游模型ID不能超过120个字符' })
+  @IsString({ message: '上游模型ID必须是字符串' })
+  upstreamModelId?: string | null;
+
+  /**
    * 输入价格
    */
   @ApiProperty({
@@ -218,6 +231,19 @@ export class CreateModelDto {
   @IsOptional()
   @IsBoolean({ message: 'supportsVision必须是布尔值' })
   supportsVision?: boolean;
+
+  /**
+   * 是否支持深度思考展示
+   */
+  @ApiProperty({
+    description: '是否显式启用深度思考过程展示',
+    example: false,
+    default: false,
+    required: false,
+  })
+  @IsOptional()
+  @IsBoolean({ message: 'supportsReasoning必须是布尔值' })
+  supportsReasoning?: boolean;
 
   /**
    * 供应商ID

@@ -43,6 +43,18 @@ export class UpdateModelDto {
   modelId?: string;
 
   /**
+   * 上游模型ID
+   */
+  @ApiProperty({
+    description: '上游真实调用模型ID（不填默认使用 modelId）',
+    required: false,
+  })
+  @IsOptional()
+  @IsString({ message: '上游模型ID必须是字符串' })
+  @MaxLength(120, { message: '上游模型ID不能超过120个字符' })
+  upstreamModelId?: string | null;
+
+  /**
    * 输入价格
    */
   @ApiProperty({
@@ -223,6 +235,17 @@ export class UpdateModelDto {
   @IsOptional()
   @IsBoolean({ message: 'supportsVision必须是布尔值' })
   supportsVision?: boolean;
+
+  /**
+   * 是否支持深度思考展示
+   */
+  @ApiProperty({
+    description: '是否显式启用深度思考过程展示',
+    required: false,
+  })
+  @IsOptional()
+  @IsBoolean({ message: 'supportsReasoning必须是布尔值' })
+  supportsReasoning?: boolean;
 
   /**
    * 是否设为默认模型

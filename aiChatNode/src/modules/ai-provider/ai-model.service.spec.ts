@@ -100,4 +100,26 @@ describe('AiModelService', () => {
     expect(result.supportsVision).toBe(false);
     expect(result.provider?.name).toBe('Zhipu');
   });
+
+  it('动态 OpenAI 兼容供应商允许任意对话模型开启 supportsVision 与 supportsReasoning', async () => {
+    mockProviderService.findOne.mockResolvedValue({
+      id: 'p-qiniu',
+      name: 'Qiniu',
+      adapterType: 'openai_compatible',
+    });
+    mockModelRepo.findOne.mockResolvedValue(null);
+
+    const created = await service.create({
+      providerId: 'p-qiniu',
+      modelName: 'GLM-5.4',
+      modelId: 'qiniu/glm-5.4',
+      upstreamModelId: 'GLM-5.4',
+      supportsVision: true,
+      supportsReasoning: true,
+    });
+
+    expect(created.supportsVision).toBe(true);
+    expect(created.supportsReasoning).toBe(true);
+    expect(created.upstreamModelId).toBe('GLM-5.4');
+  });
 });
