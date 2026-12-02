@@ -130,31 +130,31 @@ const formatTypeLabel = (type: string, lang?: string) => {
   justify-content: center;
   width: 36px;
   height: 36px;
-  border-radius: 8px;
+  border-radius: var(--erj-radius-sm);
   font-size: 16px;
   flex-shrink: 0;
-  background: #f1f5f9;
-  color: #475569;
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-secondary);
 }
 
 .icon-badge.is-html {
-  background: #eff6ff;
-  color: #2563eb;
+  background: var(--erj-accent-soft);
+  color: var(--erj-accent);
 }
 
 .icon-badge.is-svg {
-  background: #f0fdf4;
-  color: #16a34a;
+  background: var(--erj-mint-soft);
+  color: var(--erj-mint);
 }
 
 .icon-badge.is-mermaid {
-  background: #faf5ff;
-  color: #9333ea;
+  background: var(--erj-amber-soft);
+  color: var(--erj-amber);
 }
 
 .icon-badge.is-code {
-  background: #f8fafc;
-  color: #0f172a;
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-primary);
 }
 
 .info-meta {

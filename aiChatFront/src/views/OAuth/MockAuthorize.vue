@@ -1,60 +1,93 @@
 <template>
-  <div class="mock-auth-container">
-    <div class="mock-auth-card">
-      <div class="header">
-        <div class="qq-logo">
-          <svg viewBox="0 0 1024 1024" width="36" height="36">
-            <path
-              fill="#12B7F5"
-              d="M824.8 613.7c-7.2-55.5-34.7-98.2-61-160-14-33-31-65-38-100-11.4-57.1-8-121.2-34-173.5C642.5 86.4 564.1 48 480 48s-162.5 38.4-211.8 132.2c-26 52.3-22.6 116.4-34 173.5-7 35-24 67-38 100-26.3 61.8-53.8 104.5-61 160-8.2 63.3 15.3 118.4 52.4 156.4 16.9 17.3 37.8 29.5 60.4 35.9-2 20.3-4.7 41.6-7.3 64.2-4.4 37.8-8.8 77.2-4.1 113.8 5.5 43.1 31.9 44 65.4 44 49.6 0 104.3-25.1 146-52 24.3-15.7 45.4-33.1 63-49.8 17.6 16.7 38.7 34.1 63 49.8 41.7 26.9 96.4 52 146 52 33.5 0 59.9-0.9 65.4-44 4.7-36.6 0.3-76-4.1-113.8-2.6-22.6-5.3-43.9-7.3-64.2 22.6-6.4 43.5-18.6 60.4-35.9 37.1-38 60.6-93.1 52.4-156.4z"
-            />
+  <div class="mock-auth-page">
+    <div class="mock-auth-column">
+      <section class="mock-auth-card" aria-label="QQ 互联沙盒授权">
+        <div class="sandbox-badge" role="status">
+          <span class="sandbox-dot" aria-hidden="true" />
+          <span>开发者沙盒测试环境 · SANDBOX</span>
+        </div>
+
+        <div class="bridge-graphic" aria-hidden="true">
+          <span class="provider-badge">
+            <QqOutlined />
+          </span>
+          <span class="bridge-line">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M5 12h14M15 8l4 4-4 4" />
+            </svg>
+          </span>
+          <BrandLogoMark size="sm" :show-wordmark="false" />
+        </div>
+
+        <header class="card-header">
+          <h1 class="card-title">QQ 互联快捷登录</h1>
+          <p class="card-subtitle">授权 ERJ Chat 访问以下基础账号信息</p>
+        </header>
+
+        <div class="account-well">
+          <div class="avatar-monogram" aria-hidden="true">Q</div>
+          <div class="account-meta">
+            <div class="nickname-row">
+              <span class="nickname">QQ 体验用户 (沙盒)</span>
+              <span class="openid-tag">openid: qq_sandbox_preview</span>
+            </div>
+            <div class="app-name">正在申请授权登录：<strong>ERJ Chat</strong></div>
+          </div>
+        </div>
+
+        <div class="scope-section">
+          <div class="scope-title">该应用将获得以下权限</div>
+          <ul class="scope-list">
+            <li class="scope-item">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M8.5 12.5l2.5 2.5 4.5-5" />
+              </svg>
+              <span>获取您的昵称与公开头像信息</span>
+            </li>
+            <li class="scope-item">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M8.5 12.5l2.5 2.5 4.5-5" />
+              </svg>
+              <span>读取基础账户识别标识</span>
+            </li>
+          </ul>
+        </div>
+
+        <div class="sandbox-callout">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 16v-4M12 8h.01" />
           </svg>
+          <p>
+            当前处于本地或无域名沙盒联调模式，点击「同意并授权」将自动模拟完整 QQ 授权闭环；首次授权沙盒账号将创建档案并获赠 2,000 积分额度。
+          </p>
         </div>
-        <div class="header-text">
-          <h2>QQ 互联快捷登录</h2>
-          <span class="sub">开发者沙盒测试环境</span>
+
+        <div class="actions">
+          <button type="button" class="btn btn-primary" @click="handleAuthorize">
+            同意并授权
+          </button>
+          <button type="button" class="btn btn-secondary" @click="handleCancel">
+            取消授权
+          </button>
         </div>
-      </div>
+      </section>
 
-      <div class="app-profile">
-        <div class="avatar-box">
-          <img src="https://cube.elemecdn.com/0/88/03b0d39583f48206768a7534e55bcpng.png" alt="QQ Avatar" />
-        </div>
-        <div class="user-meta">
-          <div class="nickname">QQ体验用户 (沙盒)</div>
-          <div class="app-name">正在申请授权登录：<strong>AI-Chat 智能平台</strong></div>
-        </div>
-      </div>
-
-      <div class="scope-box">
-        <div class="scope-title">该网站将获得以下权限：</div>
-        <label class="scope-item">
-          <input type="checkbox" checked disabled />
-          <span>访问您的昵称、头像、性别等公开信息</span>
-        </label>
-      </div>
-
-      <div class="sandbox-hint">
-        💡 提示：当前网站处于无域名/沙盒联调模式。点击下方「同意并授权」即可自动模拟完整的 QQ 官方授权闭环，进入系统并获赠 2000 积分！
-      </div>
-
-      <div class="actions">
-        <button class="btn btn-primary" @click="handleAuthorize">
-          同意并授权
-        </button>
-        <button class="btn btn-default" @click="handleCancel">
-          取消
-        </button>
-      </div>
+      <SiteIcpFooter />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { useRoute, useRouter } from 'vue-router'
+import { QqOutlined } from '@ant-design/icons-vue'
+import BrandLogoMark from '@/components/BrandLogoMark.vue'
+import SiteIcpFooter from '@/components/SiteIcpFooter.vue'
 
 defineOptions({
-  name: 'MockAuthorizePage'
+  name: 'MockAuthorizePage',
 })
 
 const route = useRoute()
@@ -72,7 +105,7 @@ const handleAuthorize = () => {
       platform,
       code: mockCode,
       state,
-    }
+    },
   })
 }
 
@@ -85,85 +118,187 @@ const handleCancel = () => {
 }
 </script>
 
-<style scoped>
-.mock-auth-container {
-  min-height: 100vh;
+<style scoped lang="scss">
+.mock-auth-page {
+  min-height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #f4f6fa;
-  padding: 20px;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  padding: 24px 16px;
+  background: var(--erj-canvas);
+  color: var(--erj-ink-primary);
+  font-family: var(--erj-font-body);
+}
+
+.mock-auth-column {
+  width: 100%;
+  max-width: 440px;
 }
 
 .mock-auth-card {
-  width: 100%;
-  max-width: 440px;
-  background: #ffffff;
-  border-radius: 12px;
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.08);
-  padding: 30px;
-  box-sizing: border-box;
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-xl);
+  padding: 28px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.05);
 }
 
-.header {
+.sandbox-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  margin-bottom: 20px;
+  border-radius: var(--erj-radius-full);
+  background: var(--erj-amber-soft);
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  color: #92400e;
+  font-family: var(--erj-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+
+  .sandbox-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: var(--erj-radius-full);
+    background: var(--erj-amber);
+    flex-shrink: 0;
+  }
+}
+
+.bridge-graphic {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding-bottom: 20px;
-  border-bottom: 1px solid #f0f0f0;
+  gap: 10px;
+  margin-bottom: 16px;
 }
 
-.header-text h2 {
-  font-size: 18px;
+.provider-badge {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--erj-radius-md);
+  background: var(--erj-surface-subtle);
+  border: 1px solid var(--erj-border);
+  color: var(--erj-ink-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+}
+
+.bridge-line {
+  color: var(--erj-ink-subtle);
+  display: inline-flex;
+  align-items: center;
+
+  svg {
+    width: 16px;
+    height: 16px;
+  }
+}
+
+.card-header {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--erj-border);
+}
+
+.card-title {
+  margin: 0 0 4px;
+  font-family: var(--erj-font-display);
+  font-size: 20px;
   font-weight: 600;
-  color: #1f2329;
+  letter-spacing: -0.02em;
+  color: var(--erj-ink-primary);
+}
+
+.card-subtitle {
   margin: 0;
+  font-size: 13px;
+  color: var(--erj-ink-muted);
 }
 
-.header-text .sub {
-  font-size: 12px;
-  color: #8f959e;
-}
-
-.app-profile {
+.account-well {
   display: flex;
   align-items: center;
   gap: 14px;
-  margin: 24px 0 20px 0;
-  padding: 14px 16px;
-  background: #f7f8fa;
-  border-radius: 8px;
+  margin: 18px 0;
+  padding: 14px;
+  border-radius: var(--erj-radius-lg);
+  background: var(--erj-canvas);
+  border: 1px solid var(--erj-border);
 }
 
-.avatar-box img {
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  border: 2px solid #ffffff;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+.avatar-monogram {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: var(--erj-radius-full);
+  background: var(--erj-accent-soft);
+  border: 1px solid var(--erj-accent-border);
+  color: var(--erj-accent);
+  font-family: var(--erj-font-display);
+  font-size: 17px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.user-meta .nickname {
-  font-size: 15px;
+.account-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.nickname-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.nickname {
+  font-size: 14px;
   font-weight: 600;
-  color: #1f2329;
+  color: var(--erj-ink-primary);
 }
 
-.user-meta .app-name {
-  font-size: 12px;
-  color: #646a73;
+.openid-tag {
+  font-family: var(--erj-font-mono);
+  font-size: 11px;
+  color: var(--erj-ink-subtle);
+}
+
+.app-name {
   margin-top: 4px;
+  font-size: 12px;
+  color: var(--erj-ink-muted);
+
+  strong {
+    color: var(--erj-ink-primary);
+    font-weight: 600;
+  }
 }
 
-.scope-box {
-  margin-bottom: 20px;
+.scope-section {
+  margin-bottom: 18px;
 }
 
 .scope-title {
-  font-size: 13px;
-  color: #646a73;
   margin-bottom: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--erj-ink-muted);
+}
+
+.scope-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .scope-item {
@@ -171,52 +306,79 @@ const handleCancel = () => {
   align-items: center;
   gap: 8px;
   font-size: 13px;
-  color: #1f2329;
-  cursor: pointer;
+  color: var(--erj-ink-secondary);
+
+  svg {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    color: var(--erj-mint);
+  }
 }
 
-.sandbox-hint {
-  font-size: 12px;
-  line-height: 1.6;
-  color: #0275d8;
-  background: #e8f4fd;
-  border: 1px solid #c2e0fc;
-  border-radius: 6px;
-  padding: 10px 12px;
-  margin-bottom: 24px;
+.sandbox-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  margin-bottom: 20px;
+  border-radius: var(--erj-radius-md);
+  background: var(--erj-accent-soft);
+  border: 1px solid var(--erj-accent-border);
+  color: var(--erj-ink-secondary);
+
+  svg {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    margin-top: 2px;
+    color: var(--erj-accent);
+  }
+
+  p {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.6;
+  }
 }
 
 .actions {
-  display: flex;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
 }
 
 .btn {
-  flex: 1;
-  height: 40px;
-  border-radius: 6px;
+  height: 42px;
+  border-radius: var(--erj-radius-md);
+  font-family: var(--erj-font-body);
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
-  border: none;
-  transition: all 0.2s ease;
+  transition: background 0.2s var(--erj-ease-spring), border-color 0.2s var(--erj-ease-spring),
+    transform 0.2s var(--erj-ease-spring);
 }
 
 .btn-primary {
-  background: #12b7f5;
-  color: #ffffff;
+  border: none;
+  background: var(--erj-accent);
+  color: var(--erj-surface);
+
+  &:hover {
+    background: var(--erj-accent-hover);
+    transform: translateY(-1px);
+  }
 }
 
-.btn-primary:hover {
-  background: #0ea1d8;
-}
+.btn-secondary {
+  border: 1px solid var(--erj-border);
+  background: var(--erj-surface);
+  color: var(--erj-ink-secondary);
 
-.btn-default {
-  background: #f2f3f5;
-  color: #4e5969;
-}
-
-.btn-default:hover {
-  background: #e5e6eb;
+  &:hover {
+    border-color: var(--erj-border-strong);
+    background: var(--erj-canvas);
+    color: var(--erj-ink-primary);
+  }
 }
 </style>

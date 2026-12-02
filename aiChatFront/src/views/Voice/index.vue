@@ -16,6 +16,7 @@
             :tasks="tasks"
             :is-generating="isGenerating"
             :generating-type="generatingType"
+            :generating-text="generatingText"
             :generating-elapsed-seconds="generatingElapsedSeconds"
             :current-filter="currentFilter"
             @filter-change="currentFilter = $event"
@@ -127,6 +128,7 @@ const DEFAULT_XFYUN_VOICES: VoiceInfo[] = [
 const voices = ref<VoiceInfo[]>([...DEFAULT_FALLBACK_VOICES])
 const isGenerating = ref(false)
 const generatingType = ref<'tts' | 'stt'>('tts')
+const generatingText = ref('')
 const generatingElapsedSeconds = ref(0)
 const currentFilter = ref<'all' | 'tts' | 'stt'>('all')
 
@@ -213,6 +215,7 @@ const handleGenerateTts = async (params: CreateTtsParams) => {
 
   isGenerating.value = true
   generatingType.value = 'tts'
+  generatingText.value = params.text.trim()
   generatingElapsedSeconds.value = 0
 
   timerId = setInterval(() => {
@@ -249,6 +252,7 @@ const handleGenerateTts = async (params: CreateTtsParams) => {
       timerId = null
     }
     isGenerating.value = false
+    generatingText.value = ''
     activeAbortController = null
   }
 }
@@ -265,6 +269,7 @@ const handleTranscribeStt = async (payload: {
 
   isGenerating.value = true
   generatingType.value = 'stt'
+  generatingText.value = payload.file instanceof File ? payload.file.name : '麦克风录音音频'
   generatingElapsedSeconds.value = 0
 
   timerId = setInterval(() => {
@@ -306,6 +311,7 @@ const handleTranscribeStt = async (payload: {
       timerId = null
     }
     isGenerating.value = false
+    generatingText.value = ''
     activeAbortController = null
   }
 }
@@ -379,7 +385,7 @@ onUnmounted(() => {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background-color: #f8fafc;
+  background-color: var(--erj-canvas);
 }
 
 .voice-main-container {
@@ -399,6 +405,7 @@ onUnmounted(() => {
   min-width: 0;
   position: relative;
   overflow: hidden;
+  background-color: var(--erj-canvas);
 
   .voice-workbench-main {
     flex: 1;
@@ -409,8 +416,18 @@ onUnmounted(() => {
   .voice-workbench-footer {
     flex-shrink: 0;
     width: 100%;
-    background: transparent;
-    pointer-events: auto;
+    background: linear-gradient(
+      180deg,
+      rgba(248, 250, 252, 0) 0%,
+      rgba(248, 250, 252, 0.92) 30%,
+      var(--erj-canvas) 100%
+    );
+    pointer-events: none;
+    z-index: 10;
+
+    > * {
+      pointer-events: auto;
+    }
   }
 }
 </style>

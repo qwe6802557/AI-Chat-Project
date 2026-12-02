@@ -457,7 +457,8 @@ const updateConditionRule = (
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: #ffffff;
+  background: var(--erj-surface);
+  font-family: var(--erj-font-body);
 }
 
 .inspector-header {
@@ -465,7 +466,7 @@ const updateConditionRule = (
   align-items: center;
   justify-content: space-between;
   padding: 14px 16px;
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid var(--erj-border);
 }
 
 .inspector-title-group {
@@ -475,19 +476,21 @@ const updateConditionRule = (
 .inspector-node-id {
   display: inline-block;
   font-size: 11px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  color: #2563eb;
-  background: #eff6ff;
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--erj-accent);
+  background: var(--erj-accent-soft);
   padding: 1px 6px;
   border-radius: 4px;
   margin-bottom: 3px;
 }
 
 .inspector-title {
+  font-family: var(--erj-font-display);
   margin: 0;
   font-size: 14px;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--erj-ink-primary);
 }
 
 .inspector-scroll {
@@ -514,12 +517,12 @@ const updateConditionRule = (
 .field-label {
   font-size: 12px;
   font-weight: 500;
-  color: #334155;
+  color: var(--erj-ink-secondary);
 }
 
 .hint-text {
   font-size: 11px;
-  color: #94a3b8;
+  color: var(--erj-ink-subtle);
 }
 
 .variable-chips {
@@ -529,9 +532,10 @@ const updateConditionRule = (
 }
 
 .var-chip {
-  border: 1px solid #dbeafe;
-  background: #eff6ff;
-  color: #1d4ed8;
+  border: 1px solid var(--erj-accent-border);
+  background: var(--erj-accent-soft);
+  color: var(--erj-accent-hover);
+  font-family: var(--erj-font-mono);
   font-size: 11px;
   border-radius: 4px;
   padding: 2px 7px;
@@ -548,15 +552,15 @@ const updateConditionRule = (
   flex-direction: column;
   gap: 4px;
   padding: 8px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
+  background: var(--erj-canvas);
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-sm);
 }
 
 .arg-key {
   font-size: 11px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  color: #475569;
+  font-family: var(--erj-font-mono);
+  color: var(--erj-ink-secondary);
 }
 
 .rule-card {
@@ -564,9 +568,9 @@ const updateConditionRule = (
   flex-direction: column;
   gap: 8px;
   padding: 10px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
+  background: var(--erj-canvas);
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-md);
 }
 
 .rule-head {
@@ -578,14 +582,15 @@ const updateConditionRule = (
 .rule-index {
   font-size: 11px;
   font-weight: 600;
-  color: #475569;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--erj-ink-secondary);
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .rule-del-btn {
   border: none;
   background: transparent;
-  color: #ef4444;
+  color: var(--erj-coral);
   font-size: 11px;
   cursor: pointer;
 }
@@ -598,6 +603,6 @@ const updateConditionRule = (
 .condition-hint {
   margin: 2px 0 0;
   font-size: 11px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
 }
 </style>

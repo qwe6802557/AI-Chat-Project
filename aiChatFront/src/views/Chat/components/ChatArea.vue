@@ -10,7 +10,7 @@
         <div class="drag-content">
           <CloudUploadOutlined class="drag-icon" />
           <p>释放以上传文件</p>
-          <span>支持图片、PDF、Word (.docx)、Markdown、TXT、CSV、JSON 与代码文件</span>
+          <span>支持 PDF / DOCX / Markdown / 代码与图片附件</span>
         </div>
       </div>
     </transition>
@@ -61,7 +61,7 @@
             ref="messageTextareaRef"
             v-model:value="inputMessage"
             class="message-input prompt-textarea"
-            placeholder="发送消息，或拖拽/粘贴图片与文档..."
+            placeholder="询问任何问题，或拖拽文件至此..."
             :auto-size="{ minRows: 2, maxRows: 6 }"
             @keydown.enter.exact.prevent="handleSend"
             @paste="handlePaste"
@@ -688,15 +688,15 @@ const handlePaste = (event: ClipboardEvent) => {
 </script>
 
 <style scoped lang="scss">
-$color-bg-primary: #f8fafc;
-$color-bg-message: rgba(0, 0, 0, 0.04);
-$color-bg-input: rgba(255, 255, 255, 0.8);
-$color-text-primary: #000000;
-$color-text-secondary: rgba(0, 0, 0, 0.6);
-$color-text-placeholder: rgba(0, 0, 0, 0.4);
-$color-border: rgba(0, 0, 0, 0.1);
-$color-border-light: rgba(0, 0, 0, 0.04);
-$color-shadow: rgba(0, 0, 0, 0.1);
+$color-bg-primary: var(--erj-canvas);
+$color-bg-message: rgba(15, 23, 42, 0.04);
+$color-bg-input: var(--erj-surface);
+$color-text-primary: var(--erj-ink-primary);
+$color-text-secondary: var(--erj-ink-secondary);
+$color-text-placeholder: var(--erj-ink-subtle);
+$color-border: var(--erj-border);
+$color-border-light: rgba(15, 23, 42, 0.04);
+$color-shadow: rgba(15, 23, 42, 0.06);
 
 $spacing-xs: 4px;
 $spacing-sm: 8px;
@@ -722,8 +722,8 @@ $font-size-lg: 16px;
   .drag-overlay {
     position: absolute;
     inset: 0;
-    background: rgba(91, 91, 214, 0.1);
-    border: 2px dashed #5B5BD6;
+    background: rgba(239, 246, 255, 0.9);
+    border: 2px dashed var(--erj-accent);
     border-radius: $radius-md;
     z-index: 100;
     display: flex;
@@ -733,7 +733,7 @@ $font-size-lg: 16px;
 
     .drag-content {
       text-align: center;
-      color: #5B5BD6;
+      color: var(--erj-accent);
 
       .drag-icon {
         font-size: 48px;
@@ -780,21 +780,21 @@ $font-size-lg: 16px;
   width: 100%;
   max-width: 840px;
   margin: 0 auto;
-  background: #ffffff;
-  border: 1px solid #e1e4e8;
-  border-radius: 16px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.05);
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-xl);
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.04);
   padding: 12px 16px;
   display: flex;
   flex-direction: column;
   gap: 8px;
   container-type: inline-size;
   container-name: composer-bar;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  transition: border-color 0.2s var(--erj-ease-spring), box-shadow 0.2s var(--erj-ease-spring);
 
   &:focus-within {
-    border-color: #1890ff;
-    box-shadow: 0 8px 28px rgba(24, 144, 255, 0.12);
+    border-color: var(--erj-accent);
+    box-shadow: 0 0 0 3px var(--erj-accent-soft), 0 8px 24px rgba(37, 99, 235, 0.08);
   }
 }
 
@@ -811,13 +811,13 @@ $font-size-lg: 16px;
   resize: none;
   font-size: 14px;
   line-height: 1.5;
-  color: #1f2329;
+  color: var(--erj-ink-primary);
   font-family: inherit;
   background: transparent;
   padding: 0;
 
   &::placeholder {
-    color: #8c929a;
+    color: var(--erj-ink-subtle);
   }
 
   &:focus {
@@ -833,11 +833,11 @@ $font-size-lg: 16px;
     padding: 0;
     font-size: 14px;
     line-height: 1.5;
-    color: #1f2329;
+    color: var(--erj-ink-primary);
     resize: none;
 
     &::placeholder {
-      color: #8c929a;
+      color: var(--erj-ink-subtle);
     }
 
     &:focus {
@@ -858,63 +858,66 @@ $font-size-lg: 16px;
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  border: none;
-  background: #e4e7ed;
-  color: #8c929a;
+  border: 1px solid var(--erj-border);
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-subtle);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: not-allowed;
-  transition: all 0.2s ease;
+  transition: all 0.2s var(--erj-ease-spring);
   flex-shrink: 0;
   margin-bottom: 2px;
 
   &.active {
-    background: #1890ff;
-    color: #ffffff;
+    background: var(--erj-accent);
+    border-color: transparent;
+    color: var(--erj-surface);
     cursor: pointer;
-    box-shadow: 0 2px 8px rgba(24, 144, 255, 0.35);
+    box-shadow: 0 2px 8px rgba(37, 99, 235, 0.28);
 
     &:hover {
-      background: #40a9ff;
+      background: var(--erj-accent-hover);
       transform: translateY(-1px);
     }
 
     &.queue-btn {
-      background: linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%);
-      box-shadow: 0 2px 10px rgba(14, 165, 233, 0.38);
+      background: var(--erj-accent);
+      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.28);
 
       &:hover {
-        background: #0284c7;
-        box-shadow: 0 4px 14px rgba(14, 165, 233, 0.5);
+        background: var(--erj-accent-hover);
+        box-shadow: 0 4px 12px rgba(37, 99, 235, 0.36);
       }
     }
   }
 
   &.loading {
-    background: #1890ff;
-    color: #ffffff;
+    background: var(--erj-accent);
+    border-color: transparent;
+    color: var(--erj-surface);
     cursor: wait;
   }
 
   &.stop-mode {
-    background: #18181b;
-    color: #ffffff;
+    background: var(--erj-ink-primary);
+    border-color: transparent;
+    color: var(--erj-surface);
     cursor: pointer;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.2);
+    transition: all 0.2s var(--erj-ease-spring);
 
     &:hover {
-      background: #ef4444;
-      box-shadow: 0 2px 12px rgba(239, 68, 68, 0.45);
-      transform: scale(1.05);
+      background: var(--erj-error);
+      box-shadow: 0 2px 12px rgba(239, 68, 68, 0.35);
+      transform: scale(1.04);
     }
 
     .stop-square-icon {
       display: inline-block;
       width: 10px;
       height: 10px;
-      background: #ffffff;
+      background: var(--erj-surface);
       border-radius: 2px;
     }
   }
@@ -922,24 +925,24 @@ $font-size-lg: 16px;
   &.stop-mini-mode {
     width: 32px;
     height: 32px;
-    background: #f1f5f9;
-    color: #475569;
-    border: 1px solid #cbd5e1;
+    background: var(--erj-surface-subtle);
+    color: var(--erj-ink-secondary);
+    border: 1px solid var(--erj-border-strong);
     cursor: pointer;
     box-shadow: none;
-    transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    transition: all 0.2s var(--erj-ease-spring);
 
     &:hover {
-      background: #e2e8f0;
-      color: #0f172a;
-      border-color: #94a3b8;
+      background: var(--erj-border);
+      color: var(--erj-ink-primary);
+      border-color: var(--erj-ink-subtle);
     }
 
     .stop-square-icon {
       display: inline-block;
       width: 9px;
       height: 9px;
-      background: #475569;
+      background: var(--erj-ink-secondary);
       border-radius: 2px;
     }
   }
@@ -947,14 +950,15 @@ $font-size-lg: 16px;
   &.steer-mode {
     width: 36px;
     height: 36px;
-    background: #0f172a;
-    color: #ffffff;
+    background: var(--erj-accent);
+    border-color: transparent;
+    color: var(--erj-surface);
     cursor: pointer;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
-    transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    box-shadow: 0 2px 8px rgba(37, 99, 235, 0.28);
+    transition: all 0.2s var(--erj-ease-spring);
 
     &:hover {
-      background: #1e293b;
+      background: var(--erj-accent-hover);
       transform: translateY(-1px);
     }
 
@@ -977,8 +981,8 @@ $font-size-lg: 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-top: 6px;
-  border-top: 1px solid #f2f3f5;
+  padding-top: 8px;
+  border-top: 1px solid var(--erj-border);
   gap: 8px;
 }
 
@@ -1000,19 +1004,19 @@ $font-size-lg: 16px;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
+  background: var(--erj-surface-subtle);
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-sm);
   padding: 2px 8px;
   transition: all 0.2s ease;
 
   &:hover {
-    border-color: #cbd5e1;
-    background: #f1f5f9;
+    border-color: var(--erj-border-strong);
+    background: var(--erj-surface);
   }
 
   .model-select-icon {
-    color: #faad14;
+    color: var(--erj-accent);
     font-size: 13px;
   }
 
@@ -1037,22 +1041,23 @@ $font-size-lg: 16px;
   align-items: center;
   gap: 5px;
   height: 28px;
-  padding: 0 8px;
-  border-radius: 8px;
+  padding: 0 9px;
+  border-radius: var(--erj-radius-sm);
   font-size: 12px;
-  color: #475467;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  font-weight: 500;
+  color: var(--erj-ink-secondary);
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
   cursor: pointer;
   user-select: none;
   white-space: nowrap !important;
   flex-shrink: 0 !important;
-  transition: all 0.2s ease;
+  transition: all 0.2s var(--erj-ease-spring);
 
   &:hover:not(.disabled) {
-    background: #f1f5f9;
-    color: #0f172a;
-    border-color: #cbd5e1;
+    background: var(--erj-surface-subtle);
+    color: var(--erj-ink-primary);
+    border-color: var(--erj-border-strong);
   }
 
   &.disabled {
@@ -1066,12 +1071,14 @@ $font-size-lg: 16px;
 }
 
 .reasoning-badge {
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: #eff6ff;
-  color: #2563eb;
-  border: 1px solid #dbeafe;
+  padding: 2px 7px;
+  border-radius: var(--erj-radius-sm);
+  background: var(--erj-accent-soft);
+  color: var(--erj-accent);
+  border: 1px solid var(--erj-accent-border);
   font-weight: 500;
   white-space: nowrap !important;
   flex-shrink: 0 !important;
@@ -1094,8 +1101,10 @@ $font-size-lg: 16px;
 }
 
 .cost-estimate {
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
   display: flex;
   align-items: center;
   gap: 4px;
@@ -1104,18 +1113,20 @@ $font-size-lg: 16px;
 }
 
 .cost-icon {
-  color: #faad14;
+  color: var(--erj-accent);
   font-size: 13px;
 }
 
 .rate-hint {
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
-  color: #94a3b8;
+  color: var(--erj-ink-subtle);
 }
 
 .credit-warning {
   font-size: 11px;
-  color: #ef4444;
+  color: var(--erj-error);
   font-weight: 500;
 }
 

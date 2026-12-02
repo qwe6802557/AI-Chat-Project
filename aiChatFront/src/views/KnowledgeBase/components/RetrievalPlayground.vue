@@ -1,5 +1,5 @@
 <template>
-  <div class="retrieval-playground">
+  <div :class="['retrieval-playground', { 'is-compact': compact }]">
     <div class="search-controls-card">
       <div class="search-input-row">
         <SearchOutlined class="input-search-icon" />
@@ -197,10 +197,16 @@ defineOptions({
   name: 'RetrievalPlayground',
 })
 
-const props = defineProps<{
-  knowledgeBaseId: string
-  documents: KnowledgeDocumentItem[]
-}>()
+const props = withDefaults(
+  defineProps<{
+    knowledgeBaseId: string
+    documents: KnowledgeDocumentItem[]
+    compact?: boolean
+  }>(),
+  {
+    compact: false,
+  },
+)
 
 const emit = defineEmits<{
   'open-context': [item: RagSearchResultItem]
@@ -291,7 +297,7 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
 </script>
 
 <style scoped lang="scss">
-@keyframes shimmer {
+@keyframes rp-shimmer {
   0% {
     background-position: -200% 0;
   }
@@ -304,6 +310,56 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  font-family: var(--erj-font-body);
+
+  &.is-compact {
+    gap: 12px;
+
+    .search-input-row {
+      flex-wrap: wrap;
+      padding: 6px 10px;
+      gap: 8px;
+
+      .stitch-query-input {
+        min-width: 150px;
+        font-size: 13px;
+      }
+
+      .stitch-btn.primary {
+        padding: 5px 11px;
+        font-size: 12px;
+        margin-left: auto;
+      }
+    }
+
+    .params-toolbar {
+      gap: 8px 12px;
+      padding: 8px 10px;
+
+      .doc-filter-group {
+        flex: 1 1 100%;
+        min-width: 0;
+
+        .doc-filter-select {
+          max-width: none;
+        }
+      }
+    }
+
+    .result-item-card {
+      padding: 12px;
+
+      .res-card-top .res-meta-left .doc-badge {
+        max-width: 170px;
+      }
+    }
+
+    .search-initial-hint,
+    .search-empty-box {
+      padding: 32px 16px;
+      font-size: 12px;
+    }
+  }
 }
 
 .search-controls-card {
@@ -316,21 +372,21 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
   display: flex;
   align-items: center;
   gap: 10px;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
   border-radius: 10px;
   padding: 6px 12px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
   transition: border-color 0.2s, box-shadow 0.2s;
 
   &:focus-within {
-    border-color: #2563eb;
+    border-color: var(--erj-accent);
     box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.1);
   }
 
   .input-search-icon {
-    font-size: 16px;
-    color: #94a3b8;
+    font-size: 15px;
+    color: var(--erj-ink-subtle);
+    flex-shrink: 0;
   }
 
   .stitch-query-input {
@@ -338,11 +394,11 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
     background: transparent;
     border: none;
     outline: none;
-    color: #0f172a;
+    color: var(--erj-ink-primary);
     font-size: 14px;
 
     &::placeholder {
-      color: #94a3b8;
+      color: var(--erj-ink-subtle);
     }
   }
 }
@@ -352,19 +408,20 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
   align-items: center;
   gap: 6px;
   padding: 7px 14px;
-  border-radius: 8px;
+  border-radius: var(--erj-radius-md);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   border: 1px solid transparent;
   white-space: nowrap;
+  transition: background 0.15s;
 
   &.primary {
-    background: #2563eb;
-    color: #ffffff;
+    background: var(--erj-accent);
+    color: var(--erj-surface);
 
     &:hover:not(:disabled) {
-      background: #1d4ed8;
+      background: var(--erj-accent-hover);
     }
   }
 
@@ -380,9 +437,9 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
   align-items: center;
   gap: 14px;
   padding: 8px 12px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
+  background: var(--erj-canvas);
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-md);
 
   .param-group {
     display: inline-flex;
@@ -392,7 +449,7 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
     .param-label {
       font-size: 12px;
       font-weight: 500;
-      color: #64748b;
+      color: var(--erj-ink-muted);
       white-space: nowrap;
     }
   }
@@ -418,15 +475,15 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
 
 .mode-segmented {
   display: inline-flex;
-  background: #e2e8f0;
+  background: var(--erj-border);
   padding: 2px;
-  border-radius: 6px;
+  border-radius: var(--erj-radius-sm);
   gap: 2px;
 
   .mode-seg-btn {
     border: none;
     background: transparent;
-    color: #475569;
+    color: var(--erj-ink-muted);
     font-size: 12px;
     font-weight: 500;
     padding: 3px 9px;
@@ -435,9 +492,9 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
     transition: all 0.15s;
 
     &.active {
-      background: #ffffff;
-      color: #0f172a;
-      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+      background: var(--erj-surface);
+      color: var(--erj-ink-primary);
+      font-weight: 600;
     }
   }
 }
@@ -456,9 +513,14 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
   .result-skeleton-card {
     height: 112px;
     border-radius: 10px;
-    background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+    background: linear-gradient(
+      90deg,
+      var(--erj-surface-subtle) 25%,
+      var(--erj-border) 50%,
+      var(--erj-surface-subtle) 75%
+    );
     background-size: 200% 100%;
-    animation: shimmer 1.5s infinite;
+    animation: rp-shimmer 1.5s infinite;
   }
 }
 
@@ -469,38 +531,37 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
 }
 
 .result-item-card {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
   border-radius: 10px;
   padding: 14px 16px;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
   transition: border-color 0.15s;
 
   &:hover {
-    border-color: #cbd5e1;
+    border-color: var(--erj-border-strong);
   }
 
   .res-card-top {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     flex-wrap: wrap;
 
     .res-meta-left {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
       min-width: 0;
       flex-wrap: wrap;
 
       .rank-badge {
-        background: #eff6ff;
-        color: #2563eb;
-        border: 1px solid #dbeafe;
+        background: var(--erj-accent-soft);
+        color: var(--erj-accent);
+        border: 1px solid var(--erj-accent-border);
         font-size: 11px;
         font-weight: 700;
         padding: 2px 6px;
@@ -508,9 +569,10 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
       }
 
       .doc-badge {
+        font-family: var(--erj-font-display);
         font-size: 13px;
         font-weight: 600;
-        color: #0f172a;
+        color: var(--erj-ink-primary);
         max-width: 280px;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -519,7 +581,7 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
 
       .chunk-badge {
         font-size: 11px;
-        color: #64748b;
+        color: var(--erj-ink-muted);
       }
 
       .hit-source-badge {
@@ -530,17 +592,17 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
         border: 1px solid transparent;
 
         &.hybrid {
-          background: #eef2ff;
-          color: #3730a3;
-          border-color: #c7d2fe;
+          background: var(--erj-accent-soft);
+          color: var(--erj-accent-hover);
+          border-color: var(--erj-accent-border);
         }
         &.dense {
-          background: #eff6ff;
-          color: #1d4ed8;
-          border-color: #bfdbfe;
+          background: var(--erj-surface-subtle);
+          color: var(--erj-ink-secondary);
+          border-color: var(--erj-border);
         }
         &.sparse {
-          background: #fef3c7;
+          background: var(--erj-amber-soft);
           color: #92400e;
           border-color: #fde68a;
         }
@@ -553,15 +615,15 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
       gap: 4px;
       font-size: 12px;
       font-weight: 600;
-      color: #059669;
-      background: #ecfdf5;
-      border: 1px solid #d1fae5;
+      color: var(--erj-mint-ink);
+      background: var(--erj-mint-soft);
+      border: 1px solid #a7f3d0;
       padding: 2px 8px;
-      border-radius: 6px;
+      border-radius: var(--erj-radius-sm);
 
       .score-icon {
         font-size: 11px;
-        color: #10b981;
+        color: var(--erj-mint);
       }
     }
   }
@@ -572,29 +634,29 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
     justify-content: space-between;
     gap: 8px;
     font-size: 11px;
-    color: #64748b;
+    color: var(--erj-ink-muted);
     padding: 0 2px;
 
     .rerank-flag {
-      color: #0f172a;
-      background: #f1f5f9;
+      color: var(--erj-ink-primary);
+      background: var(--erj-surface-subtle);
       padding: 1px 6px;
       border-radius: 4px;
-      border: 1px solid #e2e8f0;
+      border: 1px solid var(--erj-border);
     }
   }
 
   .res-content-box {
-    background: #f8fafc;
-    border: 1px solid #f1f5f9;
-    border-left: 3px solid #2563eb;
+    background: var(--erj-canvas);
+    border: 1px solid var(--erj-surface-subtle);
+    border-left: 3px solid var(--erj-accent);
     padding: 10px 12px;
-    border-radius: 6px;
+    border-radius: var(--erj-radius-sm);
 
     .res-text {
       font-size: 13px;
       line-height: 1.65;
-      color: #334155;
+      color: var(--erj-ink-secondary);
       margin: 0;
       white-space: pre-wrap;
       word-break: break-word;
@@ -616,7 +678,7 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
 
       .char-info {
         font-size: 11px;
-        color: #94a3b8;
+        color: var(--erj-ink-subtle);
       }
 
       .matched-terms-row {
@@ -627,7 +689,7 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
         .matched-term-chip {
           font-size: 10.5px;
           color: #78350f;
-          background: #fef3c7;
+          background: var(--erj-amber-soft);
           border: 1px solid #fde68a;
           padding: 0 6px;
           border-radius: 4px;
@@ -639,20 +701,20 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      background: #f8fafc;
-      border: 1px solid #cbd5e1;
-      color: #0f172a;
+      background: var(--erj-canvas);
+      border: 1px solid var(--erj-border-strong);
+      color: var(--erj-ink-primary);
       font-size: 12px;
       font-weight: 500;
       padding: 4px 10px;
-      border-radius: 6px;
+      border-radius: var(--erj-radius-sm);
       cursor: pointer;
       transition: all 0.15s;
 
       &:hover {
-        background: #eff6ff;
-        border-color: #93c5fd;
-        color: #1d4ed8;
+        background: var(--erj-accent-soft);
+        border-color: var(--erj-accent-border);
+        color: var(--erj-accent-hover);
       }
     }
   }
@@ -662,7 +724,7 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
 .search-empty-box {
   padding: 48px;
   text-align: center;
-  color: #64748b;
+  color: var(--erj-ink-muted);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -670,12 +732,17 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
 
   .hint-icon,
   .empty-icon {
-    font-size: 36px;
-    color: #cbd5e1;
+    font-size: 34px;
+    color: var(--erj-border-strong);
+  }
+
+  p {
+    margin: 0;
   }
 }
 
 .font-mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
 }
 </style>

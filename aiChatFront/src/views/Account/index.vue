@@ -1,14 +1,24 @@
 <template>
   <div class="account-page">
     <header class="account-page-header">
-      <button class="back-button" type="button" @click="handleBack">
-        <ArrowLeftOutlined />
-        <span>返回对话</span>
-      </button>
+      <div class="header-inner">
+        <div class="header-brand">
+          <BrandLogoMark size="sm" />
+          <span class="route-pill">/account</span>
+        </div>
+
+        <button class="back-button" type="button" @click="handleBack">
+          <ArrowLeftOutlined />
+          <span>返回工作台</span>
+        </button>
+      </div>
     </header>
 
     <main class="account-page-main">
-      <AccountModal inline layout-mode="page" />
+      <div class="account-stage-container">
+        <AccountModal inline layout-mode="page" />
+        <SiteIcpFooter />
+      </div>
     </main>
   </div>
 </template>
@@ -17,6 +27,8 @@
 import { computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeftOutlined } from '@ant-design/icons-vue'
+import BrandLogoMark from '@/components/BrandLogoMark.vue'
+import SiteIcpFooter from '@/components/SiteIcpFooter.vue'
 import AccountModal from '../Chat/components/AccountModal.vue'
 
 defineOptions({
@@ -62,73 +74,109 @@ watch(
 
 <style scoped lang="scss">
 .account-page {
-  height: 100dvh;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  overflow: hidden;
-  background:
-    radial-gradient(circle at top left, rgba(21, 112, 239, 0.12), transparent 28%),
-    radial-gradient(circle at right center, rgba(15, 23, 42, 0.06), transparent 24%),
-    linear-gradient(180deg, #fbfcfe 0%, #f3f5f9 100%);
+  width: 100%;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--erj-canvas);
+  color: var(--erj-ink-primary);
+  font-family: var(--erj-font-body);
+  overflow-x: hidden;
 }
 
 .account-page-header {
-  position: relative;
-  z-index: 1;
-  padding: 12px 16px 0;
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  height: 56px;
+  background: var(--erj-surface);
+  border-bottom: 1px solid var(--erj-border);
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+}
+
+.header-inner {
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.header-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.route-pill {
+  font-family: var(--erj-font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--erj-ink-muted);
+  background: var(--erj-surface-subtle);
+  border: 1px solid var(--erj-border);
+  padding: 2px 8px;
+  border-radius: var(--erj-radius-full);
 }
 
 .back-button {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 9px 14px;
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.86);
-  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08);
-  backdrop-filter: blur(12px);
-  color: #101828;
-  font-size: 14px;
-  font-weight: 600;
+  gap: 6px;
+  padding: 7px 14px;
+  border: 1px solid var(--erj-border-strong);
+  border-radius: var(--erj-radius-md);
+  background: var(--erj-surface);
+  color: var(--erj-ink-primary);
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
-  transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
 
   &:hover {
-    background: #ffffff;
-    border-color: rgba(15, 23, 42, 0.14);
-    transform: translateY(-1px);
+    background: var(--erj-canvas);
+    border-color: var(--erj-accent);
+    color: var(--erj-accent);
   }
 
   :deep(.anticon) {
-    font-size: 14px;
+    font-size: 13px;
   }
 }
 
 .account-page-main {
+  flex: 1;
   min-height: 0;
-  padding: 10px 16px 16px;
+  padding: 24px 20px 32px;
   display: flex;
-  overflow: auto;
-  align-items: flex-start;
+  justify-content: center;
+  overflow-y: auto;
+}
 
-  :deep(.account-inline-surface) {
-    min-height: 0;
-  }
+.account-stage-container {
+  width: 100%;
+  max-width: 960px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 @media (max-width: 640px) {
   .account-page-header {
-    padding: 12px 12px 0;
+    padding: 0 14px;
+  }
+
+  .route-pill {
+    display: none;
   }
 
   .account-page-main {
-    padding: 10px 12px 12px;
-  }
-
-  .back-button {
-    width: 100%;
-    justify-content: center;
+    padding: 16px 12px 24px;
   }
 }
 </style>

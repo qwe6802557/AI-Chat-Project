@@ -379,8 +379,8 @@ const handleExportPng = async () => {
 .artifact-header-container {
   display: flex;
   flex-direction: column;
-  background: #ffffff;
-  border-bottom: 1px solid rgba(226, 232, 240, 0.85);
+  background: var(--erj-surface);
+  border-bottom: 1px solid var(--erj-border);
   flex-shrink: 0;
 }
 
@@ -389,9 +389,9 @@ const handleExportPng = async () => {
   align-items: center;
   gap: 4px;
   padding: 6px 12px 0 12px;
-  background: #f8fafc;
+  background: var(--erj-surface-subtle);
   overflow-x: auto;
-  border-bottom: 1px solid rgba(226, 232, 240, 0.6);
+  border-bottom: 1px solid var(--erj-border);
 }
 
 .multi-artifact-tabs::-webkit-scrollbar {
@@ -404,7 +404,7 @@ const handleExportPng = async () => {
   gap: 6px;
   padding: 6px 10px;
   font-size: 12px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
   background: transparent;
   border-radius: 6px 6px 0 0;
   cursor: pointer;
@@ -414,13 +414,13 @@ const handleExportPng = async () => {
 }
 
 .artifact-tab-item:hover {
-  color: #0f172a;
+  color: var(--erj-ink-primary);
   background: rgba(241, 245, 249, 0.8);
 }
 
 .artifact-tab-item.active {
-  color: #2563eb;
-  background: #ffffff;
+  color: var(--erj-accent);
+  background: var(--erj-surface);
   font-weight: 600;
   box-shadow: 0 -1px 2px rgba(15, 23, 42, 0.04);
 }
@@ -438,9 +438,11 @@ const handleExportPng = async () => {
 .tab-version-tag {
   font-size: 10px;
   padding: 1px 4px;
-  background: #f1f5f9;
+  background: var(--erj-surface-subtle);
+  border: 1px solid var(--erj-border);
   border-radius: 4px;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .toolbar-row {
@@ -467,7 +469,7 @@ const handleExportPng = async () => {
 .artifact-main-title {
   font-size: 14px;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--erj-ink-primary);
   letter-spacing: -0.01em;
   white-space: nowrap;
   overflow: hidden;
@@ -476,23 +478,27 @@ const handleExportPng = async () => {
 }
 
 .version-select-wrapper {
-  background: #f1f5f9;
+  background: var(--erj-surface-subtle);
+  border: 1px solid var(--erj-border);
   border-radius: 6px;
   padding: 0 4px;
 }
 
 .version-select {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
-  color: #475569;
+  color: var(--erj-ink-secondary);
   min-width: 80px;
 }
 
 .version-single-pill {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
-  color: #64748b;
-  background: #f1f5f9;
+  color: var(--erj-ink-muted);
+  background: var(--erj-surface-subtle);
+  border: 1px solid var(--erj-border);
   padding: 2px 6px;
   border-radius: 4px;
 }
@@ -505,9 +511,10 @@ const handleExportPng = async () => {
 
 .segmented-control {
   display: flex;
-  background: #f1f5f9;
+  background: var(--erj-surface-subtle);
+  border: 1px solid var(--erj-border);
   padding: 2px;
-  border-radius: 8px;
+  border-radius: var(--erj-radius-sm);
 }
 
 .seg-btn {
@@ -517,7 +524,7 @@ const handleExportPng = async () => {
   padding: 4px 10px;
   font-size: 12px;
   font-weight: 500;
-  color: #64748b;
+  color: var(--erj-ink-muted);
   background: transparent;
   border: none;
   border-radius: 6px;
@@ -526,12 +533,12 @@ const handleExportPng = async () => {
 }
 
 .seg-btn:hover {
-  color: #0f172a;
+  color: var(--erj-ink-primary);
 }
 
 .seg-btn.active {
-  background: #ffffff;
-  color: #0f172a;
+  background: var(--erj-surface);
+  color: var(--erj-ink-primary);
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
 }
 
@@ -543,9 +550,10 @@ const handleExportPng = async () => {
   display: flex;
   align-items: center;
   gap: 2px;
-  background: #f1f5f9;
+  background: var(--erj-surface-subtle);
+  border: 1px solid var(--erj-border);
   padding: 2px;
-  border-radius: 8px;
+  border-radius: var(--erj-radius-sm);
 }
 
 .device-btn {
@@ -555,7 +563,7 @@ const handleExportPng = async () => {
   width: 26px;
   height: 26px;
   font-size: 13px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
   background: transparent;
   border: none;
   border-radius: 6px;
@@ -564,12 +572,12 @@ const handleExportPng = async () => {
 }
 
 .device-btn:hover {
-  color: #0f172a;
+  color: var(--erj-ink-primary);
 }
 
 .device-btn.active {
-  background: #ffffff;
-  color: #2563eb;
+  background: var(--erj-surface);
+  color: var(--erj-accent);
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
 }
 
@@ -586,18 +594,18 @@ const handleExportPng = async () => {
   padding: 4px 10px;
   font-size: 12px;
   font-weight: 500;
-  color: #4f46e5;
-  background: rgba(99, 102, 241, 0.08);
-  border: 1px solid rgba(99, 102, 241, 0.2);
+  color: var(--erj-accent);
+  background: var(--erj-accent-soft);
+  border: 1px solid var(--erj-accent-border);
   border-radius: 6px;
   cursor: pointer;
   transition: all 0.15s ease;
 }
 
 .action-btn-iteration:hover {
-  background: rgba(99, 102, 241, 0.15);
-  border-color: rgba(99, 102, 241, 0.35);
-  color: #4338ca;
+  background: #dbeafe;
+  border-color: var(--erj-accent);
+  color: #1d4ed8;
 }
 
 .action-btn-iteration:active {
@@ -616,7 +624,7 @@ const handleExportPng = async () => {
   height: 30px;
   border-radius: 6px;
   font-size: 14px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
   background: transparent;
   border: none;
   cursor: pointer;
@@ -624,8 +632,8 @@ const handleExportPng = async () => {
 }
 
 .tool-btn:hover {
-  color: #0f172a;
-  background: #f1f5f9;
+  color: var(--erj-ink-primary);
+  background: var(--erj-surface-subtle);
 }
 
 .tool-btn:active {
@@ -633,27 +641,27 @@ const handleExportPng = async () => {
 }
 
 .tool-btn.close-btn:hover {
-  color: #ef4444;
-  background: #fee2e2;
+  color: var(--erj-error);
+  background: var(--erj-coral-soft);
 }
 
 .divider-v {
   width: 1px;
   height: 16px;
-  background: rgba(226, 232, 240, 0.9);
+  background: var(--erj-border);
   margin: 0 4px;
 }
 
 :deep(.export-dropdown-menu) {
-  background: #0f172a;
+  background: var(--erj-ink-primary);
   border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 8px;
+  border-radius: var(--erj-radius-sm);
   padding: 4px;
-  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.25);
 }
 
 :deep(.export-dropdown-menu .ant-dropdown-menu-item) {
-  color: #cbd5e1;
+  color: var(--erj-border-strong);
   font-size: 12px;
   display: flex;
   align-items: center;
@@ -665,6 +673,6 @@ const handleExportPng = async () => {
 
 :deep(.export-dropdown-menu .ant-dropdown-menu-item:hover) {
   background: rgba(255, 255, 255, 0.08);
-  color: #ffffff;
+  color: var(--erj-surface);
 }
 </style>

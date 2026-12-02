@@ -136,33 +136,33 @@ onMounted(() => {
   align-items: center;
   gap: 5px;
   height: 28px;
-  padding: 0 8px;
-  border-radius: 8px;
+  padding: 0 9px;
+  border-radius: var(--erj-radius-sm);
   font-size: 12px;
   font-weight: 500;
-  color: #475467;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  color: var(--erj-ink-secondary);
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
   cursor: pointer;
   user-select: none;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: all 0.2s var(--erj-ease-spring);
 
   &:hover:not(.disabled) {
-    background: #f1f5f9;
-    color: #0f172a;
-    border-color: #cbd5e1;
+    background: var(--erj-surface-subtle);
+    color: var(--erj-ink-primary);
+    border-color: var(--erj-border-strong);
   }
 
   &.active {
-    background: #eff6ff;
-    border-color: #93c5fd;
+    background: var(--erj-accent-soft);
+    border-color: var(--erj-accent-border);
     color: #1d4ed8;
-    box-shadow: 0 1px 2px rgba(29, 78, 216, 0.08);
+    box-shadow: 0 1px 2px rgba(37, 99, 235, 0.08);
 
     .capsule-icon {
-      color: #2563eb;
+      color: var(--erj-accent);
     }
   }
 
@@ -173,14 +173,14 @@ onMounted(() => {
 
   .capsule-icon {
     font-size: 13px;
-    color: #64748b;
+    color: var(--erj-ink-muted);
   }
 
   .active-dot {
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: #2563eb;
+    background: var(--erj-accent);
   }
 }
 
@@ -194,7 +194,7 @@ onMounted(() => {
     justify-content: space-between;
     align-items: center;
     padding: 6px 8px 10px;
-    border-bottom: 1px solid #f1f5f9;
+    border-bottom: 1px solid var(--erj-border);
     font-size: 12px;
 
     .header-left {
@@ -205,16 +205,16 @@ onMounted(() => {
 
     .title {
       font-weight: 600;
-      color: #1e293b;
+      color: var(--erj-ink-primary);
     }
 
     .refresh-spinner {
       font-size: 11px;
-      color: #3b82f6;
+      color: var(--erj-accent);
     }
 
     .manage-link {
-      color: #2563eb;
+      color: var(--erj-accent);
       font-size: 11px;
       text-decoration: none;
 
@@ -229,14 +229,14 @@ onMounted(() => {
     padding: 20px;
     text-align: center;
     font-size: 12px;
-    color: #64748b;
+    color: var(--erj-ink-muted);
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 8px;
 
     .create-btn {
-      color: #2563eb;
+      color: var(--erj-accent);
       font-size: 12px;
       text-decoration: none;
       font-weight: 500;
@@ -261,15 +261,15 @@ onMounted(() => {
       transition: background 0.15s;
 
       &:hover {
-        background: #f8fafc;
+        background: var(--erj-surface-subtle);
       }
 
       &.selected {
-        background: #eff6ff;
+        background: var(--erj-accent-soft);
 
         .checkbox-box {
-          background: #2563eb;
-          border-color: #2563eb;
+          background: var(--erj-accent);
+          border-color: var(--erj-accent);
         }
       }
 
@@ -277,14 +277,14 @@ onMounted(() => {
         width: 16px;
         height: 16px;
         border-radius: 4px;
-        border: 1px solid #cbd5e1;
+        border: 1px solid var(--erj-border-strong);
         display: flex;
         align-items: center;
         justify-content: center;
         flex-shrink: 0;
 
         .check-icon {
-          color: #ffffff;
+          color: var(--erj-surface);
           font-size: 10px;
         }
       }
@@ -298,15 +298,17 @@ onMounted(() => {
         .kb-option-name {
           font-size: 13px;
           font-weight: 500;
-          color: #1e293b;
+          color: var(--erj-ink-primary);
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
         }
 
         .kb-option-stats {
+          font-family: var(--erj-font-mono);
+          font-variant-numeric: tabular-nums;
           font-size: 11px;
-          color: #64748b;
+          color: var(--erj-ink-muted);
         }
       }
     }

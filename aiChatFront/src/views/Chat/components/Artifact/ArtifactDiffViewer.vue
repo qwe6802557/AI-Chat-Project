@@ -156,9 +156,9 @@ const hasDifferences = computed(() => {
   flex-direction: column;
   height: 100%;
   background: #090d16;
-  color: #e2e8f0;
+  color: var(--erj-border);
   overflow: hidden;
-  font-family: 'JetBrains Mono', 'Fira Code', Consolas, Monaco, monospace;
+  font-family: var(--erj-font-mono);
 }
 
 .diff-viewer-topbar {
@@ -166,7 +166,7 @@ const hasDifferences = computed(() => {
   align-items: center;
   justify-content: space-between;
   padding: 8px 16px;
-  background: #0f172a;
+  background: var(--erj-ink-primary);
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   font-size: 12px;
   flex-shrink: 0;
@@ -180,12 +180,12 @@ const hasDifferences = computed(() => {
 }
 
 .picker-label {
-  color: #94a3b8;
+  color: var(--erj-ink-subtle);
   font-size: 12px;
 }
 
 .picker-arrow {
-  color: #64748b;
+  color: var(--erj-ink-muted);
   font-size: 11px;
 }
 
@@ -193,11 +193,11 @@ const hasDifferences = computed(() => {
   min-width: 96px;
   background: rgba(30, 41, 59, 0.8);
   border-radius: 6px;
-  color: #e2e8f0;
+  color: var(--erj-border);
 }
 
 :deep(.version-dropdown .ant-select-selector) {
-  color: #e2e8f0 !important;
+  color: var(--erj-border) !important;
   font-size: 12px !important;
 }
 
@@ -211,26 +211,27 @@ const hasDifferences = computed(() => {
   display: inline-flex;
   align-items: center;
   padding: 2px 8px;
-  border-radius: 12px;
+  border-radius: var(--erj-radius-full);
   font-size: 11px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   line-height: 1.4;
 }
 
 .diff-pill.added {
-  color: #10b981;
+  color: var(--erj-mint);
   background: rgba(16, 185, 129, 0.15);
   border: 1px solid rgba(16, 185, 129, 0.3);
 }
 
 .diff-pill.removed {
-  color: #ef4444;
+  color: var(--erj-error);
   background: rgba(239, 68, 68, 0.15);
   border: 1px solid rgba(239, 68, 68, 0.3);
 }
 
 .diff-pill.unchanged {
-  color: #94a3b8;
+  color: var(--erj-ink-subtle);
   background: rgba(255, 255, 255, 0.05);
   font-weight: 400;
 }
@@ -271,18 +272,19 @@ const hasDifferences = computed(() => {
   width: 44px;
   text-align: right;
   padding-right: 8px;
-  color: #475569;
+  color: var(--erj-ink-muted);
   user-select: none;
   flex-shrink: 0;
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 .diff-line-row.is-added .line-num.new-num {
-  color: #10b981;
+  color: var(--erj-mint);
 }
 
 .diff-line-row.is-removed .line-num.old-num {
-  color: #ef4444;
+  color: var(--erj-error);
 }
 
 .diff-marker {
@@ -295,11 +297,11 @@ const hasDifferences = computed(() => {
 }
 
 .diff-line-row.is-added .diff-marker {
-  color: #10b981;
+  color: var(--erj-mint);
 }
 
 .diff-line-row.is-removed .diff-marker {
-  color: #ef4444;
+  color: var(--erj-error);
 }
 
 .diff-line-row.is-unchanged .diff-marker {
@@ -315,7 +317,7 @@ const hasDifferences = computed(() => {
   overflow-x: visible;
   font-family: inherit;
   font-size: inherit;
-  color: #e2e8f0;
+  color: var(--erj-border);
 }
 
 .diff-line-row.is-added .diff-code-text {
@@ -333,22 +335,22 @@ const hasDifferences = computed(() => {
   justify-content: center;
   flex: 1;
   gap: 8px;
-  color: #94a3b8;
+  color: var(--erj-ink-subtle);
 }
 
 .empty-icon {
   font-size: 32px;
-  color: #10b981;
+  color: var(--erj-mint);
 }
 
 .empty-title {
   font-size: 14px;
   font-weight: 600;
-  color: #e2e8f0;
+  color: var(--erj-border);
 }
 
 .empty-desc {
   font-size: 12px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
 }
 </style>

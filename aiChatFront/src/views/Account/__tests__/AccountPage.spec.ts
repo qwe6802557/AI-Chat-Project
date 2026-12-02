@@ -45,8 +45,12 @@ describe('AccountPage', () => {
     mockQuery = { from: '/chat' }
 
     const { default: AccountPage } = await import('../index.vue')
-    const wrapper = mount(AccountPage, {
-    })
+    const wrapper = mount(AccountPage)
+
+    expect(wrapper.text()).toContain('ERJ Chat')
+    expect(wrapper.text()).toContain('/account')
+    expect(wrapper.text()).toContain('返回工作台')
+    expect(wrapper.text()).toContain('蜀ICP备2026054363号-1')
 
     await wrapper.find('.back-button').trigger('click')
 

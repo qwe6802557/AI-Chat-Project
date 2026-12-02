@@ -44,6 +44,9 @@
           <LoadingOutlined class="spinner" />
           <span>{{ props.generatingType === 'tts' ? '正在合成高保真语音' : '正在解析音频转写文字' }} · 已耗时 {{ formatSeconds(props.generatingElapsedSeconds) }}</span>
         </div>
+        <p v-if="props.generatingText" class="generating-preview">
+          {{ props.generatingType === 'tts' ? `“${props.generatingText}”` : `待识别音频：${props.generatingText}` }}
+        </p>
         <p class="generating-tip">神经语音模型实时渲染中，请稍候...</p>
       </div>
     </div>
@@ -179,12 +182,14 @@ const props = withDefaults(
     tasks: VoiceTask[]
     isGenerating?: boolean
     generatingType?: 'tts' | 'stt'
+    generatingText?: string
     generatingElapsedSeconds?: number
     currentFilter?: 'all' | 'tts' | 'stt'
   }>(),
   {
     isGenerating: false,
     generatingType: 'tts',
+    generatingText: '',
     generatingElapsedSeconds: 0,
     currentFilter: 'all',
   },
@@ -247,7 +252,7 @@ const handleCopyText = async (text: string) => {
 <style scoped lang="scss">
 .voice-task-stream {
   width: 100%;
-  max-width: 960px;
+  max-width: 860px;
   margin: 0 auto;
   padding: 24px 16px 40px;
   display: flex;
@@ -264,51 +269,53 @@ const handleCopyText = async (text: string) => {
       gap: 8px;
 
       .filter-pill {
-        border: 1px solid #eaecf0;
-        background: #ffffff;
-        color: #475467;
-        font-family: 'Inter', sans-serif;
+        border: 1px solid var(--erj-border);
+        background: var(--erj-surface);
+        color: var(--erj-ink-secondary);
+        font-family: var(--erj-font-body);
+        font-variant-numeric: tabular-nums;
         font-size: 13px;
         font-weight: 500;
-        border-radius: 20px;
+        border-radius: var(--erj-radius-full);
         padding: 5px 14px;
         cursor: pointer;
-        transition: all 0.2s;
+        transition: all 0.2s var(--erj-ease-spring);
 
         &:hover {
-          border-color: #1570ef;
-          color: #1570ef;
+          border-color: var(--erj-accent-border);
+          color: var(--erj-accent);
         }
 
         &.active {
-          background: #1570ef;
-          color: #ffffff;
-          border-color: #1570ef;
-          box-shadow: 0 1px 3px rgba(21, 112, 239, 0.25);
+          background: var(--erj-accent);
+          color: var(--erj-surface);
+          border-color: var(--erj-accent);
+          box-shadow: 0 2px 6px rgba(37, 99, 235, 0.22);
         }
       }
     }
   }
 
   .generating-card {
-    background: #ffffff;
-    border: 1px solid #b2ddff;
-    border-radius: 16px;
-    padding: 20px 24px;
+    background: var(--erj-surface);
+    border: 1px solid var(--erj-accent-border);
+    border-radius: 14px;
+    padding: 18px 22px;
     display: flex;
     align-items: center;
-    gap: 20px;
-    box-shadow: 0 4px 12px rgba(21, 112, 239, 0.08);
+    gap: 18px;
+    box-shadow: 0 4px 14px rgba(37, 99, 235, 0.06);
 
     .equalizer-animation {
       display: flex;
       align-items: center;
       gap: 4px;
       height: 32px;
+      flex-shrink: 0;
 
       .eq-bar {
         width: 4px;
-        background: #1570ef;
+        background: var(--erj-accent);
         border-radius: 2px;
         animation: eqPulse 1s ease-in-out infinite alternate;
 
@@ -324,24 +331,38 @@ const handleCopyText = async (text: string) => {
       display: flex;
       flex-direction: column;
       gap: 4px;
+      min-width: 0;
+      flex: 1;
 
       .generating-title {
         display: flex;
         align-items: center;
         gap: 8px;
-        font-size: 15px;
+        font-family: var(--erj-font-mono);
+        font-variant-numeric: tabular-nums;
+        font-size: 14px;
         font-weight: 600;
-        color: #1570ef;
+        color: var(--erj-accent);
 
         .spinner {
-          font-size: 16px;
+          font-size: 15px;
         }
+      }
+
+      .generating-preview {
+        margin: 2px 0 0;
+        font-size: 13px;
+        color: var(--erj-ink-secondary);
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
       }
 
       .generating-tip {
         margin: 0;
-        font-size: 13px;
-        color: #667085;
+        font-size: 12px;
+        color: var(--erj-ink-muted);
       }
     }
   }
@@ -352,24 +373,24 @@ const handleCopyText = async (text: string) => {
     gap: 16px;
 
     .task-card {
-      background: #ffffff;
-      border: 1px solid #eaecf0;
-      border-radius: 16px;
+      background: var(--erj-surface);
+      border: 1px solid var(--erj-border);
+      border-radius: 14px;
       padding: 18px 20px;
       display: flex;
       flex-direction: column;
       gap: 14px;
-      box-shadow: 0 1px 3px rgba(16, 24, 40, 0.05);
-      transition: all 0.2s ease;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+      transition: all 0.2s var(--erj-ease-spring);
 
       &:hover {
-        border-color: #d0d5dd;
-        box-shadow: 0 4px 12px rgba(16, 24, 40, 0.08);
+        border-color: var(--erj-border-strong);
+        box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
       }
 
       &.status-failed {
-        border-color: #fda29b;
-        background: #fffbfa;
+        border-color: #fecaca;
+        background: var(--erj-coral-soft);
       }
 
       .card-header {
@@ -395,53 +416,60 @@ const handleCopyText = async (text: string) => {
             border-radius: 6px;
 
             &.tts-tag {
-              background: #eff8ff;
-              color: #175cd3;
+              background: var(--erj-accent-soft);
+              border: 1px solid var(--erj-accent-border);
+              color: var(--erj-accent);
             }
 
             &.stt-tag {
-              background: #ecfdf3;
-              color: #027a48;
+              background: var(--erj-mint-soft);
+              border: 1px solid #a7f3d0;
+              color: var(--erj-mint-ink);
             }
           }
 
           .model-tag {
             font-size: 11px;
-            font-family: 'Inter', monospace;
-            color: #475467;
-            background: #f2f4f7;
+            font-family: var(--erj-font-mono);
+            color: var(--erj-ink-secondary);
+            background: var(--erj-surface-subtle);
+            border: 1px solid var(--erj-border);
             padding: 2px 8px;
             border-radius: 6px;
           }
 
           .param-tag {
+            font-family: var(--erj-font-mono);
+            font-variant-numeric: tabular-nums;
             font-size: 11px;
-            color: #667085;
-            background: #f8fafc;
-            border: 1px solid #eaecf0;
+            color: var(--erj-ink-muted);
+            background: var(--erj-surface-subtle);
+            border: 1px solid var(--erj-border);
             padding: 2px 6px;
             border-radius: 4px;
           }
         }
 
         .time-str {
+          font-family: var(--erj-font-mono);
+          font-variant-numeric: tabular-nums;
           font-size: 12px;
-          color: #98a2b3;
+          color: var(--erj-ink-subtle);
         }
       }
 
       .card-content {
         .text-box {
-          background: #fcfcfd;
-          border-left: 3px solid #1570ef;
+          background: var(--erj-surface-subtle);
+          border-left: 3px solid var(--erj-accent);
           padding: 10px 14px;
-          border-radius: 0 8px 8px 0;
+          border-radius: 0 var(--erj-radius-sm) var(--erj-radius-sm) 0;
 
           .content-text {
             margin: 0;
             font-size: 14px;
             line-height: 1.6;
-            color: #1d2939;
+            color: var(--erj-ink-primary);
             word-break: break-word;
           }
         }
@@ -455,14 +483,16 @@ const handleCopyText = async (text: string) => {
         display: flex;
         align-items: center;
         gap: 8px;
-        background: #fee4e2;
-        color: #d92d20;
+        background: var(--erj-coral-soft);
+        border: 1px solid #fecaca;
+        color: #991b1b;
         padding: 10px 14px;
-        border-radius: 8px;
+        border-radius: var(--erj-radius-sm);
         font-size: 13px;
 
         .err-icon {
           font-size: 16px;
+          color: var(--erj-error);
         }
       }
 
@@ -471,28 +501,29 @@ const handleCopyText = async (text: string) => {
         align-items: center;
         gap: 12px;
         padding-top: 8px;
-        border-top: 1px solid #f2f4f7;
+        border-top: 1px solid var(--erj-border);
 
         .card-action-btn {
           border: none;
           background: transparent;
-          color: #667085;
+          color: var(--erj-ink-muted);
           font-size: 12px;
           cursor: pointer;
           display: inline-flex;
           align-items: center;
           gap: 4px;
-          padding: 4px 6px;
-          border-radius: 4px;
-          transition: all 0.2s;
+          padding: 4px 8px;
+          border-radius: 6px;
+          transition: all 0.2s ease;
 
           &:hover {
-            color: #1570ef;
-            background: #f2f4f7;
+            color: var(--erj-accent);
+            background: var(--erj-accent-soft);
           }
 
           &.reuse-btn:hover {
-            color: #027a48;
+            color: var(--erj-mint-ink);
+            background: var(--erj-mint-soft);
           }
         }
       }
@@ -502,9 +533,9 @@ const handleCopyText = async (text: string) => {
   .empty-state {
     text-align: center;
     padding: 60px 20px;
-    background: #ffffff;
-    border: 1px dashed #d0d5dd;
-    border-radius: 16px;
+    background: var(--erj-surface);
+    border: 1px dashed var(--erj-border-strong);
+    border-radius: var(--erj-radius-xl);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -514,8 +545,9 @@ const handleCopyText = async (text: string) => {
       width: 64px;
       height: 64px;
       border-radius: 50%;
-      background: #eff8ff;
-      color: #1570ef;
+      background: var(--erj-accent-soft);
+      border: 1px solid var(--erj-accent-border);
+      color: var(--erj-accent);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -523,15 +555,16 @@ const handleCopyText = async (text: string) => {
     }
 
     .empty-title {
+      font-family: var(--erj-font-display);
       font-size: 18px;
       font-weight: 600;
-      color: #101828;
+      color: var(--erj-ink-primary);
       margin: 0;
     }
 
     .empty-desc {
       font-size: 14px;
-      color: #667085;
+      color: var(--erj-ink-muted);
       max-width: 440px;
       margin: 0;
     }
@@ -545,7 +578,7 @@ const handleCopyText = async (text: string) => {
 
       .suggest-label {
         font-size: 12px;
-        color: #98a2b3;
+        color: var(--erj-ink-subtle);
       }
 
       .pills-grid {
@@ -556,20 +589,20 @@ const handleCopyText = async (text: string) => {
         max-width: 620px;
 
         .preset-pill {
-          border: 1px solid #eaecf0;
-          background: #f8fafc;
-          border-radius: 20px;
+          border: 1px solid var(--erj-border);
+          background: var(--erj-surface-subtle);
+          border-radius: var(--erj-radius-full);
           padding: 6px 14px;
           font-size: 13px;
-          color: #344054;
+          color: var(--erj-ink-secondary);
           cursor: pointer;
-          transition: all 0.2s;
+          transition: all 0.2s var(--erj-ease-spring);
 
           &:hover {
-            border-color: #1570ef;
-            background: #ffffff;
-            color: #1570ef;
-            box-shadow: 0 2px 6px rgba(16, 24, 40, 0.06);
+            border-color: var(--erj-accent-border);
+            background: var(--erj-accent-soft);
+            color: var(--erj-accent);
+            box-shadow: 0 2px 6px rgba(37, 99, 235, 0.1);
           }
         }
       }

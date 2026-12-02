@@ -1,18 +1,8 @@
 <template>
   <div class="workflow-workbench-layout">
     <div class="workflow-main-container">
-      <header class="workflow-header-section">
-        <div class="header-left">
-          <div class="title-row">
-            <ApartmentOutlined class="page-icon" />
-            <h1 class="page-title">智能编排与链路观测</h1>
-          </div>
-          <p class="page-subtitle">
-            可视化 DAG 多智能体拓扑工作流编排，基于分布式 Trace ID 全链路追踪耗时与消耗归因。
-          </p>
-        </div>
-
-        <div class="header-tab-switcher">
+      <header class="workflow-subbar">
+        <div class="header-tab-switcher" role="tablist" aria-label="编排与观测视图">
           <button
             type="button"
             :class="['view-tab-btn', { active: activeTab === 'canvas' }]"
@@ -30,6 +20,10 @@
             <span>Trace 观测中心</span>
           </button>
         </div>
+
+        <span class="subbar-telemetry-note">
+          可视化 DAG 多智能体拓扑编排 · 全链路 Trace Span 耗时与积分归因分析
+        </span>
       </header>
 
       <div class="workflow-body-host">
@@ -50,11 +44,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import {
-  ApartmentOutlined,
-  PartitionOutlined,
-  LineChartOutlined,
-} from '@ant-design/icons-vue'
+import { PartitionOutlined, LineChartOutlined } from '@ant-design/icons-vue'
 import WorkflowCanvasPanel from './components/WorkflowCanvasPanel.vue'
 import TraceObservabilityPanel from './components/TraceObservabilityPanel.vue'
 
@@ -119,65 +109,42 @@ watch(
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  background-color: #f8fafc;
-  color: #1e293b;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  background-color: var(--erj-canvas);
+  color: var(--erj-ink-secondary);
+  font-family: var(--erj-font-body);
 }
 
 .workflow-main-container {
   flex: 1;
-  max-width: 1480px;
+  max-width: 1520px;
   width: 100%;
   margin: 0 auto;
-  padding: 18px 24px 24px;
+  padding: 14px 24px 22px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
   min-height: 0;
 }
 
-.workflow-header-section {
+.workflow-subbar {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 16px;
-  padding-bottom: 14px;
-  border-bottom: 1px solid #e2e8f0;
+  padding: 8px 14px;
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-lg);
   flex-wrap: wrap;
-}
-
-.title-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.page-icon {
-  font-size: 22px;
-  color: #2563eb;
-}
-
-.page-title {
-  font-size: 20px;
-  font-weight: 600;
-  margin: 0;
-  color: #0f172a;
-  letter-spacing: -0.02em;
-}
-
-.page-subtitle {
-  margin: 4px 0 0;
-  font-size: 13px;
-  color: #64748b;
 }
 
 .header-tab-switcher {
   display: inline-flex;
   align-items: center;
-  background: #f1f5f9;
+  background: var(--erj-surface-subtle);
   padding: 3px;
-  border-radius: 10px;
-  border: 1px solid #e2e8f0;
+  border-radius: var(--erj-radius-md);
+  border: 1px solid var(--erj-border);
   gap: 2px;
 }
 
@@ -185,21 +152,31 @@ watch(
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 14px;
-  border-radius: 7px;
+  padding: 5px 14px;
+  border-radius: var(--erj-radius-sm);
   border: none;
   background: transparent;
   font-size: 13px;
   font-weight: 500;
-  color: #64748b;
+  color: var(--erj-ink-muted);
   cursor: pointer;
-  transition: all 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: all 0.16s var(--erj-ease-spring);
+}
+
+.view-tab-btn:hover {
+  color: var(--erj-ink-primary);
 }
 
 .view-tab-btn.active {
-  background: #ffffff;
-  color: #0f172a;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+  background: var(--erj-surface);
+  color: var(--erj-accent);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+}
+
+.subbar-telemetry-note {
+  font-size: 12px;
+  color: var(--erj-ink-muted);
 }
 
 .workflow-body-host {
@@ -212,6 +189,10 @@ watch(
 @media (max-width: 768px) {
   .workflow-main-container {
     padding: 12px 12px 20px;
+  }
+
+  .subbar-telemetry-note {
+    display: none;
   }
 }
 </style>

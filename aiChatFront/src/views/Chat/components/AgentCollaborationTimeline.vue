@@ -326,7 +326,7 @@ const getStatusText = (status: SwarmTimelineEvent['status']) => {
 }
 
 .event-count-badge {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
   font-size: 11px;
   padding: 1px 7px;
@@ -336,7 +336,7 @@ const getStatusText = (status: SwarmTimelineEvent['status']) => {
 }
 
 .summary-duration-pill {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
   font-size: 11px;
   color: #64748b;
@@ -492,7 +492,7 @@ const getStatusText = (status: SwarmTimelineEvent['status']) => {
   display: flex;
   align-items: center;
   gap: 5px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -556,7 +556,7 @@ const getStatusText = (status: SwarmTimelineEvent['status']) => {
 
 .monospace-snippet {
   margin: 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--erj-font-mono);
   font-size: 11px;
   line-height: 1.48;
   color: #334155;

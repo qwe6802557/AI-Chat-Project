@@ -102,4 +102,31 @@ describe('ImageControlBar', () => {
     await submitBtn.trigger('click')
     expect(wrapper.emitted('stop')).toBeTruthy()
   })
+
+  it('switches generation count via inline segmented pills and updates estimated cost', async () => {
+    const wrapper = mount(ImageControlBar, {
+      props: {
+        unitCreditCost: 100,
+      },
+      global: {
+        stubs: globalStubs,
+      },
+    })
+
+    const countBtns = wrapper.findAll('.count-pill-btn')
+    expect(countBtns).toHaveLength(4)
+    expect(countBtns.map((btn) => btn.text().trim())).toEqual(['1x', '2x', '3x', '4x'])
+
+    await countBtns[1]!.trigger('click')
+    expect(countBtns[1]!.classes()).toContain('active')
+    expect(wrapper.find('.cost-estimate').text()).toContain('200')
+
+    await wrapper.find('.prompt-textarea').setValue('Architectural glass pavilion at dawn')
+    await wrapper.find('.submit-btn').trigger('click')
+
+    expect(wrapper.emitted('submit')![0][0]).toMatchObject({
+      prompt: 'Architectural glass pavilion at dawn',
+      n: 2,
+    })
+  })
 })

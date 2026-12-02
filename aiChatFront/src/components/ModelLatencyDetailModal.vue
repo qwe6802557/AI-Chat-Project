@@ -16,14 +16,21 @@
         </div>
         <div class="meta-item">
           <span class="meta-label">供应商:</span>
-          <a-tag color="blue">{{ detail.providerName }}</a-tag>
+          <span class="erj-pill erj-pill-accent">{{ detail.providerName }}</span>
         </div>
         <div class="meta-item">
           <span class="meta-label">模型类别:</span>
-          <a-tag v-if="detail.category === 'image'" color="purple">图像生成</a-tag>
-          <a-tag v-else-if="detail.category === 'video'" color="orange">视频生成</a-tag>
-          <a-tag v-else-if="detail.category === 'voice'" color="green">语音交互</a-tag>
-          <a-tag v-else color="cyan">对话补全</a-tag>
+          <span class="erj-pill erj-pill-slate">
+            {{
+              detail.category === 'image'
+                ? '图像生成'
+                : detail.category === 'video'
+                  ? '视频生成'
+                  : detail.category === 'voice'
+                    ? '语音交互'
+                    : '对话补全'
+            }}
+          </span>
         </div>
         <div class="meta-item">
           <span class="meta-label">运行健康度:</span>
@@ -151,16 +158,17 @@ const formatTime = (isoStr?: string): string => {
   flex-direction: column;
   gap: 16px;
   padding: 4px 0;
+  font-family: var(--erj-font-body);
 }
 
 .meta-section {
   display: flex;
   flex-wrap: wrap;
-  gap: 14px 20px;
+  gap: 12px 18px;
   padding: 12px 16px;
-  background-color: var(--color-bg-secondary, #f8fafc);
-  border-radius: 8px;
-  border: 1px solid var(--color-border, #e2e8f0);
+  background-color: var(--erj-canvas);
+  border-radius: var(--erj-radius-md);
+  border: 1px solid var(--erj-border);
 }
 
 .meta-item {
@@ -171,16 +179,40 @@ const formatTime = (isoStr?: string): string => {
 }
 
 .meta-label {
-  color: var(--color-text-secondary, #64748b);
+  color: var(--erj-ink-muted);
+}
+
+.erj-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: var(--erj-radius-full);
+  font-size: 11px;
+  font-weight: 500;
+  border: 1px solid var(--erj-border);
+}
+
+.erj-pill-accent {
+  background: var(--erj-accent-soft);
+  color: var(--erj-accent-hover);
+  border-color: var(--erj-accent-border);
+}
+
+.erj-pill-slate {
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-secondary);
+  border-color: var(--erj-border);
 }
 
 .meta-code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
-  background-color: #e2e8f0;
-  padding: 2px 6px;
+  background-color: var(--erj-surface-subtle);
+  border: 1px solid var(--erj-border);
+  padding: 2px 7px;
   border-radius: 4px;
-  color: #0f172a;
+  color: var(--erj-ink-primary);
 }
 
 .metrics-grid {
@@ -191,53 +223,54 @@ const formatTime = (isoStr?: string): string => {
 
 .metric-card {
   padding: 12px 14px;
-  background: var(--color-bg-container, #ffffff);
-  border: 1px solid var(--color-border, #e2e8f0);
-  border-radius: 8px;
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-md);
   display: flex;
   flex-direction: column;
 }
 
 .metric-title {
   font-size: 12px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
   margin-bottom: 4px;
 }
 
 .metric-value {
   font-size: 22px;
   font-weight: 700;
-  font-family: ui-monospace, SFMono-Regular, monospace;
-  color: #1e293b;
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--erj-ink-primary);
 }
 
 .metric-value .unit {
   font-size: 13px;
   font-weight: 400;
   margin-left: 2px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
 }
 
 .metric-desc {
   font-size: 11px;
-  color: #94a3b8;
+  color: var(--erj-ink-subtle);
   margin-top: 4px;
 }
 
 .text-success {
-  color: #10b981 !important;
+  color: var(--erj-mint) !important;
 }
 
 .text-warning {
-  color: #f59e0b !important;
+  color: var(--erj-amber) !important;
 }
 
 .text-danger {
-  color: #ef4444 !important;
+  color: var(--erj-coral) !important;
 }
 
 .status-error {
-  color: #ef4444 !important;
+  color: var(--erj-coral) !important;
 }
 
 .section-title {
@@ -246,15 +279,17 @@ const formatTime = (isoStr?: string): string => {
   gap: 6px;
   font-size: 13px;
   font-weight: 600;
+  color: var(--erj-ink-primary);
   margin-bottom: 6px;
 }
 
 .error-pre {
-  background-color: #fef2f2;
-  border: 1px solid #fee2e2;
-  color: #991b1b;
+  background-color: var(--erj-coral-soft);
+  border: 1px solid #fecaca;
+  color: var(--erj-error);
   padding: 10px 12px;
-  border-radius: 6px;
+  border-radius: var(--erj-radius-sm);
+  font-family: var(--erj-font-mono);
   font-size: 12px;
   white-space: pre-wrap;
   word-break: break-all;
@@ -264,11 +299,12 @@ const formatTime = (isoStr?: string): string => {
 }
 
 .sample-pre {
-  background-color: #f8fafc;
-  border: 1px solid #e2e8f0;
-  color: #334155;
+  background-color: var(--erj-canvas);
+  border: 1px solid var(--erj-border);
+  color: var(--erj-ink-secondary);
   padding: 10px 12px;
-  border-radius: 6px;
+  border-radius: var(--erj-radius-sm);
+  font-family: var(--erj-font-mono);
   font-size: 12px;
   white-space: pre-wrap;
   word-break: break-all;
@@ -283,11 +319,13 @@ const formatTime = (isoStr?: string): string => {
   align-items: center;
   margin-top: 8px;
   padding-top: 12px;
-  border-top: 1px solid #e2e8f0;
+  border-top: 1px solid var(--erj-border);
 }
 
 .test-time {
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
-  color: #94a3b8;
+  color: var(--erj-ink-subtle);
 }
 </style>

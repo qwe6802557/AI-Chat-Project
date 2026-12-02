@@ -269,7 +269,7 @@ watch(
 
 <style scoped>
 :deep(.ant-modal-content) {
-  border-radius: 16px;
+  border-radius: var(--erj-radius-xl);
   overflow: hidden;
   max-height: calc(100vh - 80px);
   display: flex;
@@ -288,6 +288,7 @@ watch(
   flex-direction: column;
   overflow: hidden;
   max-height: 100%;
+  font-family: var(--erj-font-body);
 }
 
 .modal-tab-nav {
@@ -295,7 +296,7 @@ watch(
   justify-content: center;
   margin-bottom: 14px;
   padding-bottom: 12px;
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid var(--erj-surface-subtle);
   flex-shrink: 0;
 }
 
@@ -315,15 +316,16 @@ watch(
 }
 
 .intro-title {
+  font-family: var(--erj-font-display);
   font-size: 15px;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--erj-ink-primary);
   margin: 0;
 }
 
 .intro-desc {
   font-size: 12px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
   margin: 0;
 }
 
@@ -354,12 +356,12 @@ watch(
 
 .channels-stack::-webkit-scrollbar-track {
   background: transparent;
-  border-radius: 9999px;
+  border-radius: var(--erj-radius-full);
 }
 
 .channels-stack::-webkit-scrollbar-thumb {
   background: rgba(148, 163, 184, 0.35);
-  border-radius: 9999px;
+  border-radius: var(--erj-radius-full);
   transition: background-color 0.2s ease;
 }
 
@@ -387,11 +389,11 @@ watch(
 .form-label {
   font-size: 13px;
   font-weight: 500;
-  color: #334155;
+  color: var(--erj-ink-secondary);
 }
 
 .form-label.required::after {
   content: ' *';
-  color: #ef4444;
+  color: var(--erj-coral);
 }
 </style>

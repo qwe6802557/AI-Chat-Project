@@ -225,7 +225,7 @@ const handleCopySnippet = async () => {
   justify-content: space-between;
   align-items: center;
   padding-bottom: 12px;
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid var(--erj-border);
 
   .header-left {
     display: flex;
@@ -235,15 +235,18 @@ const handleCopySnippet = async () => {
     .source-tag {
       font-size: 11px;
       font-weight: 600;
-      color: #2563eb;
-      background: #eff6ff;
+      color: var(--erj-accent);
+      background: var(--erj-accent-soft);
+      border: 1px solid var(--erj-accent-border);
       padding: 3px 8px;
       border-radius: 4px;
     }
 
     .chunk-index {
+      font-family: var(--erj-font-mono);
+      font-variant-numeric: tabular-nums;
       font-size: 12px;
-      color: #64748b;
+      color: var(--erj-ink-muted);
     }
 
     .hit-source-pill {
@@ -253,15 +256,16 @@ const handleCopySnippet = async () => {
       border-radius: 4px;
 
       &.hybrid {
-        background: #eef2ff;
-        color: #3730a3;
+        background: var(--erj-accent-soft);
+        color: #1d4ed8;
+        border: 1px solid var(--erj-accent-border);
       }
       &.dense {
-        background: #eff6ff;
-        color: #1d4ed8;
+        background: var(--erj-mint-soft);
+        color: var(--erj-mint-ink);
       }
       &.sparse {
-        background: #fef3c7;
+        background: var(--erj-amber-soft);
         color: #92400e;
       }
     }
@@ -270,7 +274,7 @@ const handleCopySnippet = async () => {
   .drawer-close-btn {
     background: transparent;
     border: none;
-    color: #94a3b8;
+    color: var(--erj-ink-subtle);
     cursor: pointer;
     font-size: 16px;
     padding: 4px;
@@ -278,7 +282,7 @@ const handleCopySnippet = async () => {
     transition: color 0.15s;
 
     &:hover {
-      color: #1e293b;
+      color: var(--erj-ink-primary);
     }
   }
 }
@@ -286,17 +290,17 @@ const handleCopySnippet = async () => {
 .doc-info-card {
   display: flex;
   gap: 12px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--erj-surface-subtle);
+  border: 1px solid var(--erj-border);
   border-radius: 10px;
   padding: 14px;
 
   .doc-icon-wrap {
     width: 36px;
     height: 36px;
-    border-radius: 8px;
-    background: #eff6ff;
-    color: #2563eb;
+    border-radius: var(--erj-radius-sm);
+    background: var(--erj-accent-soft);
+    color: var(--erj-accent);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -311,7 +315,7 @@ const handleCopySnippet = async () => {
     .doc-title {
       font-size: 14px;
       font-weight: 600;
-      color: #0f172a;
+      color: var(--erj-ink-primary);
       margin: 0 0 6px;
       white-space: nowrap;
       overflow: hidden;
@@ -328,9 +332,12 @@ const handleCopySnippet = async () => {
         display: inline-flex;
         align-items: center;
         gap: 4px;
+        font-family: var(--erj-font-mono);
+        font-variant-numeric: tabular-nums;
         font-size: 11px;
-        color: #0284c7;
-        background: #e0f2fe;
+        color: var(--erj-accent);
+        background: var(--erj-accent-soft);
+        border: 1px solid var(--erj-accent-border);
         padding: 2px 6px;
         border-radius: 4px;
 
@@ -340,16 +347,21 @@ const handleCopySnippet = async () => {
       }
 
       .subscore-pill {
+        font-family: var(--erj-font-mono);
+        font-variant-numeric: tabular-nums;
         font-size: 11px;
-        color: #475569;
-        background: #f1f5f9;
+        color: var(--erj-ink-secondary);
+        background: var(--erj-surface);
+        border: 1px solid var(--erj-border);
         padding: 2px 6px;
         border-radius: 4px;
       }
 
       .char-count {
+        font-family: var(--erj-font-mono);
+        font-variant-numeric: tabular-nums;
         font-size: 11px;
-        color: #64748b;
+        color: var(--erj-ink-muted);
       }
     }
   }
@@ -368,7 +380,7 @@ const handleCopySnippet = async () => {
     .section-title {
       font-size: 13px;
       font-weight: 600;
-      color: #334155;
+      color: var(--erj-ink-secondary);
     }
 
     .section-actions {
@@ -381,17 +393,17 @@ const handleCopySnippet = async () => {
       display: inline-flex;
       align-items: center;
       gap: 4px;
-      background: #f8fafc;
-      border: 1px solid #cbd5e1;
-      color: #334155;
+      background: var(--erj-surface-subtle);
+      border: 1px solid var(--erj-border-strong);
+      color: var(--erj-ink-secondary);
       font-size: 11.5px;
       padding: 2px 8px;
       border-radius: 5px;
       cursor: pointer;
 
       &:hover:not(:disabled) {
-        border-color: #2563eb;
-        color: #2563eb;
+        border-color: var(--erj-accent);
+        color: var(--erj-accent);
       }
     }
 
@@ -401,7 +413,7 @@ const handleCopySnippet = async () => {
       gap: 4px;
       background: transparent;
       border: none;
-      color: #2563eb;
+      color: var(--erj-accent);
       font-size: 12px;
       cursor: pointer;
 
@@ -412,14 +424,14 @@ const handleCopySnippet = async () => {
   }
 
   .snippet-text-card {
-    background: #f8fafc;
-    border: 1px solid #e2e8f0;
-    border-left: 3px solid #2563eb;
+    background: var(--erj-surface-subtle);
+    border: 1px solid var(--erj-border);
+    border-left: 3px solid var(--erj-accent);
     border-radius: 10px;
     padding: 16px;
     font-size: 13px;
     line-height: 1.7;
-    color: #1e293b;
+    color: var(--erj-ink-primary);
     white-space: pre-wrap;
     word-break: break-word;
     max-height: 440px;
@@ -432,22 +444,22 @@ const handleCopySnippet = async () => {
     gap: 8px;
 
     .neighbor-card {
-      background: #ffffff;
-      border: 1px dashed #cbd5e1;
-      border-radius: 8px;
+      background: var(--erj-surface);
+      border: 1px dashed var(--erj-border-strong);
+      border-radius: var(--erj-radius-sm);
       padding: 10px 12px;
 
       .neighbor-head {
         font-size: 11px;
         font-weight: 600;
-        color: #64748b;
+        color: var(--erj-ink-muted);
         margin-bottom: 4px;
       }
 
       .neighbor-text {
         font-size: 12px;
         line-height: 1.6;
-        color: #475569;
+        color: var(--erj-ink-secondary);
         white-space: pre-wrap;
         word-break: break-word;
       }
@@ -456,6 +468,6 @@ const handleCopySnippet = async () => {
 }
 
 .font-mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--erj-font-mono);
 }
 </style>

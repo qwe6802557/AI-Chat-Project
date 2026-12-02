@@ -27,15 +27,15 @@ defineOptions({
   margin-top: 20px;
 
   .icp-link {
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-family: var(--erj-font-body);
     font-size: 13px;
     line-height: 20px;
-    color: #98a2b3;
+    color: var(--erj-ink-subtle);
     text-decoration: none;
-    transition: color 0.2s ease;
+    transition: color 0.2s var(--erj-ease-spring);
 
     &:hover {
-      color: #1570ef;
+      color: var(--erj-accent);
       text-decoration: underline;
     }
   }

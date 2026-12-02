@@ -62,7 +62,7 @@ const mockTasks: VoiceTask[] = [
 ]
 
 describe('VoiceAudioPlayer', () => {
-  it('正确渲染播放器组件与时间结构', () => {
+  it('正确渲染播放器组件、28根波形柱与无 Emoji 线性 SVG 控件', () => {
     const wrapper = mount(VoiceAudioPlayer, {
       props: {
         src: '/voice/media/tts_1.mp3',
@@ -73,7 +73,11 @@ describe('VoiceAudioPlayer', () => {
 
     expect(wrapper.find('audio').exists()).toBe(true)
     expect(wrapper.find('.play-toggle-btn').exists()).toBe(true)
+    expect(wrapper.find('.play-toggle-btn svg').exists()).toBe(true)
+    expect(wrapper.find('.volume-btn svg').exists()).toBe(true)
+    expect(wrapper.findAll('.wave-bar')).toHaveLength(28)
     expect(wrapper.find('.total-time').text()).toBe('00:10')
+    expect(wrapper.text()).not.toMatch(/[🔇🔉🔊▶❚]/)
   })
 })
 
@@ -174,6 +178,23 @@ describe('VoiceTaskStream', () => {
     const ttsFilterBtn = wrapper.findAll('.filter-pill')[1]
     await ttsFilterBtn.trigger('click')
     expect(wrapper.emitted('filter-change')![0][0]).toBe('tts')
+  })
+
+  it('生成中展示动态占位卡片与当前合成文案预览', () => {
+    const wrapper = mount(VoiceTaskStream, {
+      props: {
+        tasks: [],
+        isGenerating: true,
+        generatingType: 'tts',
+        generatingText: '欢迎进入 ERJ Chat 智能语音工作台',
+        generatingElapsedSeconds: 6,
+      },
+      global: { stubs: globalStubs },
+    })
+
+    const generatingCard = wrapper.find('.generating-card')
+    expect(generatingCard.exists()).toBe(true)
+    expect(generatingCard.text()).toContain('欢迎进入 ERJ Chat 智能语音工作台')
   })
 
   it('任务为空时展示优美的空状态与体验提示词', () => {

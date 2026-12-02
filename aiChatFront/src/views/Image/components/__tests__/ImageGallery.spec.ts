@@ -51,6 +51,7 @@ describe('ImageGallery', () => {
     const deleteBtns = wrapper.findAll('.action-text-btn.danger-btn')
     expect(deleteBtns).toHaveLength(2)
     expect(deleteBtns[0].text()).toContain('删除记录')
+    expect(wrapper.find('.failed-refund-tag').text()).toBe('100 积分已全额退还')
   })
 
   it('emits reuse when clicking reuse button', async () => {
@@ -81,6 +82,22 @@ describe('ImageGallery', () => {
     const deleteBtns = wrapper.findAll('.action-text-btn.danger-btn')
     expect(deleteBtns[0].attributes('disabled')).toBeDefined()
     expect(deleteBtns[1].attributes('disabled')).toBeUndefined()
+  })
+
+  it('renders generating card inside 2-column tasks grid alongside tasks or standalone', () => {
+    const wrapper = mount(ImageGallery, {
+      props: {
+        tasks: [],
+        isGenerating: true,
+        generatingPrompt: '极简建筑玻璃幕墙光影',
+        generatingElapsedSeconds: 18,
+      },
+    })
+
+    expect(wrapper.find('.tasks-list').exists()).toBe(true)
+    expect(wrapper.find('.tasks-list .generating-card').exists()).toBe(true)
+    expect(wrapper.find('.generating-card').text()).toContain('极简建筑玻璃幕墙光影')
+    expect(wrapper.find('.empty-gallery').exists()).toBe(false)
   })
 
   it('renders empty gallery when tasks list is empty', () => {

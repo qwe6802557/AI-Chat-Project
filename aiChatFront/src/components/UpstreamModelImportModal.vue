@@ -56,9 +56,9 @@
           <template v-else-if="column.key === 'upstreamId'">
             <div class="upstream-id-cell">
               <code class="mono-code">{{ record.upstreamId }}</code>
-              <a-tag v-if="record.alreadyExists" color="warning" class="conflict-tag">
+              <span v-if="record.alreadyExists" class="conflict-tag">
                 站内已存在
-              </a-tag>
+              </span>
             </div>
           </template>
 
@@ -275,6 +275,7 @@ const handleImport = async () => {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  font-family: var(--erj-font-body);
 }
 
 .import-toolbar {
@@ -294,18 +295,19 @@ const handleImport = async () => {
 
 .summary-meta {
   font-size: 12px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
 }
 
 .mono-text,
 .mono-code,
 .mono-input {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .mono-code {
   font-size: 12px;
-  color: #1e293b;
+  color: var(--erj-ink-primary);
 }
 
 .upstream-id-cell {
@@ -316,7 +318,15 @@ const handleImport = async () => {
 }
 
 .conflict-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--erj-radius-full);
+  background: var(--erj-amber-soft);
+  border: 1px solid #fde68a;
+  color: #92400e;
   font-size: 11px;
+  font-weight: 500;
   margin: 0;
 }
 </style>

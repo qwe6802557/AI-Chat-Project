@@ -56,13 +56,13 @@ const formatTime = (ts: number): string => {
   align-items: center;
   gap: 8px;
   padding: 6px 10px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-left: 2px solid #0f172a;
+  background: var(--erj-surface-subtle);
+  border: 1px solid var(--erj-border);
+  border-left: 2px solid var(--erj-accent);
   border-radius: 6px;
   font-size: 12px;
-  color: #334155;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  color: var(--erj-ink-secondary);
+  transition: all 0.2s var(--erj-ease-spring);
 }
 
 .steer-badge {
@@ -70,8 +70,9 @@ const formatTime = (ts: number): string => {
   align-items: center;
   gap: 4px;
   padding: 2px 6px;
-  background: #0f172a;
-  color: #ffffff;
+  background: var(--erj-accent-soft);
+  color: var(--erj-accent);
+  border: 1px solid var(--erj-accent-border);
   border-radius: 4px;
   font-size: 11px;
   font-weight: 500;
@@ -84,7 +85,8 @@ const formatTime = (ts: number): string => {
 }
 
 .steer-step {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .steer-content {
@@ -96,13 +98,13 @@ const formatTime = (ts: number): string => {
 }
 
 .steer-label {
-  color: #64748b;
+  color: var(--erj-ink-muted);
   font-weight: 500;
   flex-shrink: 0;
 }
 
 .steer-text {
-  color: #0f172a;
+  color: var(--erj-ink-primary);
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -110,38 +112,10 @@ const formatTime = (ts: number): string => {
 }
 
 .steer-time {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
-  color: #94a3b8;
+  color: var(--erj-ink-subtle);
   flex-shrink: 0;
-}
-
-:deep(.dark) .steer-item,
-.dark .steer-item {
-  background: #18181b;
-  border-color: #27272a;
-  border-left-color: #f4f4f5;
-  color: #e4e4e7;
-}
-
-:deep(.dark) .steer-badge,
-.dark .steer-badge {
-  background: #27272a;
-  color: #f4f4f5;
-}
-
-:deep(.dark) .steer-label,
-.dark .steer-label {
-  color: #a1a1aa;
-}
-
-:deep(.dark) .steer-text,
-.dark .steer-text {
-  color: #f4f4f5;
-}
-
-:deep(.dark) .steer-time,
-.dark .steer-time {
-  color: #71717a;
 }
 </style>

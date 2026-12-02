@@ -57,33 +57,33 @@ const handleToggle = () => {
   align-items: center;
   gap: 5px;
   height: 28px;
-  padding: 0 8px;
-  border-radius: 8px;
+  padding: 0 9px;
+  border-radius: var(--erj-radius-sm);
   font-size: 12px;
   font-weight: 500;
-  color: #475467;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  color: var(--erj-ink-secondary);
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
   cursor: pointer;
   user-select: none;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: all 0.2s var(--erj-ease-spring);
 
   &:hover:not(.disabled) {
-    background: #f1f5f9;
-    color: #0f172a;
-    border-color: #cbd5e1;
+    background: var(--erj-surface-subtle);
+    color: var(--erj-ink-primary);
+    border-color: var(--erj-border-strong);
   }
 
   &.active {
-    background: #eff6ff;
-    border-color: #93c5fd;
+    background: var(--erj-accent-soft);
+    border-color: var(--erj-accent-border);
     color: #1d4ed8;
-    box-shadow: 0 1px 2px rgba(29, 78, 216, 0.08);
+    box-shadow: 0 1px 2px rgba(37, 99, 235, 0.08);
 
     .search-icon {
-      color: #2563eb;
+      color: var(--erj-accent);
     }
   }
 
@@ -94,7 +94,7 @@ const handleToggle = () => {
 
   .search-icon {
     font-size: 13px;
-    color: #64748b;
+    color: var(--erj-ink-muted);
     transition: color 0.2s ease;
   }
 
@@ -106,8 +106,8 @@ const handleToggle = () => {
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: #2563eb;
-    box-shadow: 0 0 6px rgba(37, 99, 235, 0.6);
+    background: var(--erj-accent);
+    box-shadow: 0 0 6px rgba(37, 99, 235, 0.45);
   }
 }
 </style>

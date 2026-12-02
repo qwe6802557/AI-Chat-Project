@@ -1,30 +1,16 @@
 <template>
   <div class="kb-workbench-layout">
     <div class="kb-main-container">
-      <!-- 顶部信息与全局操作栏 -->
-      <header class="kb-header-section">
-        <div class="header-left">
-          <div class="title-row">
-            <DatabaseOutlined class="page-icon" />
-            <h1 class="page-title">RAG 知识库工作台</h1>
-          </div>
-          <p class="page-subtitle">
-            基于混合双路召回、RRF 融合与 BGE-Reranker 精排，为大模型注入高可信私域知识。
-          </p>
-        </div>
-        <div class="header-actions">
-          <button type="button" class="stitch-btn primary" @click="handleOpenCreateModal">
+      <div class="kb-body-grid">
+        <!-- 左侧：知识库目录栏 -->
+        <aside class="kb-sidebar-column">
+          <button type="button" class="stitch-btn primary create-kb-btn" @click="handleOpenCreateModal">
             <PlusOutlined class="btn-icon" />
             <span>新建知识库</span>
           </button>
-        </div>
-      </header>
 
-      <div class="kb-body-grid">
-        <!-- 左侧：知识库卡片列表 -->
-        <section class="kb-sidebar-column">
           <div class="column-header">
-            <span class="column-title">知识库列表 ({{ knowledgeBases.length }})</span>
+            <span class="column-title">知识库目录 ({{ knowledgeBases.length }})</span>
             <button
               type="button"
               class="icon-action-btn"
@@ -67,11 +53,11 @@
                 <div class="stats-pills">
                   <span class="stat-pill">
                     <FileTextOutlined class="pill-icon" />
-                    <span>{{ kb.documentCount }} 文档</span>
+                    <span class="stat-value">{{ kb.documentCount }} 文档</span>
                   </span>
                   <span class="stat-pill">
                     <ApartmentOutlined class="pill-icon" />
-                    <span>{{ kb.chunkCount }} 切片</span>
+                    <span class="stat-value">{{ kb.chunkCount }} 切片</span>
                   </span>
                 </div>
                 <div class="card-actions" @click.stop>
@@ -87,11 +73,11 @@
               </div>
             </div>
           </div>
-        </section>
+        </aside>
 
-        <!-- 右侧：当前知识库详情工作区 -->
-        <section v-if="currentKb" class="kb-detail-column">
-          <div class="detail-header-tabs">
+        <!-- 中栏与右栏：文档解析舞台 + 召回测试实验室 -->
+        <div v-if="currentKb" class="kb-workspace-body">
+          <div class="responsive-tab-bar">
             <div class="tab-buttons">
               <button
                 type="button"
@@ -107,161 +93,208 @@
                 @click="activeTab = 'test'"
               >
                 <SearchOutlined />
-                <span>混合检索评测</span>
+                <span>召回测试实验室</span>
               </button>
             </div>
             <div class="current-kb-indicator">
               <span class="label">当前:</span>
-              <span class="name">{{ currentKb.name }}</span>
+              <span class="name" :title="currentKb.name">{{ currentKb.name }}</span>
             </div>
           </div>
 
-          <!-- Tab 1: 文档管理与解析入库 -->
-          <div v-show="activeTab === 'documents'" class="tab-panel">
-            <div
-              class="upload-dropzone"
-              :class="{ dragging: isDragging, uploading: isUploading }"
-              @dragover.prevent="isDragging = true"
-              @dragleave.prevent="isDragging = false"
-              @drop.prevent="handleFileDrop"
-              @click="triggerDocUpload"
-            >
-              <input
-                ref="docFileInputRef"
-                type="file"
-                class="hidden-file-input"
-                accept=".pdf,.docx,.md,.txt,.png,.jpg,.jpeg,.webp"
-                @change="handleFileInputChange"
-              />
-              <CloudUploadOutlined class="upload-icon" />
-              <div class="upload-texts">
-                <span class="primary-text">
-                  {{ isUploading ? '正在上传文件并加入后台解析队列...' : '点击或拖拽文件至此上传解析' }}
-                </span>
-                <span class="secondary-text">
-                  支持 PDF（含图表智能识别）、DOCX、Markdown、TXT 及 PNG/JPG/WEBP 图片，异步完成视觉提取与 BGE-M3 向量化
-                </span>
-              </div>
-            </div>
+          <div class="kb-stage-grid">
+            <!-- 中栏：文档上传与结构化解析台账 -->
+            <section :class="['kb-center-column', { 'is-hidden-compact': activeTab !== 'documents' }]">
+              <header class="kb-stage-header">
+                <div class="stage-title-group">
+                  <div class="stage-title-row">
+                    <h1 class="stage-title" :title="currentKb.name">{{ currentKb.name }}</h1>
+                    <span class="stage-ready-pill">
+                      <span class="ready-dot" />
+                      <span>BGE-M3 · 已就绪</span>
+                    </span>
+                  </div>
+                  <p v-if="currentKb.description" class="stage-desc" :title="currentKb.description">
+                    {{ currentKb.description }}
+                  </p>
+                </div>
+                <div class="stage-metrics">
+                  <span class="metric-chip">{{ currentDocuments.length }} 文档</span>
+                  <span class="metric-chip">{{ currentKb.chunkCount }} 切片</span>
+                </div>
+              </header>
 
-            <div class="documents-table-wrapper">
-              <div class="table-header-row">
-                <span class="col-title col-name">文档名称</span>
-                <span class="col-title col-type">类型</span>
-                <span class="col-title col-size">大小</span>
-                <span class="col-title col-chunks">切片数</span>
-                <span class="col-title col-chars">字符数</span>
-                <span class="col-title col-status">状态</span>
-                <span class="col-title col-actions">操作</span>
+              <div
+                class="upload-dropzone"
+                :class="{ dragging: isDragging, uploading: isUploading }"
+                @dragover.prevent="isDragging = true"
+                @dragleave.prevent="isDragging = false"
+                @drop.prevent="handleFileDrop"
+                @click="triggerDocUpload"
+              >
+                <input
+                  ref="docFileInputRef"
+                  type="file"
+                  class="hidden-file-input"
+                  accept=".pdf,.docx,.md,.txt,.png,.jpg,.jpeg,.webp"
+                  @change="handleFileInputChange"
+                />
+                <div class="upload-main">
+                  <div class="upload-icon-badge">
+                    <CloudUploadOutlined />
+                  </div>
+                  <div class="upload-texts">
+                    <span class="primary-text">
+                      {{ isUploading ? '正在上传文件并加入后台解析队列...' : '点击或拖拽文件至此处上传解析' }}
+                    </span>
+                    <span class="secondary-text">
+                      支持 PDF 图表多模态解析与 BGE-M3 混合向量化
+                    </span>
+                  </div>
+                </div>
+                <div class="upload-footer">
+                  <div class="upload-format-pills">
+                    <span v-for="fmt in supportedFormats" :key="fmt" class="format-pill">
+                      {{ fmt }}
+                    </span>
+                  </div>
+                  <span class="upload-cta-chip">选择文件上传</span>
+                </div>
               </div>
 
-              <div v-if="loadingDocs && currentDocuments.length === 0" class="table-loading-skeleton">
-                <div v-for="i in 4" :key="i" class="table-row-skeleton" />
-              </div>
+              <div class="documents-table-wrapper">
+                <div v-if="loadingDocs && currentDocuments.length === 0" class="table-loading-skeleton">
+                  <div v-for="i in 4" :key="i" class="table-row-skeleton" />
+                </div>
 
-              <div v-else-if="currentDocuments.length === 0" class="table-empty">
-                <InboxOutlined class="empty-icon" />
-                <p>该知识库暂无文档，请上传文件</p>
-              </div>
+                <div v-else-if="currentDocuments.length === 0" class="table-empty">
+                  <InboxOutlined class="empty-icon" />
+                  <p>该知识库暂无文档，请上传文件</p>
+                </div>
 
-              <div v-else class="table-body">
-                <div
-                  v-for="doc in currentDocuments"
-                  :key="doc.id"
-                  class="table-data-row"
-                >
-                  <div class="col-cell col-name" :title="doc.title">
-                    <PictureOutlined v-if="isImageDoc(doc)" class="doc-icon" />
-                    <FileTextOutlined v-else class="doc-icon" />
-                    <span class="doc-title-text">{{ doc.title }}</span>
-                  </div>
-                  <div class="col-cell col-type">
-                    <span class="type-tag">{{ doc.fileType.toUpperCase() }}</span>
-                  </div>
-                  <div class="col-cell col-size font-mono">
-                    {{ formatFileSize(doc.fileSize) }}
-                  </div>
-                  <div class="col-cell col-chunks font-mono">
-                    {{ doc.chunkCount }}
-                  </div>
-                  <div class="col-cell col-chars font-mono">
-                    {{ doc.charCount }}
-                  </div>
-                  <div class="col-cell col-status">
-                    <div class="status-cell-inner">
-                      <span
-                        :class="['status-badge', doc.status]"
-                        :title="doc.status === 'failed' ? doc.errorMessage || '解析失败' : undefined"
-                      >
-                        <CheckCircleOutlined v-if="doc.status === 'completed'" />
-                        <SyncOutlined
-                          v-else-if="doc.status === 'processing' || doc.status === 'pending'"
-                          :spin="doc.status === 'processing'"
-                        />
-                        <CloseCircleOutlined v-else-if="doc.status === 'failed'" />
-                        <ClockCircleOutlined v-else />
-                        <span>{{ getStatusText(doc) }}</span>
-                      </span>
-                      <div
-                        v-if="doc.status === 'pending' || doc.status === 'processing'"
-                        class="doc-progress-track"
-                      >
-                        <div
-                          class="doc-progress-fill"
-                          :style="{ width: `${Math.min(100, Math.max(0, doc.progress ?? 0))}%` }"
-                        />
-                      </div>
-                      <span
-                        v-else-if="doc.status === 'failed' && doc.errorMessage"
-                        class="doc-error-hint"
-                        :title="doc.errorMessage"
-                      >
-                        {{ doc.errorMessage }}
-                      </span>
+                <div v-else class="documents-table-scroll">
+                  <div class="documents-table-inner">
+                    <div class="table-header-row">
+                      <span class="col-title col-name">文档名称</span>
+                      <span class="col-title col-type">类型</span>
+                      <span class="col-title col-size">大小</span>
+                      <span class="col-title col-chunks">切片数</span>
+                      <span class="col-title col-chars">字符数</span>
+                      <span class="col-title col-status">状态</span>
+                      <span class="col-title col-actions">操作</span>
                     </div>
-                  </div>
-                  <div class="col-cell col-actions">
-                    <button
-                      type="button"
-                      class="text-btn"
-                      :disabled="doc.status !== 'completed'"
-                      :title="doc.status === 'completed' ? '预览与治理切片' : '文档解析完成后可预览'"
-                      @click="handlePreviewChunks(doc)"
-                    >
-                      预览切片
-                    </button>
-                    <button
-                      v-if="doc.status === 'failed'"
-                      type="button"
-                      class="text-btn retry"
-                      title="重新解析入库"
-                      @click="handleRetryDocument(doc)"
-                    >
-                      重试
-                    </button>
-                    <button
-                      type="button"
-                      class="text-btn danger"
-                      title="删除文档"
-                      @click="handleDeleteDocument(doc)"
-                    >
-                      删除
-                    </button>
+
+                    <div class="table-body">
+                      <div
+                        v-for="doc in currentDocuments"
+                        :key="doc.id"
+                        class="table-data-row"
+                      >
+                        <div class="col-cell col-name" :title="doc.title">
+                          <PictureOutlined v-if="isImageDoc(doc)" class="doc-icon" />
+                          <FileTextOutlined v-else class="doc-icon" />
+                          <span class="doc-title-text">{{ doc.title }}</span>
+                        </div>
+                        <div class="col-cell col-type">
+                          <span class="type-tag">{{ doc.fileType.toUpperCase() }}</span>
+                        </div>
+                        <div class="col-cell col-size font-mono">
+                          {{ formatFileSize(doc.fileSize) }}
+                        </div>
+                        <div class="col-cell col-chunks font-mono">
+                          {{ doc.chunkCount }}
+                        </div>
+                        <div class="col-cell col-chars font-mono">
+                          {{ doc.charCount }}
+                        </div>
+                        <div class="col-cell col-status">
+                          <div class="status-cell-inner">
+                            <span
+                              :class="['status-badge', doc.status]"
+                              :title="doc.status === 'failed' ? doc.errorMessage || '解析失败' : undefined"
+                            >
+                              <CheckCircleOutlined v-if="doc.status === 'completed'" />
+                              <SyncOutlined
+                                v-else-if="doc.status === 'processing' || doc.status === 'pending'"
+                                :spin="doc.status === 'processing'"
+                              />
+                              <CloseCircleOutlined v-else-if="doc.status === 'failed'" />
+                              <ClockCircleOutlined v-else />
+                              <span>{{ getStatusText(doc) }}</span>
+                            </span>
+                            <div
+                              v-if="doc.status === 'pending' || doc.status === 'processing'"
+                              class="doc-progress-track"
+                            >
+                              <div
+                                class="doc-progress-fill"
+                                :style="{ width: `${Math.min(100, Math.max(0, doc.progress ?? 0))}%` }"
+                              />
+                            </div>
+                            <span
+                              v-else-if="doc.status === 'failed' && doc.errorMessage"
+                              class="doc-error-hint"
+                              :title="doc.errorMessage"
+                            >
+                              {{ doc.errorMessage }}
+                            </span>
+                          </div>
+                        </div>
+                        <div class="col-cell col-actions">
+                          <button
+                            type="button"
+                            class="text-btn"
+                            :disabled="doc.status !== 'completed'"
+                            :title="doc.status === 'completed' ? '预览与治理切片' : '文档解析完成后可预览'"
+                            @click="handlePreviewChunks(doc)"
+                          >
+                            预览切片
+                          </button>
+                          <button
+                            v-if="doc.status === 'failed'"
+                            type="button"
+                            class="text-btn retry"
+                            title="重新解析入库"
+                            @click="handleRetryDocument(doc)"
+                          >
+                            重试
+                          </button>
+                          <button
+                            type="button"
+                            class="text-btn danger"
+                            title="删除文档"
+                            @click="handleDeleteDocument(doc)"
+                          >
+                            删除
+                          </button>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
-          </div>
+            </section>
 
-          <!-- Tab 2: 混合检索评测控制台 -->
-          <div v-show="activeTab === 'test'" class="tab-panel">
-            <RetrievalPlayground
-              :knowledge-base-id="currentKb.id"
-              :documents="currentDocuments"
-              @open-context="handleOpenHitContext"
-            />
+            <!-- 右栏：常驻召回测试实验室 -->
+            <aside :class="['kb-playground-column', { 'is-hidden-compact': activeTab !== 'test' }]">
+              <header class="playground-panel-header">
+                <div class="panel-title-wrap">
+                  <SearchOutlined class="panel-icon" />
+                  <span class="panel-title">召回测试实验室</span>
+                </div>
+                <span class="protocol-badge">Hybrid · RRF</span>
+              </header>
+              <div class="playground-panel-body">
+                <RetrievalPlayground
+                  :knowledge-base-id="currentKb.id"
+                  :documents="currentDocuments"
+                  compact
+                  @open-context="handleOpenHitContext"
+                />
+              </div>
+            </aside>
           </div>
-        </section>
+        </div>
 
         <section v-else class="kb-detail-column empty-selection">
           <DatabaseOutlined class="watermark-icon" />
@@ -366,6 +399,7 @@ const currentDocuments = ref<KnowledgeDocumentItem[]>([])
 
 const isDragging = ref(false)
 const isUploading = ref(false)
+const supportedFormats = ['PDF', 'DOCX', 'MD', 'TXT', 'PNG', 'JPG', 'JPEG', 'WEBP'] as const
 const docFileInputRef = ref<HTMLInputElement | null>(null)
 
 const showCreateModal = ref(false)
@@ -729,78 +763,43 @@ onBeforeUnmount(() => {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  background-color: #f8fafc;
-  color: #1e293b;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  background-color: var(--erj-canvas);
+  color: var(--erj-ink-secondary);
+  font-family: var(--erj-font-body);
 }
 
 .kb-main-container {
   flex: 1;
-  max-width: 1440px;
+  max-width: 1600px;
   width: 100%;
   margin: 0 auto;
-  padding: 24px 32px 48px;
+  padding: 20px 24px 36px;
   display: flex;
   flex-direction: column;
-  gap: 24px;
-}
-
-.kb-header-section {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding-bottom: 20px;
-  border-bottom: 1px solid #e2e8f0;
-
-  .header-left {
-    .title-row {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-
-      .page-icon {
-        font-size: 24px;
-        color: #2563eb;
-      }
-
-      .page-title {
-        font-size: 22px;
-        font-weight: 600;
-        margin: 0;
-        color: #0f172a;
-        letter-spacing: -0.02em;
-      }
-    }
-
-    .page-subtitle {
-      margin: 6px 0 0;
-      font-size: 13px;
-      color: #64748b;
-    }
-  }
 }
 
 .stitch-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
-  padding: 8px 18px;
-  border-radius: 8px;
-  font-size: 14px;
-  font-weight: 500;
+  padding: 9px 16px;
+  border-radius: var(--erj-radius-md);
+  font-family: var(--erj-font-body);
+  font-size: 13px;
+  font-weight: 600;
   cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: all 0.2s var(--erj-ease-spring);
   border: 1px solid transparent;
 
   &.primary {
-    background: #2563eb;
-    color: #ffffff;
-    box-shadow: 0 1px 2px rgba(37, 99, 235, 0.15);
+    background: var(--erj-accent);
+    color: var(--erj-surface);
 
     &:hover:not(:disabled) {
-      background: #1d4ed8;
-      box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);
+      background: var(--erj-accent-hover);
     }
+
     &:active:not(:disabled) {
       transform: translateY(1px);
     }
@@ -814,51 +813,55 @@ onBeforeUnmount(() => {
 
 .kb-body-grid {
   display: grid;
-  grid-template-columns: 320px 1fr;
-  gap: 24px;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 20px;
   align-items: start;
 
   @media (max-width: 992px) {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 .kb-sidebar-column {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  padding: 16px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-lg);
+  padding: 14px;
   display: flex;
   flex-direction: column;
   gap: 12px;
+
+  .create-kb-btn {
+    width: 100%;
+  }
 
   .column-header {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 0 4px 8px;
-    border-bottom: 1px solid #f1f5f9;
+    padding: 4px 4px 8px;
+    border-bottom: 1px solid var(--erj-surface-subtle);
 
     .column-title {
-      font-size: 13px;
+      font-size: 12px;
       font-weight: 600;
-      color: #0f172a;
+      color: var(--erj-ink-muted);
+      letter-spacing: 0.02em;
     }
 
     .icon-action-btn {
       background: transparent;
       border: none;
-      color: #64748b;
+      color: var(--erj-ink-muted);
       cursor: pointer;
-      font-size: 14px;
+      font-size: 13px;
       padding: 4px;
-      border-radius: 4px;
+      border-radius: var(--erj-radius-sm);
       transition: all 0.15s;
 
       &:hover {
-        color: #0f172a;
-        background: #f1f5f9;
+        color: var(--erj-ink-primary);
+        background: var(--erj-surface-subtle);
       }
     }
   }
@@ -870,18 +873,32 @@ onBeforeUnmount(() => {
   gap: 10px;
 
   .kb-skeleton-card {
-    height: 84px;
-    border-radius: 10px;
-    background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+    height: 82px;
+    border-radius: var(--erj-radius-md);
+    background: linear-gradient(
+      90deg,
+      var(--erj-surface-subtle) 25%,
+      var(--erj-border) 50%,
+      var(--erj-surface-subtle) 75%
+    );
     background-size: 200% 100%;
-    animation: shimmer 1.5s infinite;
+    animation: kb-shimmer 1.5s infinite;
+  }
+}
+
+@keyframes kb-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
   }
 }
 
 .empty-kb-box {
-  padding: 40px 16px;
+  padding: 36px 14px;
   text-align: center;
-  color: #94a3b8;
+  color: var(--erj-ink-subtle);
   font-size: 13px;
   display: flex;
   flex-direction: column;
@@ -889,69 +906,67 @@ onBeforeUnmount(() => {
   gap: 8px;
 
   .empty-icon {
-    font-size: 32px;
-    color: #cbd5e1;
+    font-size: 30px;
+    color: var(--erj-border-strong);
   }
 }
 
 .kb-cards-stack {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .kb-item-card {
-  padding: 14px;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
+  padding: 12px;
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-md);
   cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: all 0.2s var(--erj-ease-spring);
 
   &:hover {
-    border-color: #93c5fd;
-    background: #f8fafc;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.03);
+    border-color: var(--erj-accent-border);
+    background: var(--erj-canvas);
   }
 
   &.active {
-    border-color: #2563eb;
-    background: #eff6ff;
-    box-shadow: 0 2px 8px rgba(37, 99, 235, 0.08);
+    border-color: var(--erj-accent);
+    background: var(--erj-accent-soft);
 
     .card-top .kb-avatar {
-      background: #2563eb;
-      color: #ffffff;
-      border-color: #2563eb;
+      background: var(--erj-accent);
+      color: var(--erj-surface);
+      border-color: var(--erj-accent);
     }
 
     .card-top .kb-meta .kb-name {
-      color: #1d4ed8;
+      color: var(--erj-accent-hover);
     }
 
     .card-bottom .stats-pills .stat-pill {
-      background: #ffffff;
-      border-color: #bfdbfe;
-      color: #2563eb;
+      background: var(--erj-surface);
+      border-color: var(--erj-accent-border);
+      color: var(--erj-accent);
     }
   }
 
   .card-top {
     display: flex;
-    gap: 12px;
+    gap: 10px;
     align-items: flex-start;
 
     .kb-avatar {
-      width: 36px;
-      height: 36px;
-      border-radius: 8px;
-      background: #eff6ff;
-      color: #2563eb;
-      border: 1px solid #dbeafe;
+      width: 34px;
+      height: 34px;
+      border-radius: var(--erj-radius-md);
+      background: var(--erj-accent-soft);
+      color: var(--erj-accent);
+      border: 1px solid var(--erj-accent-border);
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 16px;
+      font-size: 15px;
       flex-shrink: 0;
       transition: all 0.2s;
     }
@@ -962,9 +977,10 @@ onBeforeUnmount(() => {
 
       .kb-name {
         display: block;
-        font-size: 14px;
+        font-family: var(--erj-font-display);
+        font-size: 13px;
         font-weight: 600;
-        color: #0f172a;
+        color: var(--erj-ink-primary);
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -973,7 +989,7 @@ onBeforeUnmount(() => {
       .kb-desc {
         display: block;
         font-size: 12px;
-        color: #64748b;
+        color: var(--erj-ink-muted);
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -986,28 +1002,33 @@ onBeforeUnmount(() => {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-top: 12px;
-    padding-top: 10px;
-    border-top: 1px solid #f1f5f9;
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid var(--erj-surface-subtle);
 
     .stats-pills {
       display: flex;
-      gap: 8px;
+      gap: 6px;
 
       .stat-pill {
-        display: flex;
+        display: inline-flex;
         align-items: center;
         gap: 4px;
         font-size: 11px;
         font-weight: 500;
-        color: #64748b;
-        background: #f8fafc;
-        border: 1px solid #e2e8f0;
-        padding: 2px 7px;
+        color: var(--erj-ink-muted);
+        background: var(--erj-canvas);
+        border: 1px solid var(--erj-border);
+        padding: 2px 6px;
         border-radius: 4px;
 
         .pill-icon {
           font-size: 11px;
+        }
+
+        .stat-value {
+          font-family: var(--erj-font-mono);
+          font-variant-numeric: tabular-nums;
         }
       }
     }
@@ -1016,63 +1037,49 @@ onBeforeUnmount(() => {
       .card-action-icon {
         background: transparent;
         border: none;
-        color: #94a3b8;
+        color: var(--erj-ink-subtle);
         cursor: pointer;
         padding: 4px;
         border-radius: 4px;
         transition: all 0.15s;
 
         &.danger:hover {
-          color: #ef4444;
-          background: #fef2f2;
+          color: var(--erj-coral);
+          background: var(--erj-coral-soft);
         }
       }
     }
   }
 }
 
-.kb-detail-column {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  padding: 24px;
-  min-height: 620px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
+.kb-workspace-body {
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 20px;
-
-  &.empty-selection {
-    align-items: center;
-    justify-content: center;
-    color: #64748b;
-    padding: 80px 24px;
-
-    .watermark-icon {
-      font-size: 56px;
-      margin-bottom: 16px;
-      color: #cbd5e1;
-    }
-
-    p {
-      font-size: 14px;
-      margin: 0;
-    }
-  }
+  gap: 16px;
 }
 
-.detail-header-tabs {
-  display: flex;
+/* 仅在低于 1280px 视口展示中右双栏切换胶囊 */
+.responsive-tab-bar {
+  display: none;
   justify-content: space-between;
   align-items: center;
-  padding-bottom: 16px;
-  border-bottom: 1px solid #f1f5f9;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 16px;
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-lg);
+
+  @media (max-width: 1279px) {
+    display: flex;
+  }
 
   .tab-buttons {
     display: inline-flex;
-    background: #f1f5f9;
+    background: var(--erj-surface-subtle);
     padding: 3px;
-    border-radius: 20px;
+    border-radius: var(--erj-radius-full);
     gap: 2px;
 
     .tab-pill {
@@ -1080,10 +1087,10 @@ onBeforeUnmount(() => {
       align-items: center;
       gap: 6px;
       padding: 6px 14px;
-      border-radius: 16px;
+      border-radius: var(--erj-radius-full);
       border: none;
       background: transparent;
-      color: #64748b;
+      color: var(--erj-ink-muted);
       font-size: 13px;
       font-weight: 500;
       cursor: pointer;
@@ -1091,14 +1098,13 @@ onBeforeUnmount(() => {
       outline: none;
 
       &:hover {
-        color: #0f172a;
+        color: var(--erj-ink-primary);
       }
 
       &.active {
-        color: #0f172a;
-        background: #ffffff;
-        font-weight: 500;
-        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+        color: var(--erj-ink-primary);
+        background: var(--erj-surface);
+        font-weight: 600;
       }
     }
   }
@@ -1108,93 +1114,279 @@ onBeforeUnmount(() => {
     align-items: center;
     gap: 6px;
     font-size: 13px;
+    min-width: 0;
 
     .label {
-      color: #64748b;
+      color: var(--erj-ink-muted);
+      flex-shrink: 0;
     }
+
     .name {
-      color: #0f172a;
+      color: var(--erj-ink-primary);
       font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 240px;
+    }
+  }
+}
+
+.kb-stage-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 400px;
+  gap: 20px;
+  align-items: start;
+
+  @media (max-width: 1279px) {
+    grid-template-columns: minmax(0, 1fr);
+
+    .is-hidden-compact {
+      display: none;
+    }
+  }
+}
+
+.kb-center-column {
+  min-width: 0;
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-lg);
+  padding: 20px;
+  min-height: 620px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.kb-stage-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--erj-surface-subtle);
+  flex-wrap: wrap;
+
+  .stage-title-group {
+    min-width: 0;
+    flex: 1;
+
+    .stage-title-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+
+      .stage-title {
+        margin: 0;
+        font-family: var(--erj-font-display);
+        font-size: 18px;
+        font-weight: 600;
+        color: var(--erj-ink-primary);
+        letter-spacing: -0.02em;
+        line-height: 1.3;
+      }
+
+      .stage-ready-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 2px 9px;
+        border-radius: var(--erj-radius-full);
+        background: var(--erj-mint-soft);
+        border: 1px solid #a7f3d0;
+        color: var(--erj-mint-ink);
+        font-family: var(--erj-font-mono);
+        font-size: 11px;
+        font-weight: 500;
+
+        .ready-dot {
+          width: 6px;
+          height: 6px;
+          border-radius: 50%;
+          background: var(--erj-mint);
+        }
+      }
+    }
+
+    .stage-desc {
+      margin: 4px 0 0;
+      font-size: 12px;
+      color: var(--erj-ink-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+
+  .stage-metrics {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+
+    .metric-chip {
+      font-family: var(--erj-font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--erj-ink-muted);
+      background: var(--erj-canvas);
+      border: 1px solid var(--erj-border);
+      border-radius: var(--erj-radius-sm);
+      padding: 3px 8px;
     }
   }
 }
 
 .upload-dropzone {
-  border: 2px dashed #cbd5e1;
-  border-radius: 12px;
-  padding: 28px;
+  border: 1.5px dashed var(--erj-border-strong);
+  border-radius: var(--erj-radius-lg);
+  padding: 18px 20px;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  background: #f8fafc;
+  gap: 14px;
+  background: var(--erj-canvas);
   cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-  margin-bottom: 20px;
+  transition: all 0.2s var(--erj-ease-spring);
 
   &:hover,
   &.dragging {
-    border-color: #2563eb;
-    background: #eff6ff;
+    border-color: var(--erj-accent);
+    background: var(--erj-accent-soft);
+
+    .upload-cta-chip {
+      background: var(--erj-accent-hover);
+    }
   }
 
-  .upload-icon {
-    font-size: 32px;
-    color: #2563eb;
+  &.uploading {
+    opacity: 0.78;
+    cursor: progress;
   }
 
-  .upload-texts {
-    text-align: center;
+  .upload-main {
     display: flex;
-    flex-direction: column;
-    gap: 4px;
+    align-items: center;
+    gap: 14px;
 
-    .primary-text {
-      font-size: 14px;
-      font-weight: 500;
-      color: #0f172a;
+    .upload-icon-badge {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      background: var(--erj-accent-soft);
+      border: 1px solid var(--erj-accent-border);
+      color: var(--erj-accent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      flex-shrink: 0;
     }
 
-    .secondary-text {
+    .upload-texts {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 0;
+
+      .primary-text {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--erj-ink-primary);
+      }
+
+      .secondary-text {
+        font-size: 12px;
+        color: var(--erj-ink-muted);
+      }
+    }
+  }
+
+  .upload-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding-top: 10px;
+    border-top: 1px solid var(--erj-border);
+
+    .upload-format-pills {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 5px;
+
+      .format-pill {
+        font-family: var(--erj-font-mono);
+        font-size: 10px;
+        font-weight: 600;
+        color: var(--erj-ink-muted);
+        background: var(--erj-surface);
+        border: 1px solid var(--erj-border);
+        border-radius: 4px;
+        padding: 1px 6px;
+      }
+    }
+
+    .upload-cta-chip {
       font-size: 12px;
-      color: #64748b;
+      font-weight: 600;
+      color: var(--erj-surface);
+      background: var(--erj-accent);
+      padding: 5px 12px;
+      border-radius: var(--erj-radius-sm);
+      transition: background 0.15s;
     }
   }
 }
 
 .documents-table-wrapper {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
   border-radius: 10px;
   overflow: hidden;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02);
+
+  .documents-table-scroll {
+    overflow-x: auto;
+  }
+
+  .documents-table-inner {
+    min-width: 660px;
+  }
 
   .table-header-row {
     display: grid;
-    grid-template-columns: 2fr 68px 80px 68px 80px 180px 145px;
-    padding: 10px 16px;
-    background: #f8fafc;
-    border-bottom: 1px solid #e2e8f0;
+    grid-template-columns: minmax(160px, 2fr) 60px 72px 62px 72px 148px 132px;
+    padding: 10px 14px;
+    background: var(--erj-canvas);
+    border-bottom: 1px solid var(--erj-border);
     font-size: 12px;
     font-weight: 600;
-    color: #64748b;
+    color: var(--erj-ink-muted);
   }
 
   .table-loading-skeleton {
     .table-row-skeleton {
       height: 48px;
-      border-bottom: 1px solid #f1f5f9;
-      background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+      border-bottom: 1px solid var(--erj-surface-subtle);
+      background: linear-gradient(
+        90deg,
+        var(--erj-surface-subtle) 25%,
+        var(--erj-border) 50%,
+        var(--erj-surface-subtle) 75%
+      );
       background-size: 200% 100%;
-      animation: shimmer 1.5s infinite;
+      animation: kb-shimmer 1.5s infinite;
     }
   }
 
   .table-empty {
-    padding: 48px;
+    padding: 48px 20px;
     text-align: center;
-    color: #94a3b8;
+    color: var(--erj-ink-subtle);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -1202,7 +1394,7 @@ onBeforeUnmount(() => {
 
     .empty-icon {
       font-size: 32px;
-      color: #cbd5e1;
+      color: var(--erj-border-strong);
     }
 
     p {
@@ -1213,9 +1405,9 @@ onBeforeUnmount(() => {
 
   .table-data-row {
     display: grid;
-    grid-template-columns: 2fr 68px 80px 68px 80px 180px 145px;
-    padding: 12px 16px;
-    border-bottom: 1px solid #f1f5f9;
+    grid-template-columns: minmax(160px, 2fr) 60px 72px 62px 72px 148px 132px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--erj-surface-subtle);
     align-items: center;
     font-size: 13px;
     transition: background 0.15s;
@@ -1225,7 +1417,7 @@ onBeforeUnmount(() => {
     }
 
     &:hover {
-      background: #f8fafc;
+      background: var(--erj-canvas);
     }
   }
 
@@ -1234,9 +1426,10 @@ onBeforeUnmount(() => {
     align-items: center;
     gap: 8px;
     overflow: hidden;
+    padding-right: 8px;
 
     .doc-icon {
-      color: #2563eb;
+      color: var(--erj-accent);
       flex-shrink: 0;
     }
 
@@ -1244,19 +1437,20 @@ onBeforeUnmount(() => {
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      color: #0f172a;
+      color: var(--erj-ink-primary);
       font-weight: 500;
     }
   }
 
   .type-tag {
+    font-family: var(--erj-font-mono);
     font-size: 11px;
     font-weight: 500;
-    background: #f1f5f9;
-    border: 1px solid #e2e8f0;
+    background: var(--erj-surface-subtle);
+    border: 1px solid var(--erj-border);
     padding: 2px 6px;
     border-radius: 4px;
-    color: #475569;
+    color: var(--erj-ink-secondary);
   }
 
   .status-cell-inner {
@@ -1264,6 +1458,7 @@ onBeforeUnmount(() => {
     flex-direction: column;
     gap: 5px;
     min-width: 0;
+    padding-right: 8px;
   }
 
   .status-badge {
@@ -1273,39 +1468,39 @@ onBeforeUnmount(() => {
     font-size: 12px;
 
     &.completed {
-      color: #059669;
+      color: var(--erj-mint-ink);
       font-weight: 500;
     }
     &.pending {
-      color: #64748b;
+      color: var(--erj-ink-muted);
     }
     &.processing {
-      color: #2563eb;
+      color: var(--erj-accent);
       font-weight: 500;
     }
     &.failed {
-      color: #dc2626;
+      color: var(--erj-error);
     }
   }
 
   .doc-progress-track {
     width: 100%;
     height: 4px;
-    background: #e2e8f0;
-    border-radius: 999px;
+    background: var(--erj-border);
+    border-radius: var(--erj-radius-full);
     overflow: hidden;
 
     .doc-progress-fill {
       height: 100%;
-      background: linear-gradient(90deg, #2563eb, #38bdf8);
-      border-radius: 999px;
+      background: var(--erj-accent);
+      border-radius: var(--erj-radius-full);
       transition: width 0.25s ease;
     }
   }
 
   .doc-error-hint {
     font-size: 11px;
-    color: #dc2626;
+    color: var(--erj-error);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1313,12 +1508,12 @@ onBeforeUnmount(() => {
 
   .col-actions {
     display: flex;
-    gap: 12px;
+    gap: 10px;
 
     .text-btn {
       background: transparent;
       border: none;
-      color: #2563eb;
+      color: var(--erj-accent);
       font-size: 12px;
       font-weight: 500;
       cursor: pointer;
@@ -1329,23 +1524,100 @@ onBeforeUnmount(() => {
       }
 
       &:disabled {
-        color: #94a3b8;
+        color: var(--erj-ink-subtle);
         cursor: not-allowed;
       }
 
       &.retry {
-        color: #d97706;
+        color: #b45309;
       }
 
       &.danger {
-        color: #dc2626;
+        color: var(--erj-error);
       }
     }
   }
 }
 
+.kb-playground-column {
+  min-width: 0;
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-lg);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+
+  .playground-panel-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--erj-border);
+    background: var(--erj-canvas);
+
+    .panel-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+
+      .panel-icon {
+        color: var(--erj-accent);
+        font-size: 15px;
+      }
+
+      .panel-title {
+        font-family: var(--erj-font-display);
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--erj-ink-primary);
+      }
+    }
+
+    .protocol-badge {
+      font-family: var(--erj-font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--erj-accent);
+      background: var(--erj-accent-soft);
+      border: 1px solid var(--erj-accent-border);
+      padding: 2px 8px;
+      border-radius: var(--erj-radius-full);
+    }
+  }
+
+  .playground-panel-body {
+    padding: 14px;
+  }
+}
+
+.kb-detail-column.empty-selection {
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-lg);
+  min-height: 620px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--erj-ink-muted);
+  padding: 80px 24px;
+
+  .watermark-icon {
+    font-size: 52px;
+    margin-bottom: 14px;
+    color: var(--erj-border-strong);
+  }
+
+  p {
+    font-size: 14px;
+    margin: 0;
+  }
+}
+
 .font-mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .hidden-file-input {
@@ -1366,10 +1638,10 @@ onBeforeUnmount(() => {
     .field-label {
       font-size: 13px;
       font-weight: 500;
-      color: #334155;
+      color: var(--erj-ink-secondary);
 
       .required {
-        color: #ef4444;
+        color: var(--erj-coral);
       }
     }
   }

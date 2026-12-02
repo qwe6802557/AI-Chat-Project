@@ -118,7 +118,7 @@ const handleFileChange = async (event: Event) => {
     .avatar {
       width: 100%;
       height: 100%;
-      background: #1570ef;
+      background: var(--erj-accent);
 
       :deep(.anticon) {
         font-size: 32px;
@@ -145,7 +145,7 @@ const handleFileChange = async (event: Event) => {
       left: 0;
       right: 0;
       bottom: 0;
-      background: rgba(0, 0, 0, 0.5);
+      background: rgba(15, 23, 42, 0.56);
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -154,12 +154,12 @@ const handleFileChange = async (event: Event) => {
 
       .overlay-icon {
         font-size: 20px;
-        color: #ffffff;
+        color: var(--erj-surface);
       }
 
       .overlay-text {
         font-size: 12px;
-        color: #ffffff;
+        color: var(--erj-surface);
       }
     }
   }

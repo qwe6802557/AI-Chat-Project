@@ -1,45 +1,38 @@
 <template>
   <div class="chat-message-viewport">
     <transition name="viewport-fade" mode="out-in">
-      <!-- 1. 首屏初始化或切换会话拉取中且本地暂无消息：展示仿真对话气泡骨架屏 -->
+      <!-- 首屏或切换会话无本地消息时展示仿真骨架屏 -->
       <ChatSkeletonLoader
         v-if="(props.initialLoading || props.sessionLoading) && messages.length === 0"
         key="skeleton"
       />
 
-      <!-- 2. 加载完毕且确认为空会话：展示欢迎引导面板 -->
+      <!-- 空会话展示 ERJ Chat 欢迎引导面板 -->
       <div v-else-if="messages.length === 0" key="welcome" class="welcome-screen">
         <div class="welcome-content">
-          <div class="logo-section">
-            <div class="logo-text">AICHAT</div>
+          <div class="welcome-hero">
+            <BrandLogoMark size="md" />
+            <h1 class="welcome-title">今天想探索或构建什么？</h1>
+            <p class="welcome-subtitle">免费开放的多模态智能工作台</p>
           </div>
 
-          <div class="features-grid">
-            <div
-              v-for="column in featureColumns"
-              :key="column.title"
-              class="feature-column"
+          <div class="welcome-suggestions-grid">
+            <button
+              v-for="item in welcomeSuggestions"
+              :key="item.title"
+              type="button"
+              class="example-card"
+              :disabled="loading"
+              @click="handlePromptClick(item.prompt)"
             >
-              <div class="feature-header">
-                <component :is="column.icon" class="feature-icon" />
-                <h3>{{ column.title }}</h3>
-              </div>
-              <button
-                v-for="item in column.items"
-                :key="item.value"
-                type="button"
-                class="example-card"
-                :disabled="loading"
-                @click="handlePromptClick(item.value)"
-              >
-                {{ item.label }}
-              </button>
-            </div>
+              <span class="example-card-title">{{ item.title }}</span>
+              <span class="example-card-desc">{{ item.prompt }}</span>
+            </button>
           </div>
         </div>
       </div>
 
-      <!-- 3. 正常消息列表 -->
+      <!-- 正常会话消息流 -->
       <div v-else key="messages" ref="messagesListRef" class="messages-list">
       <div ref="messagesContentRef" class="messages-content-wrapper">
         <div v-if="isLoadingMore" class="loading-more-indicator">
@@ -53,7 +46,6 @@
               v-if="message.role === 'user'"
               :size="32"
               class="user-avatar"
-              style="background: #475467; flex-shrink: 0;"
             >
               <template #icon><UserOutlined /></template>
             </a-avatar>
@@ -61,7 +53,6 @@
               v-else
               :size="32"
               class="assistant-avatar"
-              style="background: #0f172a; flex-shrink: 0;"
             >
               <template #icon><RobotOutlined /></template>
             </a-avatar>
@@ -278,7 +269,6 @@
             <a-avatar
               :size="32"
               class="assistant-avatar"
-              style="background: #0f172a; flex-shrink: 0;"
             >
               <template #icon><RobotOutlined /></template>
             </a-avatar>
@@ -323,9 +313,7 @@
 import { computed, inject, ref, toRef, watch, onBeforeUnmount } from 'vue'
 import { routerKey } from 'vue-router'
 import {
-  BulbOutlined,
   ThunderboltOutlined,
-  WarningOutlined,
   UserOutlined,
   RobotOutlined,
   DownOutlined,
@@ -337,6 +325,7 @@ import {
   CheckOutlined,
 } from '@ant-design/icons-vue'
 import { message } from 'ant-design-vue'
+import BrandLogoMark from '@/components/BrandLogoMark.vue'
 import { generateTtsApi } from '@/api/voice'
 import { useScrollManager } from '@/hooks/useScrollManager'
 import { useInfiniteScroll } from '@/hooks/useInfiniteScroll'
@@ -431,71 +420,27 @@ const emit = defineEmits<{
   'retry-message': [messageId: string]
 }>()
 
-interface FeatureItem {
-  label: string
-  value: string
-}
-
-interface FeatureColumn {
+interface WelcomeSuggestion {
   title: string
-  icon: typeof BulbOutlined
-  items: FeatureItem[]
+  prompt: string
 }
 
-const featureColumns: FeatureColumn[] = [
+const welcomeSuggestions: WelcomeSuggestion[] = [
   {
-    title: '示例',
-    icon: BulbOutlined,
-    items: [
-      {
-        label: '"用简单的话解释量子计算"',
-        value: '用简单的话解释量子计算',
-      },
-      {
-        label: '"有没有给10岁孩子生日派对的创意点子？"',
-        value: '有没有给10岁孩子生日派对的创意点子？',
-      },
-      {
-        label: '"如何在JavaScript中发起HTTP请求？"',
-        value: '如何在JavaScript中发起HTTP请求？',
-      },
-    ],
+    title: '分析系统架构瓶颈',
+    prompt: '请帮我梳理高并发 Node.js + PostgreSQL 服务常见的性能瓶颈与排查清单',
   },
   {
-    title: '能力',
-    icon: ThunderboltOutlined,
-    items: [
-      {
-        label: '记住用户在对话中早些时候说的话',
-        value: '记住用户在对话中早些时候说的话',
-      },
-      {
-        label: '允许用户提供后续更正',
-        value: '允许用户提供后续更正',
-      },
-      {
-        label: '接受过拒绝不恰当请求的培训',
-        value: '接受过拒绝不恰当请求的培训',
-      },
-    ],
+    title: '检索私域知识库',
+    prompt: '结合已挂载的知识库文档，总结核心架构设计与关键约束',
   },
   {
-    title: '局限性',
-    icon: WarningOutlined,
-    items: [
-      {
-        label: '偶尔可能会产生不正确的信息',
-        value: '偶尔可能会产生不正确的信息',
-      },
-      {
-        label: '偶尔可能会产生有害的指示或有偏见的内容',
-        value: '偶尔可能会产生有害的指示或有偏见的内容',
-      },
-      {
-        label: '对世界和事件的了解有限',
-        value: '对世界和事件的了解有限',
-      },
-    ],
+    title: '编写并发限流代码',
+    prompt: '请用 TypeScript 实现一个支持突发流量的 Redis 滑动窗口限流器',
+  },
+  {
+    title: '配置 DAG 多智能体流',
+    prompt: '请帮我设计一套包含检索、条件分流与工具调用的客服 DAG 编排思路',
   },
 ]
 
@@ -770,27 +715,24 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped lang="scss">
-$color-bg-primary: #FFFFFF;
-$color-bg-message: rgba(0, 0, 0, 0.04);
-$color-bg-user-message: #E6F1FD;
-$color-text-primary: #000000;
-$color-text-secondary: rgba(0, 0, 0, 0.6);
-$color-border: rgba(0, 0, 0, 0.1);
-$color-shadow: rgba(0, 0, 0, 0.1);
+$color-bg-primary: var(--erj-surface);
+$color-bg-message: var(--erj-surface-subtle);
+$color-text-primary: var(--erj-ink-primary);
+$color-text-secondary: var(--erj-ink-muted);
+$color-border: var(--erj-border);
+$color-shadow: rgba(15, 23, 42, 0.08);
 
 $spacing-xs: 4px;
 $spacing-sm: 8px;
 $spacing-md: 16px;
 $spacing-lg: 24px;
-$spacing-xl: 40px;
+$spacing-xl: 32px;
 
 $radius-sm: 8px;
 $radius-md: 12px;
 
 $font-size-sm: 12px;
 $font-size-base: 14px;
-$font-size-xl: 18px;
-$font-size-2xl: 32px;
 
 $avatar-size: 32px;
 
@@ -804,91 +746,94 @@ $avatar-size: 32px;
 .welcome-screen {
   flex: 1;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
-  padding: 40px 0 20px;
+  padding: 40px 24px;
   overflow-y: auto;
 
   .welcome-content {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 60px;
-    max-width: 1000px;
-    padding: 0 $spacing-lg;
+    gap: 28px;
+    width: 100%;
+    max-width: 720px;
 
-    .logo-section {
-      .logo-text {
-        font-size: $font-size-2xl;
+    .welcome-hero {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      text-align: center;
+
+      .welcome-title {
+        margin: 8px 0 0;
+        font-family: var(--erj-font-display);
+        font-size: 24px;
         font-weight: 600;
-        color: $color-text-primary;
-        text-align: center;
-        letter-spacing: -0.5px;
+        letter-spacing: -0.02em;
+        line-height: 1.3;
+        color: var(--erj-ink-primary);
+      }
+
+      .welcome-subtitle {
+        margin: 0;
+        font-size: 14px;
+        color: var(--erj-ink-muted);
       }
     }
 
-    .features-grid {
+    .welcome-suggestions-grid {
       display: grid;
-      grid-template-columns: repeat(3, minmax(240px, 280px));
-      gap: $spacing-xl;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
       width: 100%;
 
-      @media (max-width: 1024px) {
+      @media (max-width: 768px) {
         grid-template-columns: 1fr;
-        max-width: 400px;
       }
 
-      .feature-column {
+      .example-card {
         display: flex;
         flex-direction: column;
-        gap: $spacing-sm;
+        align-items: flex-start;
+        gap: 6px;
+        background: var(--erj-surface);
+        padding: 14px 16px;
+        border-radius: var(--erj-radius-lg);
+        border: 1px solid var(--erj-border);
+        color: var(--erj-ink-primary);
+        transition: border-color 0.2s var(--erj-ease-spring), background-color 0.2s var(--erj-ease-spring), transform 0.2s var(--erj-ease-spring);
+        cursor: pointer;
+        text-align: left;
+        width: 100%;
 
-        .feature-header {
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          gap: $spacing-sm;
-          margin-bottom: $spacing-md;
+        .example-card-title {
+          font-size: 14px;
+          font-weight: 600;
+          color: var(--erj-ink-primary);
+        }
 
-          .feature-icon {
-            font-size: 28px;
-            color: $color-text-primary;
-          }
+        .example-card-desc {
+          font-size: 12.5px;
+          line-height: 1.5;
+          color: var(--erj-ink-muted);
+        }
 
-          h3 {
-            font-size: $font-size-xl;
-            font-weight: 600;
-            color: $color-text-primary;
-            margin: 0;
+        &:hover:not(:disabled) {
+          background: var(--erj-accent-soft);
+          border-color: var(--erj-accent-border);
+          transform: translateY(-1px);
+
+          .example-card-title {
+            color: var(--erj-accent-hover);
           }
         }
 
-        .example-card {
-          background: #ffffff;
-          padding: 12px $spacing-md;
-          border-radius: $radius-sm;
-          border: 1px solid #e2e8f0;
-          color: $color-text-primary;
-          font-size: $font-size-base;
-          line-height: 1.5;
-          transition: all 0.2s ease;
-          cursor: pointer;
-          text-align: left;
-          width: 100%;
-          box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
-
-          &:hover {
-            background: #f8fafc;
-            border-color: #cbd5e1;
-            transform: translateY(-1px);
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
-          }
-
-          &:disabled {
-            cursor: not-allowed;
-            opacity: 0.7;
-            transform: none;
-          }
+        &:disabled {
+          cursor: not-allowed;
+          opacity: 0.6;
+          transform: none;
         }
       }
     }
@@ -960,6 +905,20 @@ $avatar-size: 32px;
       flex-shrink: 0;
       width: $avatar-size;
       height: $avatar-size;
+
+      .user-avatar {
+        background: var(--erj-surface-subtle);
+        color: var(--erj-ink-muted);
+        border: 1px solid var(--erj-border);
+        flex-shrink: 0;
+      }
+
+      .assistant-avatar {
+        background: var(--erj-accent-soft);
+        color: var(--erj-accent);
+        border: 1px solid var(--erj-accent-border);
+        flex-shrink: 0;
+      }
     }
 
     .message-content {
@@ -1139,17 +1098,17 @@ $avatar-size: 32px;
         :deep(h6) { font-size: 13px; }
 
         :deep(code:not(pre code)) {
-          background: rgba(0, 0, 0, 0.08);
+          background: var(--erj-surface-subtle);
           padding: 2px 6px;
           border-radius: 4px;
-          font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', 'Consolas', monospace;
+          font-family: var(--erj-font-mono);
           font-size: 13px;
-          color: #d73a49;
+          color: var(--erj-accent-hover);
         }
 
         :deep(.code-block) {
-          background: #282c34;
-          border-radius: 8px;
+          background: #1e293b;
+          border-radius: var(--erj-radius-md);
           margin: 12px 0;
           overflow: hidden;
           position: relative;
@@ -1158,14 +1117,14 @@ $avatar-size: 32px;
             display: flex;
             justify-content: space-between;
             align-items: center;
-            background: rgba(0, 0, 0, 0.2);
+            background: rgba(15, 23, 42, 0.35);
             padding: 6px 12px;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 
             .code-language {
-              color: #abb2bf;
+              color: #cbd5e1;
               font-size: 12px;
-              font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', 'Consolas', monospace;
+              font-family: var(--erj-font-mono);
             }
 
             .code-header-actions {
@@ -1217,8 +1176,8 @@ $avatar-size: 32px;
             display: block;
             padding: 12px;
             overflow-x: auto;
-            color: #abb2bf;
-            font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', 'Consolas', monospace;
+            color: #e2e8f0;
+            font-family: var(--erj-font-mono);
             font-size: 13px;
             line-height: 1.5;
             background: transparent;
@@ -1329,13 +1288,13 @@ $avatar-size: 32px;
         }
 
         :deep(a) {
-          color: #0969da;
+          color: var(--erj-accent);
           text-decoration: none;
-          transition: all 0.2s ease;
+          transition: color 0.2s var(--erj-ease-spring);
 
           &:hover {
             text-decoration: underline;
-            color: #0550ae;
+            color: var(--erj-accent-hover);
           }
         }
 
@@ -1370,24 +1329,24 @@ $avatar-size: 32px;
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        padding: 4px 10px;
-        border-radius: 8px;
-        background: #eff6ff;
-        border: 1px solid #bfdbfe;
-        color: #1d4ed8;
-        font-size: 11.5px;
+        padding: 5px 11px;
+        border-radius: var(--erj-radius-md);
+        background: var(--erj-amber-soft);
+        border: 1px solid #FDE68A;
+        color: #92400E;
+        font-size: 12px;
         margin-bottom: 8px;
-        transition: all 0.25s ease;
+        transition: all 0.2s var(--erj-ease-spring);
 
         .failover-icon {
           font-size: 13px;
-          color: #2563eb;
+          color: var(--erj-amber);
           transition: transform 0.25s ease;
         }
 
         &.is-pending {
-          background: #eff6ff;
-          border-color: #93c5fd;
+          background: var(--erj-amber-soft);
+          border-color: #FCD34D;
 
           .failover-icon {
             animation: failover-pulse 1.4s ease-in-out infinite;
@@ -1406,7 +1365,7 @@ $avatar-size: 32px;
         .footer-sep {
           width: 1px;
           height: 12px;
-          background: #e2e8f0;
+          background: var(--erj-border);
           flex-shrink: 0;
         }
       }
@@ -1417,9 +1376,10 @@ $avatar-size: 32px;
         align-items: center;
         gap: 6px;
         margin-top: 0;
-        color: #94a3b8;
+        color: var(--erj-ink-subtle);
         font-size: 11.5px;
         line-height: 1.4;
+        font-family: var(--erj-font-mono);
         font-variant-numeric: tabular-nums;
 
         .meta-item {
@@ -1429,25 +1389,25 @@ $avatar-size: 32px;
           + .meta-item::before {
             content: '·';
             margin-right: 6px;
-            color: #cbd5e1;
+            color: var(--erj-border-strong);
           }
         }
 
         .meta-model {
-          color: #64748b;
+          color: var(--erj-ink-muted);
           font-weight: 500;
         }
 
         .meta-tokens {
-          border-bottom: 1px dashed rgba(148, 163, 184, 0.55);
+          border-bottom: 1px dashed var(--erj-border-strong);
           cursor: default;
           transition:
             color 0.15s ease,
             border-color 0.15s ease;
 
           &:hover {
-            color: #475469;
-            border-bottom-color: #64748b;
+            color: var(--erj-ink-secondary);
+            border-bottom-color: var(--erj-ink-muted);
           }
         }
 
@@ -1455,23 +1415,23 @@ $avatar-size: 32px;
           display: inline-flex;
           align-items: center;
           padding: 2px 8px;
-          border-radius: 6px;
-          background: #f1f5f9;
-          border: 1px solid #e2e8f0;
-          color: #475467;
+          border-radius: var(--erj-radius-sm);
+          background: var(--erj-surface-subtle);
+          border: 1px solid var(--erj-border);
+          color: var(--erj-ink-secondary);
           font-size: 11px;
           line-height: 1.4;
           font-variant-numeric: tabular-nums;
 
           &.failover-chip {
-            background: #eff6ff;
-            border-color: #bfdbfe;
-            color: #1d4ed8;
+            background: var(--erj-amber-soft);
+            border-color: #FDE68A;
+            color: #92400E;
             font-weight: 500;
 
             .failover-chip-icon {
               font-size: 11px;
-              color: #2563eb;
+              color: var(--erj-amber);
               margin-right: 4px;
             }
           }
@@ -1483,18 +1443,18 @@ $avatar-size: 32px;
           padding: 1px 7px;
           margin-left: 4px;
           border-radius: 5px;
-          border: 1px solid #dbeafe;
-          background: #eff6ff;
-          color: #2563eb;
+          border: 1px solid var(--erj-accent-border);
+          background: var(--erj-accent-soft);
+          color: var(--erj-accent);
           font-size: 11px;
-          font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+          font-family: var(--erj-font-mono);
           font-variant-numeric: tabular-nums;
           cursor: pointer;
           transition: background-color 0.15s ease, border-color 0.15s ease;
 
           &:hover {
-            background: #dbeafe;
-            border-color: #93c5fd;
+            background: #DBEAFE;
+            border-color: #93C5FD;
           }
         }
       }
@@ -1765,13 +1725,13 @@ $avatar-size: 32px;
 
     &.read-aloud-btn {
       &.is-playing {
-        color: #4f46e5;
-        background: #eef2ff;
-        border-color: #c7d2fe;
+        color: var(--erj-accent-hover);
+        background: var(--erj-accent-soft);
+        border-color: var(--erj-accent-border);
         font-weight: 500;
       }
       &.is-loading {
-        color: #6366f1;
+        color: var(--erj-accent);
       }
     }
 
@@ -1780,7 +1740,7 @@ $avatar-size: 32px;
     }
 
     .check-icon {
-      color: #10b981;
+      color: var(--erj-mint);
     }
 
     .sound-wave-bars {
@@ -1791,7 +1751,7 @@ $avatar-size: 32px;
 
       .bar {
         width: 2.5px;
-        background: #4f46e5;
+        background: var(--erj-accent);
         border-radius: 1px;
         animation: soundWave 0.8s ease-in-out infinite alternate;
 

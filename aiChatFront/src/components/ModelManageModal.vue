@@ -82,9 +82,9 @@
               <div class="model-name-cell">
                 <div class="model-title-line">
                   <span class="model-display-name">{{ record.modelName }}</span>
-                  <a-tag v-if="record.isDefault" color="gold" class="default-badge">
+                  <span v-if="record.isDefault" class="erj-pill erj-pill-mint default-badge">
                     <StarFilled /> 默认
-                  </a-tag>
+                  </span>
                 </div>
                 <code class="model-id-code">{{ record.modelId }}</code>
                 <span
@@ -98,9 +98,14 @@
 
             <template v-else-if="column.key === 'provider'">
               <div class="provider-cell">
-                <a-tag :color="record.provider?.adapterType === 'openai_compatible' ? 'geekblue' : 'blue'">
+                <span
+                  :class="[
+                    'erj-pill',
+                    record.provider?.adapterType === 'openai_compatible' ? 'erj-pill-accent' : 'erj-pill-slate',
+                  ]"
+                >
                   {{ record.provider?.name || '未知供应商' }}
-                </a-tag>
+                </span>
                 <span v-if="record.provider && !record.provider.isActive" class="inactive-provider-note">
                   供应商已停用
                 </span>
@@ -108,10 +113,17 @@
             </template>
 
             <template v-else-if="column.key === 'category'">
-              <a-tag v-if="record.category === 'image'" color="purple">图像生成</a-tag>
-              <a-tag v-else-if="record.category === 'video'" color="orange">视频生成</a-tag>
-              <a-tag v-else-if="record.category === 'voice'" color="green">语音交互</a-tag>
-              <a-tag v-else color="cyan">对话补全</a-tag>
+              <span class="erj-pill erj-pill-slate">
+                {{
+                  record.category === 'image'
+                    ? '图像生成'
+                    : record.category === 'video'
+                      ? '视频生成'
+                      : record.category === 'voice'
+                        ? '语音交互'
+                        : '对话补全'
+                }}
+              </span>
             </template>
 
             <template v-else-if="column.key === 'supportsReasoning'">
@@ -122,13 +134,12 @@
                 :loading="updatingIds.has(record.id)"
                 @change="(checked: boolean | string | number) => handleToggleReasoning(record, Boolean(checked))"
               />
-              <a-tag
+              <span
                 v-else-if="record.reasoningCapability && record.reasoningCapability !== 'none'"
-                color="blue"
-                class="reasoning-readonly-tag"
+                class="erj-pill erj-pill-accent reasoning-readonly-tag"
               >
                 内置支持
-              </a-tag>
+              </span>
               <span v-else class="untested-text">-</span>
             </template>
 
@@ -190,9 +201,9 @@
                 >
                   设为默认
                 </a-button>
-                <a-tag v-else color="success" class="current-default-tag">
+                <span v-else class="erj-pill erj-pill-mint current-default-tag">
                   当前默认
-                </a-tag>
+                </span>
 
                 <a-button
                   type="link"
@@ -662,6 +673,7 @@ watch(
   flex-direction: column;
   gap: 14px;
   min-height: 460px;
+  font-family: var(--erj-font-body);
 }
 
 .workbench-header-bar {
@@ -670,12 +682,12 @@ watch(
   justify-content: space-between;
   gap: 12px;
   padding-bottom: 10px;
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid var(--erj-border);
 }
 
 .workbench-caption {
   font-size: 12px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
 }
 
 .toolbar {
@@ -705,15 +717,44 @@ watch(
   gap: 6px;
 }
 
+.erj-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
+  padding: 0 8px;
+  border-radius: var(--erj-radius-full);
+  border: 1px solid var(--erj-border);
+}
+
+.erj-pill-accent {
+  background: var(--erj-accent-soft);
+  color: var(--erj-accent-hover);
+  border-color: var(--erj-accent-border);
+}
+
+.erj-pill-mint {
+  background: var(--erj-mint-soft);
+  color: var(--erj-mint-ink);
+  border-color: #a7f3d0;
+}
+
+.erj-pill-slate {
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-secondary);
+  border-color: var(--erj-border);
+}
+
 .default-badge {
   font-size: 11px;
-  line-height: 18px;
-  padding: 0 4px;
+  padding: 0 6px;
 }
 
 .current-default-tag {
-  font-size: 12px;
-  padding: 0 6px;
+  font-size: 11.5px;
+  padding: 1px 8px;
 }
 
 .set-default-btn {
@@ -727,32 +768,34 @@ watch(
 }
 
 .model-display-name {
-  font-weight: 500;
-  color: #1e293b;
+  font-weight: 600;
+  color: var(--erj-ink-primary);
 }
 
 .model-id-code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
 }
 
 .upstream-map-hint {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
-  color: #1570ef;
+  color: var(--erj-accent);
 }
 
 .provider-cell {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
+  gap: 3px;
 }
 
 .inactive-provider-note {
   font-size: 11px;
-  color: #b42318;
+  color: var(--erj-error);
 }
 
 .reasoning-readonly-tag {
@@ -769,12 +812,12 @@ watch(
 
 .testing-hint {
   font-size: 12px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
   margin-left: 4px;
 }
 
 .untested-text {
-  color: #94a3b8;
+  color: var(--erj-ink-subtle);
   font-size: 14px;
 }
 
@@ -782,7 +825,8 @@ watch(
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
   font-weight: 600;
 }
 

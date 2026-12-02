@@ -149,20 +149,23 @@ const handleDisableAll = () => {
   align-items: center;
   margin-bottom: 16px;
   padding-bottom: 12px;
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid var(--erj-border);
 
   .intro-desc {
     margin: 0;
     font-size: 13px;
-    color: #64748b;
+    color: var(--erj-ink-muted);
     line-height: 1.5;
   }
 
   .active-count {
+    font-family: var(--erj-font-mono);
+    font-variant-numeric: tabular-nums;
     font-size: 12px;
     font-weight: 600;
-    color: #2563eb;
-    background: #eff6ff;
+    color: var(--erj-accent);
+    background: var(--erj-accent-soft);
+    border: 1px solid var(--erj-accent-border);
     padding: 3px 8px;
     border-radius: 6px;
     white-space: nowrap;
@@ -184,23 +187,23 @@ const handleDisableAll = () => {
   gap: 14px;
   padding: 12px 14px;
   border-radius: 10px;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
   cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: all 0.2s var(--erj-ease-spring);
 
   &:hover {
-    border-color: #cbd5e1;
-    background: #f8fafc;
+    border-color: var(--erj-border-strong);
+    background: var(--erj-surface-subtle);
   }
 
   &.active {
-    border-color: #93c5fd;
-    background: #f0f7ff;
+    border-color: var(--erj-accent-border);
+    background: var(--erj-accent-soft);
 
     .plugin-icon-box {
       background: #dbeafe;
-      color: #2563eb;
+      color: var(--erj-accent);
     }
 
     .plugin-title {
@@ -214,9 +217,9 @@ const handleDisableAll = () => {
     justify-content: center;
     width: 38px;
     height: 38px;
-    border-radius: 8px;
-    background: #f1f5f9;
-    color: #475467;
+    border-radius: var(--erj-radius-sm);
+    background: var(--erj-surface-subtle);
+    color: var(--erj-ink-secondary);
     flex-shrink: 0;
     transition: all 0.2s ease;
 
@@ -238,14 +241,15 @@ const handleDisableAll = () => {
       .plugin-title {
         font-size: 14px;
         font-weight: 600;
-        color: #1e293b;
+        color: var(--erj-ink-primary);
         transition: color 0.15s ease;
       }
 
       .category-tag {
         font-size: 11px;
-        color: #64748b;
-        background: #f1f5f9;
+        color: var(--erj-ink-muted);
+        background: var(--erj-surface-subtle);
+        border: 1px solid var(--erj-border);
         padding: 1px 6px;
         border-radius: 4px;
       }
@@ -254,7 +258,7 @@ const handleDisableAll = () => {
     .plugin-desc {
       margin: 0;
       font-size: 12px;
-      color: #64748b;
+      color: var(--erj-ink-muted);
       line-height: 1.4;
       white-space: nowrap;
       overflow: hidden;
@@ -273,6 +277,6 @@ const handleDisableAll = () => {
   align-items: center;
   margin-top: 18px;
   padding-top: 14px;
-  border-top: 1px solid #f1f5f9;
+  border-top: 1px solid var(--erj-border);
 }
 </style>

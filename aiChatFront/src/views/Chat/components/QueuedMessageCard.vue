@@ -186,12 +186,12 @@ const hasItemMeta = (item: QueuedMessage): boolean => {
 }
 
 .queued-card {
-  background: #ffffff;
-  border: 1px solid #e5e7eb;
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
   border-radius: 14px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05), 0 1px 3px rgba(0, 0, 0, 0.03);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04), 0 1px 3px rgba(15, 23, 42, 0.03);
   overflow: hidden;
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: all 0.25s var(--erj-ease-spring);
 }
 
 .card-header {
@@ -199,9 +199,9 @@ const hasItemMeta = (item: QueuedMessage): boolean => {
   align-items: center;
   justify-content: space-between;
   padding: 8px 14px;
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid var(--erj-border);
   cursor: pointer;
-  background: #f8fafc;
+  background: var(--erj-surface-subtle);
   transition: background 0.2s ease;
 
   &:hover {
@@ -217,7 +217,7 @@ const hasItemMeta = (item: QueuedMessage): boolean => {
 }
 
 .header-title {
-  color: #1e293b;
+  color: var(--erj-ink-primary);
   font-size: 13px;
   font-weight: 600;
   letter-spacing: -0.01em;
@@ -227,25 +227,27 @@ const hasItemMeta = (item: QueuedMessage): boolean => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: #e0f2fe;
-  color: #0284c7;
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
+  background: var(--erj-accent-soft);
+  color: var(--erj-accent);
   font-size: 11px;
   font-weight: 600;
   padding: 0 6px;
   height: 18px;
   border-radius: 9px;
-  border: 1px solid #bae6fd;
+  border: 1px solid var(--erj-accent-border);
 }
 
 .header-subtitle {
-  color: #64748b;
+  color: var(--erj-ink-muted);
   font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 
   &.paused-hint {
-    color: #d97706;
+    color: var(--erj-amber);
     font-weight: 500;
   }
 }
@@ -257,8 +259,8 @@ const hasItemMeta = (item: QueuedMessage): boolean => {
 }
 
 .resume-btn {
-  background: #fef3c7;
-  border: 1px solid #fde68a;
+  background: var(--erj-amber-soft);
+  border: 1px solid rgba(217, 119, 6, 0.3);
   color: #b45309;
   font-size: 11px;
   padding: 2px 8px;
@@ -301,7 +303,7 @@ const hasItemMeta = (item: QueuedMessage): boolean => {
 
 .card-body {
   padding: 8px 12px;
-  background: #ffffff;
+  background: var(--erj-surface);
 }
 
 .items-list {
@@ -315,14 +317,14 @@ const hasItemMeta = (item: QueuedMessage): boolean => {
   align-items: center;
   justify-content: space-between;
   padding: 8px 10px;
-  border-radius: 8px;
-  background: #f8fafc;
-  border: 1px solid #f1f5f9;
+  border-radius: var(--erj-radius-sm);
+  background: var(--erj-surface-subtle);
+  border: 1px solid var(--erj-border);
   transition: all 0.18s ease;
 
   &:hover {
     background: #f1f5f9;
-    border-color: #e2e8f0;
+    border-color: var(--erj-border-strong);
   }
 }
 
@@ -342,14 +344,16 @@ const hasItemMeta = (item: QueuedMessage): boolean => {
 }
 
 .item-index-num {
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
-  color: #94a3b8;
+  color: var(--erj-ink-subtle);
   font-weight: 600;
   flex-shrink: 0;
 }
 
 .prompt-text-preview {
-  color: #1e293b;
+  color: var(--erj-ink-primary);
   font-size: 13px;
   line-height: 1.4;
   white-space: nowrap;
@@ -369,9 +373,9 @@ const hasItemMeta = (item: QueuedMessage): boolean => {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  background: #f1f5f9;
-  border: 1px solid #e2e8f0;
-  color: #475569;
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  color: var(--erj-ink-secondary);
   font-size: 11px;
   padding: 1px 6px;
   border-radius: 4px;
@@ -381,15 +385,15 @@ const hasItemMeta = (item: QueuedMessage): boolean => {
   }
 
   &.search-chip {
-    background: #e0f2fe;
-    border-color: #bae6fd;
-    color: #0284c7;
+    background: var(--erj-accent-soft);
+    border-color: var(--erj-accent-border);
+    color: var(--erj-accent);
   }
 
   &.kb-chip {
-    background: #f3e8ff;
-    border-color: #e9d5ff;
-    color: #7e22ce;
+    background: var(--erj-mint-soft);
+    border-color: #a7f3d0;
+    color: var(--erj-mint-ink);
   }
 }
 
@@ -404,7 +408,7 @@ const hasItemMeta = (item: QueuedMessage): boolean => {
 .action-icon-btn {
   background: transparent;
   border: none;
-  color: #64748b;
+  color: var(--erj-ink-muted);
   width: 28px;
   height: 28px;
   border-radius: 6px;
@@ -413,7 +417,7 @@ const hasItemMeta = (item: QueuedMessage): boolean => {
   justify-content: center;
   font-size: 13px;
   cursor: pointer;
-  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: all 0.18s var(--erj-ease-spring);
 
   &:hover {
     transform: translateY(-1px);
@@ -424,18 +428,18 @@ const hasItemMeta = (item: QueuedMessage): boolean => {
   }
 
   &.send-now-btn:hover {
-    background: #e0f2fe;
-    color: #0284c7;
+    background: var(--erj-accent-soft);
+    color: var(--erj-accent);
   }
 
   &.edit-btn:hover {
-    background: #eff6ff;
-    color: #2563eb;
+    background: var(--erj-accent-soft);
+    color: var(--erj-accent);
   }
 
   &.delete-btn:hover {
-    background: #fee2e2;
-    color: #ef4444;
+    background: var(--erj-coral-soft);
+    color: var(--erj-error);
   }
 }
 

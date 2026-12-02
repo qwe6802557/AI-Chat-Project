@@ -154,31 +154,33 @@ const handleDownload = () => {
   display: flex;
   align-items: center;
   justify-content: center;
+  font-family: var(--erj-font-mono);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.04em;
   flex-shrink: 0;
-  background: #eff6ff;
-  color: #2563eb;
+  background: var(--erj-accent-soft);
+  color: var(--erj-accent);
 
   &.is-pdf {
-    background: #fef2f2;
-    color: #dc2626;
+    background: var(--erj-coral-soft);
+    color: var(--erj-coral);
   }
 
   &.is-word {
-    background: #eff6ff;
+    background: var(--erj-accent-soft);
     color: #1d4ed8;
   }
 
   &.is-data {
-    background: #ecfdf5;
-    color: #059669;
+    background: var(--erj-mint-soft);
+    color: var(--erj-mint-ink);
   }
 
   &.is-code {
-    background: #f5f3ff;
-    color: #6d28d9;
+    background: var(--erj-surface-subtle);
+    color: var(--erj-ink-primary);
+    border: 1px solid var(--erj-border);
   }
 }
 
@@ -190,7 +192,7 @@ const handleDownload = () => {
 .doc-title {
   font-size: 15px;
   font-weight: 600;
-  color: #18181b;
+  color: var(--erj-ink-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -202,23 +204,26 @@ const handleDownload = () => {
   gap: 8px;
   margin-top: 4px;
   font-size: 12px;
-  color: #71717a;
+  color: var(--erj-ink-muted);
 }
 
 .doc-meta-pill {
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
   padding: 1px 8px;
-  border-radius: 999px;
-  background: #f4f4f5;
-  color: #3f3f46;
+  border-radius: var(--erj-radius-full);
+  background: var(--erj-surface-subtle);
+  border: 1px solid var(--erj-border);
+  color: var(--erj-ink-secondary);
   font-weight: 500;
 }
 
 .doc-content-box {
   max-height: 56vh;
   overflow-y: auto;
-  border-radius: 12px;
-  border: 1px solid rgba(24, 24, 27, 0.08);
-  background: #fafafa;
+  border-radius: var(--erj-radius-md);
+  border: 1px solid var(--erj-border);
+  background: var(--erj-surface-subtle);
   padding: 14px 16px;
 }
 
@@ -226,17 +231,17 @@ const handleDownload = () => {
   margin: 0;
   white-space: pre-wrap;
   word-break: break-word;
-  font-family: 'JetBrains Mono', 'Fira Code', Consolas, monospace;
+  font-family: var(--erj-font-mono);
   font-size: 13px;
   line-height: 1.65;
-  color: #27272a;
+  color: var(--erj-ink-primary);
 }
 
 .doc-empty-state {
   padding: 32px 16px;
   text-align: center;
   font-size: 13px;
-  color: #71717a;
+  color: var(--erj-ink-muted);
 }
 
 .doc-modal-footer {

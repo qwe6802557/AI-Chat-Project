@@ -50,8 +50,8 @@
           <a-progress
             :percent="creditsPercent"
             :show-info="false"
-            stroke-color="#1570ef"
-            trail-color="#e2e8f0"
+            stroke-color="#2563EB"
+            trail-color="#E2E8F0"
             :stroke-width="6"
           />
         </div>
@@ -538,21 +538,26 @@ watch(
 
 <style scoped lang="scss">
 .account-inline-surface {
-  max-width: 1020px;
+  max-width: 960px;
   width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   margin: 0 auto;
-  padding: 20px 24px;
-  border-radius: 16px;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.06);
+  padding: 22px 24px;
+  border-radius: var(--erj-radius-xl);
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.05);
 }
 
 .account-workbench {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-width: 0;
+  max-width: 100%;
   min-height: 460px;
+  font-family: var(--erj-font-body);
 }
 
 .account-summary-strip {
@@ -562,9 +567,9 @@ watch(
   gap: 20px;
   flex-wrap: wrap;
   padding: 14px 18px;
-  border-radius: 12px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  border-radius: var(--erj-radius-lg);
+  background: var(--erj-canvas);
+  border: 1px solid var(--erj-border);
 }
 
 .summary-identity {
@@ -590,10 +595,12 @@ watch(
 
 .summary-username {
   margin: 0;
+  font-family: var(--erj-font-display);
   font-size: 18px;
   line-height: 1.25;
   font-weight: 700;
-  color: #0f172a;
+  letter-spacing: -0.02em;
+  color: var(--erj-ink-primary);
 }
 
 .role-tag {
@@ -609,11 +616,11 @@ watch(
   gap: 6px;
   flex-wrap: wrap;
   font-size: 12.5px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
 }
 
 .meta-dot {
-  color: #cbd5e1;
+  color: var(--erj-border-strong);
 }
 
 .summary-credits {
@@ -638,18 +645,19 @@ watch(
 .credits-title {
   font-size: 12px;
   font-weight: 600;
-  color: #475569;
+  color: var(--erj-ink-secondary);
 }
 
 .credits-percent-badge {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
   font-size: 11px;
   font-weight: 600;
-  color: #1570ef;
-  background: rgba(21, 112, 239, 0.08);
+  color: var(--erj-accent);
+  background: var(--erj-accent-soft);
+  border: 1px solid var(--erj-accent-border);
   padding: 1px 8px;
-  border-radius: 999px;
+  border-radius: var(--erj-radius-full);
 }
 
 .credits-figure-row {
@@ -661,19 +669,19 @@ watch(
 }
 
 .credits-remaining {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
   font-size: 22px;
   line-height: 1.1;
   font-weight: 700;
-  color: #0f172a;
+  color: var(--erj-ink-primary);
 }
 
 .credits-subtext {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
   font-size: 11.5px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
 }
 
 .account-tab-bar {
@@ -691,13 +699,14 @@ watch(
 }
 
 .session-quick-meta {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
   font-size: 12px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
 }
 
 .account-tab-stage {
+  min-width: 0;
   min-height: 330px;
 }
 
@@ -706,13 +715,17 @@ watch(
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
   gap: 16px;
   align-items: stretch;
+  min-width: 0;
 }
 
 .surface-card {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   padding: 16px 18px;
-  border-radius: 12px;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  border-radius: var(--erj-radius-lg);
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
 }
 
 .recent-ledger-card {
@@ -732,31 +745,34 @@ watch(
   display: flex;
   align-items: flex-start;
   gap: 10px;
+  min-width: 0;
 
   h4 {
+    font-family: var(--erj-font-display);
     margin: 0;
     font-size: 15px;
     font-weight: 600;
-    color: #0f172a;
+    color: var(--erj-ink-primary);
   }
 
   p {
     margin: 2px 0 0;
     font-size: 12px;
-    color: #64748b;
+    color: var(--erj-ink-muted);
   }
 }
 
 .card-icon {
   font-size: 16px;
   margin-top: 3px;
-  color: #1570ef;
+  color: var(--erj-accent);
   flex-shrink: 0;
 }
 
 .view-all-ledger-btn {
   padding-inline: 0;
   font-size: 12.5px;
+  flex-shrink: 0;
 }
 
 .card-state {
@@ -766,7 +782,7 @@ watch(
   align-items: center;
   justify-content: center;
   font-size: 13px;
-  color: #94a3b8;
+  color: var(--erj-ink-subtle);
 }
 
 .preview-ledger-list {
@@ -780,10 +796,11 @@ watch(
   justify-content: space-between;
   gap: 12px;
   padding: 10px 0;
-  border-top: 1px solid #f1f5f9;
+  border-top: 1px solid var(--erj-surface-subtle);
 }
 
 .preview-row-copy {
+  flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -793,12 +810,15 @@ watch(
 .preview-row-title {
   font-size: 13px;
   font-weight: 500;
-  color: #0f172a;
+  color: var(--erj-ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .preview-row-meta {
   font-size: 12px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -813,7 +833,7 @@ watch(
 }
 
 .mono-num {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -822,21 +842,21 @@ watch(
   font-weight: 600;
 
   &.positive {
-    color: #15803d;
+    color: var(--erj-mint-ink);
   }
 
   &.negative {
-    color: #b91c1c;
+    color: var(--erj-error);
   }
 
   &.neutral {
-    color: #64748b;
+    color: var(--erj-ink-muted);
   }
 }
 
 .preview-balance {
   font-size: 11.5px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
 }
 
 .profile-grid {
@@ -853,8 +873,8 @@ watch(
   min-height: 62px;
   padding: 10px 14px;
   border-radius: 10px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--erj-canvas);
+  border: 1px solid var(--erj-border);
 }
 
 .field-copy {
@@ -866,25 +886,25 @@ watch(
 
 .field-label {
   font-size: 11.5px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
 }
 
 .field-value {
   font-size: 14px;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--erj-ink-primary);
   word-break: break-all;
 
   &.uid-full {
     font-size: 12px;
     font-weight: 500;
-    color: #334155;
+    color: var(--erj-ink-secondary);
   }
 }
 
 .field-icon {
   font-size: 16px;
-  color: #94a3b8;
+  color: var(--erj-ink-subtle);
   flex-shrink: 0;
 }
 
@@ -894,9 +914,15 @@ watch(
 }
 
 @media (max-width: 768px) {
+  .account-inline-surface {
+    padding: 16px 14px;
+    border-radius: var(--erj-radius-lg);
+  }
+
   .account-summary-strip {
     flex-direction: column;
     align-items: stretch;
+    padding: 12px 14px;
   }
 
   .summary-credits {
@@ -904,9 +930,31 @@ watch(
     flex: none;
   }
 
+  .account-tab-bar {
+    align-items: flex-start;
+
+    :deep(.ant-segmented) {
+      max-width: 100%;
+    }
+  }
+
+  .tab-bar-actions {
+    width: 100%;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+
   .overview-grid,
   .profile-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .surface-card {
+    padding: 14px;
+  }
+
+  .card-header {
+    flex-wrap: wrap;
   }
 }
 </style>

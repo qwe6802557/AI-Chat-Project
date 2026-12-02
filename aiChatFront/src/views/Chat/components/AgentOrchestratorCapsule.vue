@@ -173,29 +173,29 @@ const selectRole = (id: string) => {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 30px;
-  padding: 0 11px;
-  border-radius: 999px;
-  border: 1px solid #e2e8f0;
-  background: #ffffff;
-  color: #475569;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: var(--erj-radius-sm);
+  border: 1px solid var(--erj-border);
+  background: var(--erj-surface);
+  color: var(--erj-ink-secondary);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.16s ease;
+  transition: all 0.16s var(--erj-ease-spring);
   white-space: nowrap;
 }
 
 .orchestrator-capsule-btn:hover:not(:disabled) {
-  border-color: #cbd5e1;
-  background: #f8fafc;
-  color: #0f172a;
+  border-color: var(--erj-border-strong);
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-primary);
 }
 
 .orchestrator-capsule-btn.active {
-  background: #eff6ff;
-  border-color: #93c5fd;
-  color: #2563eb;
+  background: var(--erj-accent-soft);
+  border-color: var(--erj-accent-border);
+  color: #1d4ed8;
 }
 
 .orchestrator-capsule-btn.disabled {
@@ -217,7 +217,7 @@ const selectRole = (id: string) => {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #2563eb;
+  background: var(--erj-accent);
 }
 
 .orchestrator-dropdown {
@@ -234,24 +234,24 @@ const selectRole = (id: string) => {
   align-items: center;
   justify-content: space-between;
   padding-bottom: 6px;
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid var(--erj-border);
 }
 
 .title {
   font-size: 12px;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--erj-ink-primary);
 }
 
 .manage-link {
   font-size: 11px;
-  color: #2563eb;
+  color: var(--erj-accent);
 }
 
 .group-label {
   font-size: 11px;
   font-weight: 600;
-  color: #94a3b8;
+  color: var(--erj-ink-subtle);
   margin-top: 4px;
 }
 
@@ -270,12 +270,12 @@ const selectRole = (id: string) => {
 }
 
 .mode-option-item:hover {
-  background: #f8fafc;
+  background: var(--erj-surface-subtle);
 }
 
 .mode-option-item.selected {
-  background: #eff6ff;
-  border-color: #bfdbfe;
+  background: var(--erj-accent-soft);
+  border-color: var(--erj-accent-border);
 }
 
 .option-info {
@@ -288,19 +288,19 @@ const selectRole = (id: string) => {
 .option-name {
   font-size: 12px;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--erj-ink-primary);
 }
 
 .option-desc {
   font-size: 11px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .check-icon {
-  color: #2563eb;
+  color: var(--erj-accent);
   font-size: 12px;
   flex-shrink: 0;
 }

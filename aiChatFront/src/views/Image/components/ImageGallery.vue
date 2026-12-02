@@ -1,22 +1,21 @@
 <template>
   <div class="image-gallery-container">
-    <!-- 生成中占位卡片 -->
-    <div v-if="props.isGenerating" class="generating-card">
-      <div class="skeleton-image-wrapper">
-        <div class="shimmer-effect"></div>
-        <div class="generating-overlay">
-          <LoadingOutlined class="spinner-icon" />
-          <span class="timer-text">正在绘制中 · 已耗时 {{ formatTime(props.generatingElapsedSeconds) }}</span>
+    <!-- 2 列建筑画廊主栅格：生成中占位与历史作品卡片同列排布 -->
+    <div v-if="props.isGenerating || props.tasks.length > 0" class="tasks-list">
+      <div v-if="props.isGenerating" class="generating-card">
+        <div class="skeleton-image-wrapper">
+          <div class="shimmer-effect"></div>
+          <div class="generating-overlay">
+            <LoadingOutlined class="spinner-icon" />
+            <span class="timer-text">正在绘制中 · 已耗时 {{ formatTime(props.generatingElapsedSeconds) }}</span>
+          </div>
+        </div>
+        <div class="generating-prompt-box">
+          <span class="prompt-label">当前提示词：</span>
+          <span class="prompt-text">{{ props.generatingPrompt }}</span>
         </div>
       </div>
-      <div class="generating-prompt-box">
-        <span class="prompt-label">当前提示词：</span>
-        <span class="prompt-text">{{ props.generatingPrompt }}</span>
-      </div>
-    </div>
 
-    <!-- 历史任务画廊 -->
-    <div v-if="props.tasks.length > 0" class="tasks-list">
       <div
         v-for="task in props.tasks"
         :key="task.id"
@@ -141,7 +140,7 @@
     </div>
 
     <!-- 空状态 -->
-    <div v-else-if="!props.isGenerating" class="empty-gallery">
+    <div v-else class="empty-gallery">
       <div class="empty-icon-box">
         <PictureOutlined class="empty-icon" />
       </div>
@@ -261,20 +260,20 @@ const handleDownload = async (url: string, prompt: string, index: number) => {
 <style scoped>
 .image-gallery-container {
   width: 100%;
-  max-width: 900px;
+  max-width: 1160px;
   margin: 0 auto;
-  padding: 24px 16px 120px;
+  padding: 24px 20px 128px;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 20px;
 }
 
 /* 生成中卡片 */
 .generating-card {
-  background: #ffffff;
-  border-radius: 16px;
-  border: 1px solid #e8ecf0;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.04);
+  background: var(--erj-surface);
+  border-radius: 14px;
+  border: 1px solid var(--erj-accent-border);
+  box-shadow: 0 4px 16px rgba(37, 99, 235, 0.06);
   overflow: hidden;
   animation: fadeIn 0.3s ease-out;
 }
@@ -282,8 +281,8 @@ const handleDownload = async (url: string, prompt: string, index: number) => {
 .skeleton-image-wrapper {
   position: relative;
   width: 100%;
-  height: 360px;
-  background: #f0f2f5;
+  height: 280px;
+  background: var(--erj-surface-subtle);
   overflow: hidden;
   display: flex;
   align-items: center;
@@ -299,7 +298,7 @@ const handleDownload = async (url: string, prompt: string, index: number) => {
   background: linear-gradient(
     90deg,
     rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, 0.6) 50%,
+    rgba(255, 255, 255, 0.72) 50%,
     rgba(255, 255, 255, 0) 100%
   );
   animation: shimmer 1.8s infinite;
@@ -332,72 +331,84 @@ const handleDownload = async (url: string, prompt: string, index: number) => {
   flex-direction: column;
   align-items: center;
   gap: 12px;
-  color: #1f2329;
+  color: var(--erj-ink-primary);
 }
 
 .spinner-icon {
   font-size: 28px;
-  color: #1890ff;
+  color: var(--erj-accent);
 }
 
 .timer-text {
-  font-size: 14px;
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
   font-weight: 500;
-  background: rgba(255, 255, 255, 0.85);
+  color: var(--erj-ink-primary);
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid var(--erj-border);
   padding: 6px 14px;
-  border-radius: 20px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  border-radius: var(--erj-radius-full);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
 }
 
 .generating-prompt-box {
-  padding: 14px 18px;
-  font-size: 14px;
-  background: #fafbfc;
-  border-top: 1px solid #edf0f3;
+  padding: 14px 16px;
+  font-size: 13.5px;
+  background: var(--erj-surface);
+  border-top: 1px solid var(--erj-border);
 }
 
 .prompt-label {
-  color: #8c929a;
+  color: var(--erj-ink-muted);
 }
 
 .prompt-text {
-  color: #1f2329;
+  color: var(--erj-ink-primary);
   font-weight: 500;
 }
 
-/* 历史任务卡片 */
+/* 2 列建筑画廊 */
 .tasks-list {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .tasks-list {
+    grid-template-columns: 1fr;
+  }
 }
 
 .task-card {
-  background: #ffffff;
-  border: 1px solid #eaedf1;
-  border-radius: 16px;
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  border-radius: 14px;
   overflow: hidden;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03);
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  transition: transform 0.2s var(--erj-ease-spring), box-shadow 0.2s var(--erj-ease-spring), border-color 0.2s ease;
 }
 
 .task-card:hover {
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.06);
+  border-color: var(--erj-border-strong);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
 }
 
 .image-grid {
-  background: #f8fafc;
-  padding: 16px;
-  border-bottom: 1px solid #f1f5f9;
+  background: var(--erj-surface-subtle);
+  padding: 14px;
+  border-bottom: 1px solid var(--erj-border);
   transition: all 0.2s ease;
 }
 
-/* 单张图片：紧凑自适应贴合，居中，彻底消除灰边 (Option A) */
+/* 单张图片：紧凑自适应贴合 */
 .grid-count-1 {
   display: flex;
   justify-content: center;
   align-items: center;
-  padding: 16px;
+  padding: 14px;
 }
 
 .grid-count-1 .image-item-wrapper {
@@ -405,11 +416,11 @@ const handleDownload = async (url: string, prompt: string, index: number) => {
   display: inline-flex;
   width: fit-content;
   max-width: 100%;
-  border-radius: 12px;
+  border-radius: var(--erj-radius-md);
   overflow: hidden;
   background: transparent;
-  box-shadow: 0 4px 18px rgba(15, 23, 42, 0.08);
-  border: 1px solid rgba(15, 23, 42, 0.06);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+  border: 1px solid var(--erj-border);
 }
 
 .grid-count-1 :deep(.ant-image) {
@@ -424,9 +435,9 @@ const handleDownload = async (url: string, prompt: string, index: number) => {
   width: auto;
   height: auto;
   max-width: 100%;
-  max-height: 640px;
+  max-height: 440px;
   object-fit: contain;
-  border-radius: 12px;
+  border-radius: var(--erj-radius-md);
 }
 
 /* 多张图片（2x, 3x, 4x 栅格排布） */
@@ -527,8 +538,8 @@ const handleDownload = async (url: string, prompt: string, index: number) => {
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: rgba(0, 0, 0, 0.65);
-  color: #ffffff;
+  background: rgba(15, 23, 42, 0.72);
+  color: var(--erj-surface);
   border: none;
   display: flex;
   align-items: center;
@@ -539,59 +550,62 @@ const handleDownload = async (url: string, prompt: string, index: number) => {
 }
 
 .action-icon-btn:hover {
-  background: rgba(0, 0, 0, 0.85);
+  background: rgba(15, 23, 42, 0.9);
 }
 
 .failed-placeholder {
   width: 100%;
-  min-height: 180px;
-  background: #fff5f5;
-  border-radius: 12px 12px 0 0;
+  min-height: 188px;
+  background: var(--erj-coral-soft);
+  border-bottom: 1px solid var(--erj-border);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 8px;
   padding: 20px 16px;
   box-sizing: border-box;
 
   .failed-icon {
     font-size: 28px;
-    color: #ef4444;
+    color: var(--erj-error);
   }
   .failed-title {
     font-size: 14px;
-    font-weight: 500;
-    color: #b91c1c;
+    font-weight: 600;
+    color: #991b1b;
   }
   .failed-reason {
     font-size: 12px;
-    color: #ef4444;
+    color: var(--erj-error);
     text-align: center;
     max-width: 90%;
   }
   .failed-refund-tag {
+    font-family: var(--erj-font-mono);
+    font-variant-numeric: tabular-nums;
     font-size: 11px;
-    background: #fef2f2;
-    border: 1px solid #fecaca;
-    color: #dc2626;
-    padding: 2px 6px;
-    border-radius: 4px;
+    font-weight: 600;
+    background: var(--erj-mint-soft);
+    border: 1px solid #a7f3d0;
+    color: var(--erj-mint-ink);
+    padding: 3px 10px;
+    border-radius: var(--erj-radius-full);
     margin-top: 4px;
   }
 }
 
 .task-footer {
-  padding: 14px 18px;
-  background: #ffffff;
+  padding: 14px 16px;
+  background: var(--erj-surface);
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
 .task-prompt {
-  font-size: 15px;
-  color: #1f2329;
+  font-size: 14.5px;
+  color: var(--erj-ink-primary);
   line-height: 1.5;
   font-weight: 500;
 }
@@ -601,7 +615,7 @@ const handleDownload = async (url: string, prompt: string, index: number) => {
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 10px;
 }
 
 .meta-tags {
@@ -612,40 +626,48 @@ const handleDownload = async (url: string, prompt: string, index: number) => {
 }
 
 .meta-tag {
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
-  padding: 2px 8px;
+  padding: 2px 7px;
   border-radius: 6px;
-  background: #f2f4f7;
-  color: #646a73;
+  background: var(--erj-surface-subtle);
+  border: 1px solid var(--erj-border);
+  color: var(--erj-ink-muted);
 }
 
 .model-tag {
-  background: #e8f3ff;
-  color: #1890ff;
+  background: var(--erj-accent-soft);
+  border-color: var(--erj-accent-border);
+  color: var(--erj-accent);
   font-weight: 500;
 }
 
 .failed-tag {
-  background: #fff1f0;
-  color: #cf1322;
+  background: var(--erj-coral-soft);
+  border-color: #fecaca;
+  color: #991b1b;
   font-weight: 500;
 }
 
 .cost-tag {
-  background: #fdf6ec;
-  color: #e6a23c;
+  background: var(--erj-amber-soft);
+  border-color: #fde68a;
+  color: #b45309;
 }
 
 .task-time {
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
-  color: #8c929a;
-  margin-left: 4px;
+  color: var(--erj-ink-subtle);
+  margin-left: 2px;
 }
 
 .action-buttons {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .action-text-btn {
@@ -653,31 +675,31 @@ const handleDownload = async (url: string, prompt: string, index: number) => {
   align-items: center;
   gap: 4px;
   font-size: 12px;
-  color: #646a73;
-  background: transparent;
-  border: 1px solid #e1e4e8;
-  padding: 4px 10px;
+  color: var(--erj-ink-secondary);
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  padding: 4px 9px;
   border-radius: 6px;
   cursor: pointer;
   transition: all 0.2s ease;
 }
 
 .action-text-btn:hover {
-  color: #1890ff;
-  border-color: #1890ff;
+  color: var(--erj-accent);
+  border-color: var(--erj-accent-border);
+  background: var(--erj-accent-soft);
 }
 
 .action-text-btn.danger-btn:hover:not(:disabled) {
-  color: #ff4d4f;
-  border-color: #ff4d4f;
-  background: rgba(255, 77, 79, 0.06);
+  color: var(--erj-error);
+  border-color: #fecaca;
+  background: var(--erj-coral-soft);
 }
 
 .action-text-btn:disabled {
   opacity: 0.6;
   cursor: not-allowed;
 }
-
 
 /* 空状态 */
 .empty-gallery {
@@ -692,8 +714,9 @@ const handleDownload = async (url: string, prompt: string, index: number) => {
 .empty-icon-box {
   width: 64px;
   height: 64px;
-  border-radius: 20px;
-  background: #f0f5ff;
+  border-radius: var(--erj-radius-xl);
+  background: var(--erj-accent-soft);
+  border: 1px solid var(--erj-accent-border);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -701,20 +724,21 @@ const handleDownload = async (url: string, prompt: string, index: number) => {
 }
 
 .empty-icon {
-  font-size: 32px;
-  color: #1890ff;
+  font-size: 30px;
+  color: var(--erj-accent);
 }
 
 .empty-title {
+  font-family: var(--erj-font-display);
   font-size: 18px;
   font-weight: 600;
-  color: #1f2329;
+  color: var(--erj-ink-primary);
   margin-bottom: 8px;
 }
 
 .empty-desc {
   font-size: 14px;
-  color: #8c929a;
+  color: var(--erj-ink-muted);
   max-width: 440px;
   margin-bottom: 24px;
 }
@@ -729,20 +753,20 @@ const handleDownload = async (url: string, prompt: string, index: number) => {
 
 .suggestion-pill {
   font-size: 13px;
-  color: #4e5969;
-  background: #f4f5f7;
-  border: 1px solid transparent;
+  color: var(--erj-ink-secondary);
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
   padding: 8px 14px;
-  border-radius: 20px;
+  border-radius: var(--erj-radius-full);
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all 0.2s var(--erj-ease-spring);
 }
 
 .suggestion-pill:hover {
-  background: #ffffff;
-  border-color: #1890ff;
-  color: #1890ff;
-  box-shadow: 0 2px 8px rgba(24, 144, 255, 0.12);
+  background: var(--erj-accent-soft);
+  border-color: var(--erj-accent-border);
+  color: var(--erj-accent);
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.1);
 }
 
 @keyframes fadeIn {

@@ -45,12 +45,20 @@ describe('ChatMessageViewport', () => {
       },
       shallow: true,
       global: {
-        stubs: ['a-avatar', 'a-image', 'a-image-preview-group'],
+        stubs: {
+          BrandLogoMark: false,
+          'a-avatar': true,
+          'a-image': true,
+          'a-image-preview-group': true,
+        },
       },
     })
 
-    expect(wrapper.text()).toContain('AICHAT')
-    expect(wrapper.text()).toContain('示例')
+    expect(wrapper.text()).toContain('ERJ Chat')
+    expect(wrapper.text()).toContain('今天想探索或构建什么？')
+    expect(wrapper.text()).toContain('免费开放的多模态智能工作台')
+    expect(wrapper.text()).not.toContain('AICHAT')
+    expect(wrapper.findAll('button.example-card')).toHaveLength(4)
   })
 
   it('emits prompt-click when welcome card is clicked', async () => {
@@ -67,7 +75,9 @@ describe('ChatMessageViewport', () => {
 
     await wrapper.find('button.example-card').trigger('click')
 
-    expect(wrapper.emitted('prompt-click')?.[0]).toEqual(['用简单的话解释量子计算'])
+    expect(wrapper.emitted('prompt-click')?.[0]).toEqual([
+      '请帮我梳理高并发 Node.js + PostgreSQL 服务常见的性能瓶颈与排查清单',
+    ])
   })
 
   it('reacts to scroll signal by restoring auto-follow and scrolling to bottom', async () => {

@@ -171,12 +171,12 @@ const popoverStyle = computed(() => {
   padding: 12px 14px;
   background: rgba(255, 255, 255, 0.98);
   backdrop-filter: blur(16px);
-  border: 1px solid rgba(203, 213, 225, 0.9);
-  border-radius: 12px;
+  border: 1px solid var(--erj-border-strong);
+  border-radius: var(--erj-radius-md);
   box-shadow:
-    0 12px 28px -6px rgba(15, 23, 42, 0.16),
-    0 4px 10px -2px rgba(15, 23, 42, 0.08);
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    0 12px 28px -6px rgba(15, 23, 42, 0.14),
+    0 4px 10px -2px rgba(15, 23, 42, 0.06);
+  font-family: var(--erj-font-body);
 }
 
 .popover-header {
@@ -202,15 +202,15 @@ const popoverStyle = computed(() => {
     font-weight: 600;
 
     &.kb {
-      background: #eff6ff;
+      background: var(--erj-accent-soft);
       color: #1d4ed8;
-      border: 1px solid #bfdbfe;
+      border: 1px solid var(--erj-accent-border);
     }
 
     &.web {
-      background: #f1f5f9;
-      color: #334155;
-      border: 1px solid #e2e8f0;
+      background: var(--erj-surface-subtle);
+      color: var(--erj-ink-secondary);
+      border: 1px solid var(--erj-border);
     }
 
     .type-icon {
@@ -222,23 +222,25 @@ const popoverStyle = computed(() => {
     display: inline-flex;
     align-items: center;
     gap: 3px;
+    font-family: var(--erj-font-mono);
+    font-variant-numeric: tabular-nums;
     font-size: 11px;
     font-weight: 600;
-    color: #16a34a;
-    background: #f0fdf4;
-    border: 1px solid #bbf7d0;
+    color: var(--erj-mint-ink);
+    background: var(--erj-mint-soft);
+    border: 1px solid #a7f3d0;
     padding: 2px 6px;
     border-radius: 4px;
 
     .score-icon {
       font-size: 10px;
-      color: #16a34a;
+      color: var(--erj-mint);
     }
   }
 
   .domain-badge {
     font-size: 11px;
-    color: #64748b;
+    color: var(--erj-ink-muted);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -248,10 +250,10 @@ const popoverStyle = computed(() => {
   .index-badge {
     font-size: 11px;
     font-weight: 700;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    color: #64748b;
-    background: #f8fafc;
-    border: 1px solid #e2e8f0;
+    font-family: var(--erj-font-mono);
+    color: var(--erj-ink-muted);
+    background: var(--erj-surface-subtle);
+    border: 1px solid var(--erj-border);
     padding: 1px 5px;
     border-radius: 4px;
     flex-shrink: 0;
@@ -261,7 +263,7 @@ const popoverStyle = computed(() => {
 .popover-title {
   font-size: 13px;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--erj-ink-primary);
   line-height: 1.4;
   white-space: nowrap;
   overflow: hidden;
@@ -271,9 +273,9 @@ const popoverStyle = computed(() => {
 .popover-snippet {
   font-size: 11.5px;
   line-height: 1.5;
-  color: #475467;
-  background: #f8fafc;
-  border: 1px solid #f1f5f9;
+  color: var(--erj-ink-secondary);
+  background: var(--erj-surface-subtle);
+  border: 1px solid var(--erj-border);
   border-radius: 6px;
   padding: 8px 10px;
   display: -webkit-box;
@@ -302,30 +304,30 @@ const popoverStyle = computed(() => {
     transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
 
     &.primary {
-      color: #ffffff;
-      background: #2563eb;
-      border: 1px solid #1d4ed8;
+      color: var(--erj-surface);
+      background: var(--erj-accent);
+      border: 1px solid var(--erj-accent);
 
       &:hover {
-        background: #1d4ed8;
+        background: var(--erj-accent-hover);
       }
     }
 
     &.external {
-      color: #0f172a;
-      background: #f8fafc;
-      border: 1px solid #cbd5e1;
+      color: var(--erj-ink-primary);
+      background: var(--erj-surface-subtle);
+      border: 1px solid var(--erj-border-strong);
 
       &:hover {
         background: #f1f5f9;
-        border-color: #94a3b8;
+        border-color: var(--erj-ink-subtle);
       }
     }
   }
 
   .footer-tip {
     font-size: 11px;
-    color: #94a3b8;
+    color: var(--erj-ink-subtle);
   }
 }
 

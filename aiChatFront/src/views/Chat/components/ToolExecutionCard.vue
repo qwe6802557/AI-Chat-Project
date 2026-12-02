@@ -365,22 +365,22 @@ const formatJson = (val: any): string => {
 }
 
 .tool-card {
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  background: #f8fafc;
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-md);
+  background: var(--erj-surface-subtle);
   overflow: hidden;
   transition: all 0.2s ease;
 
   &.is-pending-approval {
-    border-color: #f59e0b;
-    background: #fffdf5;
-    box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.2);
+    border-color: var(--erj-amber);
+    background: var(--erj-amber-soft);
+    box-shadow: 0 0 0 1px rgba(217, 119, 6, 0.2);
 
     .tool-card-header {
       background: #fef3c7;
 
       .tool-icon {
-        color: #d97706;
+        color: var(--erj-amber);
       }
 
       .tool-name {
@@ -390,25 +390,25 @@ const formatJson = (val: any): string => {
   }
 
   &.is-rejected {
-    border-color: #e2e8f0;
+    border-color: var(--erj-border);
     opacity: 0.9;
 
     .tool-card-header {
-      background: #f8fafc;
+      background: var(--erj-surface-subtle);
 
       .tool-icon {
-        color: #64748b;
+        color: var(--erj-ink-muted);
       }
     }
   }
 
   &.is-calling {
-    border-color: #cbd5e1;
+    border-color: var(--erj-border-strong);
   }
 
   &.is-executing {
-    border-color: #93c5fd;
-    box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.1);
+    border-color: var(--erj-accent-border);
+    box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.1);
   }
 
   &.is-completed {
@@ -440,12 +440,14 @@ const formatJson = (val: any): string => {
 
       .tool-icon {
         font-size: 14px;
-        color: #2563eb;
+        color: var(--erj-accent);
       }
 
       .tool-name {
+        font-family: var(--erj-font-mono);
+        font-size: 12.5px;
         font-weight: 600;
-        color: #1e293b;
+        color: var(--erj-ink-primary);
       }
 
       .status-badge {
@@ -473,43 +475,44 @@ const formatJson = (val: any): string => {
         }
 
         &.badge-rejected {
-          color: #475569;
-          background: #e2e8f0;
-          border: 1px solid #cbd5e1;
+          color: var(--erj-ink-secondary);
+          background: var(--erj-border);
+          border: 1px solid var(--erj-border-strong);
         }
 
         &.badge-calling {
-          color: #475467;
+          color: var(--erj-ink-secondary);
           background: #f2f4f7;
         }
 
         &.badge-executing {
           color: #1d4ed8;
-          background: #dbeafe;
+          background: var(--erj-accent-soft);
         }
 
         &.badge-completed {
-          color: #166534;
-          background: #dcfce7;
+          color: var(--erj-mint-ink);
+          background: var(--erj-mint-soft);
         }
 
         &.badge-failed {
           color: #991b1b;
-          background: #fee2e2;
+          background: var(--erj-coral-soft);
         }
       }
 
       .duration-tag {
         font-size: 11px;
-        color: #64748b;
-        font-family: monospace;
+        color: var(--erj-ink-muted);
+        font-family: var(--erj-font-mono);
+        font-variant-numeric: tabular-nums;
       }
     }
 
     .header-right {
       .expand-icon {
         font-size: 10px;
-        color: #94a3b8;
+        color: var(--erj-ink-subtle);
         transition: transform 0.2s ease;
 
         &.rotated {
@@ -521,8 +524,8 @@ const formatJson = (val: any): string => {
 
   .tool-card-body {
     padding: 10px 12px;
-    border-top: 1px solid #e2e8f0;
-    background: #ffffff;
+    border-top: 1px solid var(--erj-border);
+    background: var(--erj-surface);
 
     .approval-panel {
       padding: 12px;
@@ -554,7 +557,7 @@ const formatJson = (val: any): string => {
 
           .risk-level-tag {
             font-size: 10px;
-            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-family: var(--erj-font-mono);
             font-weight: 700;
             padding: 1px 6px;
             border-radius: 4px;
@@ -573,9 +576,9 @@ const formatJson = (val: any): string => {
             }
 
             &.risk-low {
-              background: rgba(59, 130, 246, 0.2);
+              background: rgba(37, 99, 235, 0.2);
               color: #60a5fa;
-              border: 1px solid rgba(59, 130, 246, 0.4);
+              border: 1px solid rgba(37, 99, 235, 0.4);
             }
           }
         }
@@ -583,7 +586,7 @@ const formatJson = (val: any): string => {
         .approval-desc {
           font-size: 12px;
           line-height: 1.5;
-          color: #94a3b8;
+          color: var(--erj-ink-subtle);
         }
       }
 
@@ -591,7 +594,7 @@ const formatJson = (val: any): string => {
         margin-bottom: 12px;
 
         .section-title {
-          color: #94a3b8;
+          color: var(--erj-ink-subtle);
         }
       }
 
@@ -621,14 +624,14 @@ const formatJson = (val: any): string => {
           }
 
           &.stitch-btn-approve {
-            background: #ffffff;
-            color: #0f172a;
-            border-color: #e2e8f0;
+            background: var(--erj-surface);
+            color: var(--erj-ink-primary);
+            border-color: var(--erj-border);
 
             &:hover:not(:disabled) {
               background: #f1f5f9;
               transform: translateY(-1px);
-              box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+              box-shadow: 0 2px 6px rgba(15, 23, 42, 0.2);
             }
 
             &:active:not(:disabled) {
@@ -638,7 +641,7 @@ const formatJson = (val: any): string => {
 
           &.stitch-btn-reject {
             background: transparent;
-            color: #94a3b8;
+            color: var(--erj-ink-subtle);
             border-color: #334155;
 
             &:hover:not(:disabled) {
@@ -665,7 +668,7 @@ const formatJson = (val: any): string => {
       .section-title {
         font-size: 11px;
         font-weight: 600;
-        color: #64748b;
+        color: var(--erj-ink-muted);
         margin-bottom: 4px;
         text-transform: uppercase;
         letter-spacing: 0.5px;
@@ -674,10 +677,10 @@ const formatJson = (val: any): string => {
       .code-block {
         margin: 0;
         padding: 8px 10px;
-        background: #0f172a;
-        color: #e2e8f0;
+        background: var(--erj-ink-primary);
+        color: var(--erj-border);
         border-radius: 6px;
-        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-family: var(--erj-font-mono);
         font-size: 11px;
         line-height: 1.45;
         overflow-x: auto;
@@ -691,23 +694,23 @@ const formatJson = (val: any): string => {
         align-items: center;
         gap: 8px;
         padding: 8px 10px;
-        background: #f0f7ff;
-        color: #2563eb;
+        background: var(--erj-accent-soft);
+        color: var(--erj-accent);
         border-radius: 6px;
         font-size: 12px;
       }
 
       .error-text {
         padding: 8px 10px;
-        background: #fef2f2;
-        color: #b91c1c;
+        background: var(--erj-coral-soft);
+        color: var(--erj-error);
         border-radius: 6px;
         font-size: 12px;
       }
 
       .empty-output {
         font-size: 11px;
-        color: #94a3b8;
+        color: var(--erj-ink-subtle);
         font-style: italic;
         padding: 4px 0;
       }

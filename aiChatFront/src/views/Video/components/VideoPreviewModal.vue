@@ -4,22 +4,12 @@
     :footer="null"
     :centered="true"
     :closable="false"
-    :width="920"
+    :width="960"
     wrap-class-name="video-preview-modal-wrap"
     @cancel="handleClose"
   >
     <div v-if="props.task" class="theater-preview-container">
-      <button
-        type="button"
-        class="theater-close-btn"
-        title="关闭预览"
-        aria-label="关闭预览"
-        @click="handleClose"
-      >
-        <CloseOutlined />
-      </button>
-
-      <!-- 视频播放区域 -->
+      <!-- 左侧深灰蓝视频视口 -->
       <div class="theater-video-box" :class="`aspect-${props.task.aspectRatio.replace(':', '-')}`">
         <video
           v-if="props.task.videoUrl"
@@ -36,55 +26,66 @@
         </div>
       </div>
 
-      <!-- 视频详细元信息与控制台 -->
-      <div class="theater-info-panel">
-        <div class="theater-prompt-box">
+      <!-- 右侧浅色提示词与元信息控制栏 -->
+      <aside class="theater-info-panel">
+        <div class="theater-panel-header">
           <h4 class="theater-section-title">画面描述 / 提示词</h4>
+          <button
+            type="button"
+            class="theater-close-btn"
+            title="关闭预览"
+            aria-label="关闭预览"
+            @click="handleClose"
+          >
+            <CloseOutlined />
+          </button>
+        </div>
+
+        <div class="theater-prompt-box">
           <p class="theater-prompt-text">{{ props.task.prompt }}</p>
         </div>
 
-        <div class="theater-meta-row">
-          <div class="theater-meta-tags">
-            <span class="theater-badge model-badge">{{ props.task.modelId }}</span>
-            <span class="theater-badge">{{ props.task.aspectRatio }}</span>
-            <span class="theater-badge">{{ props.task.duration }}s</span>
-            <span class="theater-badge cost-badge">消耗 {{ props.task.costCredits }} 积分</span>
-            <span class="theater-time">{{ formatDate(props.task.createdAt) }}</span>
-          </div>
-
-          <div class="theater-actions">
-            <button
-              type="button"
-              class="theater-btn"
-              @click="handleCopyPrompt"
-            >
-              <CopyOutlined />
-              <span>复制提示词</span>
-            </button>
-
-            <button
-              type="button"
-              class="theater-btn"
-              @click="handleReuse"
-            >
-              <RedoOutlined />
-              <span>复用参数</span>
-            </button>
-
-            <button
-              v-if="props.task.videoUrl"
-              type="button"
-              class="theater-btn primary-btn"
-              :disabled="downloading"
-              @click="handleDownloadVideo"
-            >
-              <LoadingOutlined v-if="downloading" />
-              <DownloadOutlined v-else />
-              <span>下载 MP4</span>
-            </button>
-          </div>
+        <div class="theater-meta-tags">
+          <span class="theater-badge model-badge">{{ props.task.modelId }}</span>
+          <span class="theater-badge">{{ props.task.aspectRatio }}</span>
+          <span class="theater-badge">{{ props.task.duration }}s</span>
+          <span class="theater-badge cost-badge">消耗 {{ props.task.costCredits }} 积分</span>
         </div>
-      </div>
+
+        <div class="theater-time">{{ formatDate(props.task.createdAt) }}</div>
+
+        <div class="theater-actions">
+          <button
+            v-if="props.task.videoUrl"
+            type="button"
+            class="theater-btn primary-btn"
+            :disabled="downloading"
+            @click="handleDownloadVideo"
+          >
+            <LoadingOutlined v-if="downloading" />
+            <DownloadOutlined v-else />
+            <span>下载 MP4</span>
+          </button>
+
+          <button
+            type="button"
+            class="theater-btn"
+            @click="handleReuse"
+          >
+            <RedoOutlined />
+            <span>复用参数</span>
+          </button>
+
+          <button
+            type="button"
+            class="theater-btn"
+            @click="handleCopyPrompt"
+          >
+            <CopyOutlined />
+            <span>复制提示词</span>
+          </button>
+        </div>
+      </aside>
     </div>
   </a-modal>
 </template>
@@ -190,48 +191,25 @@ const handleDownloadVideo = async () => {
 <style scoped lang="scss">
 .theater-preview-container {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  background: #0f172a;
-  border-radius: 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  background: var(--erj-surface);
+  border-radius: var(--erj-radius-xl);
   overflow: hidden;
-  color: #f8fafc;
-}
+  color: var(--erj-ink-primary);
+  font-family: var(--erj-font-body);
 
-.theater-close-btn {
-  position: absolute;
-  top: 14px;
-  right: 14px;
-  z-index: 30;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background: rgba(15, 23, 42, 0.75);
-  backdrop-filter: blur(8px);
-  color: #f8fafc;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  font-size: 16px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-
-  &:hover {
-    background: rgba(30, 41, 59, 0.95);
-    border-color: rgba(255, 255, 255, 0.4);
-    transform: scale(1.08);
-    color: #ffffff;
+  @media (max-width: 768px) {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 .theater-video-box {
   position: relative;
   width: 100%;
-  max-height: 68vh;
-  min-height: 320px;
-  background: #020617;
+  max-height: 70vh;
+  min-height: 360px;
+  background: var(--erj-ink-primary);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -241,7 +219,7 @@ const handleDownloadVideo = async () => {
     aspect-ratio: 16 / 9;
   }
   &.aspect-9-16 {
-    max-height: 60vh;
+    max-height: 68vh;
     aspect-ratio: 9 / 16;
   }
   &.aspect-1-1 {
@@ -252,118 +230,163 @@ const handleDownloadVideo = async () => {
 .theater-video {
   width: 100%;
   height: 100%;
-  max-height: 68vh;
+  max-height: 70vh;
   object-fit: contain;
-  background: #000;
+  background: var(--erj-ink-primary);
 }
 
 .theater-video-placeholder {
-  color: #64748b;
+  color: var(--erj-ink-subtle);
   font-size: 14px;
 }
 
 .theater-info-panel {
-  padding: 16px 20px;
-  background: #0f172a;
+  padding: 18px 20px;
+  background: var(--erj-surface);
+  border-left: 1px solid var(--erj-border);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
+  min-width: 0;
+
+  @media (max-width: 768px) {
+    border-left: none;
+    border-top: 1px solid var(--erj-border);
+  }
 }
 
-.theater-section-title {
-  font-size: 12px;
-  font-weight: 600;
-  color: #94a3b8;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  margin: 0 0 6px 0;
-}
-
-.theater-prompt-text {
-  font-size: 14px;
-  line-height: 1.5;
-  color: #f1f5f9;
-  margin: 0;
-  word-break: break-word;
-}
-
-.theater-meta-row {
+.theater-panel-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  padding-top: 8px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  gap: 8px;
+}
+
+.theater-section-title {
+  font-family: var(--erj-font-display);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--erj-ink-muted);
+  letter-spacing: 0.02em;
+  margin: 0;
+}
+
+.theater-close-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--erj-radius-md);
+  border: 1px solid var(--erj-border);
+  background: var(--erj-canvas);
+  color: var(--erj-ink-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 13px;
+  transition: all 0.15s var(--erj-ease-spring);
+
+  &:hover {
+    background: var(--erj-surface-subtle);
+    border-color: var(--erj-border-strong);
+    color: var(--erj-ink-primary);
+  }
+}
+
+.theater-prompt-box {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px;
+  background: var(--erj-canvas);
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-md);
+}
+
+.theater-prompt-text {
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--erj-ink-secondary);
+  margin: 0;
+  word-break: break-word;
 }
 
 .theater-meta-tags {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
 }
 
 .theater-badge {
-  font-size: 12px;
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
   padding: 2px 8px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.08);
-  color: #cbd5e1;
-  font-family: monospace;
+  border-radius: var(--erj-radius-sm);
+  background: var(--erj-surface-subtle);
+  border: 1px solid var(--erj-border);
+  color: var(--erj-ink-secondary);
 
   &.model-badge {
-    background: rgba(99, 102, 241, 0.18);
-    color: #a5b4fc;
-    border: 1px solid rgba(99, 102, 241, 0.3);
+    background: var(--erj-accent-soft);
+    color: var(--erj-accent-hover);
+    border-color: var(--erj-accent-border);
   }
 
   &.cost-badge {
-    background: rgba(245, 158, 11, 0.15);
-    color: #fcd34d;
+    background: var(--erj-amber-soft);
+    color: #92400e;
+    border-color: #fde68a;
   }
 }
 
 .theater-time {
-  font-size: 12px;
-  color: #64748b;
-  margin-left: 4px;
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--erj-ink-subtle);
 }
 
 .theater-actions {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--erj-surface-subtle);
 }
 
 .theater-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  padding: 6px 12px;
+  width: 100%;
+  padding: 8px 14px;
   font-size: 13px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.06);
-  color: #e2e8f0;
+  font-weight: 500;
+  border-radius: var(--erj-radius-md);
+  border: 1px solid var(--erj-border-strong);
+  background: var(--erj-surface);
+  color: var(--erj-ink-primary);
   cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: all 0.15s var(--erj-ease-spring);
 
-  &:hover {
-    background: rgba(255, 255, 255, 0.12);
-    border-color: rgba(255, 255, 255, 0.2);
-    color: #ffffff;
+  &:hover:not(:disabled) {
+    background: var(--erj-canvas);
+    border-color: var(--erj-accent);
+    color: var(--erj-accent);
   }
 
   &.primary-btn {
-    background: #6366f1;
-    border-color: #6366f1;
-    color: #ffffff;
-    font-weight: 500;
+    background: var(--erj-accent);
+    border-color: var(--erj-accent);
+    color: var(--erj-surface);
+    font-weight: 600;
 
-    &:hover {
-      background: #4f46e5;
-      border-color: #4f46e5;
+    &:hover:not(:disabled) {
+      background: var(--erj-accent-hover);
+      border-color: var(--erj-accent-hover);
+      color: var(--erj-surface);
     }
   }
 
@@ -380,8 +403,9 @@ const handleDownloadVideo = async () => {
     padding: 0 !important;
     border-radius: 16px !important;
     overflow: hidden !important;
-    background: #0f172a !important;
-    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.6) !important;
+    background: var(--erj-surface) !important;
+    border: 1px solid var(--erj-border) !important;
+    box-shadow: 0 20px 44px -12px rgba(15, 23, 42, 0.22) !important;
   }
   .ant-modal-body {
     padding: 0 !important;

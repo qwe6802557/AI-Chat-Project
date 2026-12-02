@@ -506,23 +506,24 @@ const handleSaveSettings = async () => {
 
 <style scoped>
 .channel-card-item {
-  border: 1px solid rgba(226, 232, 240, 0.85);
-  border-radius: 12px;
-  background: #ffffff;
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-lg);
+  background: var(--erj-surface);
   margin-bottom: 12px;
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: all 0.25s var(--erj-ease-spring);
   overflow: hidden;
   flex-shrink: 0;
+  font-family: var(--erj-font-body);
 }
 
 .channel-card-item:hover {
-  border-color: #cbd5e1;
+  border-color: var(--erj-border-strong);
   box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
 }
 
 .channel-card-item.is-active {
-  border-color: rgba(16, 185, 129, 0.3);
-  background: #fbfdfc;
+  border-color: #a7f3d0;
+  background: var(--erj-surface);
 }
 
 .card-main {
@@ -545,34 +546,25 @@ const handleSaveSettings = async () => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #f1f5f9;
-  color: #475569;
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-secondary);
+  border: 1px solid var(--erj-border);
   flex-shrink: 0;
 }
 
-.channel-avatar.weixin {
-  background: #ecfdf5;
-  color: #10b981;
-}
-
-.channel-avatar.qq {
-  background: #eff6ff;
-  color: #3b82f6;
-}
-
-.channel-avatar.feishu {
-  background: #f0fdf4;
-  color: #059669;
-}
-
-.channel-avatar.dingtalk {
-  background: #eff6ff;
-  color: #2563eb;
-}
-
+.channel-avatar.weixin,
+.channel-avatar.feishu,
 .channel-avatar.wecom_bot {
-  background: #f0fdfa;
-  color: #0d9488;
+  background: var(--erj-mint-soft);
+  color: var(--erj-mint-ink);
+  border-color: #a7f3d0;
+}
+
+.channel-avatar.qq,
+.channel-avatar.dingtalk {
+  background: var(--erj-accent-soft);
+  color: var(--erj-accent);
+  border-color: var(--erj-accent-border);
 }
 
 .channel-svg-icon {
@@ -594,27 +586,30 @@ const handleSaveSettings = async () => {
 }
 
 .channel-name {
+  font-family: var(--erj-font-display);
   font-size: 15px;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--erj-ink-primary);
 }
 
 .role-tag {
   font-size: 11px;
   padding: 1px 7px;
   border-radius: 4px;
-  background: #eff6ff;
-  color: #2563eb;
+  background: var(--erj-accent-soft);
+  border: 1px solid var(--erj-accent-border);
+  color: var(--erj-accent-hover);
   font-weight: 500;
 }
 
 .bound-tag {
+  font-family: var(--erj-font-mono);
   font-size: 11px;
   padding: 1px 7px;
   border-radius: 4px;
-  background: #f8fafc;
-  color: #64748b;
-  border: 1px solid #e2e8f0;
+  background: var(--erj-canvas);
+  color: var(--erj-ink-muted);
+  border: 1px solid var(--erj-border);
 }
 
 .status-row {
@@ -631,23 +626,23 @@ const handleSaveSettings = async () => {
 }
 
 .dot-connected {
-  background: #10b981;
+  background: var(--erj-mint);
   box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2);
 }
 
 .dot-connecting {
-  background: #f59e0b;
+  background: var(--erj-amber);
   box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.2);
   animation: pulse 1.5s infinite;
 }
 
 .dot-disconnected {
-  background: #94a3b8;
+  background: var(--erj-ink-subtle);
 }
 
 .status-text {
   font-size: 12px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
 }
 
 .right-actions {
@@ -657,13 +652,12 @@ const handleSaveSettings = async () => {
 }
 
 .subtle-btn {
-  color: #475569;
+  color: var(--erj-ink-secondary);
 }
 
-/* 微信内嵌二维码 */
 .inline-qr-panel {
-  border-top: 1px dashed #e2e8f0;
-  background: #f8fafc;
+  border-top: 1px dashed var(--erj-border);
+  background: var(--erj-canvas);
   padding: 16px 20px;
 }
 
@@ -676,13 +670,12 @@ const handleSaveSettings = async () => {
 .qr-frame {
   width: 136px;
   height: 136px;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
   border-radius: 10px;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
 }
 
 .qr-image {
@@ -709,13 +702,13 @@ const handleSaveSettings = async () => {
   gap: 6px;
   font-size: 13px;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--erj-ink-primary);
 }
 
 .pulse-beacon {
   width: 8px;
   height: 8px;
-  background: #10b981;
+  background: var(--erj-mint);
   border-radius: 50%;
   box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.25);
   animation: pulse 1.8s infinite;
@@ -723,7 +716,7 @@ const handleSaveSettings = async () => {
 
 .qr-desc {
   font-size: 12px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
   margin: 0;
 }
 
@@ -732,10 +725,9 @@ const handleSaveSettings = async () => {
   gap: 8px;
 }
 
-/* 折叠配置面板 */
 .inline-config-panel {
-  border-top: 1px solid #f1f5f9;
-  background: #fcfdfe;
+  border-top: 1px solid var(--erj-surface-subtle);
+  background: var(--erj-canvas);
   padding: 16px 20px;
 }
 
@@ -771,18 +763,18 @@ const handleSaveSettings = async () => {
 .item-label {
   font-size: 12px;
   font-weight: 500;
-  color: #475569;
+  color: var(--erj-ink-secondary);
 }
 
 .wecom-protocol-hint {
   margin: 8px 0 0;
   padding: 6px 10px;
-  border-radius: 6px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  border-radius: var(--erj-radius-sm);
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
   font-size: 11px;
   line-height: 1.5;
-  color: #64748b;
+  color: var(--erj-ink-muted);
 }
 
 .config-footer {
@@ -790,7 +782,7 @@ const handleSaveSettings = async () => {
   justify-content: space-between;
   align-items: center;
   padding-top: 8px;
-  border-top: 1px dashed #e2e8f0;
+  border-top: 1px dashed var(--erj-border);
 }
 
 .footer-left {
@@ -803,10 +795,9 @@ const handleSaveSettings = async () => {
   align-items: center;
 }
 
-/* 过渡动效 */
 .fold-enter-active,
 .fold-leave-active {
-  transition: all 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: all 0.28s var(--erj-ease-spring);
   max-height: 500px;
 }
 
@@ -836,16 +827,16 @@ const handleSaveSettings = async () => {
 
 .footer-left :deep(.del-btn),
 .del-btn {
-  color: #ff7875 !important;
-  border-color: #ffa39e !important;
-  background-color: #ffffff;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  color: var(--erj-error) !important;
+  border-color: #fecaca !important;
+  background-color: var(--erj-surface);
+  transition: all 0.2s ease;
 }
 
 .footer-left :deep(.del-btn:hover),
 .del-btn:hover {
-  color: #ff4d4f !important;
-  border-color: #ff7875 !important;
-  background-color: #fff1f0 !important;
+  color: var(--erj-coral) !important;
+  border-color: #fca5a5 !important;
+  background-color: var(--erj-coral-soft) !important;
 }
 </style>

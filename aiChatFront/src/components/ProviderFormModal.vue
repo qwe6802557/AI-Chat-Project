@@ -340,19 +340,20 @@ const handleSubmit = async () => {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  font-family: var(--erj-font-body);
 }
 
 .preset-section {
   padding: 10px 12px;
-  border-radius: 8px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  border-radius: var(--erj-radius-md);
+  background: var(--erj-canvas);
+  border: 1px solid var(--erj-border);
 }
 
 .section-label {
   font-size: 12px;
-  font-weight: 500;
-  color: #475569;
+  font-weight: 600;
+  color: var(--erj-ink-secondary);
   margin-bottom: 8px;
 }
 
@@ -366,23 +367,24 @@ const handleSubmit = async () => {
   padding: 4px 10px;
   font-size: 12px;
   font-weight: 500;
-  color: #334155;
-  background: #ffffff;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
+  color: var(--erj-ink-secondary);
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border-strong);
+  border-radius: var(--erj-radius-sm);
   cursor: pointer;
   transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
 }
 
 .preset-pill:hover {
-  border-color: #1570ef;
-  color: #1570ef;
+  border-color: var(--erj-accent);
+  color: var(--erj-accent);
 }
 
 .preset-pill.active {
-  background: #eff6ff;
-  border-color: #1570ef;
-  color: #1570ef;
+  background: var(--erj-accent-soft);
+  border-color: var(--erj-accent);
+  color: var(--erj-accent);
+  font-weight: 600;
 }
 
 .compact-form :deep(.ant-form-item) {
@@ -404,12 +406,13 @@ const handleSubmit = async () => {
 
 .switch-hint {
   font-size: 12px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
 }
 
 .mono-input,
 .mono-text {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .connection-probe-bar {
@@ -418,9 +421,9 @@ const handleSubmit = async () => {
   justify-content: space-between;
   gap: 12px;
   padding: 10px 12px;
-  border-radius: 8px;
-  border: 1px solid #e2e8f0;
-  background: #f8fafc;
+  border-radius: var(--erj-radius-md);
+  border: 1px solid var(--erj-border);
+  background: var(--erj-canvas);
 }
 
 .probe-status {
@@ -430,10 +433,10 @@ const handleSubmit = async () => {
 }
 
 .probe-status.is-ok {
-  color: #027a48;
+  color: var(--erj-mint-ink);
 }
 
 .probe-status.is-fail {
-  color: #b42318;
+  color: var(--erj-error);
 }
 </style>

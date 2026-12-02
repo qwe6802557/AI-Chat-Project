@@ -96,8 +96,8 @@ const formatRate = (value: number) => {
 </script>
 
 <style scoped lang="scss">
-$color-text-primary: #000000;
-$color-text-secondary: rgba(0, 0, 0, 0.6);
+$color-text-primary: var(--erj-ink-primary);
+$color-text-secondary: var(--erj-ink-secondary);
 
 .model-floating-switcher {
   position: absolute;
@@ -107,7 +107,7 @@ $color-text-secondary: rgba(0, 0, 0, 0.6);
   z-index: 15;
   pointer-events: none;
   padding: 10px;
-  background: #ffffff;
+  background: var(--erj-surface);
 
   @media (max-width: 768px) {
     padding: 12px 16px;
@@ -120,10 +120,10 @@ $color-text-secondary: rgba(0, 0, 0, 0.6);
   gap: 10px;
   min-height: 46px;
   padding: 6px 0 6px 8px;
-  background: rgba(255, 255, 255, 0.88);
+  background: rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(40px);
-  border: 1px solid rgba(0, 0, 0, 0.06);
-  border-radius: 16px;
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-xl);
   pointer-events: auto;
   user-select: none;
 
@@ -135,12 +135,13 @@ $color-text-secondary: rgba(0, 0, 0, 0.6);
 .model-floating-icon {
   width: 30px;
   height: 30px;
-  border-radius: 11px;
+  border-radius: 10px;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #111111 0%, #2f2f2f 100%);
-  color: #ffffff;
+  background: var(--erj-accent-soft);
+  color: var(--erj-accent);
+  border: 1px solid var(--erj-accent-border);
   flex-shrink: 0;
 
   :deep(.anticon) {
@@ -226,23 +227,27 @@ $color-text-secondary: rgba(0, 0, 0, 0.6);
 }
 
 .model-floating-cost {
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
   color: $color-text-secondary;
 }
 
 .model-floating-reserve {
-  color: rgba(0, 0, 0, 0.45);
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--erj-ink-muted);
 }
 
 .model-floating-reasoning {
-  color: #0f766e;
-  background: rgba(15, 118, 110, 0.08);
+  color: var(--erj-mint-ink);
+  background: var(--erj-mint-soft);
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: var(--erj-radius-full);
   font-weight: 600;
 }
 
 .model-floating-warning {
-  color: #d97706;
+  color: var(--erj-amber);
   font-weight: 600;
 }
 </style>

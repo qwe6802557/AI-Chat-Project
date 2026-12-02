@@ -136,8 +136,8 @@ onBeforeUnmount(() => {
   display: flex;
   height: 100%;
   position: relative;
-  background: #ffffff;
-  border-left: 1px solid rgba(226, 232, 240, 0.9);
+  background: var(--erj-surface);
+  border-left: 1px solid var(--erj-border);
   flex-shrink: 0;
   transition: width 0.15s ease-out;
   box-sizing: border-box;
@@ -171,15 +171,15 @@ onBeforeUnmount(() => {
 .resizer-line {
   width: 2px;
   height: 36px;
-  background: rgba(148, 163, 184, 0.4);
-  border-radius: 999px;
-  transition: all 0.2s ease;
+  background: var(--erj-border-strong);
+  border-radius: var(--erj-radius-full);
+  transition: all 0.2s var(--erj-ease-spring);
 }
 
 .resizer-handle:hover .resizer-line {
   width: 3px;
   height: 48px;
-  background: #2563eb;
+  background: var(--erj-accent);
 }
 
 .artifact-workspace-panel {
@@ -189,7 +189,7 @@ onBeforeUnmount(() => {
   min-width: 0;
   height: 100%;
   overflow: hidden;
-  background: #ffffff;
+  background: var(--erj-surface);
 }
 
 .artifact-content-stage {

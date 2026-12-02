@@ -48,28 +48,28 @@ const handleClick = () => {
   align-items: center;
   gap: 5px;
   height: 28px;
-  padding: 0 8px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  color: #475467;
+  padding: 0 9px;
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-sm);
+  color: var(--erj-ink-secondary);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: all 0.2s var(--erj-ease-spring);
   white-space: nowrap;
   flex-shrink: 0;
   user-select: none;
 
   &:hover:not(.disabled) {
-    background: #f1f5f9;
-    border-color: #cbd5e1;
-    color: #1e293b;
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+    background: var(--erj-surface-subtle);
+    border-color: var(--erj-border-strong);
+    color: var(--erj-ink-primary);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
   }
 
   &:active:not(.disabled) {
-    background: #e2e8f0;
+    background: var(--erj-border);
     transform: translateY(0.5px);
   }
 
@@ -80,7 +80,7 @@ const handleClick = () => {
 
   .vault-icon {
     font-size: 13px;
-    color: #64748b;
+    color: var(--erj-ink-muted);
   }
 
   .vault-label {

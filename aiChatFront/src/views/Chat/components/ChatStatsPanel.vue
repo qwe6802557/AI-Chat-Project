@@ -110,11 +110,12 @@ const formatToken = (value: number) => {
 .chat-stats-panel {
   height: 100%;
   padding: 16px 18px;
-  border-radius: 12px;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  border-radius: var(--erj-radius-lg);
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
   display: flex;
   flex-direction: column;
+  font-family: var(--erj-font-body);
 }
 
 .stats-header {
@@ -131,24 +132,39 @@ const formatToken = (value: number) => {
   gap: 10px;
 
   h4 {
+    font-family: var(--erj-font-display);
     margin: 0;
     font-size: 15px;
     font-weight: 600;
-    color: #0f172a;
+    color: var(--erj-ink-primary);
   }
 
   p {
     margin: 2px 0 0;
     font-size: 12px;
     line-height: 1.45;
-    color: #64748b;
+    color: var(--erj-ink-muted);
   }
+}
+
+.chat-stats-panel {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.stats-title-group {
+  min-width: 0;
+}
+
+.stats-header {
+  flex-wrap: wrap;
 }
 
 .stats-icon {
   font-size: 16px;
   margin-top: 3px;
-  color: #1570ef;
+  color: var(--erj-accent);
   flex-shrink: 0;
 }
 
@@ -159,11 +175,12 @@ const formatToken = (value: number) => {
   height: 24px;
   max-width: 170px;
   padding: 0 10px;
-  border-radius: 999px;
-  background: #f1f5f9;
-  border: 1px solid #e2e8f0;
-  color: #334155;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  border-radius: var(--erj-radius-full);
+  background: var(--erj-surface-subtle);
+  border: 1px solid var(--erj-border);
+  color: var(--erj-ink-secondary);
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
@@ -179,8 +196,8 @@ const formatToken = (value: number) => {
   gap: 12px;
   padding: 12px 0;
   margin-bottom: 4px;
-  border-top: 1px solid #f1f5f9;
-  border-bottom: 1px solid #f1f5f9;
+  border-top: 1px solid var(--erj-surface-subtle);
+  border-bottom: 1px solid var(--erj-surface-subtle);
 }
 
 .hero-main {
@@ -189,17 +206,17 @@ const formatToken = (value: number) => {
     margin-bottom: 4px;
     font-size: 11px;
     font-weight: 600;
-    color: #64748b;
+    color: var(--erj-ink-muted);
   }
 
   .hero-value {
     display: block;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-family: var(--erj-font-mono);
     font-variant-numeric: tabular-nums;
     font-size: 24px;
     line-height: 1.05;
     font-weight: 700;
-    color: #0f172a;
+    color: var(--erj-ink-primary);
   }
 }
 
@@ -211,17 +228,17 @@ const formatToken = (value: number) => {
 
   .hero-side-label {
     font-size: 11px;
-    color: #64748b;
+    color: var(--erj-ink-muted);
     margin-bottom: 4px;
   }
 
   .hero-side-value {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-family: var(--erj-font-mono);
     font-variant-numeric: tabular-nums;
     font-size: 20px;
     line-height: 1.05;
     font-weight: 700;
-    color: #1570ef;
+    color: var(--erj-accent);
   }
 }
 
@@ -238,19 +255,19 @@ const formatToken = (value: number) => {
   justify-content: space-between;
   gap: 8px;
   padding: 6px 0;
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid var(--erj-surface-subtle);
 
   span {
     font-size: 12px;
-    color: #64748b;
+    color: var(--erj-ink-muted);
   }
 
   strong {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-family: var(--erj-font-mono);
     font-variant-numeric: tabular-nums;
     font-size: 13px;
     font-weight: 600;
-    color: #0f172a;
+    color: var(--erj-ink-primary);
     text-align: right;
   }
 }
@@ -258,7 +275,7 @@ const formatToken = (value: number) => {
 .model-breakdown {
   margin-top: 12px;
   padding-top: 12px;
-  border-top: 1px solid #f1f5f9;
+  border-top: 1px solid var(--erj-surface-subtle);
 }
 
 .breakdown-header {
@@ -268,13 +285,13 @@ const formatToken = (value: number) => {
   margin-bottom: 8px;
   font-size: 12px;
   font-weight: 600;
-  color: #334155;
+  color: var(--erj-ink-secondary);
 }
 
 .breakdown-hint {
   font-weight: 400;
   font-size: 11px;
-  color: #94a3b8;
+  color: var(--erj-ink-subtle);
 }
 
 .breakdown-bars {
@@ -297,40 +314,40 @@ const formatToken = (value: number) => {
 }
 
 .breakdown-model {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--erj-font-mono);
   font-size: 11.5px;
-  color: #0f172a;
+  color: var(--erj-ink-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .breakdown-figures {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
   font-size: 11px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
   white-space: nowrap;
   flex-shrink: 0;
 }
 
 .breakdown-track {
   height: 4px;
-  border-radius: 999px;
-  background: #f1f5f9;
+  border-radius: var(--erj-radius-full);
+  background: var(--erj-surface-subtle);
   overflow: hidden;
 }
 
 .breakdown-fill {
   height: 100%;
-  border-radius: 999px;
-  background: #1570ef;
+  border-radius: var(--erj-radius-full);
+  background: var(--erj-accent);
   transition: width 0.24s ease;
 }
 
 @media (max-width: 640px) {
   .stats-list {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

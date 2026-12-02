@@ -77,9 +77,9 @@ const visualTypeLabel = computed(() => {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
+  background: var(--erj-canvas);
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-md);
   padding: 8px;
   overflow: hidden;
 
@@ -114,9 +114,9 @@ const visualTypeLabel = computed(() => {
   display: flex;
   justify-content: center;
   align-items: center;
-  background: #ffffff;
-  border: 1px solid #f1f5f9;
-  border-radius: 6px;
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-surface-subtle);
+  border-radius: var(--erj-radius-sm);
   overflow: hidden;
 
   :deep(.ant-image) {
@@ -128,7 +128,7 @@ const visualTypeLabel = computed(() => {
   :deep(.ant-image-img) {
     width: 100%;
     display: block;
-    border-radius: 6px;
+    border-radius: var(--erj-radius-sm);
   }
 }
 
@@ -154,9 +154,9 @@ const visualTypeLabel = computed(() => {
   border-radius: 5px;
   font-size: 11px;
   font-weight: 600;
-  color: #1d4ed8;
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
+  color: var(--erj-accent-hover);
+  background: var(--erj-accent-soft);
+  border: 1px solid var(--erj-accent-border);
 }
 
 .visual-page-badge {
@@ -164,11 +164,13 @@ const visualTypeLabel = computed(() => {
   align-items: center;
   padding: 2px 6px;
   border-radius: 5px;
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
   font-weight: 600;
-  color: #475569;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  color: var(--erj-ink-secondary);
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
 }
 
 .visual-injected-badge {
@@ -178,8 +180,8 @@ const visualTypeLabel = computed(() => {
   border-radius: 5px;
   font-size: 11px;
   font-weight: 600;
-  color: #059669;
-  background: #ecfdf5;
+  color: var(--erj-mint-ink);
+  background: var(--erj-mint-soft);
   border: 1px solid #a7f3d0;
 }
 </style>

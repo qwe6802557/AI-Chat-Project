@@ -74,9 +74,9 @@ function escapeHtml(str: string): string {
   flex-direction: column;
   height: 100%;
   background: #090d16;
-  color: #e2e8f0;
+  color: var(--erj-border);
   overflow: hidden;
-  font-family: 'JetBrains Mono', 'Fira Code', monospace;
+  font-family: var(--erj-font-mono);
 }
 
 .code-viewer-topbar {
@@ -84,20 +84,21 @@ function escapeHtml(str: string): string {
   align-items: center;
   justify-content: space-between;
   padding: 8px 16px;
-  background: #0f172a;
+  background: var(--erj-ink-primary);
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   font-size: 11px;
 }
 
 .lang-tag {
-  color: #94a3b8;
+  color: var(--erj-ink-subtle);
   text-transform: uppercase;
   font-weight: 600;
   letter-spacing: 0.05em;
 }
 
 .lines-count {
-  color: #64748b;
+  color: var(--erj-ink-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .code-scroll-container {
@@ -126,8 +127,9 @@ function escapeHtml(str: string): string {
   flex-direction: column;
   padding: 0 12px 0 16px;
   text-align: right;
-  color: #475569;
+  color: var(--erj-ink-muted);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   line-height: 1.6;
   user-select: none;
   border-right: 1px solid rgba(255, 255, 255, 0.06);

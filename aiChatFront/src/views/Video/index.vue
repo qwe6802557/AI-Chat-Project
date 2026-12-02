@@ -359,7 +359,9 @@ onUnmounted(() => {
   flex-direction: column;
   width: 100%;
   height: 100%;
-  background: #f8fafc;
+  background: var(--erj-canvas);
+  color: var(--erj-ink-secondary);
+  font-family: var(--erj-font-body);
   overflow: hidden;
 }
 
@@ -378,7 +380,7 @@ onUnmounted(() => {
   height: 100%;
   position: relative;
   overflow: hidden;
-  background: #f8fafc;
+  background: var(--erj-canvas);
 }
 
 .video-workbench-main {
@@ -393,12 +395,8 @@ onUnmounted(() => {
   bottom: 0;
   left: 0;
   right: 0;
-  background: linear-gradient(
-    180deg,
-    rgba(248, 250, 252, 0) 0%,
-    rgba(248, 250, 252, 0.9) 30%,
-    rgba(248, 250, 252, 1) 100%
-  );
+  background: rgba(248, 250, 252, 0.9);
+  backdrop-filter: blur(8px);
   pointer-events: none;
   z-index: 10;
 }

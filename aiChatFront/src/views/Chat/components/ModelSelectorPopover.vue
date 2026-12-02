@@ -226,25 +226,25 @@ const selectModel = (modelId: string) => {
   gap: 6px;
   height: 28px;
   padding: 0 10px;
-  background-color: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 9999px;
+  background-color: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-full);
   font-size: 12px;
   font-weight: 500;
-  color: #1e293b;
+  color: var(--erj-ink-primary);
   cursor: pointer;
   user-select: none;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: all 0.2s var(--erj-ease-spring);
 
   &:hover {
-    background-color: #f1f5f9;
-    border-color: #cbd5e1;
-    color: #0f172a;
+    background-color: var(--erj-surface-subtle);
+    border-color: var(--erj-border-strong);
+    color: var(--erj-ink-primary);
   }
 
   &.active {
-    background-color: #eff6ff;
-    border-color: #93c5fd;
+    background-color: var(--erj-accent-soft);
+    border-color: var(--erj-accent-border);
     color: #1d4ed8;
   }
 
@@ -255,7 +255,7 @@ const selectModel = (modelId: string) => {
 
   .capsule-icon {
     font-size: 11px;
-    color: #3b82f6;
+    color: var(--erj-accent);
   }
 
   .capsule-title {
@@ -267,7 +267,7 @@ const selectModel = (modelId: string) => {
 
   .capsule-chevron {
     font-size: 10px;
-    color: #64748b;
+    color: var(--erj-ink-muted);
     transition: transform 0.2s ease;
 
     &.rotate {
@@ -279,16 +279,17 @@ const selectModel = (modelId: string) => {
 .model-popover-panel {
   width: 372px;
   max-width: calc(100vw - 24px);
-  background-color: #ffffff;
-  color: #0f172a;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background-color: var(--erj-surface);
+  color: var(--erj-ink-primary);
+  font-family: var(--erj-font-body);
 
   .category-segmented-container {
     display: flex;
     padding: 3px;
     margin: 10px 12px 6px;
-    background-color: #f1f5f9;
-    border-radius: 8px;
+    background-color: var(--erj-surface-subtle);
+    border: 1px solid var(--erj-border);
+    border-radius: var(--erj-radius-sm);
     user-select: none;
 
     .segmented-pill {
@@ -297,15 +298,15 @@ const selectModel = (modelId: string) => {
       padding: 5px 0;
       font-size: 12px;
       font-weight: 500;
-      color: #64748b;
+      color: var(--erj-ink-muted);
       border-radius: 6px;
       cursor: pointer;
       transition: all 0.15s ease;
 
       &.active {
-        background-color: #ffffff;
-        color: #0f172a;
-        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+        background-color: var(--erj-surface);
+        color: var(--erj-ink-primary);
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
       }
     }
   }
@@ -320,7 +321,7 @@ const selectModel = (modelId: string) => {
     .section-label {
       font-size: 11px;
       font-weight: 600;
-      color: #64748b;
+      color: var(--erj-ink-muted);
       margin-bottom: 8px;
       text-transform: uppercase;
       letter-spacing: 0.04em;
@@ -345,11 +346,11 @@ const selectModel = (modelId: string) => {
       transition: background-color 0.15s ease;
 
       &:hover {
-        background-color: #f1f5f9;
+        background-color: var(--erj-surface-subtle);
       }
 
       &.selected {
-        background-color: #eff6ff;
+        background-color: var(--erj-accent-soft);
 
         .other-item-name {
           color: #1d4ed8;
@@ -366,7 +367,7 @@ const selectModel = (modelId: string) => {
 
         .other-item-name {
           font-size: 12px;
-          color: #1e293b;
+          color: var(--erj-ink-primary);
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
@@ -374,9 +375,10 @@ const selectModel = (modelId: string) => {
 
         .other-item-tag {
           font-size: 10px;
-          color: #0284c7;
-          background-color: #e0f2fe;
-          padding: 1px 4px;
+          color: var(--erj-accent);
+          background-color: var(--erj-accent-soft);
+          border: 1px solid var(--erj-accent-border);
+          padding: 0 4px;
           border-radius: 4px;
           flex-shrink: 0;
           white-space: nowrap;
@@ -384,9 +386,9 @@ const selectModel = (modelId: string) => {
 
         .vision-item-tag {
           font-size: 10px;
-          color: #2563eb;
-          background-color: #eff6ff;
-          border: 1px solid #bfdbfe;
+          color: var(--erj-accent);
+          background-color: var(--erj-accent-soft);
+          border: 1px solid var(--erj-accent-border);
           padding: 0 4px;
           border-radius: 4px;
           flex-shrink: 0;
@@ -402,13 +404,15 @@ const selectModel = (modelId: string) => {
         white-space: nowrap;
 
         .other-item-cost {
+          font-family: var(--erj-font-mono);
+          font-variant-numeric: tabular-nums;
           font-size: 11px;
-          color: #64748b;
+          color: var(--erj-ink-muted);
         }
 
         .other-check {
           font-size: 11px;
-          color: #3b82f6;
+          color: var(--erj-accent);
         }
       }
     }
@@ -417,7 +421,7 @@ const selectModel = (modelId: string) => {
       text-align: center;
       padding: 16px 0;
       font-size: 12px;
-      color: #94a3b8;
+      color: var(--erj-ink-subtle);
     }
   }
 
@@ -425,10 +429,10 @@ const selectModel = (modelId: string) => {
     display: flex;
     align-items: center;
     padding: 7px 12px;
-    background-color: #f8fafc;
-    border-top: 1px solid #f1f5f9;
+    background-color: var(--erj-surface-subtle);
+    border-top: 1px solid var(--erj-border);
     font-size: 11px;
-    color: #64748b;
+    color: var(--erj-ink-muted);
 
     .footer-target {
       display: inline-flex;
@@ -450,10 +454,11 @@ const selectModel = (modelId: string) => {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      font-family: monospace;
+      font-family: var(--erj-font-mono);
       font-size: 10.5px;
-      color: #334155;
-      background-color: #e2e8f0;
+      color: var(--erj-ink-secondary);
+      background-color: var(--erj-surface);
+      border: 1px solid var(--erj-border);
       padding: 1px 6px;
       border-radius: 4px;
     }

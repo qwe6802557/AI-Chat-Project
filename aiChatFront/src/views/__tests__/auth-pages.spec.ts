@@ -4,22 +4,32 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAuthStore } from '@/stores'
 import LoginPage from '../Login/index.vue'
 import RegisterPage from '../Register/index.vue'
+import ForgotPasswordPage from '../ForgotPassword/index.vue'
+import MockAuthorizePage from '../OAuth/MockAuthorize.vue'
 
 const {
   routerPush,
+  routerReplace,
   currentRoute,
   mockGetCaptcha,
   mockLogin,
   mockRegister,
+  mockSendEmailCode,
+  mockResetPassword,
+  mockGetOAuthAuthorizeUrl,
   mockMessageSuccess,
   mockMessageError,
   mockMessageInfo,
 } = vi.hoisted(() => ({
   routerPush: vi.fn(),
+  routerReplace: vi.fn(),
   currentRoute: { value: { query: {} as Record<string, unknown> } },
   mockGetCaptcha: vi.fn(),
   mockLogin: vi.fn(),
   mockRegister: vi.fn(),
+  mockSendEmailCode: vi.fn(),
+  mockResetPassword: vi.fn(),
+  mockGetOAuthAuthorizeUrl: vi.fn(),
   mockMessageSuccess: vi.fn(),
   mockMessageError: vi.fn(),
   mockMessageInfo: vi.fn(),
@@ -33,8 +43,10 @@ vi.mock('vue-router', () => ({
     push: vi.fn(),
   }),
   createWebHistory: vi.fn(() => ({})),
+  useRoute: () => currentRoute.value,
   useRouter: () => ({
     push: routerPush,
+    replace: routerReplace,
     currentRoute,
   }),
 }))
@@ -43,12 +55,12 @@ vi.mock('@/api/auth', () => ({
   getCaptcha: mockGetCaptcha,
   login: mockLogin,
   register: mockRegister,
-  sendEmailCode: vi.fn(),
-  resetPassword: vi.fn(),
+  sendEmailCode: mockSendEmailCode,
+  resetPassword: mockResetPassword,
 }))
 
 vi.mock('@/api/oauth', () => ({
-  getOAuthAuthorizeUrl: vi.fn(),
+  getOAuthAuthorizeUrl: mockGetOAuthAuthorizeUrl,
   handleOAuthCallback: vi.fn(),
 }))
 
@@ -276,5 +288,160 @@ describe('auth page action chains', () => {
     await flushPromises()
 
     expect(routerPush).toHaveBeenCalledWith({ name: 'chat' })
+  })
+
+  it('register page opens real OAuth popup and handles OAUTH_LOGIN_SUCCESS message', async () => {
+    mockGetOAuthAuthorizeUrl.mockResolvedValue({
+      code: 0,
+      data: {
+        platform: 'qq',
+        url: '/oauth/mock-auth?platform=qq&state=reg-state',
+        state: 'reg-state',
+        isMock: true,
+      },
+      message: 'ok',
+    })
+
+    const mockFocus = vi.fn()
+    const openSpy = vi
+      .spyOn(window, 'open')
+      .mockReturnValue({ closed: false, focus: mockFocus } as unknown as Window)
+
+    const wrapper = mount(RegisterPage, {
+      shallow: true,
+      global: {
+        plugins: [pinia],
+        stubs: globalStubs,
+      },
+    })
+
+    await flushPromises()
+    const vm = wrapper.vm as any
+    await vm.handleSocialLogin('qq')
+
+    expect(mockGetOAuthAuthorizeUrl).toHaveBeenCalledWith('qq')
+    expect(openSpy).toHaveBeenCalledWith(
+      '/oauth/mock-auth?platform=qq&state=reg-state',
+      'oauth_qq_window',
+      expect.any(String),
+    )
+    expect(mockFocus).toHaveBeenCalled()
+
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        origin: window.location.origin,
+        data: {
+          type: 'OAUTH_LOGIN_SUCCESS',
+          session: {
+            token: 'oauth-reg-token',
+            user: {
+              id: 'oauth-reg-1',
+              username: 'qq_reg_user',
+              email: null,
+              role: 'user',
+              isActive: true,
+              createdAt: '2026-01-01',
+              updatedAt: '2026-01-01',
+            },
+          },
+        },
+      }),
+    )
+
+    await flushPromises()
+
+    const store = useAuthStore()
+    expect(store.isAuthenticated).toBe(true)
+    expect(store.userId).toBe('oauth-reg-1')
+    expect(routerPush).toHaveBeenCalledWith('/chat')
+
+    openSpy.mockRestore()
+    wrapper.unmount()
+  })
+
+  it('forgot password page sends reset code and redirects to login after reset', async () => {
+    vi.useFakeTimers()
+
+    mockSendEmailCode.mockResolvedValue({
+      code: 0,
+      data: { sent: true },
+      message: 'ok',
+    })
+    mockResetPassword.mockResolvedValue({
+      code: 0,
+      data: null,
+      message: 'ok',
+    })
+
+    const wrapper = mount(ForgotPasswordPage, {
+      shallow: true,
+      global: {
+        plugins: [pinia],
+        stubs: globalStubs,
+      },
+    })
+
+    const vm = wrapper.vm as any
+    vm.formState.email = 'reset@example.com'
+    await flushPromises()
+
+    expect(vm.canSendCode).toBe(true)
+    await vm.handleSendCode()
+
+    expect(mockSendEmailCode).toHaveBeenCalledWith({
+      email: 'reset@example.com',
+      purpose: 'reset-password',
+    })
+    expect(vm.countdown).toBe(60)
+
+    vm.formState.verifyCode = '654321'
+    vm.formState.newPassword = 'newpassword123'
+    vm.formState.confirmPassword = 'newpassword123'
+
+    await vm.handleResetPassword()
+
+    expect(mockResetPassword).toHaveBeenCalledWith({
+      email: 'reset@example.com',
+      emailCode: '654321',
+      newPassword: 'newpassword123',
+    })
+
+    vi.advanceTimersByTime(1000)
+    await flushPromises()
+
+    expect(routerPush).toHaveBeenCalledWith({ name: 'login' })
+    wrapper.unmount()
+  })
+
+  it('mock authorize page redirects to callback on approve and back to login on cancel', async () => {
+    currentRoute.value.query = {
+      platform: 'qq',
+      state: 'sandbox-state-42',
+    }
+
+    const wrapper = mount(MockAuthorizePage, {
+      global: {
+        plugins: [pinia],
+        stubs: {
+          'router-link': true,
+          BrandLogoMark: true,
+          SiteIcpFooter: true,
+        },
+      },
+    })
+
+    await wrapper.find('.btn-primary').trigger('click')
+    expect(routerReplace).toHaveBeenCalledWith({
+      path: '/oauth/callback',
+      query: {
+        platform: 'qq',
+        code: expect.stringMatching(/^mock_code_/),
+        state: 'sandbox-state-42',
+      },
+    })
+
+    vi.stubGlobal('opener', null)
+    await wrapper.find('.btn-secondary').trigger('click')
+    expect(routerReplace).toHaveBeenCalledWith('/login')
   })
 })

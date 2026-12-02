@@ -38,28 +38,28 @@
           <div class="role-content-col">
             <div class="role-title-row">
               <span class="role-name">{{ role.name }}</span>
-              <a-tag v-if="role.isDefault" color="processing" class="tag-badge">默认助理</a-tag>
-              <a-tag v-if="role.boundModelId" color="default" class="tag-badge">
+              <span v-if="role.isDefault" class="role-pill pill-accent">默认助理</span>
+              <span v-if="role.boundModelId" class="role-pill pill-slate mono-pill">
                 模型: {{ role.boundModelId }}
-              </a-tag>
-              <a-tag v-else color="warning" class="tag-badge">跟随系统默认模型</a-tag>
+              </span>
+              <span v-else class="role-pill pill-amber">跟随系统默认模型</span>
               <a-tooltip
                 v-if="role.knowledgeBaseIds && role.knowledgeBaseIds.length > 0"
                 :title="getKnowledgeBaseNames(role.knowledgeBaseIds)"
               >
-                <a-tag color="cyan" class="tag-badge">
-                  <template #icon><BookOutlined /></template>
-                  知识库 ({{ role.knowledgeBaseIds.length }})
-                </a-tag>
+                <span class="role-pill pill-mint">
+                  <BookOutlined />
+                  <span>知识库 ({{ role.knowledgeBaseIds.length }})</span>
+                </span>
               </a-tooltip>
               <a-tooltip
                 v-if="role.enabledTools && role.enabledTools.length > 0"
                 :title="getToolTitles(role.enabledTools)"
               >
-                <a-tag color="purple" class="tag-badge">
-                  <template #icon><ToolOutlined /></template>
-                  工具 ({{ role.enabledTools.length }})
-                </a-tag>
+                <span class="role-pill pill-accent">
+                  <ToolOutlined />
+                  <span>工具 ({{ role.enabledTools.length }})</span>
+                </span>
               </a-tooltip>
             </div>
 
@@ -508,22 +508,23 @@ defineExpose({
 }
 
 .role-card-item {
-  border: 1px solid rgba(226, 232, 240, 0.85);
-  border-radius: 12px;
-  background: #ffffff;
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-lg);
+  background: var(--erj-surface);
+  transition: all 0.25s var(--erj-ease-spring);
   overflow: hidden;
   flex-shrink: 0;
+  font-family: var(--erj-font-body);
 }
 
 .role-card-item:hover {
-  border-color: #cbd5e1;
+  border-color: var(--erj-border-strong);
   box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
 }
 
 .role-card-item.is-default {
-  border-color: rgba(59, 130, 246, 0.3);
-  background: #fbfdff;
+  border-color: var(--erj-accent-border);
+  background: var(--erj-canvas);
 }
 
 .role-card-main {
@@ -542,8 +543,9 @@ defineExpose({
   width: 38px;
   height: 38px;
   border-radius: 10px;
-  background: #f0fdf4;
-  color: #059669;
+  background: var(--erj-mint-soft);
+  border: 1px solid #a7f3d0;
+  color: var(--erj-mint);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -551,8 +553,9 @@ defineExpose({
 }
 
 .role-card-item.is-default .role-icon-box {
-  background: #eff6ff;
-  color: #2563eb;
+  background: var(--erj-accent-soft);
+  border-color: var(--erj-accent-border);
+  color: var(--erj-accent);
 }
 
 .role-content-col {
@@ -571,33 +574,69 @@ defineExpose({
 }
 
 .role-name {
+  font-family: var(--erj-font-display);
   font-size: 14px;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--erj-ink-primary);
 }
 
-.tag-badge {
+.role-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   margin: 0;
+  padding: 1px 8px;
   font-size: 11px;
-  border-radius: 4px;
+  font-weight: 500;
+  border-radius: var(--erj-radius-full);
   line-height: 18px;
+  border: 1px solid var(--erj-border);
+}
+
+.pill-accent {
+  background: var(--erj-accent-soft);
+  border-color: var(--erj-accent-border);
+  color: var(--erj-accent-hover);
+}
+
+.pill-mint {
+  background: var(--erj-mint-soft);
+  border-color: #a7f3d0;
+  color: var(--erj-mint-ink);
+}
+
+.pill-amber {
+  background: var(--erj-amber-soft);
+  border-color: #fde68a;
+  color: #92400e;
+}
+
+.pill-slate {
+  background: var(--erj-surface-subtle);
+  border-color: var(--erj-border);
+  color: var(--erj-ink-secondary);
+}
+
+.mono-pill {
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .role-desc {
   font-size: 12px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
   margin: 0;
   line-height: 1.5;
 }
 
 .prompt-preview-box {
   margin-top: 6px;
-  background: #f8fafc;
-  border: 1px dashed #e2e8f0;
-  border-radius: 6px;
+  background: var(--erj-canvas);
+  border: 1px dashed var(--erj-border);
+  border-radius: var(--erj-radius-sm);
   padding: 6px 10px;
   font-size: 11px;
-  color: #475569;
+  color: var(--erj-ink-secondary);
   line-height: 1.5;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -607,7 +646,7 @@ defineExpose({
 
 .prompt-label {
   font-weight: 600;
-  color: #334155;
+  color: var(--erj-ink-primary);
 }
 
 .role-actions-col {
@@ -618,22 +657,22 @@ defineExpose({
 }
 
 .subtle-btn {
-  color: #475569;
+  color: var(--erj-ink-secondary);
 }
 
 .role-actions-col :deep(.role-delete-btn),
 .role-delete-btn {
-  color: #ff4d4f !important;
-  border-color: #ffccc7 !important;
-  background-color: #fff1f0 !important;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  color: var(--erj-error) !important;
+  border-color: #fecaca !important;
+  background-color: var(--erj-coral-soft) !important;
+  transition: all 0.2s ease;
 }
 
 .role-actions-col :deep(.role-delete-btn:hover),
 .role-delete-btn:hover {
-  color: #cf1322 !important;
-  border-color: #ffa39e !important;
-  background-color: #ffe8e6 !important;
+  color: var(--erj-coral) !important;
+  border-color: #fca5a5 !important;
+  background-color: #fee2e2 !important;
 }
 
 .loading-box,
@@ -642,7 +681,6 @@ defineExpose({
   text-align: center;
 }
 
-/* 弹窗表单样式 */
 .role-form {
   display: flex;
   flex-direction: column;
@@ -664,7 +702,7 @@ defineExpose({
 
 .form-tip {
   font-size: 11px;
-  color: #94a3b8;
+  color: var(--erj-ink-subtle);
   font-weight: normal;
 }
 
@@ -678,11 +716,11 @@ defineExpose({
 .form-label {
   font-size: 13px;
   font-weight: 500;
-  color: #334155;
+  color: var(--erj-ink-secondary);
 }
 
 .form-label.required::after {
   content: ' *';
-  color: #ef4444;
+  color: var(--erj-coral);
 }
 </style>

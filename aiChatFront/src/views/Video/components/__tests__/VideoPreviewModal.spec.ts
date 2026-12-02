@@ -41,6 +41,11 @@ describe('VideoPreviewModal', () => {
       },
     })
 
+    const infoPanel = wrapper.find('.theater-info-panel')
+    expect(infoPanel.exists()).toBe(true)
+    expect(infoPanel.text()).toContain('画面描述 / 提示词')
+    expect(infoPanel.text()).toContain('下载 MP4')
+
     const closeBtn = wrapper.find('.theater-close-btn')
     expect(closeBtn.exists()).toBe(true)
 

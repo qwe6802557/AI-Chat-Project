@@ -274,7 +274,7 @@ onUnmounted(() => {
   flex-direction: column;
   width: 100%;
   height: 100%;
-  background: #f8fafc;
+  background: var(--erj-canvas);
   overflow: hidden;
 }
 
@@ -293,7 +293,7 @@ onUnmounted(() => {
   height: 100%;
   position: relative;
   overflow: hidden;
-  background: #f8fafc;
+  background: var(--erj-canvas);
 }
 
 .image-workbench-main {

@@ -459,7 +459,7 @@ onBeforeUnmount(() => {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #3b82f6;
+  background: var(--erj-accent);
   opacity: 0.65;
   animation: wait-dot-bounce 1.35s ease-in-out infinite both;
 }
@@ -475,7 +475,7 @@ onBeforeUnmount(() => {
 .streaming-wait-placeholder .wait-text {
   margin-left: 4px;
   font-size: 13px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
   font-weight: 400;
   letter-spacing: 0.2px;
 }
@@ -499,7 +499,7 @@ onBeforeUnmount(() => {
   vertical-align: -0.15em;
   margin-left: 2px;
   margin-right: 1px;
-  background: #2563eb;
+  background: var(--erj-accent);
   border-radius: 1px;
   user-select: none;
   pointer-events: none;
@@ -524,22 +524,23 @@ onBeforeUnmount(() => {
   height: 18px;
   font-size: 11px;
   font-weight: 600;
-  color: #2563eb;
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
+  color: var(--erj-accent);
+  background: var(--erj-accent-soft);
+  border: 1px solid var(--erj-accent-border);
   border-radius: 4px;
   cursor: pointer;
   margin: 0 2px;
   vertical-align: super;
   line-height: 1;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
   transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 :deep(.citation-ref-badge:hover) {
-  background: #2563eb;
-  color: #ffffff;
-  border-color: #2563eb;
+  background: var(--erj-accent);
+  color: var(--erj-surface);
+  border-color: var(--erj-accent);
   transform: translateY(-1px);
   box-shadow: 0 2px 4px rgba(37, 99, 235, 0.2);
 }

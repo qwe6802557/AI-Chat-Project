@@ -208,36 +208,36 @@ const subtitleText = computed(() => {
   display: flex;
   width: 220px;
   min-height: 76px;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
   border-radius: 10px;
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
-  transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.16s ease, box-shadow 0.16s ease, opacity 0.2s ease;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  transition: transform 0.16s var(--erj-ease-spring), border-color 0.16s ease, box-shadow 0.16s ease, opacity 0.2s ease;
+  font-family: var(--erj-font-body);
 }
 
 .dag-node-card:hover {
-  border-color: #cbd5e1;
+  border-color: var(--erj-border-strong);
   box-shadow: 0 4px 12px rgba(15, 23, 42, 0.07);
 }
 
 .dag-node-card.is-selected {
-  border-color: #2563eb;
+  border-color: var(--erj-accent);
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
 }
 
 .dag-node-card.runtime-running {
-  border-color: #2563eb;
+  border-color: var(--erj-accent);
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
 }
 
 .dag-node-card.runtime-completed {
-  border-color: #10b981;
+  border-color: var(--erj-mint);
 }
 
 .dag-node-card.runtime-failed {
-  border-color: #ef4444;
-  background: #fef2f2;
+  border-color: var(--erj-coral);
+  background: var(--erj-coral-soft);
 }
 
 .dag-node-card.runtime-skipped {
@@ -269,7 +269,7 @@ const subtitleText = computed(() => {
 .node-icon-box {
   width: 26px;
   height: 26px;
-  border-radius: 6px;
+  border-radius: var(--erj-radius-sm);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -283,9 +283,10 @@ const subtitleText = computed(() => {
 }
 
 .node-title {
+  font-family: var(--erj-font-display);
   font-size: 13px;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--erj-ink-primary);
   line-height: 1.25;
   white-space: nowrap;
   overflow: hidden;
@@ -295,9 +296,10 @@ const subtitleText = computed(() => {
 .node-type-code {
   font-size: 10px;
   font-weight: 600;
-  color: #64748b;
+  color: var(--erj-ink-muted);
   letter-spacing: 0.05em;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .runtime-dot {
@@ -308,20 +310,20 @@ const subtitleText = computed(() => {
 }
 
 .runtime-dot.running {
-  background: #2563eb;
+  background: var(--erj-accent);
   animation: pulseDot 1.2s ease-in-out infinite;
 }
 
 .runtime-dot.completed {
-  background: #10b981;
+  background: var(--erj-mint);
 }
 
 .runtime-dot.failed {
-  background: #ef4444;
+  background: var(--erj-coral);
 }
 
 .runtime-dot.skipped {
-  background: #94a3b8;
+  background: var(--erj-ink-subtle);
 }
 
 @keyframes pulseDot {
@@ -337,7 +339,7 @@ const subtitleText = computed(() => {
 
 .node-subtitle {
   font-size: 11px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -361,9 +363,9 @@ const subtitleText = computed(() => {
 
 .branch-pill {
   font-size: 11px;
-  color: #475569;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  color: var(--erj-ink-secondary);
+  background: var(--erj-canvas);
+  border: 1px solid var(--erj-border);
   border-radius: 4px;
   padding: 1px 6px;
   max-width: 155px;
@@ -373,7 +375,7 @@ const subtitleText = computed(() => {
 }
 
 .branch-row.is-else .branch-pill {
-  color: #64748b;
+  color: var(--erj-ink-muted);
 }
 
 .node-telemetry-row {
@@ -381,32 +383,32 @@ const subtitleText = computed(() => {
   align-items: center;
   justify-content: space-between;
   padding-top: 4px;
-  border-top: 1px dashed #e2e8f0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  border-top: 1px dashed var(--erj-border);
+  font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
   font-size: 11px;
 }
 
 .telemetry-ms {
-  color: #475569;
+  color: var(--erj-ink-secondary);
 }
 
 .telemetry-err {
-  color: #ef4444;
+  color: var(--erj-coral);
   font-weight: 500;
 }
 
 .dag-handle {
   width: 9px;
   height: 9px;
-  background: #ffffff;
-  border: 2px solid #94a3b8;
+  background: var(--erj-surface);
+  border: 2px solid var(--erj-ink-subtle);
   border-radius: 50%;
   transition: border-color 0.15s ease, transform 0.15s ease;
 }
 
 .dag-handle:hover {
-  border-color: #2563eb;
+  border-color: var(--erj-accent);
   transform: scale(1.25);
 }
 

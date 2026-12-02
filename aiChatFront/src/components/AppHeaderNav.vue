@@ -1,12 +1,24 @@
 <template>
   <header class="app-header-nav">
     <div class="nav-left">
-      <div class="brand-title" @click="router.push('/chat')">
-        <span class="brand-text">创作控制台</span>
-      </div>
+      <button
+        v-if="hasSidebar"
+        type="button"
+        class="mobile-sidebar-trigger"
+        aria-label="切换历史会话列表"
+        @click="toggleMobileSidebar"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 7h16M4 12h16M4 17h12" />
+        </svg>
+      </button>
+
+      <button type="button" class="brand-title" aria-label="返回对话工作台" @click="router.push('/chat')">
+        <BrandLogoMark size="sm" />
+      </button>
     </div>
 
-    <div class="nav-center">
+    <div ref="navCenterRef" class="nav-center">
       <div class="mode-switcher">
         <button
           type="button"
@@ -65,16 +77,9 @@
     </div>
 
     <div class="nav-right">
-      <a-tooltip title="下载 Android 手机端 APK (联网搜索/极速对话)">
-        <a class="mobile-download-btn" :href="mobileDownloadUrl" target="_blank" download>
-          <MobileOutlined />
-          <span>下载手机端</span>
-        </a>
-      </a-tooltip>
-
       <div v-if="creditsRemaining !== undefined" class="credits-badge">
         <ThunderboltFilled class="credits-icon" />
-        <span>{{ creditsRemaining }} 积分</span>
+        <span class="credits-value">{{ formattedCredits }} 积分</span>
       </div>
 
       <a-dropdown placement="bottomRight">
@@ -86,37 +91,53 @@
           <DownOutlined class="dropdown-arrow" />
         </div>
         <template #overlay>
-          <a-menu class="user-dropdown-menu">
-            <a-menu-item key="account" @click="handleOpenAccount">
-              <UserOutlined />
-              <span style="margin-left: 8px;">个人账户</span>
-            </a-menu-item>
-            <a-menu-item v-if="isAdmin" key="model-manage" @click="showModelManageModal = true">
-              <ControlOutlined />
-              <span style="margin-left: 8px;">模型管理</span>
-            </a-menu-item>
-            <a-menu-item key="smart-assistant" @click="showAssistantModal = true">
-              <ApiOutlined />
-              <span style="margin-left: 8px;">智能助理</span>
-            </a-menu-item>
-            <a-menu-item key="mobile" @click="handleDownloadMobile">
-              <MobileOutlined />
-              <span style="margin-left: 8px;">下载手机端</span>
-            </a-menu-item>
-            <a-menu-item key="clear" class="danger-menu-item" @click="handleClearConversations">
-              <DeleteOutlined />
-              <span style="margin-left: 8px;">清空对话</span>
-            </a-menu-item>
-            <a-menu-item key="about" @click="showAboutModal = true">
-              <QuestionCircleOutlined />
-              <span style="margin-left: 8px;">更新与帮助</span>
-            </a-menu-item>
-            <a-menu-divider />
-            <a-menu-item key="logout" class="danger-menu-item" @click="handleLogout">
-              <LogoutOutlined />
-              <span style="margin-left: 8px;">退出登录</span>
-            </a-menu-item>
-          </a-menu>
+          <div class="user-dropdown-panel">
+            <div class="user-dropdown-summary">
+              <a-avatar :size="32" class="summary-avatar">
+                {{ userInitial }}
+              </a-avatar>
+              <div class="summary-meta">
+                <div class="summary-name-row">
+                  <span class="summary-name">{{ displayName }}</span>
+                  <span v-if="isAdmin" class="summary-role-tag">超管</span>
+                </div>
+                <span v-if="userEmail" class="summary-email">{{ userEmail }}</span>
+                <span class="summary-credits">当前余额 {{ formattedCredits }} 积分</span>
+              </div>
+            </div>
+            <a-menu class="user-dropdown-menu">
+              <a-menu-item key="account" @click="handleOpenAccount">
+                <UserOutlined />
+                <span class="menu-item-label">个人账户</span>
+              </a-menu-item>
+              <a-menu-item v-if="isAdmin" key="model-manage" @click="showModelManageModal = true">
+                <ControlOutlined />
+                <span class="menu-item-label">模型管理</span>
+                <span class="menu-role-pill">超管</span>
+              </a-menu-item>
+              <a-menu-item key="smart-assistant" @click="showAssistantModal = true">
+                <ApiOutlined />
+                <span class="menu-item-label">智能助理</span>
+              </a-menu-item>
+              <a-menu-item key="mobile" @click="handleDownloadMobile">
+                <MobileOutlined />
+                <span class="menu-item-label">下载手机端</span>
+              </a-menu-item>
+              <a-menu-item key="clear" class="danger-menu-item" @click="handleClearConversations">
+                <DeleteOutlined />
+                <span class="menu-item-label">清空对话</span>
+              </a-menu-item>
+              <a-menu-item key="about" @click="showAboutModal = true">
+                <QuestionCircleOutlined />
+                <span class="menu-item-label">更新与帮助</span>
+              </a-menu-item>
+              <a-menu-divider />
+              <a-menu-item key="logout" class="danger-menu-item" @click="handleLogout">
+                <LogoutOutlined />
+                <span class="menu-item-label">退出登录</span>
+              </a-menu-item>
+            </a-menu>
+          </div>
         </template>
       </a-dropdown>
     </div>
@@ -136,7 +157,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Modal, message } from 'ant-design-vue'
 import {
@@ -157,9 +178,11 @@ import {
   ApartmentOutlined,
 } from '@ant-design/icons-vue'
 import { useAuthStore, useConversationStore } from '@/stores'
+import { useMobileSidebar } from '@/hooks/useMobileSidebar'
 import { resolveApiAssetUrl } from '@/utils/common'
 import AboutModal from '@/views/Chat/components/AboutModal.vue'
 import AccountModal from '@/views/Chat/components/AccountModal.vue'
+import BrandLogoMark from './BrandLogoMark.vue'
 import ModelManageModal from './ModelManageModal.vue'
 import AssistantChannelModal from './AssistantChannelModal.vue'
 
@@ -179,6 +202,8 @@ const showAccountModal = ref(false)
 const showAboutModal = ref(false)
 const showModelManageModal = ref(false)
 const showAssistantModal = ref(false)
+const navCenterRef = ref<HTMLElement | null>(null)
+const { toggleMobileSidebar, closeMobileSidebar } = useMobileSidebar()
 
 const isAdmin = computed(() => {
   return authStore.isAdmin || authStore.userProfile?.role === 'admin' || authStore.getUserAccount().role === 'admin'
@@ -194,6 +219,25 @@ const currentMode = computed(() => {
   return 'chat'
 })
 
+const hasSidebar = computed(() => {
+  return ['chat', 'image', 'video', 'voice'].includes(currentMode.value)
+})
+
+const scrollActiveTabIntoView = async () => {
+  await nextTick()
+  const activeTab = navCenterRef.value?.querySelector('.mode-tab.active') as HTMLElement | null
+  activeTab?.scrollIntoView?.({ inline: 'center', block: 'nearest' })
+}
+
+onMounted(() => {
+  void scrollActiveTabIntoView()
+})
+
+watch(currentMode, () => {
+  closeMobileSidebar()
+  void scrollActiveTabIntoView()
+})
+
 const displayName = computed(() => {
   const profile = authStore.userProfile
   if (!profile) return '未知用户'
@@ -205,11 +249,20 @@ const userInitial = computed(() => {
   return name.charAt(0).toUpperCase()
 })
 
+const userEmail = computed(() => {
+  return authStore.userProfile?.email || ''
+})
+
 const creditsRemaining = computed(() => {
   return authStore.userProfile?.credits?.remaining ?? 0
 })
 
+const formattedCredits = computed(() => {
+  return creditsRemaining.value.toLocaleString('en-US')
+})
+
 const handleSwitchMode = (mode: 'chat' | 'image' | 'video' | 'voice' | 'knowledge' | 'workflow') => {
+  closeMobileSidebar()
   if (mode === 'chat' && route.path !== '/chat') {
     router.push('/chat')
   } else if (mode === 'image' && route.path !== '/image') {
@@ -285,27 +338,46 @@ const handleLogout = () => {
   justify-content: space-between;
   height: 56px;
   padding: 0 20px;
-  background: #ffffff;
-  border-bottom: 1px solid #eef0f3;
+  background: var(--erj-surface);
+  border-bottom: 1px solid var(--erj-border);
   user-select: none;
+  flex-shrink: 0;
 }
 
 .nav-left {
   display: flex;
   align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.mobile-sidebar-trigger {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: var(--erj-radius-md);
+  border: 1px solid var(--erj-border);
+  background: var(--erj-surface);
+  color: var(--erj-ink-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.mobile-sidebar-trigger svg {
+  width: 16px;
+  height: 16px;
 }
 
 .brand-title {
   cursor: pointer;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-}
-
-.brand-text {
-  font-size: 16px;
-  font-weight: 600;
-  color: #1a1d21;
-  letter-spacing: -0.2px;
+  background: transparent;
+  border: none;
+  padding: 0;
 }
 
 .nav-center {
@@ -316,7 +388,7 @@ const handleLogout = () => {
 .mode-switcher {
   display: flex;
   align-items: center;
-  background: #f4f5f7;
+  background: var(--erj-surface-subtle);
   padding: 3px;
   border-radius: 20px;
   gap: 2px;
@@ -328,24 +400,25 @@ const handleLogout = () => {
   gap: 6px;
   padding: 5px 14px;
   font-size: 13px;
-  color: #646a73;
+  color: var(--erj-ink-muted);
   background: transparent;
   border: none;
   border-radius: 16px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: color 0.2s var(--erj-ease-spring), background-color 0.2s var(--erj-ease-spring), box-shadow 0.2s var(--erj-ease-spring);
   outline: none;
+  white-space: nowrap;
 }
 
 .mode-tab:hover:not(.disabled) {
-  color: #1f2329;
+  color: var(--erj-ink-primary);
 }
 
 .mode-tab.active {
-  color: #1f2329;
-  background: #ffffff;
+  color: var(--erj-ink-primary);
+  background: var(--erj-surface);
   font-weight: 500;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
 }
 
 .mode-tab.disabled {
@@ -360,50 +433,58 @@ const handleLogout = () => {
 .nav-right {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
 }
 
 .credits-badge {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  background: #fdf6ec;
-  border: 1px solid #faecd8;
-  border-radius: 12px;
+  gap: 6px;
+  padding: 5px 11px;
+  background: var(--erj-canvas);
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-full);
+  font-family: var(--erj-font-mono);
   font-size: 12px;
   font-weight: 500;
-  color: #e6a23c;
+  font-variant-numeric: tabular-nums;
+  color: var(--erj-ink-primary);
+  white-space: nowrap;
 }
 
 .credits-icon {
   font-size: 12px;
-  color: #e6a23c;
+  color: var(--erj-accent);
 }
 
 .user-profile-badge {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 10px;
-  border-radius: 16px;
+  padding: 4px 10px 4px 5px;
+  border-radius: var(--erj-radius-full);
+  border: 1px solid transparent;
   cursor: pointer;
-  transition: background 0.2s ease;
+  transition: background-color 0.2s var(--erj-ease-spring), border-color 0.2s var(--erj-ease-spring);
 }
 
 .user-profile-badge:hover {
-  background: #f4f5f7;
+  background: var(--erj-surface-subtle);
+  border-color: var(--erj-border);
 }
 
 .user-avatar {
-  background: #1890ff;
-  color: #fff;
+  background: var(--erj-accent-soft);
+  color: var(--erj-accent);
+  border: 1px solid var(--erj-accent-border);
   font-size: 12px;
+  font-weight: 600;
 }
 
 .user-name-tag {
   font-size: 13px;
-  color: #333;
+  font-weight: 500;
+  color: var(--erj-ink-primary);
   max-width: 140px;
   white-space: nowrap;
   overflow: hidden;
@@ -412,29 +493,120 @@ const handleLogout = () => {
 
 .dropdown-arrow {
   font-size: 10px;
-  color: #8c929a;
+  color: var(--erj-ink-subtle);
+}
+
+.menu-item-label {
+  margin-left: 8px;
 }
 
 .danger-menu-item {
-  color: #ff4d4f;
+  color: var(--erj-coral);
 }
 
-:deep(.user-dropdown-menu) {
-  min-width: 140px;
-  border-radius: 8px;
-  padding: 4px;
+.user-dropdown-panel {
+  min-width: 216px;
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-md);
+  box-shadow:
+    0 12px 28px -6px rgba(15, 23, 42, 0.14),
+    0 4px 10px -2px rgba(15, 23, 42, 0.06);
+  overflow: hidden;
 }
 
-.mode-tab,
-.brand-text,
-.credits-badge,
-.mobile-download-btn {
+.user-dropdown-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  background: var(--erj-surface-subtle);
+  border-bottom: 1px solid var(--erj-border);
+}
+
+.summary-avatar {
+  background: var(--erj-accent-soft);
+  color: var(--erj-accent);
+  border: 1px solid var(--erj-accent-border);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.summary-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.summary-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.summary-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--erj-ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.summary-role-tag,
+.menu-role-pill {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--erj-font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.4;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--erj-accent-soft);
+  color: var(--erj-accent);
+  border: 1px solid var(--erj-accent-border);
+  flex-shrink: 0;
+}
+
+.menu-role-pill {
+  margin-left: auto;
+}
+
+.summary-email {
+  font-size: 11px;
+  color: var(--erj-ink-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.summary-credits {
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--erj-ink-secondary);
+}
+
+:deep(.user-dropdown-menu) {
+  min-width: 100%;
+  border: none;
+  box-shadow: none;
+  border-radius: 0;
+  padding: 4px;
+  background: transparent;
+}
+
+:deep(.user-dropdown-menu .ant-dropdown-menu-item) {
+  display: flex;
+  align-items: center;
+  border-radius: 6px;
+}
+
 @media (max-width: 960px) {
-  .brand-text,
-  .mobile-download-btn {
+  .brand-title :deep(.brand-wordmark) {
     display: none;
   }
 }
@@ -443,6 +615,10 @@ const handleLogout = () => {
   .app-header-nav {
     padding: 0 10px;
     gap: 8px;
+  }
+
+  .mobile-sidebar-trigger {
+    display: inline-flex;
   }
 
   .nav-center {
@@ -457,7 +633,7 @@ const handleLogout = () => {
   }
 
   .mode-tab {
-    padding: 4px 10px;
+    padding: 4px 8px;
     font-size: 12px;
     gap: 4px;
   }

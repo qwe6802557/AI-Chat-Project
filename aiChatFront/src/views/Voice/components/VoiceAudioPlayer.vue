@@ -21,23 +21,24 @@
       @click="togglePlay"
       :title="isPlaying ? '暂停' : '播放'"
     >
-      <span v-if="!isPlaying" class="play-icon">▶</span>
-      <span v-else class="pause-icon">❚❚</span>
+      <svg v-if="!isPlaying" class="play-svg" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+        <path d="M5 3.4v9.2c0 .5.5.8 1 .5l7.4-4.6c.4-.2.4-.8 0-1L6 2.9c-.5-.3-1 0-1 .5z" />
+      </svg>
+      <svg v-else class="pause-svg" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+        <rect x="4" y="3" width="3" height="10" rx="1" />
+        <rect x="9" y="3" width="3" height="10" rx="1" />
+      </svg>
     </button>
 
     <!-- 动态波形 / 进度控制条 -->
     <div class="waveform-progress-area">
       <div class="track-wrapper" @click="handleSeek">
-        <div class="track-bar">
-          <div class="track-fill" :style="{ width: `${progressPercent}%` }"></div>
-        </div>
-        <!-- 装饰性伪波形柱 -->
         <div class="waveform-bars">
           <div
-            v-for="bar in barHeights"
+            v-for="(bar, idx) in barHeights"
             :key="bar.id"
             class="wave-bar"
-            :class="{ active: isPlaying }"
+            :class="{ active: isPlaying, filled: isBarFilled(idx) }"
             :style="{ height: `${bar.height}px` }"
           ></div>
         </div>
@@ -55,10 +56,20 @@
     <div class="actions-area">
       <!-- 静音/音量滑块 -->
       <div class="volume-control">
-        <button type="button" class="volume-btn" @click="toggleMute" title="音量">
-          <span v-if="isMuted || volume === 0">🔇</span>
-          <span v-else-if="volume < 0.5">🔉</span>
-          <span v-else>🔊</span>
+        <button type="button" class="volume-btn" @click="toggleMute" :title="isMuted || volume === 0 ? '取消静音' : '静音'">
+          <svg v-if="isMuted || volume === 0" class="volume-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 5.5 5.5 8.5H3v3h2.5L9 14.5v-9z" />
+            <path d="M13 8l4 4m0-4-4 4" />
+          </svg>
+          <svg v-else-if="volume < 0.5" class="volume-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 5.5 5.5 8.5H3v3h2.5L9 14.5v-9z" />
+            <path d="M12.5 8a3 3 0 0 1 0 4" />
+          </svg>
+          <svg v-else class="volume-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 5.5 5.5 8.5H3v3h2.5L9 14.5v-9z" />
+            <path d="M12.5 8a3 3 0 0 1 0 4" />
+            <path d="M14.8 5.8a6 6 0 0 1 0 8.4" />
+          </svg>
         </button>
         <input
           type="range"
@@ -110,10 +121,10 @@ const volume = ref(0.85)
 const isMuted = ref(false)
 const hasError = ref(false)
 
-// 伪波形数据（固定随机高度，模拟专业音频条）
-const barHeights = Array.from({ length: 24 }, (_, i) => ({
+// 28 根伪波形柱数据，配合播放进度按比例着色点亮
+const barHeights = Array.from({ length: 28 }, (_, i) => ({
   id: i,
-  height: Math.max(6, Math.min(22, Math.floor(Math.sin(i * 0.5) * 10 + 12 + ((i % 3) * 2)))),
+  height: Math.max(6, Math.min(22, Math.floor(Math.sin(i * 0.55) * 9 + 13 + ((i % 3) * 2)))),
 }))
 
 // 完整音频地址
@@ -133,6 +144,10 @@ const progressPercent = computed(() => {
   if (totalDuration.value <= 0) return 0
   return Math.min(100, Math.max(0, (currentTime.value / totalDuration.value) * 100))
 })
+
+const isBarFilled = (index: number): boolean => {
+  return progressPercent.value > 0 && (index / barHeights.length) * 100 < progressPercent.value
+}
 
 const togglePlay = () => {
   if (!audioRef.value) return
@@ -247,36 +262,41 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 14px;
-  background: #f8fafc;
-  border: 1px solid #eaecf0;
-  border-radius: 12px;
-  padding: 10px 16px;
-  transition: all 0.2s ease;
+  background: var(--erj-surface-subtle);
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-md);
+  padding: 10px 14px;
+  transition: all 0.2s var(--erj-ease-spring);
 
   &:hover {
-    border-color: #d0d5dd;
-    background: #ffffff;
-    box-shadow: 0 2px 8px rgba(16, 24, 40, 0.04);
+    border-color: var(--erj-border-strong);
+    background: var(--erj-surface);
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
   }
 
   .play-toggle-btn {
-    width: 38px;
-    height: 38px;
+    width: 36px;
+    height: 36px;
     border-radius: 50%;
-    background: #1570ef;
-    color: #ffffff;
+    background: var(--erj-accent);
+    color: var(--erj-surface);
     border: none;
     cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 14px;
     flex-shrink: 0;
-    transition: all 0.2s ease;
-    box-shadow: 0 2px 6px rgba(21, 112, 239, 0.25);
+    transition: all 0.2s var(--erj-ease-spring);
+    box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);
+
+    .play-svg,
+    .pause-svg {
+      width: 14px;
+      height: 14px;
+    }
 
     &:hover:not(:disabled) {
-      background: #1366d9;
+      background: var(--erj-accent-hover);
       transform: scale(1.05);
     }
 
@@ -285,18 +305,15 @@ onUnmounted(() => {
     }
 
     &.playing {
-      background: #027a48;
-      box-shadow: 0 2px 6px rgba(2, 122, 72, 0.25);
+      background: var(--erj-accent-hover);
+      box-shadow: 0 0 0 3px var(--erj-accent-soft);
     }
 
     &.disabled {
-      background: #d0d5dd;
+      background: var(--erj-border-strong);
+      color: var(--erj-ink-subtle);
       cursor: not-allowed;
       box-shadow: none;
-    }
-
-    .play-icon {
-      margin-left: 2px;
     }
   }
 
@@ -304,7 +321,7 @@ onUnmounted(() => {
     flex: 1;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 5px;
     min-width: 0;
 
     .track-wrapper {
@@ -314,40 +331,27 @@ onUnmounted(() => {
       display: flex;
       align-items: center;
 
-      .track-bar {
-        position: absolute;
-        left: 0;
-        right: 0;
-        height: 4px;
-        background: #eaecf0;
-        border-radius: 2px;
-        overflow: hidden;
-
-        .track-fill {
-          height: 100%;
-          background: #1570ef;
-          transition: width 0.1s linear;
-        }
-      }
-
       .waveform-bars {
-        position: absolute;
-        left: 0;
-        right: 0;
+        width: 100%;
         display: flex;
         align-items: center;
         justify-content: space-between;
+        gap: 3px;
         pointer-events: none;
-        opacity: 0.35;
 
         .wave-bar {
-          width: 3px;
-          background: #98a2b3;
-          border-radius: 1.5px;
-          transition: all 0.2s ease;
+          flex: 1;
+          max-width: 4px;
+          background: var(--erj-border-strong);
+          border-radius: 2px;
+          transition: background-color 0.15s ease, transform 0.2s ease;
 
-          &.active {
-            animation: pulseWave 0.8s ease-in-out infinite alternate;
+          &.filled {
+            background: var(--erj-accent);
+          }
+
+          &.active.filled {
+            animation: pulseWave 0.75s ease-in-out infinite alternate;
           }
         }
       }
@@ -357,11 +361,12 @@ onUnmounted(() => {
       display: flex;
       gap: 4px;
       font-size: 11px;
-      font-family: 'Inter', monospace;
-      color: #667085;
+      font-family: var(--erj-font-mono);
+      font-variant-numeric: tabular-nums;
+      color: var(--erj-ink-muted);
 
       .divider {
-        color: #d0d5dd;
+        color: var(--erj-ink-subtle);
       }
     }
   }
@@ -381,28 +386,37 @@ onUnmounted(() => {
         background: transparent;
         border: none;
         cursor: pointer;
-        font-size: 14px;
-        padding: 4px;
-        line-height: 1;
-        opacity: 0.75;
-        transition: opacity 0.2s;
+        color: var(--erj-ink-muted);
+        width: 24px;
+        height: 24px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 4px;
+        transition: color 0.15s ease, background-color 0.15s ease;
+
+        .volume-svg {
+          width: 15px;
+          height: 15px;
+        }
 
         &:hover {
-          opacity: 1;
+          color: var(--erj-ink-primary);
+          background: var(--erj-border);
         }
       }
 
       .volume-slider {
-        width: 55px;
+        width: 56px;
         height: 4px;
-        accent-color: #1570ef;
+        accent-color: var(--erj-accent);
         cursor: pointer;
       }
     }
 
     .download-btn {
-      background: transparent;
-      border: 1px solid #d0d5dd;
+      background: var(--erj-surface);
+      border: 1px solid var(--erj-border);
       border-radius: 6px;
       width: 30px;
       height: 30px;
@@ -410,13 +424,13 @@ onUnmounted(() => {
       align-items: center;
       justify-content: center;
       cursor: pointer;
-      color: #475467;
-      transition: all 0.2s;
+      color: var(--erj-ink-secondary);
+      transition: all 0.2s ease;
 
       &:hover {
-        background: #f2f4f7;
-        color: #1570ef;
-        border-color: #1570ef;
+        background: var(--erj-accent-soft);
+        color: var(--erj-accent);
+        border-color: var(--erj-accent-border);
       }
     }
   }
@@ -424,12 +438,10 @@ onUnmounted(() => {
 
 @keyframes pulseWave {
   0% {
-    transform: scaleY(0.7);
-    background: #1570ef;
+    transform: scaleY(0.86);
   }
   100% {
-    transform: scaleY(1.3);
-    background: #53b1fd;
+    transform: scaleY(1.14);
   }
 }
 </style>

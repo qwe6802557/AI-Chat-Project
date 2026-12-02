@@ -1,19 +1,24 @@
 <template>
-  <div class="sidebar">
-    <!-- 顶部 -->
+  <div
+    v-if="mobileSidebarOpen"
+    class="sidebar-mobile-backdrop"
+    aria-hidden="true"
+    @click="closeMobileSidebar"
+  />
+  <aside :class="['sidebar', { 'is-mobile-open': mobileSidebarOpen }]">
     <div class="sidebar-header">
       <a-button
         block
+        type="primary"
         @click="handleNewChat"
         class="new-chat-btn"
         :disabled="props.isClearing"
       >
         <PlusOutlined />
-        {{ props.isClearing ? '清空中...' : '新建对话' }}
+        <span>{{ props.isClearing ? '清空中...' : '新建对话' }}</span>
       </a-button>
     </div>
 
-    <!-- 对话 -->
     <div class="conversations-list">
       <!-- 首次加载且无本地缓存时的侧边栏骨架屏 -->
       <template v-if="props.isInitialLoading && props.conversations.length === 0">
@@ -24,76 +29,77 @@
       </template>
 
       <template v-else>
-        <div
-          v-for="conversation in props.conversations"
-          :key="conversation.id"
-          :class="['conversation-item', { active: conversation.id === props.currentConversationId }]"
-          @click="handleConversationClick(conversation.id)"
-        >
-        <MessageOutlined class="conversation-icon" />
+        <div v-for="group in groupedConversations" :key="group.key" class="conversation-group">
+          <div class="conversation-group-label">{{ group.label }}</div>
 
-        <!-- 编辑模式 -->
-        <input
-          v-if="editingId === conversation.id"
-          :ref="el => editInputRef = el as HTMLInputElement"
-          v-model="editingTitle"
-          class="conversation-title-input"
-          @blur="handleEditConfirm"
-          @keydown.enter="handleEditConfirm"
-          @keydown.escape="handleEditCancel"
-          @click.stop
-        />
-
-        <!-- 正常模式 -->
-        <div v-else class="conversation-content">
-          <span class="conversation-title">{{ conversation.title }}</span>
-          <span
-            v-if="conversation.knowledgeBaseIds && conversation.knowledgeBaseIds.length > 0"
-            class="kb-session-badge"
-            :title="`已关联 ${conversation.knowledgeBaseIds.length} 个知识库`"
+          <div
+            v-for="conversation in group.items"
+            :key="conversation.id"
+            :class="['conversation-item', { active: conversation.id === props.currentConversationId }]"
+            @click="handleConversationClick(conversation.id)"
           >
-            <DatabaseOutlined class="kb-badge-icon" />
-            <span class="kb-badge-count">{{ conversation.knowledgeBaseIds.length }}</span>
-          </span>
+            <MessageOutlined class="conversation-icon" />
+
+            <input
+              v-if="editingId === conversation.id"
+              :ref="el => editInputRef = el as HTMLInputElement"
+              v-model="editingTitle"
+              class="conversation-title-input"
+              @blur="handleEditConfirm"
+              @keydown.enter="handleEditConfirm"
+              @keydown.escape="handleEditCancel"
+              @click.stop
+            />
+
+            <div v-else class="conversation-content">
+              <span class="conversation-title">{{ conversation.title }}</span>
+              <span
+                v-if="conversation.knowledgeBaseIds && conversation.knowledgeBaseIds.length > 0"
+                class="kb-session-badge"
+                :title="`已关联 ${conversation.knowledgeBaseIds.length} 个知识库`"
+              >
+                <DatabaseOutlined class="kb-badge-icon" />
+                <span class="kb-badge-count">{{ conversation.knowledgeBaseIds.length }} 知识库</span>
+              </span>
+            </div>
+
+            <a-dropdown
+              v-if="editingId !== conversation.id"
+              :trigger="['click']"
+              placement="bottomRight"
+              @click.stop
+            >
+              <span class="more-btn" aria-label="重命名或删除对话" @click.stop>
+                <MoreOutlined />
+              </span>
+              <template #overlay>
+                <a-menu @click="handleMenuClick($event, conversation)">
+                  <a-menu-item key="rename">
+                    <EditOutlined />
+                    <span class="menu-item-label">重命名</span>
+                  </a-menu-item>
+                  <a-menu-item key="delete" class="danger-item">
+                    <DeleteOutlined />
+                    <span class="menu-item-label">删除</span>
+                  </a-menu-item>
+                </a-menu>
+              </template>
+            </a-dropdown>
+          </div>
         </div>
 
-        <!-- 操作按钮 -->
-        <a-dropdown
-          v-if="editingId !== conversation.id"
-          :trigger="['click']"
-          placement="bottomRight"
-          @click.stop
-        >
-          <span class="more-btn" @click.stop>
-            <MoreOutlined />
-          </span>
-          <template #overlay>
-            <a-menu @click="handleMenuClick($event, conversation)">
-              <a-menu-item key="rename">
-                <EditOutlined />
-                <span style="margin-left: 6px;">重命名</span>
-              </a-menu-item>
-              <a-menu-item key="delete" class="danger-item">
-                <DeleteOutlined />
-                <span style="margin-left: 6px;">删除</span>
-              </a-menu-item>
-            </a-menu>
-          </template>
-        </a-dropdown>
-      </div>
-
-      <div v-if="props.conversations.length === 0" class="empty-state">
-        <MessageOutlined class="empty-icon" />
-        <span class="empty-title">暂无会话</span>
-        <span class="empty-description">新建对话后会显示在这里</span>
-      </div>
-    </template>
+        <div v-if="props.conversations.length === 0" class="empty-state">
+          <MessageOutlined class="empty-icon" />
+          <span class="empty-title">暂无会话</span>
+          <span class="empty-description">新建对话后会显示在这里</span>
+        </div>
+      </template>
     </div>
-  </div>
+  </aside>
 </template>
 
 <script setup lang="ts">
-import { ref, nextTick } from 'vue'
+import { computed, ref, nextTick } from 'vue'
 import { Modal } from 'ant-design-vue'
 import {
   PlusOutlined,
@@ -101,9 +107,10 @@ import {
   DeleteOutlined,
   MoreOutlined,
   EditOutlined,
-  DatabaseOutlined
+  DatabaseOutlined,
 } from '@ant-design/icons-vue'
 import type { Conversation } from '@/interface/conversation'
+import { useMobileSidebar } from '@/hooks/useMobileSidebar'
 
 defineOptions({
   name: 'SidebarComponent',
@@ -114,6 +121,12 @@ interface Props {
   currentConversationId: string
   isClearing?: boolean
   isInitialLoading?: boolean
+}
+
+interface ConversationGroup {
+  key: 'today' | 'recent' | 'earlier'
+  label: string
+  items: Conversation[]
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -128,25 +141,60 @@ const emit = defineEmits<{
   'delete-conversation': [conversationId: string]
 }>()
 
-// 编辑状态
+const DAY_MS = 86400000
+const { mobileSidebarOpen, closeMobileSidebar } = useMobileSidebar()
+
 const editingId = ref<string | null>(null)
 const editingTitle = ref('')
 const originalTitle = ref('')
 const editInputRef = ref<HTMLInputElement | null>(null)
 
-// 新建对话
+// 按本地日历零点切分「今天 / 近 7 天 / 更早」，仅输出非空分组
+const groupedConversations = computed<ConversationGroup[]>(() => {
+  const now = new Date()
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const startOfRecent7Days = startOfToday - 6 * DAY_MS
+
+  const todayItems: Conversation[] = []
+  const recentItems: Conversation[] = []
+  const earlierItems: Conversation[] = []
+
+  for (const conversation of props.conversations) {
+    const timestamp = Number(conversation.updatedAt || conversation.createdAt || 0)
+    if (Number.isFinite(timestamp) && timestamp >= startOfToday) {
+      todayItems.push(conversation)
+    } else if (Number.isFinite(timestamp) && timestamp >= startOfRecent7Days) {
+      recentItems.push(conversation)
+    } else {
+      earlierItems.push(conversation)
+    }
+  }
+
+  const groups: ConversationGroup[] = []
+  if (todayItems.length > 0) {
+    groups.push({ key: 'today', label: '今天', items: todayItems })
+  }
+  if (recentItems.length > 0) {
+    groups.push({ key: 'recent', label: '近 7 天', items: recentItems })
+  }
+  if (earlierItems.length > 0) {
+    groups.push({ key: 'earlier', label: '更早', items: earlierItems })
+  }
+  return groups
+})
+
 const handleNewChat = () => {
   if (props.isClearing) return
+  closeMobileSidebar()
   emit('new-chat')
 }
 
-// 点击会话项
 const handleConversationClick = (id: string) => {
   if (editingId.value) return
+  closeMobileSidebar()
   emit('select-conversation', id)
 }
 
-// 菜单点击
 const handleMenuClick = (e: { key: string }, conversation: Conversation) => {
   if (e.key === 'rename') {
     startEditing(conversation)
@@ -155,7 +203,6 @@ const handleMenuClick = (e: { key: string }, conversation: Conversation) => {
   }
 }
 
-// 开始编辑
 const startEditing = (conversation: Conversation) => {
   editingId.value = conversation.id
   editingTitle.value = conversation.title
@@ -166,7 +213,6 @@ const startEditing = (conversation: Conversation) => {
   })
 }
 
-// 确认编辑
 const handleEditConfirm = () => {
   if (!editingId.value) return
 
@@ -188,14 +234,12 @@ const handleEditConfirm = () => {
   emit('rename-conversation', currentEditingId, newTitle)
 }
 
-// 取消编辑
 const handleEditCancel = () => {
   editingId.value = null
   editingTitle.value = ''
   originalTitle.value = ''
 }
 
-// 删除会话
 const handleDeleteConversation = (conversation: Conversation) => {
   Modal.confirm({
     title: '删除对话',
@@ -205,46 +249,56 @@ const handleDeleteConversation = (conversation: Conversation) => {
     cancelText: '取消',
     onOk() {
       emit('delete-conversation', conversation.id)
-    }
+    },
   })
 }
 </script>
 
 <style scoped lang="scss">
+.sidebar-mobile-backdrop {
+  display: none;
+}
+
 .sidebar {
-  width: 282px;
-  background: #FFFFFF;
+  width: 264px;
+  background: var(--erj-surface);
   display: flex;
   flex-direction: column;
-  border-right: 1px solid rgba(0, 0, 0, 0.1);
+  border-right: 1px solid var(--erj-border);
   flex-shrink: 0;
 
   .sidebar-header {
-    padding: 20px;
-    border-bottom: none;
+    padding: 16px;
+    border-bottom: 1px solid var(--erj-surface-subtle);
 
     .new-chat-btn {
-      height: 44px;
-      background: transparent;
-      border: 1px solid rgba(0, 0, 0, 0.2);
-      color: #000000;
+      height: 40px;
+      background: var(--erj-accent);
+      border: 1px solid var(--erj-accent);
+      color: var(--erj-surface);
       font-weight: 500;
-      font-size: 16px;
-      border-radius: 6px;
-      transition: all 0.2s;
+      font-size: 14px;
+      border-radius: var(--erj-radius-md);
+      transition: background-color 0.2s var(--erj-ease-spring), border-color 0.2s var(--erj-ease-spring);
       display: flex;
       align-items: center;
       justify-content: center;
       gap: 8px;
+      box-shadow: 0 1px 2px rgba(37, 99, 235, 0.16);
 
-      &:hover {
-        background: rgba(0, 0, 0, 0.05);
-        border-color: rgba(0, 0, 0, 0.3);
-        color: #000000;
+      &:hover:not(:disabled) {
+        background: var(--erj-accent-hover);
+        border-color: var(--erj-accent-hover);
+        color: var(--erj-surface);
+      }
+
+      &:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
       }
 
       :deep(.anticon) {
-        font-size: 20px;
+        font-size: 15px;
       }
     }
   }
@@ -253,8 +307,7 @@ const handleDeleteConversation = (conversation: Conversation) => {
     flex: 1;
     overflow-y: auto;
     overflow-x: hidden;
-    padding: 8px 12px;
-    gap: 4px;
+    padding: 10px 10px 16px;
     scrollbar-width: none;
     -ms-overflow-style: none;
 
@@ -264,22 +317,41 @@ const handleDeleteConversation = (conversation: Conversation) => {
       height: 0;
     }
 
+    .conversation-group {
+      margin-bottom: 14px;
+
+      &:last-child {
+        margin-bottom: 0;
+      }
+    }
+
+    .conversation-group-label {
+      padding: 4px 10px 6px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      color: var(--erj-ink-subtle);
+      user-select: none;
+    }
+
     .conversation-item {
       display: flex;
       align-items: center;
       gap: 8px;
       min-width: 0;
-      padding: 12px;
-      margin-bottom: 4px;
-      border-radius: 6px;
+      padding: 9px 10px;
+      margin-bottom: 3px;
+      border: 1px solid transparent;
+      border-radius: var(--erj-radius-md);
       cursor: pointer;
-      transition: all 0.2s;
-      color: #000000;
-      font-size: 14px;
+      transition: background-color 0.2s var(--erj-ease-spring), border-color 0.2s var(--erj-ease-spring), color 0.2s var(--erj-ease-spring);
+      color: var(--erj-ink-secondary);
+      font-size: 13px;
       position: relative;
 
       &:hover {
-        background: #0000000f;
+        background: var(--erj-canvas);
+        border-color: var(--erj-border);
 
         .more-btn {
           opacity: 1;
@@ -287,7 +359,14 @@ const handleDeleteConversation = (conversation: Conversation) => {
       }
 
       &.active {
-        background: #0000000f;
+        background: var(--erj-accent-soft);
+        border-color: var(--erj-accent-border);
+        color: var(--erj-accent-hover);
+        font-weight: 500;
+
+        .conversation-icon {
+          color: var(--erj-accent);
+        }
 
         .more-btn {
           opacity: 1;
@@ -295,8 +374,8 @@ const handleDeleteConversation = (conversation: Conversation) => {
       }
 
       .conversation-icon {
-        font-size: 16px;
-        color: rgba(0, 0, 0, 0.6);
+        font-size: 14px;
+        color: var(--erj-ink-muted);
         flex-shrink: 0;
       }
 
@@ -306,6 +385,7 @@ const handleDeleteConversation = (conversation: Conversation) => {
         display: flex;
         align-items: center;
         justify-content: space-between;
+        gap: 6px;
       }
 
       .conversation-title {
@@ -320,40 +400,41 @@ const handleDeleteConversation = (conversation: Conversation) => {
       .kb-session-badge {
         display: inline-flex;
         align-items: center;
-        gap: 2px;
-        padding: 1px 5px;
+        gap: 3px;
+        padding: 1px 6px;
         font-size: 11px;
-        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-family: var(--erj-font-mono);
         font-weight: 500;
-        color: #2563eb;
-        background: #eff6ff;
-        border: 1px solid #bfdbfe;
-        border-radius: 4px;
-        margin-left: 6px;
+        color: var(--erj-accent-hover);
+        background: var(--erj-surface);
+        border: 1px solid var(--erj-accent-border);
+        border-radius: var(--erj-radius-sm);
         flex-shrink: 0;
+        white-space: nowrap;
 
         .kb-badge-icon {
           font-size: 10px;
         }
 
         .kb-badge-count {
-          line-height: 1;
+          line-height: 1.2;
         }
       }
 
       .conversation-title-input {
         flex: 1;
-        border: 1px solid #1890ff;
-        border-radius: 4px;
+        min-width: 0;
+        border: 1px solid var(--erj-accent);
+        border-radius: var(--erj-radius-sm);
         padding: 4px 8px;
-        font-size: 14px;
+        font-size: 13px;
         outline: none;
-        background: #fff;
-        color: #000;
+        background: var(--erj-surface);
+        color: var(--erj-ink-primary);
 
         &:focus {
-          border-color: #1890ff;
-          box-shadow: 0 0 0 2px rgba(24, 144, 255, 0.2);
+          border-color: var(--erj-accent);
+          box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
         }
       }
 
@@ -363,18 +444,18 @@ const handleDeleteConversation = (conversation: Conversation) => {
         justify-content: center;
         width: 24px;
         height: 24px;
-        border-radius: 4px;
+        border-radius: var(--erj-radius-sm);
         opacity: 0;
-        transition: all 0.2s;
+        transition: opacity 0.2s var(--erj-ease-spring), background-color 0.2s var(--erj-ease-spring);
         flex-shrink: 0;
 
         &:hover {
-          background: rgba(0, 0, 0, 0.1);
+          background: var(--erj-surface-subtle);
         }
 
         :deep(.anticon) {
           font-size: 14px;
-          color: rgba(0, 0, 0, 0.6);
+          color: var(--erj-ink-muted);
         }
       }
     }
@@ -384,18 +465,19 @@ const handleDeleteConversation = (conversation: Conversation) => {
       flex-direction: column;
       align-items: center;
       gap: 6px;
-      padding: 24px 12px;
-      color: rgba(0, 0, 0, 0.45);
+      padding: 28px 12px;
+      color: var(--erj-ink-muted);
       text-align: center;
 
       .empty-icon {
         font-size: 20px;
+        color: var(--erj-ink-subtle);
       }
 
       .empty-title {
         font-size: 13px;
         font-weight: 600;
-        color: rgba(0, 0, 0, 0.62);
+        color: var(--erj-ink-primary);
       }
 
       .empty-description {
@@ -410,7 +492,7 @@ const handleDeleteConversation = (conversation: Conversation) => {
       gap: 10px;
       padding: 10px 12px;
       margin-bottom: 4px;
-      border-radius: 8px;
+      border-radius: var(--erj-radius-md);
       pointer-events: none;
 
       .skeleton-icon {
@@ -444,6 +526,10 @@ const handleDeleteConversation = (conversation: Conversation) => {
   }
 }
 
+.menu-item-label {
+  margin-left: 6px;
+}
+
 @keyframes shimmer {
   0% {
     background-position: -200% 0;
@@ -453,11 +539,10 @@ const handleDeleteConversation = (conversation: Conversation) => {
   }
 }
 
-// 下拉菜单样式
 :deep(.ant-dropdown-menu) {
   padding: 4px;
-  border-radius: 8px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  border-radius: var(--erj-radius-md);
+  box-shadow: 0 8px 24px -6px rgba(15, 23, 42, 0.14);
   min-width: 120px;
 
   .ant-dropdown-menu-item {
@@ -465,23 +550,50 @@ const handleDeleteConversation = (conversation: Conversation) => {
     align-items: center;
     gap: 8px;
     padding: 8px 12px;
-    border-radius: 4px;
-    font-size: 14px;
+    border-radius: var(--erj-radius-sm);
+    font-size: 13px;
 
     .anticon {
-      font-size: 16px;
+      font-size: 15px;
     }
 
     &:hover {
-      background: rgba(0, 0, 0, 0.05);
+      background: var(--erj-surface-subtle);
     }
 
     &.danger-item {
-      color: #ff4d4f;
+      color: var(--erj-coral);
 
       &:hover {
-        background: rgba(255, 77, 79, 0.1);
+        background: var(--erj-coral-soft);
       }
+    }
+  }
+}
+
+@media (max-width: 768px) {
+  .sidebar-mobile-backdrop {
+    display: block;
+    position: fixed;
+    inset: 56px 0 0 0;
+    z-index: 55;
+    background: rgba(15, 23, 42, 0.36);
+    backdrop-filter: blur(2px);
+  }
+
+  .sidebar {
+    position: fixed;
+    top: 56px;
+    bottom: 0;
+    left: 0;
+    z-index: 60;
+    width: min(280px, 82vw);
+    transform: translateX(-100%);
+    transition: transform 0.24s var(--erj-ease-spring);
+
+    &.is-mobile-open {
+      transform: translateX(0);
+      box-shadow: 0 16px 36px rgba(15, 23, 42, 0.16);
     }
   }
 }

@@ -274,17 +274,18 @@ defineExpose({
   margin: 0 auto;
   padding: 12px 20px 24px;
   box-sizing: border-box;
+  font-family: var(--erj-font-body);
 }
 
 .control-bar-card {
-  background: rgba(255, 255, 255, 0.95);
+  background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(226, 232, 240, 0.9);
-  border-radius: 18px;
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-xl);
   box-shadow:
-    0 10px 25px -5px rgba(15, 23, 42, 0.08),
-    0 8px 10px -6px rgba(15, 23, 42, 0.03);
+    0 10px 25px -5px rgba(15, 23, 42, 0.06),
+    0 8px 10px -6px rgba(15, 23, 42, 0.02);
   padding: 12px 14px;
   display: flex;
   flex-direction: column;
@@ -292,9 +293,9 @@ defineExpose({
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 
   &:focus-within {
-    border-color: #cbd5e1;
+    border-color: var(--erj-accent-border);
     box-shadow:
-      0 12px 28px -5px rgba(99, 102, 241, 0.1),
+      0 12px 28px -5px rgba(37, 99, 235, 0.1),
       0 8px 12px -6px rgba(15, 23, 42, 0.04);
   }
 }
@@ -310,9 +311,9 @@ defineExpose({
   display: flex;
   align-items: center;
   gap: 6px;
-  background: #f1f5f9;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
+  background: var(--erj-surface-subtle);
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-md);
   padding: 4px 8px 4px 4px;
   align-self: center;
   flex-shrink: 0;
@@ -326,7 +327,7 @@ defineExpose({
 
   .chip-label {
     font-size: 12px;
-    color: #475569;
+    color: var(--erj-ink-secondary);
     font-weight: 500;
   }
 
@@ -336,15 +337,15 @@ defineExpose({
     justify-content: center;
     background: transparent;
     border: none;
-    color: #94a3b8;
+    color: var(--erj-ink-subtle);
     cursor: pointer;
     padding: 2px;
     border-radius: 4px;
     font-size: 11px;
 
     &:hover {
-      color: #ef4444;
-      background: rgba(239, 68, 68, 0.1);
+      color: var(--erj-coral);
+      background: var(--erj-coral-soft);
     }
   }
 }
@@ -358,12 +359,12 @@ defineExpose({
   resize: none;
   font-size: 14px;
   line-height: 1.5;
-  color: #0f172a;
+  color: var(--erj-ink-primary);
   padding: 4px 6px;
   font-family: inherit;
 
   &::placeholder {
-    color: #94a3b8;
+    color: var(--erj-ink-subtle);
     font-size: 13.5px;
   }
 
@@ -376,28 +377,27 @@ defineExpose({
 .submit-btn {
   width: 36px;
   height: 36px;
-  border-radius: 12px;
+  border-radius: var(--erj-radius-lg);
   border: none;
-  background: #e2e8f0;
-  color: #94a3b8;
+  background: var(--erj-border);
+  color: var(--erj-ink-subtle);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   flex-shrink: 0;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: all 0.2s var(--erj-ease-spring);
 
   .btn-icon {
     font-size: 16px;
   }
 
   &.active {
-    background: #6366f1;
-    color: #ffffff;
-    box-shadow: 0 4px 12px rgba(99, 102, 241, 0.3);
+    background: var(--erj-accent);
+    color: var(--erj-surface);
 
     &:hover {
-      background: #4f46e5;
+      background: var(--erj-accent-hover);
       transform: scale(1.02);
     }
 
@@ -417,8 +417,8 @@ defineExpose({
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
-  padding-top: 4px;
-  border-top: 1px solid #f1f5f9;
+  padding-top: 6px;
+  border-top: 1px solid var(--erj-surface-subtle);
 }
 
 .params-left {
@@ -432,49 +432,51 @@ defineExpose({
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
+  background: var(--erj-canvas);
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-md);
   padding: 3px 8px;
   font-size: 12px;
-  color: #475569;
+  color: var(--erj-ink-secondary);
   user-select: none;
   transition: all 0.15s ease;
 
   &.model-capsule {
-    background: #eef2ff;
-    border-color: #e0e7ff;
-    color: #4338ca;
+    background: var(--erj-accent-soft);
+    border-color: var(--erj-accent-border);
+    color: var(--erj-accent-hover);
     font-weight: 500;
 
     .model-name-text {
-      font-family: monospace;
+      font-family: var(--erj-font-mono);
+      font-variant-numeric: tabular-nums;
       font-size: 12px;
     }
 
     .model-badge-tag {
       font-size: 10px;
-      padding: 1px 4px;
-      background: #c7d2fe;
-      color: #312e81;
+      padding: 1px 5px;
+      background: var(--erj-surface);
+      border: 1px solid var(--erj-accent-border);
+      color: var(--erj-accent);
       border-radius: 4px;
     }
   }
 
   &.btn-capsule {
     cursor: pointer;
-    border: 1px solid #e2e8f0;
+    border: 1px solid var(--erj-border);
 
     &:hover {
-      background: #f1f5f9;
-      border-color: #cbd5e1;
-      color: #0f172a;
+      background: var(--erj-surface-subtle);
+      border-color: var(--erj-border-strong);
+      color: var(--erj-ink-primary);
     }
 
     &.has-image {
-      background: #ecfdf5;
+      background: var(--erj-mint-soft);
       border-color: #a7f3d0;
-      color: #065f46;
+      color: var(--erj-mint-ink);
     }
   }
 
@@ -487,14 +489,14 @@ defineExpose({
   :deep(.ant-select-selector) {
     padding: 0 !important;
     font-size: 12px !important;
-    color: #475569 !important;
+    color: var(--erj-ink-secondary) !important;
     border: none !important;
     box-shadow: none !important;
     background: transparent !important;
   }
 
   :deep(.ant-select-arrow) {
-    color: #94a3b8;
+    color: var(--erj-ink-subtle);
     right: 0;
   }
 }
@@ -508,15 +510,19 @@ defineExpose({
   display: flex;
   align-items: center;
   gap: 4px;
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
-  color: #d97706;
-  background: #fef3c7;
+  color: var(--erj-ink-secondary);
+  background: var(--erj-surface-subtle);
+  border: 1px solid var(--erj-border);
   padding: 3px 8px;
-  border-radius: 6px;
+  border-radius: var(--erj-radius-sm);
   font-weight: 500;
 
   .credit-icon {
     font-size: 12px;
+    color: var(--erj-accent);
   }
 }
 </style>

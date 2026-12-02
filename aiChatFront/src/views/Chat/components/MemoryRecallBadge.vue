@@ -134,12 +134,12 @@ const formatCategory = (cat: string) => {
       gap: 6px;
 
       .mono-tag {
-        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-family: var(--erj-font-mono);
         font-size: 10px;
         font-weight: 600;
         letter-spacing: 0.05em;
-        background: #e2e8f0;
-        color: #334155;
+        background: var(--erj-border);
+        color: var(--erj-ink-secondary);
         padding: 1px 4px;
         border-radius: 3px;
       }
@@ -151,8 +151,8 @@ const formatCategory = (cat: string) => {
 
     .toggle-arrow {
       font-size: 9px;
-      color: #94a3b8;
-      transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+      color: var(--erj-ink-subtle);
+      transition: transform 0.2s var(--erj-ease-spring);
 
       &.is-expanded {
         transform: rotate(180deg);
@@ -164,26 +164,26 @@ const formatCategory = (cat: string) => {
     margin-top: 6px;
     max-width: 520px;
     width: 100%;
-    background: #ffffff;
-    border: 1px solid #e2e8f0;
+    background: var(--erj-surface);
+    border: 1px solid var(--erj-border);
     border-radius: 6px;
     padding: 8px;
     display: flex;
     flex-direction: column;
     gap: 6px;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
 
     .recall-item {
-      background: #f8fafc;
-      border: 1px solid #f1f5f9;
+      background: var(--erj-surface-subtle);
+      border: 1px solid var(--erj-border);
       border-radius: 4px;
       padding: 6px 8px;
       font-size: 12px;
       line-height: 1.5;
 
       &.core-item {
-        background: #fafafa;
-        border-color: #e5e5e5;
+        background: var(--erj-accent-soft);
+        border-color: var(--erj-accent-border);
       }
 
       .item-header {
@@ -193,31 +193,32 @@ const formatCategory = (cat: string) => {
         margin-bottom: 4px;
 
         .category-pill {
-          font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+          font-family: var(--erj-font-mono);
           font-size: 10px;
           font-weight: 600;
-          color: #475467;
-          background: #e2e8f0;
+          color: var(--erj-ink-secondary);
+          background: var(--erj-surface);
+          border: 1px solid var(--erj-border);
           padding: 1px 5px;
           border-radius: 3px;
           letter-spacing: 0.02em;
 
           &.core {
-            color: #0f172a;
-            background: #e2e8f0;
-            border: 1px solid #cbd5e1;
+            color: var(--erj-accent);
+            background: var(--erj-accent-soft);
+            border: 1px solid var(--erj-accent-border);
           }
         }
 
         .similarity-score,
         .hint-text {
           font-size: 10px;
-          color: #64748b;
+          color: var(--erj-ink-muted);
         }
       }
 
       .item-body {
-        color: #334155;
+        color: var(--erj-ink-secondary);
         font-size: 12px;
         white-space: pre-wrap;
         word-break: break-all;
@@ -226,7 +227,7 @@ const formatCategory = (cat: string) => {
   }
 
   .font-mono {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-family: var(--erj-font-mono);
   }
 }
 </style>

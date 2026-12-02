@@ -9,23 +9,18 @@
     @cancel="handleClose"
   >
     <div class="about-content">
-      <!-- 应用图标 -->
-      <div class="app-icon">
-        <MessageOutlined />
+      <div class="app-brand-mark">
+        <BrandLogoMark size="md" :show-wordmark="false" />
       </div>
 
-      <!-- 应用名称 -->
       <h1 class="app-name">ERJ Chat</h1>
 
-      <!-- 版本号 -->
-      <p class="app-version">版本: v1.0.0</p>
+      <span class="app-version">v1.4.1</span>
 
-      <!-- 应用描述 -->
       <p class="app-description">
-        ERJ Chat 是一个智能 AI 对话助手，帮助您更高效地组织和管理 AI 对话。
+        ERJ Chat 是基于多模型智能路由、数字记忆与工作流编排的新一代 AI 工作台，为您提供免费开放的一站式智能协作体验。
       </p>
 
-      <!-- 操作按钮 -->
       <div class="action-buttons">
         <a-button type="primary" class="check-update-btn" @click="handleCheckUpdate">
           <template #icon><SyncOutlined /></template>
@@ -53,12 +48,13 @@
 <script setup lang="ts">
 import { message } from 'ant-design-vue'
 import {
-  MessageOutlined,
   SyncOutlined,
   LinkOutlined,
   MobileOutlined
 } from '@ant-design/icons-vue'
+import BrandLogoMark from '@/components/BrandLogoMark.vue'
 import SiteIcpFooter from '@/components/SiteIcpFooter.vue'
+import { resolveApiAssetUrl } from '@/utils/common'
 
 defineOptions({
   name: 'AboutModal'
@@ -90,7 +86,7 @@ const handleCheckUpdate = () => {
 
 // 下载手机客户端
 const handleDownloadMobile = () => {
-  window.open('/download/app-release.apk', '_blank')
+  window.open(resolveApiAssetUrl('/downloads/aichat-latest.apk'), '_blank')
 }
 
 // 访问项目地址
@@ -130,61 +126,69 @@ const handleVisitRepo = () => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 48px 32px 32px;
+  padding: 40px 28px 28px;
   text-align: center;
+  background: var(--erj-surface);
 }
 
-.app-icon {
-  width: 64px;
-  height: 64px;
-  border-radius: 50%;
-  border: 2px solid rgba(0, 0, 0, 0.15);
+.app-brand-mark {
+  width: 68px;
+  height: 68px;
+  border-radius: var(--erj-radius-lg);
+  border: 1px solid var(--erj-border);
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 20px;
-  background: #ffffff;
-
-  :deep(.anticon) {
-    font-size: 28px;
-    color: rgba(0, 0, 0, 0.75);
-  }
+  margin-bottom: 18px;
+  background: var(--erj-surface-subtle);
 }
 
 .app-name {
+  font-family: var(--erj-font-display);
   font-size: 24px;
-  font-weight: 600;
-  color: rgba(0, 0, 0, 0.88);
+  font-weight: 700;
+  color: var(--erj-ink-primary);
   margin: 0 0 8px 0;
-  letter-spacing: -0.5px;
+  letter-spacing: -0.02em;
 }
 
 .app-version {
-  font-size: 14px;
-  color: rgba(0, 0, 0, 0.45);
-  margin: 0 0 20px 0;
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--erj-accent);
+  background: var(--erj-accent-soft);
+  border: 1px solid var(--erj-accent-border);
+  padding: 2px 10px;
+  border-radius: var(--erj-radius-full);
+  margin: 0 0 18px 0;
 }
 
 .app-description {
-  font-size: 14px;
-  color: rgba(0, 0, 0, 0.65);
+  font-size: 13.5px;
+  color: var(--erj-ink-secondary);
   line-height: 1.6;
-  margin: 0 0 28px 0;
+  margin: 0 0 24px 0;
   max-width: 320px;
 }
 
 .action-buttons {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   width: 100%;
-  max-width: 240px;
-  margin-bottom: 28px;
+  max-width: 248px;
+  margin-bottom: 24px;
 
-  .check-update-btn {
+  .check-update-btn,
+  .download-mobile-btn,
+  .visit-repo-btn {
     height: 40px;
-    border-radius: 6px;
-    font-size: 14px;
+    border-radius: var(--erj-radius-sm);
+    font-size: 13.5px;
     font-weight: 500;
 
     :deep(.anticon) {
@@ -192,28 +196,23 @@ const handleVisitRepo = () => {
     }
   }
 
+  .download-mobile-btn,
   .visit-repo-btn {
-    height: 40px;
-    border-radius: 6px;
-    font-size: 14px;
-    font-weight: 500;
-    border: 1px solid rgba(0, 0, 0, 0.15);
-    color: rgba(0, 0, 0, 0.88);
+    border: 1px solid var(--erj-border);
+    color: var(--erj-ink-primary);
+    background: var(--erj-surface);
 
     &:hover {
-      border-color: #1890ff;
-      color: #1890ff;
-    }
-
-    :deep(.anticon) {
-      font-size: 14px;
+      border-color: var(--erj-accent);
+      color: var(--erj-accent);
+      background: var(--erj-accent-soft);
     }
   }
 }
 
 .copyright {
   font-size: 12px;
-  color: rgba(0, 0, 0, 0.35);
+  color: var(--erj-ink-subtle);
   margin: 0;
 }
 </style>

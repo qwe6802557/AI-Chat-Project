@@ -304,6 +304,10 @@ const handleSubmit = async () => {
 </script>
 
 <style scoped>
+.model-form {
+  font-family: var(--erj-font-body);
+}
+
 .model-form :deep(.ant-form-item) {
   margin-bottom: 12px;
 }
@@ -321,7 +325,8 @@ const handleSubmit = async () => {
 }
 
 .mono-input {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .capability-toggles {
@@ -329,9 +334,9 @@ const handleSubmit = async () => {
   flex-wrap: wrap;
   gap: 20px;
   padding: 10px 12px;
-  border-radius: 8px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  border-radius: var(--erj-radius-md);
+  background: var(--erj-canvas);
+  border: 1px solid var(--erj-border);
 }
 
 .toggle-item {
@@ -339,7 +344,7 @@ const handleSubmit = async () => {
   align-items: center;
   gap: 8px;
   font-size: 13px;
-  color: #334155;
+  color: var(--erj-ink-secondary);
   cursor: pointer;
 }
 </style>

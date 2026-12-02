@@ -233,16 +233,16 @@ const handleSelectRow = (span: AgentSpanItem) => {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--erj-font-body);
 }
 
 .waterfall-empty {
   padding: 28px;
   text-align: center;
-  color: #64748b;
+  color: var(--erj-ink-muted);
   font-size: 13px;
-  border: 1px dashed #cbd5e1;
-  border-radius: 8px;
+  border: 1px dashed var(--erj-border-strong);
+  border-radius: var(--erj-radius-md);
 }
 
 .waterfall-ruler {
@@ -250,18 +250,18 @@ const handleSelectRow = (span: AgentSpanItem) => {
   grid-template-columns: 280px minmax(180px, 1fr) 150px;
   gap: 12px;
   padding: 8px 12px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--erj-canvas);
+  border: 1px solid var(--erj-border);
   border-radius: 8px 8px 0 0;
   font-size: 11px;
   font-weight: 600;
-  color: #64748b;
+  color: var(--erj-ink-muted);
 }
 
 .waterfall-ruler .col-timeline {
   display: flex;
   justify-content: space-between;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -270,10 +270,10 @@ const handleSelectRow = (span: AgentSpanItem) => {
 }
 
 .waterfall-rows {
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--erj-border);
   border-top: none;
   border-radius: 0 0 8px 8px;
-  background: #ffffff;
+  background: var(--erj-surface);
   overflow: hidden;
 }
 
@@ -283,7 +283,7 @@ const handleSelectRow = (span: AgentSpanItem) => {
   gap: 12px;
   align-items: center;
   padding: 8px 12px;
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid var(--erj-surface-subtle);
   cursor: pointer;
   transition: background-color 0.14s ease;
 }
@@ -293,11 +293,11 @@ const handleSelectRow = (span: AgentSpanItem) => {
 }
 
 .waterfall-row:hover {
-  background: #f8fafc;
+  background: var(--erj-canvas);
 }
 
 .waterfall-row.is-active {
-  background: #eff6ff;
+  background: var(--erj-accent-soft);
 }
 
 .waterfall-row.is-node-highlight:not(.is-active) {
@@ -314,8 +314,8 @@ const handleSelectRow = (span: AgentSpanItem) => {
 .tree-elbow {
   width: 8px;
   height: 8px;
-  border-left: 1.5px solid #cbd5e1;
-  border-bottom: 1.5px solid #cbd5e1;
+  border-left: 1.5px solid var(--erj-border-strong);
+  border-bottom: 1.5px solid var(--erj-border-strong);
   flex-shrink: 0;
   margin-top: -3px;
 }
@@ -325,41 +325,42 @@ const handleSelectRow = (span: AgentSpanItem) => {
   font-weight: 600;
   padding: 1px 5px;
   border-radius: 4px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
   flex-shrink: 0;
-  background: #f1f5f9;
-  color: #334155;
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-secondary);
 }
 
 .span-kind-tag.llm {
-  background: #eff6ff;
-  color: #2563eb;
+  background: var(--erj-accent-soft);
+  color: var(--erj-accent);
 }
 
 .span-kind-tag.rag {
-  background: #f0f9ff;
-  color: #0284c7;
+  background: var(--erj-mint-soft);
+  color: var(--erj-mint-ink);
 }
 
 .span-kind-tag.tool {
-  background: #f0fdfa;
-  color: #0d9488;
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-primary);
 }
 
 .span-kind-tag.dag_node,
 .span-kind-tag.workflow {
-  background: #f1f5f9;
-  color: #0f172a;
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-primary);
 }
 
 .span-kind-tag.swarm_handoff {
-  background: #fffbeb;
-  color: #b45309;
+  background: var(--erj-amber-soft);
+  color: #92400e;
 }
 
 .span-name {
   font-size: 12px;
-  color: #0f172a;
+  color: var(--erj-ink-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -368,7 +369,7 @@ const handleSelectRow = (span: AgentSpanItem) => {
 .bar-track {
   position: relative;
   height: 10px;
-  background: #f1f5f9;
+  background: var(--erj-surface-subtle);
   border-radius: 4px;
   overflow: hidden;
 }
@@ -378,27 +379,27 @@ const handleSelectRow = (span: AgentSpanItem) => {
   top: 0;
   bottom: 0;
   border-radius: 4px;
-  background: #2563eb;
+  background: var(--erj-accent);
 }
 
 .bar-fill.kind-rag {
-  background: #0284c7;
+  background: var(--erj-mint);
 }
 
 .bar-fill.kind-tool {
-  background: #0d9488;
+  background: #60a5fa;
 }
 
 .bar-fill.kind-swarm_handoff {
-  background: #d97706;
+  background: var(--erj-amber);
 }
 
 .bar-fill.status-failed {
-  background: #ef4444;
+  background: var(--erj-coral);
 }
 
 .bar-fill.status-skipped {
-  background: #94a3b8;
+  background: var(--erj-ink-subtle);
 }
 
 .col-metrics {
@@ -406,19 +407,19 @@ const handleSelectRow = (span: AgentSpanItem) => {
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
   font-size: 11px;
 }
 
 .metric-ms {
-  color: #0f172a;
+  color: var(--erj-ink-primary);
   font-weight: 500;
 }
 
 .metric-tok {
-  color: #64748b;
-  background: #f1f5f9;
+  color: var(--erj-ink-muted);
+  background: var(--erj-surface-subtle);
   padding: 1px 5px;
   border-radius: 4px;
 }
@@ -426,9 +427,9 @@ const handleSelectRow = (span: AgentSpanItem) => {
 .span-detail-card {
   margin-top: 4px;
   padding: 12px 14px;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-md);
 }
 
 .detail-head {
@@ -438,7 +439,7 @@ const handleSelectRow = (span: AgentSpanItem) => {
   justify-content: space-between;
   gap: 8px;
   padding-bottom: 10px;
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid var(--erj-surface-subtle);
 }
 
 .detail-title-line {
@@ -449,15 +450,15 @@ const handleSelectRow = (span: AgentSpanItem) => {
 
 .detail-name {
   font-size: 13px;
-  color: #0f172a;
+  color: var(--erj-ink-primary);
 }
 
 .detail-model {
   font-size: 11px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  color: #475569;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  font-family: var(--erj-font-mono);
+  color: var(--erj-ink-secondary);
+  background: var(--erj-canvas);
+  border: 1px solid var(--erj-border);
   padding: 1px 6px;
   border-radius: 4px;
 }
@@ -467,8 +468,8 @@ const handleSelectRow = (span: AgentSpanItem) => {
   flex-wrap: wrap;
   gap: 12px;
   font-size: 11px;
-  color: #64748b;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--erj-ink-muted);
+  font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -488,7 +489,7 @@ const handleSelectRow = (span: AgentSpanItem) => {
 .io-label {
   font-size: 11px;
   font-weight: 600;
-  color: #64748b;
+  color: var(--erj-ink-muted);
 }
 
 .io-pre {
@@ -498,11 +499,11 @@ const handleSelectRow = (span: AgentSpanItem) => {
   overflow: auto;
   font-size: 11px;
   line-height: 1.5;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  color: #1e293b;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
+  font-family: var(--erj-font-mono);
+  color: var(--erj-ink-secondary);
+  background: var(--erj-canvas);
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-sm);
   white-space: pre-wrap;
   word-break: break-word;
 }

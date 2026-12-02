@@ -1,36 +1,62 @@
 <template>
-  <div class="oauth-callback-container">
-    <div class="callback-card">
-      <div v-if="loading" class="status-box">
-        <div class="spinner"></div>
-        <h3>正在完成第三方账号授权...</h3>
-        <p>安全交换登录凭据中，请稍候</p>
-      </div>
+  <div class="oauth-callback-page">
+    <div class="callback-column">
+      <section class="callback-card" aria-live="polite">
+        <div class="callback-brand">
+          <BrandLogoMark size="sm" />
+        </div>
 
-      <div v-else-if="success" class="status-box success">
-        <div class="status-icon">✓</div>
-        <h3>授权成功！</h3>
-        <p>正在自动同步登录状态，窗口即将关闭...</p>
-      </div>
+        <div v-if="loading" class="status-box">
+          <div class="spinner" aria-hidden="true" />
+          <div class="status-mono">SYNCING OAUTH TOKEN...</div>
+          <h3>正在完成第三方账号授权...</h3>
+          <p>安全交换登录凭据中，请稍候</p>
+        </div>
 
-      <div v-else class="status-box error">
-        <div class="status-icon">✕</div>
-        <h3>授权登录失败</h3>
-        <p class="error-detail">{{ errorMessage }}</p>
-        <button class="retry-btn" @click="handleClose">关闭窗口</button>
-      </div>
+        <div v-else-if="success" class="status-box is-success">
+          <div class="status-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M8.5 12.5l2.5 2.5 4.5-5" />
+            </svg>
+          </div>
+          <h3>授权成功！</h3>
+          <p>正在自动同步登录状态，即将进入 ERJ Chat 工作台...</p>
+        </div>
+
+        <div v-else class="status-box is-error">
+          <div class="status-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 8v5M12 16h.01" />
+            </svg>
+          </div>
+          <h3>授权登录失败</h3>
+          <p class="error-detail">{{ errorMessage }}</p>
+          <button type="button" class="retry-btn" @click="handleClose">关闭窗口</button>
+        </div>
+
+        <div class="callback-meta">
+          <span>state_machine: {{ stateMachineLabel }}</span>
+          <span>RFC 6749</span>
+        </div>
+      </section>
+
+      <SiteIcpFooter />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import BrandLogoMark from '@/components/BrandLogoMark.vue'
+import SiteIcpFooter from '@/components/SiteIcpFooter.vue'
 import { handleOAuthCallback } from '@/api/oauth'
 import { useAuthStore } from '@/stores'
 
 defineOptions({
-  name: 'OAuthCallbackPage'
+  name: 'OAuthCallbackPage',
 })
 
 const route = useRoute()
@@ -40,6 +66,11 @@ const authStore = useAuthStore()
 const loading = ref(true)
 const success = ref(false)
 const errorMessage = ref('')
+
+const stateMachineLabel = computed(() => {
+  if (loading.value) return 'PENDING'
+  return success.value ? 'OK' : 'ERR'
+})
 
 const handleClose = () => {
   if (window.opener) {
@@ -70,20 +101,19 @@ onMounted(async () => {
     success.value = true
     loading.value = false
 
-    // 若存在父窗口，跨窗口通知
+    // 若存在父窗口，跨窗口回传登录会话并在短延迟后关闭弹窗
     if (window.opener && !window.opener.closed) {
       window.opener.postMessage(
         {
           type: 'OAUTH_LOGIN_SUCCESS',
           session: res.data,
         },
-        window.location.origin
+        window.location.origin,
       )
       setTimeout(() => {
         window.close()
       }, 500)
     } else {
-      // 若是单页面直跳模式
       authStore.setAuthSession(res.data)
       setTimeout(() => {
         router.replace('/chat')
@@ -101,58 +131,85 @@ onMounted(async () => {
           type: 'OAUTH_LOGIN_ERROR',
           message: errorMessage.value,
         },
-        window.location.origin
+        window.location.origin,
       )
     }
   }
 })
 </script>
 
-<style scoped>
-.oauth-callback-container {
-  min-height: 100vh;
+<style scoped lang="scss">
+.oauth-callback-page {
+  min-height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #f4f6fa;
-  padding: 20px;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  padding: 24px 16px;
+  background: var(--erj-canvas);
+  color: var(--erj-ink-primary);
+  font-family: var(--erj-font-body);
+}
+
+.callback-column {
+  width: 100%;
+  max-width: 420px;
 }
 
 .callback-card {
-  width: 100%;
-  max-width: 400px;
-  background: #ffffff;
-  border-radius: 12px;
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.08);
-  padding: 40px 30px;
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-xl);
+  padding: 28px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.05);
   text-align: center;
 }
 
-.status-box h3 {
-  font-size: 18px;
-  font-weight: 600;
-  color: #1f2329;
-  margin: 16px 0 8px 0;
+.callback-brand {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 24px;
 }
 
-.status-box p {
-  font-size: 13px;
-  color: #8f959e;
-  margin: 0;
+.status-box {
+  padding: 8px 0 4px;
+
+  h3 {
+    margin: 16px 0 6px;
+    font-family: var(--erj-font-display);
+    font-size: 19px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--erj-ink-primary);
+  }
+
+  p {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--erj-ink-muted);
+  }
+}
+
+.status-mono {
+  margin-top: 14px;
+  font-family: var(--erj-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--erj-accent);
 }
 
 .spinner {
   width: 44px;
   height: 44px;
   margin: 0 auto;
-  border: 3px solid #e5e6eb;
-  border-top-color: #12b7f5;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+  border: 3px solid var(--erj-border);
+  border-top-color: var(--erj-accent);
+  border-radius: var(--erj-radius-full);
+  animation: erj-spin 0.8s linear infinite;
 }
 
-@keyframes spin {
+@keyframes erj-spin {
   to {
     transform: rotate(360deg);
   }
@@ -162,42 +219,65 @@ onMounted(async () => {
   width: 52px;
   height: 52px;
   margin: 0 auto;
-  border-radius: 50%;
-  display: flex;
+  border-radius: var(--erj-radius-full);
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 24px;
-  font-weight: bold;
+
+  svg {
+    width: 24px;
+    height: 24px;
+  }
 }
 
-.status-box.success .status-icon {
-  background: #e8ffea;
-  color: #00b42a;
+.status-box.is-success .status-icon {
+  background: var(--erj-mint-soft);
+  border: 1px solid rgba(16, 185, 129, 0.28);
+  color: var(--erj-mint);
 }
 
-.status-box.error .status-icon {
-  background: #ffece8;
-  color: #f53f3f;
+.status-box.is-error .status-icon {
+  background: var(--erj-coral-soft);
+  border: 1px solid rgba(239, 68, 68, 0.28);
+  color: var(--erj-coral);
 }
 
 .error-detail {
-  color: #f53f3f !important;
-  margin: 12px 0 20px 0 !important;
+  color: var(--erj-coral) !important;
+  margin-top: 8px !important;
 }
 
 .retry-btn {
-  height: 36px;
-  padding: 0 24px;
-  border-radius: 6px;
+  margin-top: 20px;
+  height: 38px;
+  padding: 0 22px;
+  border-radius: var(--erj-radius-md);
+  border: 1px solid var(--erj-border);
+  background: var(--erj-surface);
+  color: var(--erj-ink-secondary);
+  font-family: var(--erj-font-body);
   font-size: 13px;
-  background: #f2f3f5;
-  color: #4e5969;
-  border: none;
+  font-weight: 500;
   cursor: pointer;
-  margin-top: 16px;
+  transition: border-color 0.2s var(--erj-ease-spring), background 0.2s var(--erj-ease-spring),
+    color 0.2s var(--erj-ease-spring);
+
+  &:hover {
+    border-color: var(--erj-border-strong);
+    background: var(--erj-canvas);
+    color: var(--erj-ink-primary);
+  }
 }
 
-.retry-btn:hover {
-  background: #e5e6eb;
+.callback-meta {
+  margin-top: 24px;
+  padding-top: 14px;
+  border-top: 1px solid var(--erj-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--erj-font-mono);
+  font-size: 11px;
+  color: var(--erj-ink-subtle);
 }
 </style>

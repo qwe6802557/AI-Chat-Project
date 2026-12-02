@@ -1,0 +1,57 @@
+/* ERJ Chat 商业版全局设计令牌（浅色建筑画廊极简规范） */
+:root {
+  --erj-canvas: #F8FAFC;
+  --erj-surface: #FFFFFF;
+  --erj-surface-subtle: #F1F5F9;
+  --erj-border: #E2E8F0;
+  --erj-border-strong: #CBD5E1;
+
+  --erj-ink-primary: #0F172A;
+  --erj-ink-secondary: #1E293B;
+  --erj-ink-muted: #64748B;
+  --erj-ink-subtle: #94A3B8;
+
+  --erj-accent: #2563EB;
+  --erj-accent-hover: #1D4ED8;
+  --erj-accent-soft: #EFF6FF;
+  --erj-accent-border: #BFDBFE;
+
+  --erj-mint: #10B981;
+  --erj-mint-soft: #ECFDF5;
+  --erj-mint-ink: #005236;
+  --erj-amber: #F59E0B;
+  --erj-amber-soft: #FFFBEB;
+  --erj-coral: #EF4444;
+  --erj-coral-soft: #FEF2F2;
+  --erj-error: #BA1A1A;
+
+  --erj-font-display: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
+  --erj-font-body: 'Instrument Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
+  --erj-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --erj-space-xs: 4px;
+  --erj-space-sm: 8px;
+  --erj-space-md: 16px;
+  --erj-space-lg: 24px;
+  --erj-space-xl: 32px;
+  --erj-space-section: 96px;
+
+  --erj-radius-sm: 6px;
+  --erj-radius-md: 8px;
+  --erj-radius-lg: 12px;
+  --erj-radius-xl: 16px;
+  --erj-radius-full: 9999px;
+
+  --erj-ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* 既有未改造组件复用变量映射，确保全局视觉对齐不回退 */
+  --color-background: var(--erj-canvas);
+  --color-background-soft: var(--erj-surface-subtle);
+  --color-bg-secondary: var(--erj-canvas);
+  --color-bg-container: var(--erj-surface);
+  --color-border: var(--erj-border);
+  --color-border-hover: var(--erj-border-strong);
+  --color-heading: var(--erj-ink-primary);
+  --color-text: var(--erj-ink-secondary);
+  --color-text-secondary: var(--erj-ink-muted);
+}

@@ -161,8 +161,8 @@ onBeforeUnmount(() => {
   max-width: 100%;
   margin-bottom: 8px;
   border-radius: 10px;
-  background: rgba(248, 250, 252, 0.92);
-  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: var(--erj-surface-subtle);
+  border: 1px solid var(--erj-border);
   overflow: hidden;
   transition:
     background 0.2s ease,
@@ -172,19 +172,19 @@ onBeforeUnmount(() => {
 
   &:not(.expanded):hover {
     background: #f1f5f9;
-    border-color: rgba(15, 23, 42, 0.14);
+    border-color: var(--erj-border-strong);
   }
 
   &.expanded {
     width: 100%;
-    border-radius: 12px;
-    background: rgba(248, 250, 252, 0.72);
+    border-radius: var(--erj-radius-md);
+    background: var(--erj-surface);
     box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
   }
 
   &.streaming {
-    border-color: rgba(37, 99, 235, 0.2);
-    background: rgba(239, 246, 255, 0.5);
+    border-color: var(--erj-accent-border);
+    background: rgba(239, 246, 255, 0.55);
   }
 }
 
@@ -217,7 +217,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   background: rgba(15, 23, 42, 0.06);
-  color: #344054;
+  color: var(--erj-ink-secondary);
   flex-shrink: 0;
   transition: all 0.25s ease;
 
@@ -226,8 +226,8 @@ onBeforeUnmount(() => {
   }
 
   &.is-thinking {
-    background: rgba(37, 99, 235, 0.12);
-    color: #2563eb;
+    background: var(--erj-accent-soft);
+    color: var(--erj-accent);
     animation: thinking-glow 2s ease-in-out infinite;
   }
 }
@@ -245,12 +245,12 @@ onBeforeUnmount(() => {
 .reasoning-label {
   font-size: 12px;
   font-weight: 600;
-  color: #1e293b;
+  color: var(--erj-ink-primary);
   line-height: 20px;
   white-space: nowrap;
 
   &.is-shimmer {
-    background: linear-gradient(90deg, #1e293b 0%, #2563eb 45%, #1e293b 90%);
+    background: linear-gradient(90deg, var(--erj-ink-primary) 0%, var(--erj-accent) 45%, var(--erj-ink-primary) 90%);
     background-size: 200% 100%;
     background-clip: text;
     -webkit-background-clip: text;
@@ -269,15 +269,16 @@ onBeforeUnmount(() => {
 }
 
 .reasoning-duration {
+  font-family: var(--erj-font-mono);
   font-size: 11.5px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .reasoning-chevron {
   flex-shrink: 0;
-  color: #64748b;
+  color: var(--erj-ink-muted);
   font-size: 11px;
   transition: transform 0.22s ease;
 
@@ -308,10 +309,10 @@ onBeforeUnmount(() => {
 .reasoning-body {
   margin: 0 12px 12px;
   padding: 8px 2px 0;
-  border-top: 1px solid rgba(15, 23, 42, 0.06);
+  border-top: 1px solid var(--erj-border);
 
   &.is-streaming-scroll {
-    border-top-color: rgba(37, 99, 235, 0.12);
+    border-top-color: var(--erj-accent-border);
     max-height: 240px;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -321,7 +322,7 @@ onBeforeUnmount(() => {
   :deep(.markdown-content) {
     padding: 0;
     background: transparent;
-    color: #64748b;
+    color: var(--erj-ink-muted);
     font-size: 12.5px;
     line-height: 1.68;
   }
@@ -333,13 +334,13 @@ onBeforeUnmount(() => {
   gap: 6px;
   padding: 8px 4px;
   font-size: 12.5px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
 
   .thinking-dot {
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: #3b82f6;
+    background: var(--erj-accent);
     animation: thinking-dot-bounce 1.4s ease-in-out infinite both;
 
     &:nth-child(2) {
@@ -353,7 +354,7 @@ onBeforeUnmount(() => {
   .thinking-text {
     margin-left: 4px;
     font-size: 12.5px;
-    color: #64748b;
+    color: var(--erj-ink-muted);
     letter-spacing: 0.2px;
   }
 }

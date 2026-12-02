@@ -6,7 +6,7 @@
           ref="textareaRef"
           v-model="promptText"
           class="prompt-textarea"
-          placeholder="输入画面描述，例如：A minimal red chair in a bright studio..."
+          placeholder="输入画面描述，描述构图、光影与材质细节（Enter 发送，Shift+Enter 换行）..."
           :rows="2"
           :disabled="props.loading"
           @keydown.enter.prevent="handleKeydown"
@@ -47,22 +47,19 @@
             </a-select>
           </div>
 
-          <!-- 数量选择 -->
-          <div class="param-capsule">
-            <a-select
-              v-model:value="selectedCount"
-              size="small"
-              class="param-select count-select"
-              :bordered="false"
-              :dropdown-match-select-width="false"
-              :dropdown-style="{ minWidth: '60px' }"
+          <!-- 数量内联分段胶囊 -->
+          <div class="count-segmented" role="group" aria-label="生图数量">
+            <button
+              v-for="countOpt in [1, 2, 3, 4]"
+              :key="countOpt"
+              type="button"
+              class="count-pill-btn"
+              :class="{ active: selectedCount === countOpt }"
               :disabled="props.loading"
+              @click="selectedCount = countOpt"
             >
-              <a-select-option :value="1">1x</a-select-option>
-              <a-select-option :value="2">2x</a-select-option>
-              <a-select-option :value="3">3x</a-select-option>
-              <a-select-option :value="4">4x</a-select-option>
-            </a-select>
+              {{ countOpt }}x
+            </button>
           </div>
 
           <!-- 宽高比选择 -->
@@ -284,26 +281,26 @@ defineExpose({
 <style scoped lang="scss">
 .image-control-bar-container {
   width: 100%;
-  max-width: 840px;
+  max-width: 860px;
   margin: 0 auto;
   padding: 0 16px 20px;
 }
 
 .control-bar-card {
-  background: #ffffff;
-  border: 1px solid #e1e4e8;
-  border-radius: 16px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.05);
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-xl);
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.04);
   padding: 12px 16px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  transition: border-color 0.2s var(--erj-ease-spring), box-shadow 0.2s var(--erj-ease-spring);
 }
 
 .control-bar-card:focus-within {
-  border-color: #1890ff;
-  box-shadow: 0 8px 28px rgba(24, 144, 255, 0.12);
+  border-color: var(--erj-accent);
+  box-shadow: 0 0 0 3px var(--erj-accent-soft), 0 8px 24px rgba(37, 99, 235, 0.08);
 }
 
 .input-row {
@@ -319,66 +316,69 @@ defineExpose({
   resize: none;
   font-size: 14px;
   line-height: 1.5;
-  color: #1f2329;
+  color: var(--erj-ink-primary);
   font-family: inherit;
   background: transparent;
 }
 
 .prompt-textarea::placeholder {
-  color: #8c929a;
+  color: var(--erj-ink-subtle);
 }
 
 .submit-btn {
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  border: none;
-  background: #e4e7ed;
-  color: #8c929a;
+  border: 1px solid var(--erj-border);
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-subtle);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: not-allowed;
-  transition: all 0.2s ease;
+  transition: all 0.2s var(--erj-ease-spring);
   flex-shrink: 0;
 }
 
 .submit-btn.active {
-  background: #1890ff;
-  color: #ffffff;
+  background: var(--erj-accent);
+  border-color: transparent;
+  color: var(--erj-surface);
   cursor: pointer;
-  box-shadow: 0 2px 8px rgba(24, 144, 255, 0.35);
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.28);
 }
 
 .submit-btn.active:hover {
-  background: #40a9ff;
+  background: var(--erj-accent-hover);
   transform: translateY(-1px);
 }
 
 .submit-btn.loading {
-  background: #1890ff;
-  color: #ffffff;
+  background: var(--erj-accent);
+  border-color: transparent;
+  color: var(--erj-surface);
   cursor: wait;
 }
 
 .submit-btn.stop-mode {
-  background: #18181b;
-  color: #ffffff;
+  background: var(--erj-ink-primary);
+  border-color: transparent;
+  color: var(--erj-surface);
   cursor: pointer;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.2);
+  transition: all 0.2s var(--erj-ease-spring);
 
   &:hover {
-    background: #ef4444;
-    box-shadow: 0 2px 12px rgba(239, 68, 68, 0.45);
-    transform: scale(1.05);
+    background: var(--erj-error);
+    box-shadow: 0 2px 12px rgba(239, 68, 68, 0.35);
+    transform: scale(1.04);
   }
 
   .stop-square-icon {
     display: inline-block;
     width: 10px;
     height: 10px;
-    background: #ffffff;
+    background: var(--erj-surface);
     border-radius: 2px;
   }
 }
@@ -391,8 +391,8 @@ defineExpose({
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-top: 6px;
-  border-top: 1px solid #f2f3f5;
+  padding-top: 8px;
+  border-top: 1px solid var(--erj-border);
   gap: 8px;
 }
 
@@ -403,31 +403,74 @@ defineExpose({
   flex-wrap: wrap;
 }
 
+.count-segmented {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 2px;
+  background: var(--erj-surface-subtle);
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-sm);
+  gap: 2px;
+}
+
+.count-pill-btn {
+  height: 22px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--erj-ink-muted);
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+
+  &:hover:not(:disabled) {
+    color: var(--erj-ink-primary);
+  }
+
+  &.active {
+    background: var(--erj-surface);
+    color: var(--erj-accent);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+  }
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+}
+
 .param-capsule {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  padding: 2px 8px;
+  height: 28px;
+  background: var(--erj-surface-subtle);
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-sm);
+  padding: 0 8px;
   transition: all 0.2s ease;
 
   &:hover {
-    border-color: #cbd5e1;
-    background: #f1f5f9;
+    border-color: var(--erj-border-strong);
+    background: var(--erj-surface);
   }
 }
 
 .param-capsule-icon {
-  color: #faad14;
+  color: var(--erj-accent);
   font-size: 13px;
 }
 
 .param-select {
   font-size: 12px;
   font-weight: 500;
-  color: #334155;
+  color: var(--erj-ink-secondary);
 
   :deep(.ant-select-selector) {
     padding: 0 !important;
@@ -443,15 +486,14 @@ defineExpose({
   max-width: 220px;
 }
 
-.count-select {
-  width: 40px;
-}
-
 .ratio-select {
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
   width: 50px;
 }
 
 .resolution-select {
+  font-family: var(--erj-font-mono);
   width: 40px;
 }
 
@@ -462,19 +504,23 @@ defineExpose({
 .params-right {
   display: flex;
   align-items: center;
+  flex-shrink: 0;
 }
 
 .cost-estimate {
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
   display: flex;
   align-items: center;
   gap: 4px;
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .cost-icon {
-  color: #faad14;
+  color: var(--erj-accent);
   font-size: 13px;
 }
 </style>

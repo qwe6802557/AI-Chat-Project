@@ -199,8 +199,8 @@ const formatTime = (timestamp: number) => {
   width: 100%;
   background: #090d16;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
-  font-family: 'JetBrains Mono', 'Fira Code', Consolas, Monaco, monospace;
-  color: #e2e8f0;
+  font-family: var(--erj-font-mono);
+  color: var(--erj-border);
   flex-shrink: 0;
   user-select: text;
   z-index: 10;
@@ -212,7 +212,7 @@ const formatTime = (timestamp: number) => {
   justify-content: space-between;
   height: 28px;
   padding: 0 12px;
-  background: #0f172a;
+  background: var(--erj-ink-primary);
   cursor: pointer;
   user-select: none;
   font-size: 11px;
@@ -230,12 +230,12 @@ const formatTime = (timestamp: number) => {
 
 .console-icon {
   font-size: 12px;
-  color: #94a3b8;
+  color: var(--erj-ink-subtle);
 }
 
 .console-title {
   font-weight: 600;
-  color: #cbd5e1;
+  color: var(--erj-border-strong);
 }
 
 .badge-pill {
@@ -246,6 +246,7 @@ const formatTime = (timestamp: number) => {
   border-radius: 10px;
   font-size: 10px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .badge-pill .dot {
@@ -255,16 +256,16 @@ const formatTime = (timestamp: number) => {
 }
 
 .badge-pill.error {
-  color: #ef4444;
+  color: var(--erj-error);
   background: rgba(239, 68, 68, 0.15);
 }
 
 .badge-pill.error .dot {
-  background: #ef4444;
+  background: var(--erj-error);
 }
 
 .badge-pill.warn {
-  color: #f59e0b;
+  color: #fbbf24;
   background: rgba(245, 158, 11, 0.15);
 }
 
@@ -273,12 +274,12 @@ const formatTime = (timestamp: number) => {
 }
 
 .badge-pill.log {
-  color: #38bdf8;
-  background: rgba(56, 189, 248, 0.12);
+  color: #60a5fa;
+  background: rgba(59, 130, 246, 0.14);
 }
 
 .badge-pill.clean {
-  color: #10b981;
+  color: var(--erj-mint);
   background: rgba(16, 185, 129, 0.12);
 }
 
@@ -375,8 +376,9 @@ const formatTime = (timestamp: number) => {
 }
 
 .log-time {
-  color: #475569;
+  color: #64748b;
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
   flex-shrink: 0;
 }
 
@@ -389,19 +391,19 @@ const formatTime = (timestamp: number) => {
 }
 
 .log-level-tag.error {
-  color: #ef4444;
+  color: var(--erj-error);
   background: rgba(239, 68, 68, 0.15);
 }
 
 .log-level-tag.warn {
-  color: #f59e0b;
+  color: #fbbf24;
   background: rgba(245, 158, 11, 0.15);
 }
 
 .log-level-tag.log,
 .log-level-tag.info {
-  color: #38bdf8;
-  background: rgba(56, 189, 248, 0.15);
+  color: #60a5fa;
+  background: rgba(59, 130, 246, 0.15);
 }
 
 .log-message {
@@ -411,7 +413,7 @@ const formatTime = (timestamp: number) => {
   word-break: break-all;
   font-family: inherit;
   font-size: inherit;
-  color: #cbd5e1;
+  color: var(--erj-border-strong);
 }
 
 .log-row.is-error .log-message {
@@ -429,10 +431,10 @@ const formatTime = (timestamp: number) => {
   height: 100%;
   gap: 6px;
   font-size: 12px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
 }
 
 .empty-icon {
-  color: #10b981;
+  color: var(--erj-mint);
 }
 </style>

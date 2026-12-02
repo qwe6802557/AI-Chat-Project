@@ -3,7 +3,7 @@
     v-model:open="visible"
     :title="activeMode === 'context' ? '命中切片上下文预览' : '文档语义切片审阅与治理'"
     placement="right"
-    width="680"
+    width="620"
     :destroy-on-close="true"
   >
     <!-- 模式一：命中上下文邻接窗预览 -->
@@ -605,7 +605,7 @@ const saveEdit = async (chunk: KnowledgeChunkItem) => {
 </script>
 
 <style scoped lang="scss">
-@keyframes shimmer {
+@keyframes ccd-shimmer {
   0% {
     background-position: -200% 0;
   }
@@ -616,8 +616,9 @@ const saveEdit = async (chunk: KnowledgeChunkItem) => {
 
 .chunk-drawer-header {
   padding-bottom: 14px;
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid var(--erj-surface-subtle);
   margin-bottom: 14px;
+  font-family: var(--erj-font-body);
 
   .header-main-row {
     display: flex;
@@ -628,9 +629,10 @@ const saveEdit = async (chunk: KnowledgeChunkItem) => {
   }
 
   .preview-doc-title {
+    font-family: var(--erj-font-display);
     font-size: 16px;
     font-weight: 600;
-    color: #0f172a;
+    color: var(--erj-ink-primary);
     margin: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -642,7 +644,7 @@ const saveEdit = async (chunk: KnowledgeChunkItem) => {
     flex-wrap: wrap;
     gap: 14px;
     font-size: 12px;
-    color: #64748b;
+    color: var(--erj-ink-muted);
   }
 }
 
@@ -651,18 +653,20 @@ const saveEdit = async (chunk: KnowledgeChunkItem) => {
   align-items: center;
   gap: 5px;
   padding: 4px 10px;
-  border-radius: 6px;
-  border: 1px solid #cbd5e1;
-  background: #f8fafc;
-  color: #0f172a;
+  border-radius: var(--erj-radius-sm);
+  border: 1px solid var(--erj-border-strong);
+  background: var(--erj-canvas);
+  color: var(--erj-ink-primary);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
   flex-shrink: 0;
+  transition: all 0.15s;
 
   &:hover {
-    border-color: #2563eb;
-    color: #2563eb;
+    border-color: var(--erj-accent);
+    color: var(--erj-accent);
+    background: var(--erj-accent-soft);
   }
 }
 
@@ -677,7 +681,7 @@ const saveEdit = async (chunk: KnowledgeChunkItem) => {
   }
 
   .filter-icon {
-    color: #94a3b8;
+    color: var(--erj-ink-subtle);
   }
 
   .enabled-filter-label {
@@ -685,7 +689,7 @@ const saveEdit = async (chunk: KnowledgeChunkItem) => {
     align-items: center;
     gap: 6px;
     font-size: 12px;
-    color: #475569;
+    color: var(--erj-ink-secondary);
     white-space: nowrap;
     cursor: pointer;
   }
@@ -702,16 +706,17 @@ const saveEdit = async (chunk: KnowledgeChunkItem) => {
     gap: 6px;
     padding: 5px 14px;
     font-size: 12px;
-    color: #475569;
-    background: #f8fafc;
-    border: 1px dashed #cbd5e1;
-    border-radius: 6px;
+    color: var(--erj-ink-secondary);
+    background: var(--erj-canvas);
+    border: 1px dashed var(--erj-border-strong);
+    border-radius: var(--erj-radius-sm);
     cursor: pointer;
+    transition: all 0.15s;
 
     &:hover:not(:disabled) {
-      border-color: #2563eb;
-      color: #2563eb;
-      background: #eff6ff;
+      border-color: var(--erj-accent);
+      color: var(--erj-accent);
+      background: var(--erj-accent-soft);
     }
 
     &:disabled {
@@ -728,17 +733,22 @@ const saveEdit = async (chunk: KnowledgeChunkItem) => {
 
   .chunk-skeleton-item {
     height: 84px;
-    border-radius: 8px;
-    background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+    border-radius: var(--erj-radius-md);
+    background: linear-gradient(
+      90deg,
+      var(--erj-surface-subtle) 25%,
+      var(--erj-border) 50%,
+      var(--erj-surface-subtle) 75%
+    );
     background-size: 200% 100%;
-    animation: shimmer 1.5s infinite;
+    animation: ccd-shimmer 1.5s infinite;
   }
 }
 
 .drawer-empty {
   padding: 48px;
   text-align: center;
-  color: #94a3b8;
+  color: var(--erj-ink-subtle);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -746,7 +756,7 @@ const saveEdit = async (chunk: KnowledgeChunkItem) => {
 
   .empty-icon {
     font-size: 32px;
-    color: #cbd5e1;
+    color: var(--erj-border-strong);
   }
 }
 
@@ -757,20 +767,20 @@ const saveEdit = async (chunk: KnowledgeChunkItem) => {
 }
 
 .chunk-card-item {
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-md);
   padding: 12px;
-  background: #f8fafc;
+  background: var(--erj-canvas);
   transition: border-color 0.2s, opacity 0.2s;
 
   &.neighbor {
-    background: #ffffff;
+    background: var(--erj-surface);
   }
 
   &.target-hit {
-    background: #eff6ff;
-    border-color: #93c5fd;
-    border-left: 4px solid #2563eb;
+    background: var(--erj-accent-soft);
+    border-color: var(--erj-accent-border);
+    border-left: 4px solid var(--erj-accent);
   }
 
   &.disabled {
@@ -783,7 +793,7 @@ const saveEdit = async (chunk: KnowledgeChunkItem) => {
     align-items: center;
     gap: 8px;
     font-size: 11px;
-    color: #64748b;
+    color: var(--erj-ink-muted);
     margin-bottom: 8px;
 
     .chunk-left-meta {
@@ -794,8 +804,8 @@ const saveEdit = async (chunk: KnowledgeChunkItem) => {
     }
 
     .target-tag {
-      background: #2563eb;
-      color: #ffffff;
+      background: var(--erj-accent);
+      color: var(--erj-surface);
       font-size: 10.5px;
       font-weight: 600;
       padding: 1px 6px;
@@ -804,12 +814,12 @@ const saveEdit = async (chunk: KnowledgeChunkItem) => {
 
     .chunk-idx {
       font-weight: 600;
-      color: #1d4ed8;
+      color: var(--erj-accent-hover);
     }
 
     .disabled-tag {
-      color: #dc2626;
-      background: #fef2f2;
+      color: var(--erj-error);
+      background: var(--erj-coral-soft);
       border: 1px solid #fecaca;
       padding: 0 5px;
       border-radius: 4px;
@@ -823,9 +833,10 @@ const saveEdit = async (chunk: KnowledgeChunkItem) => {
   }
 
   .chunk-content-body {
+    font-family: var(--erj-font-body);
     font-size: 12px;
     line-height: 1.65;
-    color: #1e293b;
+    color: var(--erj-ink-secondary);
     white-space: pre-wrap;
     word-break: break-word;
   }
@@ -835,17 +846,18 @@ const saveEdit = async (chunk: KnowledgeChunkItem) => {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  color: #475569;
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  color: var(--erj-ink-secondary);
   font-size: 11px;
   padding: 2px 7px;
   border-radius: 4px;
   cursor: pointer;
+  transition: all 0.15s;
 
   &:hover {
-    border-color: #2563eb;
-    color: #2563eb;
+    border-color: var(--erj-accent);
+    color: var(--erj-accent);
   }
 }
 
@@ -863,20 +875,20 @@ const saveEdit = async (chunk: KnowledgeChunkItem) => {
     .save-edit-btn {
       font-size: 12px;
       padding: 4px 12px;
-      border-radius: 6px;
+      border-radius: var(--erj-radius-sm);
       cursor: pointer;
     }
 
     .cancel-edit-btn {
-      background: #ffffff;
-      border: 1px solid #cbd5e1;
-      color: #475569;
+      background: var(--erj-surface);
+      border: 1px solid var(--erj-border-strong);
+      color: var(--erj-ink-secondary);
     }
 
     .save-edit-btn {
-      background: #2563eb;
-      border: 1px solid #1d4ed8;
-      color: #ffffff;
+      background: var(--erj-accent);
+      border: 1px solid var(--erj-accent-hover);
+      color: var(--erj-surface);
 
       &:disabled {
         opacity: 0.6;
@@ -891,10 +903,11 @@ const saveEdit = async (chunk: KnowledgeChunkItem) => {
   justify-content: flex-end;
   margin-top: 16px;
   padding-top: 12px;
-  border-top: 1px solid #f1f5f9;
+  border-top: 1px solid var(--erj-surface-subtle);
 }
 
 .font-mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
 }
 </style>

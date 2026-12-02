@@ -53,10 +53,14 @@
         </template>
 
         <template v-else-if="column.key === 'adapterType'">
-          <a-tag v-if="record.adapterType === 'openai_compatible'" color="blue">
-            动态 OpenAI
-          </a-tag>
-          <a-tag v-else color="default">内置环境变量</a-tag>
+          <span
+            :class="[
+              'erj-pill',
+              record.adapterType === 'openai_compatible' ? 'erj-pill-accent' : 'erj-pill-slate',
+            ]"
+          >
+            {{ record.adapterType === 'openai_compatible' ? '动态 OpenAI' : '内置环境变量' }}
+          </span>
         </template>
 
         <template v-else-if="column.key === 'baseUrl'">
@@ -73,15 +77,15 @@
         <template v-else-if="column.key === 'credential'">
           <div class="credential-cell">
             <template v-if="record.adapterType === 'openai_compatible'">
-              <a-tag v-if="record.hasApiKey" color="success" class="mono-tag">
+              <span v-if="record.hasApiKey" class="erj-pill erj-pill-mint mono-tag">
                 {{ record.apiKeyMasked || '已加密存储' }}
-              </a-tag>
-              <a-tag v-else color="error">未配置密钥</a-tag>
+              </span>
+              <span v-else class="erj-pill erj-pill-coral">未配置密钥</span>
             </template>
             <template v-else>
-              <a-tag :color="record.isConfigured ? 'success' : 'default'">
+              <span :class="['erj-pill', record.isConfigured ? 'erj-pill-mint' : 'erj-pill-slate']">
                 {{ record.isConfigured ? '环境变量已就绪' : '环境变量未启用' }}
-              </a-tag>
+              </span>
             </template>
           </div>
         </template>
@@ -320,6 +324,7 @@ const handleDeleteProvider = async (record: AdminAiProvider) => {
   flex-direction: column;
   gap: 14px;
   min-height: 420px;
+  font-family: var(--erj-font-body);
 }
 
 .toolbar {
@@ -337,8 +342,10 @@ const handleDeleteProvider = async (record: AdminAiProvider) => {
 }
 
 .provider-summary {
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
 }
 
 .action-group {
@@ -354,24 +361,59 @@ const handleDeleteProvider = async (record: AdminAiProvider) => {
 }
 
 .provider-title {
-  font-weight: 500;
-  color: #1e293b;
+  font-weight: 600;
+  color: var(--erj-ink-primary);
 }
 
 .provider-desc {
   font-size: 12px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
+}
+
+.erj-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: var(--erj-radius-full);
+  font-size: 11px;
+  font-weight: 500;
+  border: 1px solid var(--erj-border);
+}
+
+.erj-pill-accent {
+  background: var(--erj-accent-soft);
+  color: var(--erj-accent-hover);
+  border-color: var(--erj-accent-border);
+}
+
+.erj-pill-mint {
+  background: var(--erj-mint-soft);
+  color: var(--erj-mint-ink);
+  border-color: #a7f3d0;
+}
+
+.erj-pill-coral {
+  background: var(--erj-coral-soft);
+  color: var(--erj-error);
+  border-color: #fecaca;
+}
+
+.erj-pill-slate {
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-secondary);
+  border-color: var(--erj-border);
 }
 
 .mono-url,
 .mono-tag,
 .mono-num {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .mono-url {
   font-size: 12px;
-  color: #334155;
+  color: var(--erj-ink-secondary);
 }
 
 .mono-tag {
@@ -380,7 +422,7 @@ const handleDeleteProvider = async (record: AdminAiProvider) => {
 
 .muted-text {
   font-size: 12px;
-  color: #94a3b8;
+  color: var(--erj-ink-subtle);
 }
 
 .credential-cell {

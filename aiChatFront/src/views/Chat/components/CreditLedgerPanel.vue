@@ -30,9 +30,9 @@
         </template>
 
         <template v-else-if="column.key === 'type'">
-          <a-tag :color="getLedgerTypeMeta(record.type).color" class="type-tag">
+          <span :class="['ledger-type-pill', `tone-${getLedgerTypeMeta(record.type).tone}`]">
             {{ getLedgerTypeMeta(record.type).label }}
-          </a-tag>
+          </span>
         </template>
 
         <template v-else-if="column.key === 'title'">
@@ -136,17 +136,17 @@ const columns = [
   },
 ]
 
-const LEDGER_TYPE_META: Record<string, { label: string; color: string }> = {
-  grant: { label: '系统赠送', color: 'green' },
-  capture: { label: '消费结算', color: 'blue' },
-  reserve: { label: '请求预占', color: 'orange' },
-  release: { label: '预占释放', color: 'cyan' },
-  refund: { label: '退款返还', color: 'green' },
-  adjust: { label: '余额调整', color: 'default' },
+const LEDGER_TYPE_META: Record<string, { label: string; tone: 'mint' | 'accent' | 'amber' | 'slate' }> = {
+  grant: { label: '系统赠送', tone: 'mint' },
+  capture: { label: '消费结算', tone: 'accent' },
+  reserve: { label: '请求预占', tone: 'amber' },
+  release: { label: '预占释放', tone: 'slate' },
+  refund: { label: '退款返还', tone: 'mint' },
+  adjust: { label: '余额调整', tone: 'slate' },
 }
 
 const getLedgerTypeMeta = (type: string) => {
-  return LEDGER_TYPE_META[type] || { label: type || '其他', color: 'default' }
+  return LEDGER_TYPE_META[type] || { label: type || '其他', tone: 'slate' as const }
 }
 
 const formatLedgerTime = (value: string): string => {
@@ -188,6 +188,7 @@ const handleTableChange = (pagination: TablePaginationConfig) => {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  font-family: var(--erj-font-body);
 }
 
 .ledger-toolbar {
@@ -212,25 +213,54 @@ const handleTableChange = (pagination: TablePaginationConfig) => {
 }
 
 .total-badge {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
   font-size: 12px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
 }
 
 .mono-text {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
 }
 
 .time-text {
   font-size: 12px;
-  color: #475569;
+  color: var(--erj-ink-secondary);
 }
 
-.type-tag {
-  margin-inline-end: 0;
+.ledger-type-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--erj-radius-full);
   font-size: 11px;
+  font-weight: 500;
+  border: 1px solid var(--erj-border);
+
+  &.tone-mint {
+    background: var(--erj-mint-soft);
+    color: var(--erj-mint-ink);
+    border-color: #a7f3d0;
+  }
+
+  &.tone-accent {
+    background: var(--erj-accent-soft);
+    color: var(--erj-accent-hover);
+    border-color: var(--erj-accent-border);
+  }
+
+  &.tone-amber {
+    background: var(--erj-amber-soft);
+    color: #92400e;
+    border-color: #fde68a;
+  }
+
+  &.tone-slate {
+    background: var(--erj-surface-subtle);
+    color: var(--erj-ink-secondary);
+    border-color: var(--erj-border);
+  }
 }
 
 .summary-cell {
@@ -242,12 +272,12 @@ const handleTableChange = (pagination: TablePaginationConfig) => {
 .summary-title {
   font-size: 13px;
   font-weight: 500;
-  color: #0f172a;
+  color: var(--erj-ink-primary);
 }
 
 .summary-desc {
   font-size: 12px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
 }
 
 .amount-text {
@@ -255,22 +285,22 @@ const handleTableChange = (pagination: TablePaginationConfig) => {
   font-weight: 600;
 
   &.positive {
-    color: #15803d;
+    color: var(--erj-mint-ink);
   }
 
   &.negative {
-    color: #b91c1c;
+    color: var(--erj-error);
   }
 
   &.neutral {
-    color: #64748b;
+    color: var(--erj-ink-muted);
   }
 }
 
 .balance-text {
   font-size: 13px;
   font-weight: 500;
-  color: #334155;
+  color: var(--erj-ink-secondary);
 }
 
 .credit-ledger-panel {

@@ -174,38 +174,38 @@ const getIconComponent = (iconName: string) => {
   align-items: center;
   gap: 5px;
   height: 28px;
-  padding: 0 8px;
-  border-radius: 8px;
+  padding: 0 9px;
+  border-radius: var(--erj-radius-sm);
   font-size: 12px;
   font-weight: 500;
-  color: #475467;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  color: var(--erj-ink-secondary);
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
   cursor: pointer;
   user-select: none;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: all 0.2s var(--erj-ease-spring);
 
   &:hover:not(.disabled) {
-    background: #f1f5f9;
-    color: #0f172a;
-    border-color: #cbd5e1;
+    background: var(--erj-surface-subtle);
+    color: var(--erj-ink-primary);
+    border-color: var(--erj-border-strong);
   }
 
   &.active {
-    background: #eff6ff;
-    border-color: #93c5fd;
+    background: var(--erj-accent-soft);
+    border-color: var(--erj-accent-border);
     color: #1d4ed8;
     font-weight: 600;
 
     .trigger-icon {
-      color: #2563eb;
+      color: var(--erj-accent);
     }
   }
 
   &.open {
-    border-color: #2563eb;
+    border-color: var(--erj-accent);
     box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
   }
 
@@ -216,7 +216,7 @@ const getIconComponent = (iconName: string) => {
 
   .trigger-icon {
     font-size: 13px;
-    color: #64748b;
+    color: var(--erj-ink-muted);
     transition: color 0.18s ease;
   }
 
@@ -228,12 +228,14 @@ const getIconComponent = (iconName: string) => {
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    font-family: var(--erj-font-mono);
+    font-variant-numeric: tabular-nums;
     min-width: 16px;
     height: 16px;
     padding: 0 4px;
     border-radius: 10px;
-    background: #2563eb;
-    color: #ffffff;
+    background: var(--erj-accent);
+    color: var(--erj-surface);
     font-size: 10px;
     font-weight: 600;
     line-height: 1;
@@ -241,7 +243,7 @@ const getIconComponent = (iconName: string) => {
 
   .arrow-down {
     font-size: 10px;
-    color: #94a3b8;
+    color: var(--erj-ink-subtle);
     transition: transform 0.2s ease;
 
     &.rotated {
@@ -262,7 +264,7 @@ const getIconComponent = (iconName: string) => {
   align-items: center;
   justify-content: space-between;
   padding-bottom: 6px;
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid var(--erj-border);
 
   .header-title {
     display: flex;
@@ -270,18 +272,21 @@ const getIconComponent = (iconName: string) => {
     gap: 6px;
     font-size: 12px;
     font-weight: 600;
-    color: #0f172a;
+    color: var(--erj-ink-primary);
 
     .header-icon {
-      color: #2563eb;
+      color: var(--erj-accent);
       font-size: 13px;
     }
   }
 
   .active-tag {
+    font-family: var(--erj-font-mono);
+    font-variant-numeric: tabular-nums;
     font-size: 11px;
-    color: #64748b;
-    background: #f1f5f9;
+    color: var(--erj-ink-muted);
+    background: var(--erj-surface-subtle);
+    border: 1px solid var(--erj-border);
     padding: 1px 6px;
     border-radius: 4px;
   }
@@ -302,19 +307,19 @@ const getIconComponent = (iconName: string) => {
   justify-content: space-between;
   padding: 6px 8px;
   border-radius: 6px;
-  background: #ffffff;
+  background: var(--erj-surface);
   border: 1px solid transparent;
   cursor: pointer;
   transition: all 0.15s ease;
 
   &:hover:not(.disabled) {
-    background: #f8fafc;
-    border-color: #e2e8f0;
+    background: var(--erj-surface-subtle);
+    border-color: var(--erj-border);
   }
 
   &.active {
-    background: #f0f7ff;
-    border-color: #dbeafe;
+    background: var(--erj-accent-soft);
+    border-color: var(--erj-accent-border);
 
     .icon-wrap {
       background: #dbeafe;
@@ -322,7 +327,7 @@ const getIconComponent = (iconName: string) => {
     }
 
     .tool-name {
-      color: #1e40af;
+      color: #1d4ed8;
       font-weight: 600;
     }
   }
@@ -348,8 +353,8 @@ const getIconComponent = (iconName: string) => {
     width: 24px;
     height: 24px;
     border-radius: 6px;
-    background: #f1f5f9;
-    color: #475467;
+    background: var(--erj-surface-subtle);
+    color: var(--erj-ink-secondary);
     flex-shrink: 0;
     font-size: 12px;
     transition: all 0.15s ease;
@@ -364,13 +369,13 @@ const getIconComponent = (iconName: string) => {
     .tool-name {
       font-size: 12px;
       font-weight: 500;
-      color: #1e293b;
+      color: var(--erj-ink-primary);
       white-space: nowrap;
     }
 
     .tool-desc {
       font-size: 10px;
-      color: #94a3b8;
+      color: var(--erj-ink-subtle);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -381,7 +386,7 @@ const getIconComponent = (iconName: string) => {
 
 .popover-footer {
   padding-top: 6px;
-  border-top: 1px solid #f1f5f9;
+  border-top: 1px solid var(--erj-border);
 
   .center-btn {
     width: 100%;
@@ -391,18 +396,18 @@ const getIconComponent = (iconName: string) => {
     gap: 6px;
     height: 28px;
     border-radius: 6px;
-    border: 1px dashed #cbd5e1;
-    background: #f8fafc;
-    color: #475467;
+    border: 1px dashed var(--erj-border-strong);
+    background: var(--erj-surface-subtle);
+    color: var(--erj-ink-secondary);
     font-size: 11px;
     font-weight: 500;
     cursor: pointer;
     transition: all 0.18s ease;
 
     &:hover:not(:disabled) {
-      border-color: #3b82f6;
+      border-color: var(--erj-accent);
       color: #1d4ed8;
-      background: #eff6ff;
+      background: var(--erj-accent-soft);
     }
 
     &:disabled {
@@ -416,7 +421,7 @@ const getIconComponent = (iconName: string) => {
 
     .btn-arrow {
       font-size: 9px;
-      color: #94a3b8;
+      color: var(--erj-ink-subtle);
     }
   }
 }

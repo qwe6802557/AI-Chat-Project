@@ -304,75 +304,69 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
 <style scoped lang="scss">
 .video-gallery-container {
   width: 100%;
-  max-width: 1280px;
+  max-width: 1200px;
   margin: 0 auto;
   padding: 24px 24px 100px;
   box-sizing: border-box;
+  font-family: var(--erj-font-body);
 }
 
-/* 流光微质感动效 */
 .shimmer-effect {
   position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: linear-gradient(
-    90deg,
-    rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, 0.04) 50%,
-    rgba(255, 255, 255, 0) 100%
-  );
-  animation: shimmer 2s infinite ease-in-out;
+  inset: 0;
+  background: var(--erj-surface-subtle);
+  animation: vg-pulse 2s infinite ease-in-out;
 }
 
-@keyframes shimmer {
-  0% { transform: translateX(-100%); }
-  100% { transform: translateX(100%); }
+@keyframes vg-pulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.85; }
 }
 
 @keyframes pulse-ring {
-  0%, 100% { transform: scale(1); opacity: 0.8; }
-  50% { transform: scale(1.08); opacity: 1; }
+  0%, 100% { transform: scale(1); opacity: 0.85; }
+  50% { transform: scale(1.06); opacity: 1; }
 }
 
-/* 瀑布流任务卡片列表 */
 .video-masonry-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px;
+
+  @media (max-width: 900px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .video-task-card {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 16px;
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  border-radius: 14px;
   overflow: hidden;
-  box-shadow: 0 4px 16px -2px rgba(15, 23, 42, 0.04);
-  transition: box-shadow 0.25s ease, border-color 0.25s ease;
+  transition: box-shadow 0.25s var(--erj-ease-spring), border-color 0.25s ease;
   display: flex;
   flex-direction: column;
 
   &:hover {
-    box-shadow: 0 12px 28px -4px rgba(15, 23, 42, 0.1);
-    border-color: #cbd5e1;
+    box-shadow: 0 10px 24px -6px rgba(15, 23, 42, 0.08);
+    border-color: var(--erj-border-strong);
   }
 
   &.is-failed {
     border-color: #fecaca;
-    background: #fffafa;
+    background: var(--erj-coral-soft);
   }
 
   &.is-processing {
-    border-color: #c7d2fe;
-    box-shadow: 0 8px 24px -4px rgba(99, 102, 241, 0.15);
+    border-color: var(--erj-accent-border);
+    box-shadow: 0 4px 16px rgba(37, 99, 235, 0.08);
   }
 }
 
 .video-media-wrapper {
   position: relative;
   width: 100%;
-  background: #020617;
+  background: var(--erj-ink-primary);
   overflow: hidden;
   cursor: pointer;
   display: flex;
@@ -384,7 +378,7 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
   }
   &.aspect-9-16 {
     aspect-ratio: 9 / 16;
-    max-height: 480px;
+    max-height: 460px;
   }
   &.aspect-1-1 {
     aspect-ratio: 1 / 1;
@@ -395,18 +389,15 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  background: #000;
+  background: var(--erj-ink-primary);
 }
 
 .video-hover-scrim {
   position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(15, 23, 42, 0.35);
+  inset: 0;
+  background: rgba(15, 23, 42, 0.36);
   opacity: 0;
-  transition: opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: opacity 0.2s var(--erj-ease-spring);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -422,42 +413,44 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.9);
-  color: #0f172a;
+  background: rgba(255, 255, 255, 0.94);
+  color: var(--erj-ink-primary);
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 20px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.2);
   transition: transform 0.2s ease;
 
   .video-media-wrapper:hover & {
-    transform: scale(1.08);
+    transform: scale(1.06);
   }
 }
 
 .hover-tip-badge {
   font-size: 11px;
-  color: #ffffff;
-  background: rgba(0, 0, 0, 0.5);
+  color: var(--erj-surface);
+  background: rgba(15, 23, 42, 0.72);
   padding: 2px 8px;
   border-radius: 4px;
 }
 
 .media-corner-badge {
   position: absolute;
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
-  font-family: monospace;
-  padding: 2px 6px;
+  padding: 2px 7px;
   border-radius: 4px;
-  background: rgba(0, 0, 0, 0.6);
-  color: #ffffff;
+  background: rgba(15, 23, 42, 0.72);
+  color: var(--erj-surface);
   backdrop-filter: blur(4px);
 
   &.top-left {
     top: 10px;
     left: 10px;
   }
+
   &.top-right {
     top: 10px;
     right: 10px;
@@ -469,47 +462,51 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
   width: 100%;
   height: 100%;
   min-height: 220px;
-  background: #0f172a;
+  background: var(--erj-canvas);
   overflow: hidden;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 10px;
-  color: #f8fafc;
+  color: var(--erj-ink-primary);
   padding: 20px 16px;
   box-sizing: border-box;
 
   .breathing-ring {
+    position: relative;
+    z-index: 2;
     width: 48px;
     height: 48px;
     border-radius: 50%;
-    background: rgba(99, 102, 241, 0.16);
-    border: 1px solid rgba(99, 102, 241, 0.35);
+    background: var(--erj-accent-soft);
+    border: 1px solid var(--erj-accent-border);
     display: flex;
     align-items: center;
     justify-content: center;
     animation: pulse-ring 2.4s infinite ease-in-out;
 
     .spinner-icon {
-      font-size: 22px;
-      color: #818cf8;
+      font-size: 20px;
+      color: var(--erj-accent);
     }
   }
 
   .processing-title {
     position: relative;
     z-index: 2;
-    font-size: 13.5px;
-    font-weight: 500;
-    color: #f1f5f9;
-    font-family: monospace;
+    font-family: var(--erj-font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--erj-ink-primary);
   }
+
   .processing-desc {
     position: relative;
     z-index: 2;
     font-size: 12px;
-    color: #94a3b8;
+    color: var(--erj-ink-muted);
     text-align: center;
   }
 }
@@ -518,7 +515,7 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
   width: 100%;
   height: 100%;
   min-height: 200px;
-  background: #fff5f5;
+  background: var(--erj-coral-soft);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -528,26 +525,29 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
   box-sizing: border-box;
 
   .failed-icon {
-    font-size: 28px;
-    color: #ef4444;
+    font-size: 26px;
+    color: var(--erj-coral);
   }
   .failed-title {
     font-size: 14px;
-    font-weight: 500;
-    color: #b91c1c;
+    font-weight: 600;
+    color: var(--erj-error);
   }
   .failed-reason {
     font-size: 12px;
-    color: #ef4444;
+    color: var(--erj-ink-muted);
     text-align: center;
   }
   .failed-refund-tag {
+    font-family: var(--erj-font-mono);
+    font-variant-numeric: tabular-nums;
     font-size: 11px;
-    background: #fef2f2;
-    border: 1px solid #fecaca;
-    color: #dc2626;
-    padding: 2px 6px;
-    border-radius: 4px;
+    font-weight: 500;
+    background: var(--erj-mint-soft);
+    border: 1px solid #a7f3d0;
+    color: var(--erj-mint-ink);
+    padding: 2px 8px;
+    border-radius: var(--erj-radius-full);
     margin-top: 4px;
   }
 }
@@ -574,7 +574,7 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
   text-overflow: ellipsis;
   font-size: 13px;
   line-height: 1.5;
-  color: #0f172a;
+  color: var(--erj-ink-primary);
   word-break: break-word;
 }
 
@@ -584,7 +584,7 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
   justify-content: space-between;
   gap: 8px;
   padding-top: 8px;
-  border-top: 1px solid #f1f5f9;
+  border-top: 1px solid var(--erj-surface-subtle);
 }
 
 .meta-tags-list {
@@ -595,27 +595,32 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
 }
 
 .meta-tag {
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
   padding: 1px 6px;
   border-radius: 4px;
-  background: #f1f5f9;
-  color: #64748b;
-  font-family: monospace;
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-muted);
 
   &.model-tag {
-    background: #eef2ff;
-    color: #4f46e5;
+    background: var(--erj-accent-soft);
+    color: var(--erj-accent-hover);
+    border: 1px solid var(--erj-accent-border);
   }
 
   &.cost-tag {
-    background: #fef3c7;
-    color: #b45309;
+    background: var(--erj-amber-soft);
+    color: #92400e;
+    border: 1px solid #fde68a;
   }
 }
 
 .task-timestamp {
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
-  color: #94a3b8;
+  color: var(--erj-ink-subtle);
 }
 
 .action-buttons-group {
@@ -627,10 +632,10 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
 .action-icon-btn {
   width: 28px;
   height: 28px;
-  border-radius: 6px;
+  border-radius: var(--erj-radius-sm);
   border: none;
   background: transparent;
-  color: #64748b;
+  color: var(--erj-ink-muted);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -639,13 +644,13 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
   transition: all 0.15s ease;
 
   &:hover {
-    background: #f1f5f9;
-    color: #0f172a;
+    background: var(--erj-surface-subtle);
+    color: var(--erj-ink-primary);
   }
 
   &.danger-btn:hover {
-    background: #fef2f2;
-    color: #ef4444;
+    background: var(--erj-coral-soft);
+    color: var(--erj-coral);
   }
 
   &:disabled {
@@ -654,7 +659,6 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
   }
 }
 
-/* 空状态 */
 .empty-video-gallery {
   display: flex;
   flex-direction: column;
@@ -667,8 +671,9 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
 .empty-icon-wrapper {
   width: 64px;
   height: 64px;
-  border-radius: 20px;
-  background: #eef2ff;
+  border-radius: var(--erj-radius-xl);
+  background: var(--erj-accent-soft);
+  border: 1px solid var(--erj-accent-border);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -676,20 +681,22 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
 
   .empty-icon {
     font-size: 28px;
-    color: #6366f1;
+    color: var(--erj-accent);
   }
 }
 
 .empty-headline {
+  font-family: var(--erj-font-display);
   font-size: 18px;
   font-weight: 600;
-  color: #0f172a;
+  letter-spacing: -0.02em;
+  color: var(--erj-ink-primary);
   margin: 0 0 8px 0;
 }
 
 .empty-subtext {
   font-size: 13.5px;
-  color: #64748b;
+  color: var(--erj-ink-muted);
   max-width: 520px;
   margin: 0 0 28px 0;
   line-height: 1.5;
@@ -706,7 +713,7 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
 
 .sample-title {
   font-size: 12px;
-  color: #94a3b8;
+  color: var(--erj-ink-subtle);
   font-weight: 500;
 }
 
@@ -719,23 +726,22 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
 
 .sample-prompt-pill {
   padding: 6px 14px;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 20px;
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-full);
   cursor: pointer;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
   transition: all 0.2s ease;
 
   &:hover {
-    border-color: #6366f1;
-    color: #4f46e5;
+    border-color: var(--erj-accent);
+    color: var(--erj-accent-hover);
+    background: var(--erj-accent-soft);
     transform: translateY(-1px);
-    box-shadow: 0 4px 10px rgba(99, 102, 241, 0.08);
   }
 
   .pill-text {
     font-size: 12.5px;
-    color: #334155;
+    color: var(--erj-ink-secondary);
   }
 }
 </style>
