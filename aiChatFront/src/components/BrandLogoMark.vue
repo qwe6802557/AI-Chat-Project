@@ -1,19 +1,19 @@
 <template>
   <span :class="['brand-logo-mark', `size-${size}`]">
-    <span class="brand-glyph" aria-hidden="true">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-        <rect x="4" y="4" width="6" height="6" rx="1.5" />
-        <rect x="14" y="4" width="6" height="6" rx="1.5" />
-        <rect x="9" y="14" width="6" height="6" rx="1.5" />
-        <path d="M10 7h4M7 10l3 4M17 10l-3 4" />
-      </svg>
+    <span class="brand-glyph" :aria-hidden="showWordmark ? 'true' : undefined">
+      <img
+        :src="brandLogoUrl"
+        :alt="showWordmark ? '' : 'ERJ Chat'"
+        class="brand-logo-img"
+      />
     </span>
     <span v-if="showWordmark" class="brand-wordmark">ERJ Chat</span>
   </span>
 </template>
 
 <script setup lang="ts">
-// ERJ Chat 全局统一线性几何节点标识组件
+import brandLogoUrl from '@/assets/logo.png'
+
 defineOptions({
   name: 'BrandLogoMark',
 })
@@ -45,14 +45,15 @@ withDefaults(
     width: 30px;
     height: 30px;
     border-radius: var(--erj-radius-md);
-    background: var(--erj-accent-soft);
-    border: 1px solid var(--erj-accent-border);
-    color: var(--erj-accent);
+    background: transparent;
+    overflow: hidden;
     flex-shrink: 0;
 
-    svg {
-      width: 17px;
-      height: 17px;
+    .brand-logo-img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
     }
   }
 
@@ -70,14 +71,9 @@ withDefaults(
     gap: 8px;
 
     .brand-glyph {
-      width: 28px;
-      height: 28px;
+      width: 26px;
+      height: 26px;
       border-radius: 7px;
-
-      svg {
-        width: 16px;
-        height: 16px;
-      }
     }
 
     .brand-wordmark {
