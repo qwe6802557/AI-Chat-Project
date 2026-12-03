@@ -130,6 +130,13 @@ export class CreditsService {
             ledger.modelId ? `模型：${ledger.modelId}` : '语音识别扣费',
           );
         }
+        if (ledger.businessType === CreditBusinessType.PPT_GENERATION) {
+          return createItem(
+            'PPT 生成扣费',
+            ledger.deltaAvailable,
+            ledger.remark || '智能体 PPT 生成扣费',
+          );
+        }
         if (ledger.businessType === CreditBusinessType.CHAT_MESSAGE) {
           const settledAmount = ledger.deltaAvailable + ledger.deltaReserved;
           return createItem(
@@ -171,6 +178,13 @@ export class CreditsService {
             '语音识别失败退款',
             ledger.deltaAvailable,
             ledger.remark || '语音识别失败退还积分',
+          );
+        }
+        if (ledger.businessType === CreditBusinessType.PPT_GENERATION) {
+          return createItem(
+            'PPT 生成失败退款',
+            ledger.deltaAvailable,
+            ledger.remark || 'PPT 生成失败退还积分',
           );
         }
         return createItem('积分退款', ledger.deltaAvailable);

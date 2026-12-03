@@ -1,0 +1,178 @@
+import { BadRequestException } from '@nestjs/common';
+import { CreditBusinessType, DEFAULT_PPT_CREDIT_COST } from '../../credits/types/credits.types';
+import type { CreditsService } from '../../credits/credits.service';
+import type { FilesService } from '../../files/files.service';
+import type { PresentationRendererService } from '../services/presentation-renderer.service';
+import { PresentationGeneratorPlugin } from './presentation-generator.plugin';
+
+describe('PresentationGeneratorPlugin', () => {
+  const deductMock = jest.fn();
+  const refundMock = jest.fn();
+  const saveMock = jest.fn();
+  const loadSpecMock = jest.fn();
+  const normalizeMock = jest.fn();
+  const applyPatchMock = jest.fn();
+  const renderPptxMock = jest.fn();
+  const renderHtmlMock = jest.fn();
+
+  const mockCredits = {
+    deductDirectCredits: deductMock,
+    refundDirectCredits: refundMock,
+  } as unknown as CreditsService;
+
+  const mockFiles = {
+    saveGeneratedPresentation: saveMock,
+    loadGeneratedPresentationSpec: loadSpecMock,
+  } as unknown as FilesService;
+
+  const mockRenderer = {
+    normalizeAndValidateSpec: normalizeMock,
+    applyPatch: applyPatchMock,
+    renderPptxBuffer: renderPptxMock,
+    renderPreviewHtml: renderHtmlMock,
+  } as unknown as PresentationRendererService;
+
+  let plugin: PresentationGeneratorPlugin;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    plugin = new PresentationGeneratorPlugin(
+      mockRenderer,
+      mockFiles,
+      mockCredits,
+    );
+  });
+
+  const sampleSpec = {
+    title: 'Q3 经营复盘',
+    theme: 'editorial_cobalt',
+    slides: [{ layout: 'cover', title: 'Q3 经营复盘' }],
+  };
+
+  it('deducts 30 credits and saves dual-track artifacts on success', async () => {
+    normalizeMock.mockReturnValue(sampleSpec);
+    deductMock.mockResolvedValue({ remaining: 1970 });
+    renderPptxMock.mockResolvedValue(Buffer.from('PK-pptx'));
+    renderHtmlMock.mockReturnValue('<html>preview</html>');
+    saveMock.mockResolvedValue({
+      meta: {
+        presentationId: 'ppt_abc12345',
+        artifactId: 'ppt_abc12345',
+        version: 1,
+        title: 'Q3 经营复盘',
+        theme: 'editorial_cobalt',
+        slideCount: 1,
+        sizeBytes: 7,
+        fileName: 'Q3 经营复盘.pptx',
+        createdAt: '2026-12-03T16:00:00.000Z',
+      },
+      downloadUrl: '/files/generated/ppt_abc12345/download?expires=1&signature=a',
+      previewUrl: '/files/generated/ppt_abc12345/preview?expires=1&signature=b',
+    });
+
+    const result = await plugin.execute(
+      { mode: 'create', spec: sampleSpec },
+      { userId: 'user-1', sessionId: 'sess-1', toolCallId: 'call_1' },
+    );
+
+    expect(result.status).toBe('success');
+    expect(deductMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'user-1',
+        amount: DEFAULT_PPT_CREDIT_COST,
+        businessType: CreditBusinessType.PPT_GENERATION,
+        businessId: 'call_1',
+      }),
+    );
+    expect(refundMock).not.toHaveBeenCalled();
+    expect(result.output.presentation.creditsCharged).toBe(30);
+    expect(result.output.presentation.downloadUrl).toContain('/download?');
+  });
+
+  it('blocks rendering without refund when credits are insufficient', async () => {
+    normalizeMock.mockReturnValue(sampleSpec);
+    deductMock.mockRejectedValue(
+      new BadRequestException('积分不足，本次需要 30 积分，剩余 10 积分'),
+    );
+
+    const result = await plugin.execute(
+      { mode: 'create', spec: sampleSpec },
+      { userId: 'user-1', sessionId: 'sess-1' },
+    );
+
+    expect(result.status).toBe('error');
+    expect(result.error).toContain('积分不足');
+    expect(renderPptxMock).not.toHaveBeenCalled();
+    expect(refundMock).not.toHaveBeenCalled();
+  });
+
+  it('automatically refunds 30 credits when rendering fails after deduction', async () => {
+    normalizeMock.mockReturnValue(sampleSpec);
+    deductMock.mockResolvedValue({ remaining: 1970 });
+    renderPptxMock.mockRejectedValue(new Error('磁盘写入失败'));
+    refundMock.mockResolvedValue({ remaining: 2000 });
+
+    const result = await plugin.execute(
+      { mode: 'create', spec: sampleSpec },
+      { userId: 'user-1', sessionId: 'sess-1', toolCallId: 'call_fail' },
+    );
+
+    expect(result.status).toBe('error');
+    expect(result.error).toContain('已全额退还 30 积分');
+    expect(result.output.creditsRefunded).toBe(30);
+    expect(refundMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'user-1',
+        amount: 30,
+        businessType: CreditBusinessType.PPT_GENERATION,
+        businessId: 'call_fail',
+      }),
+    );
+  });
+
+  it('supports patch mode reusing artifactId and incrementing version', async () => {
+    loadSpecMock.mockResolvedValue({
+      meta: {
+        presentationId: 'ppt_v1',
+        artifactId: 'ppt_v1',
+        version: 1,
+      },
+      spec: sampleSpec,
+    });
+    applyPatchMock.mockReturnValue({
+      ...sampleSpec,
+      theme: 'obsidian_slate',
+    });
+    deductMock.mockResolvedValue({ remaining: 1940 });
+    renderPptxMock.mockResolvedValue(Buffer.from('PK-v2'));
+    renderHtmlMock.mockReturnValue('<html>v2</html>');
+    saveMock.mockImplementation(async (payload) => ({
+      meta: {
+        ...payload.spec,
+        presentationId: payload.presentationId,
+        artifactId: payload.artifactId,
+        version: payload.version,
+        slideCount: 1,
+        sizeBytes: 5,
+        fileName: 'Q3 经营复盘.pptx',
+        createdAt: '2026-12-03T16:05:00.000Z',
+      },
+      downloadUrl: '/files/generated/v2/download',
+      previewUrl: '/files/generated/v2/preview',
+    }));
+
+    const result = await plugin.execute(
+      {
+        mode: 'patch',
+        basePresentationId: 'ppt_v1',
+        patch: { updateTheme: 'obsidian_slate' },
+      },
+      { userId: 'user-1', sessionId: 'sess-1' },
+    );
+
+    expect(result.status).toBe('success');
+    expect(result.output.presentation.artifactId).toBe('ppt_v1');
+    expect(result.output.presentation.version).toBe(2);
+    expect(result.output.presentation.themeLabel).toBe('深炭精密商务');
+  });
+});

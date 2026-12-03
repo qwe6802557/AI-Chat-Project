@@ -77,6 +77,46 @@ export class FilesController {
   }
 
   /**
+   * 下载智能体生成的原生 .pptx 演示文稿（HMAC 签名访问）
+   */
+  @Get('generated/:id/download')
+  @ApiOperation({
+    summary: '下载生成的 PPTX 文件',
+    description: '通过 HMAC 签名链接下载智能体生成的原生可编辑 .pptx 演示文稿。',
+  })
+  async downloadGeneratedPresentation(
+    @Param('id') id: string,
+    @Query('expires') expires: string | undefined,
+    @Query('signature') signature: string | undefined,
+    @Res() res: Response,
+  ) {
+    return this.filesService.streamGeneratedPresentationPptx(id, res, {
+      expires,
+      signature,
+    });
+  }
+
+  /**
+   * 获取智能体生成的 16:9 交互放映 HTML 预览（HMAC 签名访问）
+   */
+  @Get('generated/:id/preview')
+  @ApiOperation({
+    summary: '预览生成的 PPT 交互 HTML',
+    description: '通过 HMAC 签名链接获取与 .pptx 同源的 16:9 在线放映 HTML。',
+  })
+  async previewGeneratedPresentation(
+    @Param('id') id: string,
+    @Query('expires') expires: string | undefined,
+    @Query('signature') signature: string | undefined,
+    @Res() res: Response,
+  ) {
+    return this.filesService.serveGeneratedPresentationPreview(id, res, {
+      expires,
+      signature,
+    });
+  }
+
+  /**
    * 通过附件 id 获取文件（签名 URL 访问）
    */
   @Get(':id')

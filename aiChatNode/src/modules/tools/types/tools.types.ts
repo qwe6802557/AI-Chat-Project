@@ -39,6 +39,8 @@ export interface ToolExecutionContext {
   userId?: string;
   sessionId?: string;
   userMessage?: string;
+  attachmentIds?: string[];
+  toolCallId?: string;
 }
 
 export interface IToolPlugin {

@@ -5,6 +5,9 @@ import { UrlFetcherPlugin } from './plugins/url-fetcher.plugin';
 import { CalculatorPlugin } from './plugins/calculator.plugin';
 import { WeatherPlugin } from './plugins/weather.plugin';
 import { ClockCalendarPlugin } from './plugins/clock-calendar.plugin';
+import { SpreadsheetInspectorPlugin } from './plugins/spreadsheet-inspector.plugin';
+import { SpreadsheetQueryPlugin } from './plugins/spreadsheet-query.plugin';
+import { PresentationGeneratorPlugin } from './plugins/presentation-generator.plugin';
 import type {
   IToolPlugin,
   ToolExecutionContext,
@@ -30,6 +33,12 @@ export class ToolRegistryService {
     private readonly clockCalendar: ClockCalendarPlugin,
     @Optional()
     private readonly traceContext?: TraceContextService,
+    @Optional()
+    private readonly spreadsheetInspector?: SpreadsheetInspectorPlugin,
+    @Optional()
+    private readonly spreadsheetQuery?: SpreadsheetQueryPlugin,
+    @Optional()
+    private readonly presentationGenerator?: PresentationGeneratorPlugin,
   ) {
     this.registerPlugin(this.codeInterpreter);
     this.registerPlugin(this.webSearch);
@@ -37,6 +46,15 @@ export class ToolRegistryService {
     this.registerPlugin(this.calculator);
     this.registerPlugin(this.weather);
     this.registerPlugin(this.clockCalendar);
+    if (this.spreadsheetInspector) {
+      this.registerPlugin(this.spreadsheetInspector);
+    }
+    if (this.spreadsheetQuery) {
+      this.registerPlugin(this.spreadsheetQuery);
+    }
+    if (this.presentationGenerator) {
+      this.registerPlugin(this.presentationGenerator);
+    }
   }
 
   /**

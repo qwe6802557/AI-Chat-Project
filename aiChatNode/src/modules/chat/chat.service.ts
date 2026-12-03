@@ -556,6 +556,106 @@ export class ChatService {
     };
   }
 
+  private readonly DATA_PPT_TOOL_NAMES = [
+    'inspect_spreadsheets',
+    'query_spreadsheets',
+    'generate_presentation',
+  ] as const;
+
+  private readonly DATA_PPT_SYSTEM_INSTRUCTION = [
+    '【数据分析与演示文稿生成规范】',
+    '1. 遇到 Excel/CSV 表格数据分析需求时，严禁凭肉眼猜测或心算汇总数字，必须先调用 inspect_spreadsheets 探查字段结构，再调用 query_spreadsheets 进行精确的跨表关联（join）、筛选、分组统计与同比/占比计算。',
+    '2. 需要生成 PPT 演示文稿时，调用 generate_presentation 输出结构化 Slide DSL，合理搭配封面、目录、KPI 看板（kpi_grid）、原生图表洞察（chart_split）、对比表（comparison_table）、双栏对比（two_column）、路线图（timeline）与总结页（summary），确保每页核心数字均来自真实查询结果。',
+    '3. 当用户对已有 PPT 进行局部修改（如调整某页图表、改文案或切换主题）时，优先使用 mode="patch" 并传入上一版返回的 basePresentationId 进行增量重渲染。',
+  ].join('\n');
+
+  private isSpreadsheetFilename(name?: string): boolean {
+    const lower = (name || '').toLowerCase();
+    return (
+      lower.endsWith('.xlsx') ||
+      lower.endsWith('.xls') ||
+      lower.endsWith('.csv')
+    );
+  }
+
+  private hasPresentationIntent(message: string): boolean {
+    const lower = (message || '').toLowerCase();
+    return /(ppt|pptx|幻灯片|演示文稿|汇报材料|汇报稿|复盘报告)/.test(lower);
+  }
+
+  /**
+   * 合并工具配置并在检测到表格附件或 PPT 意图时自动挂载数据分析与演示文稿引擎
+   */
+  private async resolveAgentToolsAndPrompt(params: {
+    userId: string;
+    sessionId?: string;
+    userMessage: string;
+    attachmentIds: string[];
+    fileDataForAI: FileDataDto[];
+    enabledTools?: string[] | null;
+    roleTools?: string[] | null;
+    messages: ChatMessage[];
+  }): Promise<{
+    openAiTools: Array<{ type: 'function'; function: { name: string; description: string; parameters: any } }>;
+    mergedTools: string[];
+    isDataPptActive: boolean;
+  }> {
+    const baseTools = new Set([
+      ...(params.enabledTools || []),
+      ...(params.roleTools || []),
+    ]);
+
+    let hasSpreadsheet = params.fileDataForAI.some((f) =>
+      this.isSpreadsheetFilename(f.name),
+    );
+    if (
+      !hasSpreadsheet &&
+      params.sessionId &&
+      typeof this.filesService.findUserSpreadsheetAttachments === 'function'
+    ) {
+      const existingSheets =
+        await this.filesService.findUserSpreadsheetAttachments({
+          userId: params.userId,
+          sessionId: params.sessionId,
+          attachmentIds: params.attachmentIds,
+        });
+      hasSpreadsheet = existingSheets.length > 0;
+    }
+
+    const explicitDataTool = this.DATA_PPT_TOOL_NAMES.some((t) =>
+      baseTools.has(t),
+    );
+    const isDataPptActive =
+      hasSpreadsheet ||
+      explicitDataTool ||
+      this.hasPresentationIntent(params.userMessage);
+
+    if (isDataPptActive) {
+      for (const toolName of this.DATA_PPT_TOOL_NAMES) {
+        baseTools.add(toolName);
+      }
+      const sysIdx = params.messages.findIndex((m) => m.role === 'system');
+      if (sysIdx >= 0) {
+        params.messages[sysIdx] = {
+          ...params.messages[sysIdx],
+          content: `${params.messages[sysIdx].content}\n\n${this.DATA_PPT_SYSTEM_INSTRUCTION}`,
+        };
+      } else {
+        params.messages.unshift({
+          role: 'system',
+          content: this.DATA_PPT_SYSTEM_INSTRUCTION,
+        });
+      }
+    }
+
+    const mergedTools = Array.from(baseTools);
+    const openAiTools = mergedTools.length
+      ? this.toolRegistryService.toOpenAITools(mergedTools)
+      : [];
+
+    return { openAiTools, mergedTools, isDataPptActive };
+  }
+
   /**
    * 创建聊天对话
    * @param createChatDto 聊天请求参数
@@ -658,15 +758,17 @@ export class ChatService {
         messages.push(...createChatDto.history);
       }
 
-      const mergedTools = Array.from(
-        new Set([
-          ...(createChatDto.enabledTools || []),
-          ...(selectedRole?.enabledTools || []),
-        ]),
-      );
-      const openAiTools = mergedTools.length
-        ? this.toolRegistryService.toOpenAITools(mergedTools)
-        : [];
+      const { openAiTools, mergedTools, isDataPptActive } =
+        await this.resolveAgentToolsAndPrompt({
+          userId,
+          sessionId,
+          userMessage: createChatDto.message,
+          attachmentIds,
+          fileDataForAI,
+          enabledTools: createChatDto.enabledTools,
+          roleTools: selectedRole?.enabledTools,
+          messages,
+        });
 
       let toolExecutionRecords: ToolExecutionRecord[] = [];
       let searchResult: WebSearchResult | null = null;
@@ -799,7 +901,7 @@ export class ChatService {
 
         if (!lastCompletion) {
           let loopCount = 0;
-          const MAX_REACT_LOOPS = 3;
+          const MAX_REACT_LOOPS = isDataPptActive ? 10 : 3;
 
           while (loopCount <= MAX_REACT_LOOPS) {
             const roundTools =
@@ -847,7 +949,13 @@ export class ChatService {
               const execRecord = await this.toolRegistryService.executeTool(
                 fnName,
                 parsedArgs,
-                { userId, sessionId, userMessage: createChatDto.message },
+                {
+                  userId,
+                  sessionId,
+                  userMessage: createChatDto.message,
+                  attachmentIds,
+                  toolCallId: tc.id,
+                },
               );
               execRecord.id = tc.id || execRecord.id;
               execRecord.callType = 'model_function_call';
@@ -1206,15 +1314,17 @@ export class ChatService {
       messages.push(...createChatDto.history);
     }
 
-    const mergedTools = Array.from(
-      new Set([
-        ...(createChatDto.enabledTools || []),
-        ...(selectedRole?.enabledTools || []),
-      ]),
-    );
-    const openAiTools = mergedTools.length
-      ? this.toolRegistryService.toOpenAITools(mergedTools)
-      : [];
+    const { openAiTools, mergedTools, isDataPptActive } =
+      await this.resolveAgentToolsAndPrompt({
+        userId,
+        sessionId,
+        userMessage: createChatDto.message,
+        attachmentIds,
+        fileDataForAI,
+        enabledTools: createChatDto.enabledTools,
+        roleTools: selectedRole?.enabledTools,
+        messages,
+      });
 
     let toolExecutionRecords: ToolExecutionRecord[] = [];
     let searchResult: WebSearchResult | null = null;
@@ -1346,8 +1456,15 @@ export class ChatService {
               maxTokens: createChatDto.maxTokens,
               abortSignal: options?.abortSignal,
             },
-            context: { userId, sessionId, userMessage: createChatDto.message },
+            context: {
+              userId,
+              sessionId,
+              userMessage: createChatDto.message,
+              attachmentIds,
+            },
             toolExecutionRecords,
+            maxLoops: isDataPptActive ? 10 : undefined,
+            timeoutMs: isDataPptActive ? 180000 : undefined,
           });
         }
       } else {
@@ -1360,8 +1477,15 @@ export class ChatService {
             maxTokens: createChatDto.maxTokens,
             abortSignal: options?.abortSignal,
           },
-          context: { userId, sessionId, userMessage: createChatDto.message },
+          context: {
+            userId,
+            sessionId,
+            userMessage: createChatDto.message,
+            attachmentIds,
+          },
           toolExecutionRecords,
+          maxLoops: isDataPptActive ? 10 : undefined,
+          timeoutMs: isDataPptActive ? 180000 : undefined,
         });
       }
 

@@ -1,0 +1,297 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { CreditsService } from '../../credits/credits.service';
+import {
+  CreditBusinessType,
+  DEFAULT_PPT_CREDIT_COST,
+} from '../../credits/types/credits.types';
+import { FilesService } from '../../files/files.service';
+import { PresentationRendererService } from '../services/presentation-renderer.service';
+import { resolveThemePalette } from '../services/presentation-themes';
+import type {
+  PresentationPatchInput,
+  PresentationSpec,
+} from '../types/presentation.types';
+import type {
+  IToolPlugin,
+  ToolExecutionContext,
+  ToolExecutionResult,
+  ToolMetadata,
+} from '../types/tools.types';
+
+/**
+ * 原生 PPT 与在线 16:9 演示稿双轨生成插件
+ * - 内置 30 积分预扣与异常全额自动退还事务闭环
+ * - 支持 create 新建与 patch 多轮增量改页
+ */
+@Injectable()
+export class PresentationGeneratorPlugin implements IToolPlugin {
+  private readonly logger = new Logger(PresentationGeneratorPlugin.name);
+
+  readonly metadata: ToolMetadata = {
+    id: 'generate_presentation',
+    name: 'generate_presentation',
+    title: 'PPT 生成引擎',
+    description:
+      '将结构化 Slide DSL 渲染为 100% 原生可编辑 .pptx 演示文稿与同源 16:9 在线放映预览（单次消耗 30 积分，失败自动全额退还）。支持新建（mode="create"）以及传入 basePresentationId 做局部修改（mode="patch"）。',
+    icon: 'ppt',
+    category: 'data',
+    supportsPresetMode: false,
+    supportsFunctionCall: true,
+    riskLevel: 'low',
+    parametersSchema: {
+      type: 'object',
+      properties: {
+        mode: {
+          type: 'string',
+          enum: ['create', 'patch'],
+          description: 'create 表示新建 PPT；patch 表示基于已有 PPT 做局部增量更新',
+        },
+        basePresentationId: {
+          type: 'string',
+          description: 'mode="patch" 时必填，传入上一版返回结果中的 presentationId',
+        },
+        spec: {
+          type: 'object',
+          description: 'mode="create" 时必填的完整演示文稿规格',
+          properties: {
+            title: { type: 'string' },
+            subtitle: { type: 'string' },
+            author: { type: 'string' },
+            dateLabel: { type: 'string' },
+            theme: {
+              type: 'string',
+              enum: [
+                'editorial_cobalt',
+                'obsidian_slate',
+                'emerald_finance',
+                'warm_sand',
+              ],
+            },
+            slides: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  layout: {
+                    type: 'string',
+                    enum: [
+                      'cover',
+                      'agenda',
+                      'kpi_grid',
+                      'chart_split',
+                      'comparison_table',
+                      'two_column',
+                      'timeline',
+                      'summary',
+                    ],
+                  },
+                  kicker: { type: 'string' },
+                  title: { type: 'string' },
+                  subtitle: { type: 'string' },
+                  bullets: { type: 'array', items: { type: 'string' } },
+                  kpis: { type: 'array', items: { type: 'object' } },
+                  chart: { type: 'object' },
+                  table: { type: 'object' },
+                  columns: { type: 'array', items: { type: 'object' } },
+                  steps: { type: 'array', items: { type: 'object' } },
+                  takeaway: { type: 'string' },
+                  sourceNote: { type: 'string' },
+                },
+                required: ['layout', 'title'],
+              },
+            },
+          },
+          required: ['title', 'slides'],
+        },
+        patch: {
+          type: 'object',
+          description: 'mode="patch" 时必填的局部修改指令',
+          properties: {
+            updateTitle: { type: 'string' },
+            updateSubtitle: { type: 'string' },
+            updateTheme: {
+              type: 'string',
+              enum: [
+                'editorial_cobalt',
+                'obsidian_slate',
+                'emerald_finance',
+                'warm_sand',
+              ],
+            },
+            replaceSlides: { type: 'array', items: { type: 'object' } },
+            appendSlides: { type: 'array', items: { type: 'object' } },
+            removeSlideIndices: { type: 'array', items: { type: 'number' } },
+          },
+        },
+      },
+      required: [],
+    },
+  };
+
+  constructor(
+    private readonly rendererService: PresentationRendererService,
+    private readonly filesService: FilesService,
+    private readonly creditsService: CreditsService,
+  ) {}
+
+  async execute(
+    args: Record<string, any>,
+    context?: ToolExecutionContext,
+  ): Promise<ToolExecutionResult> {
+    const startTime = Date.now();
+    if (!context?.userId) {
+      return {
+        status: 'error',
+        output: null,
+        error: '缺少用户身份上下文，无法生成演示文稿',
+        durationMs: Date.now() - startTime,
+      };
+    }
+
+    const mode: 'create' | 'patch' =
+      args.mode === 'patch' ? 'patch' : 'create';
+    let targetSpec: PresentationSpec;
+    let artifactId: string;
+    let version = 1;
+    const presentationId = `ppt_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
+
+    // 1. 先在内存中严格校验或构建目标 Spec，不合法直接报错且绝不扣积分
+    try {
+      if (mode === 'patch') {
+        const baseId =
+          typeof args.basePresentationId === 'string'
+            ? args.basePresentationId.trim()
+            : '';
+        if (!baseId) {
+          return {
+            status: 'error',
+            output: null,
+            error: '增量修改模式 (mode="patch") 必须传入 basePresentationId',
+            durationMs: Date.now() - startTime,
+          };
+        }
+        const loaded = await this.filesService.loadGeneratedPresentationSpec(
+          baseId,
+          context.userId,
+        );
+        const patchPayload = (args.patch || {}) as PresentationPatchInput;
+        targetSpec = this.rendererService.applyPatch(loaded.spec, patchPayload);
+        artifactId = loaded.meta.artifactId || loaded.meta.presentationId;
+        version = (loaded.meta.version || 1) + 1;
+      } else {
+        const rawSpec = (args.spec ?? args) as Partial<PresentationSpec>;
+        targetSpec = this.rendererService.normalizeAndValidateSpec(rawSpec);
+        artifactId = presentationId;
+        version = 1;
+      }
+    } catch (validationErr: unknown) {
+      return {
+        status: 'error',
+        output: null,
+        error:
+          validationErr instanceof Error
+            ? validationErr.message
+            : 'PPT 规格校验失败',
+        durationMs: Date.now() - startTime,
+      };
+    }
+
+    // 2. 预扣固定 30 积分（余额不足由 CreditsService 直接抛出并中止渲染）
+    const chargeId = context.toolCallId || presentationId;
+    try {
+      await this.creditsService.deductDirectCredits({
+        userId: context.userId,
+        amount: DEFAULT_PPT_CREDIT_COST,
+        businessType: CreditBusinessType.PPT_GENERATION,
+        businessId: chargeId,
+        remark: `智能体 PPT 生成：${targetSpec.title}`,
+      });
+    } catch (chargeErr: unknown) {
+      return {
+        status: 'error',
+        output: { creditsCharged: 0, title: targetSpec.title },
+        error:
+          chargeErr instanceof Error
+            ? chargeErr.message
+            : '积分不足，无法生成 PPT',
+        durationMs: Date.now() - startTime,
+      };
+    }
+
+    // 3. 执行双轨渲染与落盘；任何失败立即全额退还 30 积分
+    try {
+      const [pptxBuffer, previewHtml] = await Promise.all([
+        this.rendererService.renderPptxBuffer(targetSpec),
+        Promise.resolve(this.rendererService.renderPreviewHtml(targetSpec)),
+      ]);
+
+      const saved = await this.filesService.saveGeneratedPresentation({
+        presentationId,
+        artifactId,
+        userId: context.userId,
+        sessionId: context.sessionId,
+        spec: targetSpec,
+        pptxBuffer,
+        previewHtml,
+        version,
+      });
+
+      const theme = resolveThemePalette(targetSpec.theme);
+      const presentation = {
+        presentationId: saved.meta.presentationId,
+        artifactId: saved.meta.artifactId,
+        version: saved.meta.version,
+        title: saved.meta.title,
+        subtitle: saved.meta.subtitle,
+        theme: saved.meta.theme,
+        themeLabel: theme.label,
+        accentColor: theme.accent,
+        slideCount: saved.meta.slideCount,
+        sizeBytes: saved.meta.sizeBytes,
+        fileName: saved.meta.fileName,
+        downloadUrl: saved.downloadUrl,
+        previewUrl: saved.previewUrl,
+        creditsCharged: DEFAULT_PPT_CREDIT_COST,
+        createdAt: saved.meta.createdAt,
+      };
+
+      return {
+        status: 'success',
+        output: {
+          presentation,
+          message: `已生成「${presentation.title}」（共 ${presentation.slideCount} 页，主题：${theme.label}，消耗 ${DEFAULT_PPT_CREDIT_COST} 积分）。如需修改特定页，请以 mode="patch" 传入 basePresentationId="${presentation.presentationId}"。`,
+        },
+        durationMs: Date.now() - startTime,
+      };
+    } catch (renderErr: unknown) {
+      const reason =
+        renderErr instanceof Error ? renderErr.message : 'PPT 渲染落盘失败';
+      this.logger.error(`PPT 生成失败，正在退还 30 积分: ${reason}`);
+      try {
+        await this.creditsService.refundDirectCredits({
+          userId: context.userId,
+          amount: DEFAULT_PPT_CREDIT_COST,
+          businessType: CreditBusinessType.PPT_GENERATION,
+          businessId: chargeId,
+          remark: `PPT 生成失败全额退还积分：${targetSpec.title}`,
+        });
+      } catch (refundErr: unknown) {
+        this.logger.error(
+          `PPT 失败退还积分异常: ${refundErr instanceof Error ? refundErr.message : String(refundErr)}`,
+        );
+      }
+
+      return {
+        status: 'error',
+        output: {
+          creditsRefunded: DEFAULT_PPT_CREDIT_COST,
+          title: targetSpec.title,
+          reason,
+        },
+        error: `${reason}（已全额退还 ${DEFAULT_PPT_CREDIT_COST} 积分）`,
+        durationMs: Date.now() - startTime,
+      };
+    }
+  }
+}

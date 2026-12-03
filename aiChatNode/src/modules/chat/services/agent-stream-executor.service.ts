@@ -16,7 +16,12 @@ export interface AgentStreamOptions {
   initialMessages: ChatMessage[];
   tools?: Array<{ type: 'function'; function: { name: string; description: string; parameters: any } }>;
   options?: CompletionOptions;
-  context: { userId: string; sessionId: string; userMessage: string };
+  context: {
+    userId: string;
+    sessionId: string;
+    userMessage: string;
+    attachmentIds?: string[];
+  };
   toolExecutionRecords: ToolExecutionRecord[];
   maxLoops?: number;
   timeoutMs?: number;
@@ -317,7 +322,10 @@ export class AgentStreamExecutorService {
           const execRecord = await this.toolRegistryService.executeTool(
             call.name,
             parsedArgs,
-            params.context,
+            {
+              ...params.context,
+              toolCallId: call.id,
+            },
           );
           execRecord.id = call.id || execRecord.id;
           execRecord.callType = 'model_function_call';

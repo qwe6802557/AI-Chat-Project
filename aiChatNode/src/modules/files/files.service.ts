@@ -10,8 +10,11 @@ import type { Response } from 'express';
 import sharp from 'sharp';
 import pdfParse from 'pdf-parse';
 import * as mammoth from 'mammoth';
+import ExcelJS from 'exceljs';
+import * as XLSX from 'xlsx';
 import { ChatAttachment } from '../chat/entities/chat-attachment.entity';
 import type { FileDataDto } from '../chat/dto';
+import type { PresentationSpec } from '../tools/types/presentation.types';
 
 export type AttachmentCategory = 'image' | 'pdf' | 'document';
 
@@ -36,16 +39,48 @@ type AllowedImageMimeType =
   | 'image/gif'
   | 'image/bmp';
 
-export type UploadFileKind = 'image' | 'pdf' | 'docx' | 'text';
+export type UploadFileKind = 'image' | 'pdf' | 'docx' | 'spreadsheet' | 'text';
+
+export interface UserSpreadsheetAttachmentRecord {
+  id: string;
+  originalName: string;
+  storageMime: string;
+  absolutePath: string;
+  sizeBytes: number;
+  createdAt: Date;
+}
+
+export interface GeneratedPresentationMeta {
+  presentationId: string;
+  artifactId: string;
+  userId: string;
+  sessionId?: string | null;
+  title: string;
+  subtitle?: string;
+  theme: string;
+  slideCount: number;
+  sizeBytes: number;
+  fileName: string;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
 
 @Injectable()
 export class FilesService {
-  static readonly MAX_FILES = 4;
+  static readonly MAX_FILES = 6;
   static readonly MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
   static readonly MAX_IMAGE_DIMENSION = 2048;
   static readonly MAX_EXTRACTED_TEXT_CHARS = 30000;
   static readonly TRUNCATE_HEAD_CHARS = 24000;
   static readonly TRUNCATE_TAIL_CHARS = 6000;
+
+  static readonly ALLOWED_SPREADSHEET_EXTENSIONS = ['.xlsx', '.xls'] as const;
+
+  static readonly ALLOWED_SPREADSHEET_MIME_TYPES = [
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'application/vnd.ms-excel',
+  ] as const;
 
   static readonly ALLOWED_IMAGE_MIME_TYPES = [
     'image/jpeg',
@@ -89,6 +124,7 @@ export class FilesService {
   static readonly ALLOWED_DOCUMENT_EXTENSIONS = [
     '.pdf',
     '.docx',
+    ...FilesService.ALLOWED_SPREADSHEET_EXTENSIONS,
     ...FilesService.ALLOWED_TEXT_EXTENSIONS,
   ] as const;
 
@@ -127,6 +163,17 @@ export class FilesService {
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
     ) {
       return 'docx';
+    }
+
+    if (
+      (
+        FilesService.ALLOWED_SPREADSHEET_EXTENSIONS as readonly string[]
+      ).includes(ext) ||
+      (
+        FilesService.ALLOWED_SPREADSHEET_MIME_TYPES as readonly string[]
+      ).includes(normalizedMime)
+    ) {
+      return 'spreadsheet';
     }
 
     if (
@@ -432,6 +479,30 @@ export class FilesService {
           throw error;
         }
         throw new BadRequestException(`Word 文档解析失败: ${originalName}`);
+      }
+    }
+
+    if (kind === 'spreadsheet') {
+      try {
+        const summary = await this.extractSpreadsheetSummary(
+          buffer,
+          ext,
+          originalName,
+        );
+        const truncated = this.truncateExtractedText(summary);
+        const isXls = ext === '.xls';
+        return {
+          ...truncated,
+          storageMime: isXls
+            ? 'application/vnd.ms-excel'
+            : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          extension: isXls ? 'xls' : 'xlsx',
+        };
+      } catch (error) {
+        if (error instanceof BadRequestException) {
+          throw error;
+        }
+        throw new BadRequestException(`电子表格解析失败: ${originalName}`);
       }
     }
 
@@ -875,5 +946,364 @@ export class FilesService {
       }
     });
     stream.pipe(res);
+  }
+
+  private normalizeSpreadsheetCell(raw: unknown): string {
+    if (raw === null || raw === undefined) return '';
+    if (raw instanceof Date) {
+      return raw.toISOString().slice(0, 10);
+    }
+    if (typeof raw === 'object') {
+      const record = raw as Record<string, unknown>;
+      if ('result' in record && record.result !== undefined) {
+        return this.normalizeSpreadsheetCell(record.result);
+      }
+      if ('text' in record && typeof record.text === 'string') {
+        return record.text.trim();
+      }
+      if (Array.isArray(record.richText)) {
+        return record.richText
+          .map((item) =>
+            typeof item === 'object' && item && 'text' in item
+              ? String((item as { text: unknown }).text ?? '')
+              : '',
+          )
+          .join('')
+          .trim();
+      }
+    }
+    return String(raw).replace(/\s+/g, ' ').trim();
+  }
+
+  /**
+   * 提取电子表格轻量 Schema 与前 5 行样例，防止大表全量塞入对话上下文
+   */
+  private async extractSpreadsheetSummary(
+    buffer: Buffer,
+    ext: string,
+    originalName: string,
+  ): Promise<string> {
+    const sheets: Array<{ name: string; totalRows: number; rows: string[][] }> =
+      [];
+
+    if (ext === '.xls') {
+      const workbook = XLSX.read(buffer, { type: 'buffer', sheetRows: 200 });
+      for (const sheetName of workbook.SheetNames.slice(0, 8)) {
+        const sheet = workbook.Sheets[sheetName];
+        if (!sheet) continue;
+        const rawRows = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+          header: 1,
+          defval: '',
+        });
+        const cleanRows = rawRows
+          .slice(0, 6)
+          .map((row) =>
+            (Array.isArray(row) ? row : [])
+              .slice(0, 20)
+              .map((cell) => this.normalizeSpreadsheetCell(cell)),
+          );
+        sheets.push({
+          name: sheetName,
+          totalRows: Math.max(0, rawRows.length - 1),
+          rows: cleanRows,
+        });
+      }
+    } else {
+      const workbook = new ExcelJS.Workbook();
+      await workbook.xlsx.load(
+        buffer as unknown as Parameters<typeof workbook.xlsx.load>[0],
+      );
+      for (const worksheet of workbook.worksheets.slice(0, 8)) {
+        const cleanRows: string[][] = [];
+        const maxPreview = Math.min(worksheet.rowCount, 6);
+        for (let r = 1; r <= maxPreview; r += 1) {
+          const row = worksheet.getRow(r);
+          const colLimit = Math.min(Math.max(row.cellCount, 1), 20);
+          const cells: string[] = [];
+          for (let c = 1; c <= colLimit; c += 1) {
+            cells.push(this.normalizeSpreadsheetCell(row.getCell(c).value));
+          }
+          cleanRows.push(cells);
+        }
+        sheets.push({
+          name: worksheet.name,
+          totalRows: Math.max(0, worksheet.rowCount - 1),
+          rows: cleanRows,
+        });
+      }
+    }
+
+    if (sheets.length === 0) {
+      throw new BadRequestException(`电子表格不包含有效工作表: ${originalName}`);
+    }
+
+    const blocks = sheets.map((sheet) => {
+      const headers = sheet.rows[0] || [];
+      const colNames = headers.map((h, i) => h || `Column_${i + 1}`);
+      const previewLines = sheet.rows
+        .slice(1, 6)
+        .map((row) => `| ${colNames.map((_, idx) => row[idx] || '').join(' | ')} |`);
+      const headerLine = `| ${colNames.join(' | ')} |`;
+      const sepLine = `| ${colNames.map(() => '---').join(' | ')} |`;
+      return [
+        `### 工作表: ${sheet.name} (估算数据行数: ${sheet.totalRows}, 列数: ${colNames.length})`,
+        `字段列表: ${colNames.join(', ') || '(无表头)'}`,
+        ...(previewLines.length > 0 ? [headerLine, sepLine, ...previewLines] : ['(暂无数据行)']),
+      ].join('\n');
+    });
+
+    return [
+      `[电子表格概览] 文件: ${originalName} (共 ${sheets.length} 个工作表)`,
+      ...blocks,
+      '提示: 如需跨表关联与精确统计，请调用 inspect_spreadsheets / query_spreadsheets 工具处理原始数据。',
+    ].join('\n\n');
+  }
+
+  /**
+   * 列出当前会话与本轮附件中属于该用户的电子表格（含 .xlsx/.xls/.csv）
+   */
+  async findUserSpreadsheetAttachments(params: {
+    userId: string;
+    sessionId?: string;
+    attachmentIds?: string[];
+  }): Promise<UserSpreadsheetAttachmentRecord[]> {
+    const { userId, sessionId, attachmentIds } = params;
+    const candidates: ChatAttachment[] = [];
+
+    if (sessionId) {
+      const sessionRows = await this.attachmentRepository.find({
+        where: { userId, sessionId },
+        order: { createdAt: 'ASC' },
+      });
+      candidates.push(...sessionRows);
+    }
+
+    if (attachmentIds && attachmentIds.length > 0) {
+      const currentRows = await this.attachmentRepository.find({
+        where: { userId, id: In(attachmentIds) },
+        order: { createdAt: 'ASC' },
+      });
+      candidates.push(...currentRows);
+    }
+
+    const seen = new Set<string>();
+    const result: UserSpreadsheetAttachmentRecord[] = [];
+    for (const att of candidates) {
+      if (seen.has(att.id)) continue;
+      seen.add(att.id);
+      const ext = path.extname(att.originalName || '').toLowerCase();
+      if (ext !== '.xlsx' && ext !== '.xls' && ext !== '.csv') {
+        continue;
+      }
+      result.push({
+        id: att.id,
+        originalName: att.originalName,
+        storageMime: att.storageMime,
+        absolutePath: this.resolveAbsolutePath(att.storagePath),
+        sizeBytes: att.sizeBytes,
+        createdAt: att.createdAt,
+      });
+    }
+
+    return result;
+  }
+
+  private getPresentationDir(presentationId: string): string {
+    if (!/^[a-zA-Z0-9_-]{8,80}$/.test(presentationId)) {
+      throw new BadRequestException('非法的演示文稿标识符');
+    }
+    return path.join(
+      this.getUploadRoot(),
+      'generated',
+      'presentations',
+      presentationId,
+    );
+  }
+
+  /**
+   * 持久化保存生成的原生 .pptx、16:9 放映 HTML 与结构化 Spec，返回签名访问链接
+   */
+  async saveGeneratedPresentation(params: {
+    presentationId: string;
+    artifactId: string;
+    userId: string;
+    sessionId?: string;
+    spec: PresentationSpec;
+    pptxBuffer: Buffer;
+    previewHtml: string;
+    version: number;
+  }): Promise<{
+    meta: GeneratedPresentationMeta;
+    downloadUrl: string;
+    previewUrl: string;
+  }> {
+    const dir = this.getPresentationDir(params.presentationId);
+    await fs.mkdir(dir, { recursive: true });
+
+    const safeTitle = (params.spec.title || 'AI演示文稿')
+      .replace(/[\\/:*?"<>|]/g, '_')
+      .trim()
+      .slice(0, 80);
+    const fileName = `${safeTitle || 'presentation'}.pptx`;
+    const nowIso = new Date().toISOString();
+
+    const meta: GeneratedPresentationMeta = {
+      presentationId: params.presentationId,
+      artifactId: params.artifactId,
+      userId: params.userId,
+      sessionId: params.sessionId ?? null,
+      title: params.spec.title,
+      subtitle: params.spec.subtitle,
+      theme: params.spec.theme,
+      slideCount: params.spec.slides.length,
+      sizeBytes: params.pptxBuffer.length,
+      fileName,
+      version: params.version,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    await Promise.all([
+      fs.writeFile(path.join(dir, 'deck.pptx'), params.pptxBuffer),
+      fs.writeFile(path.join(dir, 'preview.html'), params.previewHtml, 'utf8'),
+      fs.writeFile(
+        path.join(dir, 'spec.json'),
+        JSON.stringify(params.spec, null, 2),
+        'utf8',
+      ),
+      fs.writeFile(
+        path.join(dir, 'meta.json'),
+        JSON.stringify(meta, null, 2),
+        'utf8',
+      ),
+    ]);
+
+    const expires = Math.floor(Date.now() / 1000) + this.getFileUrlTtlSeconds();
+    const signKey = `ppt:${params.presentationId}`;
+    const signature = this.createFileSignature(signKey, expires);
+
+    return {
+      meta,
+      downloadUrl: `/files/generated/${params.presentationId}/download?expires=${expires}&signature=${signature}`,
+      previewUrl: `/files/generated/${params.presentationId}/preview?expires=${expires}&signature=${signature}`,
+    };
+  }
+
+  /**
+   * 按用户归属安全读取已落盘的 PPT Spec 与元数据，支撑多轮局部增量改页
+   */
+  async loadGeneratedPresentationSpec(
+    presentationId: string,
+    userId: string,
+  ): Promise<{ meta: GeneratedPresentationMeta; spec: PresentationSpec }> {
+    const dir = this.getPresentationDir(presentationId);
+    try {
+      const [metaRaw, specRaw] = await Promise.all([
+        fs.readFile(path.join(dir, 'meta.json'), 'utf8'),
+        fs.readFile(path.join(dir, 'spec.json'), 'utf8'),
+      ]);
+      const meta = JSON.parse(metaRaw) as GeneratedPresentationMeta;
+      if (meta.userId !== userId) {
+        throw new BadRequestException('无权访问或修改该演示文稿');
+      }
+      const spec = JSON.parse(specRaw) as PresentationSpec;
+      return { meta, spec };
+    } catch (error) {
+      if (error instanceof BadRequestException) {
+        throw error;
+      }
+      throw new BadRequestException(`未找到演示文稿或文件已过期: ${presentationId}`);
+    }
+  }
+
+  async streamGeneratedPresentationPptx(
+    id: string,
+    res: Response,
+    access?: { expires?: string; signature?: string },
+  ): Promise<void> {
+    if (
+      !this.verifyFileSignature(`ppt:${id}`, access?.expires, access?.signature)
+    ) {
+      res.status(403).end();
+      return;
+    }
+
+    let dir: string;
+    try {
+      dir = this.getPresentationDir(id);
+    } catch {
+      res.status(400).end();
+      return;
+    }
+
+    const pptxPath = path.join(dir, 'deck.pptx');
+    const metaPath = path.join(dir, 'meta.json');
+    try {
+      await fs.access(pptxPath);
+    } catch {
+      res.status(404).end();
+      return;
+    }
+
+    let downloadName = `${id}.pptx`;
+    try {
+      const meta = JSON.parse(
+        await fs.readFile(metaPath, 'utf8'),
+      ) as GeneratedPresentationMeta;
+      if (meta.fileName) downloadName = meta.fileName;
+    } catch {
+      // 忽略元信息缺失，回退 ID 文件名
+    }
+
+    const stat = await fs.stat(pptxPath);
+    const encodedName = encodeURIComponent(downloadName);
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    );
+    res.setHeader('Content-Length', String(stat.size));
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="presentation.pptx"; filename*=UTF-8''${encodedName}`,
+    );
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+
+    const stream = createReadStream(pptxPath);
+    stream.on('error', () => {
+      if (!res.headersSent) res.status(404).end();
+      else res.end();
+    });
+    stream.pipe(res);
+  }
+
+  async serveGeneratedPresentationPreview(
+    id: string,
+    res: Response,
+    access?: { expires?: string; signature?: string },
+  ): Promise<void> {
+    if (
+      !this.verifyFileSignature(`ppt:${id}`, access?.expires, access?.signature)
+    ) {
+      res.status(403).end();
+      return;
+    }
+
+    let dir: string;
+    try {
+      dir = this.getPresentationDir(id);
+    } catch {
+      res.status(400).end();
+      return;
+    }
+
+    const htmlPath = path.join(dir, 'preview.html');
+    try {
+      const html = await fs.readFile(htmlPath, 'utf8');
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('Cache-Control', 'private, max-age=3600');
+      res.send(html);
+    } catch {
+      res.status(404).end();
+    }
   }
 }

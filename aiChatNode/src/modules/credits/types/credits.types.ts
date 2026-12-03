@@ -6,6 +6,8 @@ export const DEFAULT_REGISTER_CREDITS = 2000;
 export const DEFAULT_CHAT_MODEL_CREDIT_COST = 10;
 // 作为通用模型的默认预占上限
 export const DEFAULT_MODEL_CREDIT_COST = 100;
+// 智能体生成原生 PPT 的固定单次扣费
+export const DEFAULT_PPT_CREDIT_COST = 30;
 // Claude 系列通常输出倍率更高，默认提高预占上限避免低估。
 export const ZAIWEN_CLAUDE_MODEL_CREDIT_COST = 200;
 export const DEFAULT_MODEL_BILLING_MODE = 'token_usage_with_reserve';
@@ -27,6 +29,7 @@ export enum CreditBusinessType {
   VOICE_TTS = 'voice_tts',
   VOICE_STT = 'voice_stt',
   VIDEO_GENERATION = 'video_generation',
+  PPT_GENERATION = 'ppt_generation',
   MANUAL = 'manual',
   SYSTEM = 'system',
 }
