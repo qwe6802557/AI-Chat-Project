@@ -92,6 +92,9 @@ import {
   CloudOutlined,
   ClockCircleOutlined,
   LinkOutlined,
+  TableOutlined,
+  BarChartOutlined,
+  FilePptOutlined,
   AppstoreOutlined,
   DownOutlined,
   SettingOutlined,
@@ -156,6 +159,12 @@ const getIconComponent = (iconName: string) => {
       return ClockCircleOutlined
     case 'LinkOutlined':
       return LinkOutlined
+    case 'TableOutlined':
+      return TableOutlined
+    case 'BarChartOutlined':
+      return BarChartOutlined
+    case 'FilePptOutlined':
+      return FilePptOutlined
     default:
       return AppstoreOutlined
   }

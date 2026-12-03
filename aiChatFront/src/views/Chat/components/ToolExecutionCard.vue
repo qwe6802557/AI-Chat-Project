@@ -237,6 +237,9 @@ import {
   CloudOutlined,
   ClockCircleOutlined,
   LinkOutlined,
+  TableOutlined,
+  BarChartOutlined,
+  FilePptOutlined,
   DownOutlined,
   RightOutlined,
   AppstoreOutlined,
@@ -424,6 +427,37 @@ const getToolArgSummary = (tool: ToolCallItem): string | null => {
     return record.timezone.trim()
   }
 
+  if (tool.name === 'inspect_spreadsheets') {
+    return typeof record.fileName === 'string' && record.fileName.trim()
+      ? record.fileName.trim()
+      : '全部上传表格'
+  }
+
+  if (tool.name === 'query_spreadsheets') {
+    const src = record.source as Record<string, unknown> | undefined
+    const join = record.join as Record<string, unknown> | undefined
+    if (src && typeof src.fileName === 'string' && src.fileName.trim()) {
+      return join && typeof join.fileName === 'string' && join.fileName.trim()
+        ? `${src.fileName.trim()} ⋈ ${join.fileName.trim()}`
+        : src.fileName.trim()
+    }
+  }
+
+  if (tool.name === 'generate_presentation') {
+    const spec = record.spec as Record<string, unknown> | undefined
+    if (record.mode === 'patch') {
+      const patch = record.patch as Record<string, unknown> | undefined
+      if (patch && typeof patch.updateTitle === 'string' && patch.updateTitle.trim()) {
+        return patch.updateTitle.trim()
+      }
+      return '局部增量更新'
+    }
+    if (spec && typeof spec.title === 'string' && spec.title.trim()) {
+      const count = Array.isArray(spec.slides) ? spec.slides.length : 0
+      return count > 0 ? `${spec.title.trim()} · ${count} 页` : spec.title.trim()
+    }
+  }
+
   // 兜底提取任意未知工具的首个短字符串入参
   for (const val of Object.values(record)) {
     if (typeof val === 'string' && val.trim()) {
@@ -450,6 +484,12 @@ const getToolTitle = (tool: ToolCallItem): string => {
     case 'web_search':
     case 'web_search_v2':
       return '网络搜索'
+    case 'inspect_spreadsheets':
+      return '表格结构探查'
+    case 'query_spreadsheets':
+      return '多表聚合分析'
+    case 'generate_presentation':
+      return 'PPT 生成引擎'
     default:
       return tool.name
   }
@@ -470,6 +510,12 @@ const getToolIcon = (name: string) => {
       return ClockCircleOutlined
     case 'url_fetcher':
       return LinkOutlined
+    case 'inspect_spreadsheets':
+      return TableOutlined
+    case 'query_spreadsheets':
+      return BarChartOutlined
+    case 'generate_presentation':
+      return FilePptOutlined
     default:
       return AppstoreOutlined
   }
@@ -490,6 +536,12 @@ const getStepActionVerb = (tool: ToolCallItem): string => {
       return '查询天气'
     case 'clock_calendar':
       return '获取时间'
+    case 'inspect_spreadsheets':
+      return '探查表格'
+    case 'query_spreadsheets':
+      return '聚合分析'
+    case 'generate_presentation':
+      return '生成演示稿'
     default:
       return getToolTitle(tool)
   }

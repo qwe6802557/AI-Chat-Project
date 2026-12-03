@@ -8,9 +8,9 @@ describe('useToolsStore', () => {
     localStorage.clear()
   })
 
-  it('应该包含 6 大核心内置工具', () => {
+  it('应该包含 9 大核心内置工具（含多表格分析与 PPT 生成）', () => {
     const store = useToolsStore()
-    expect(store.availableTools.length).toBe(6)
+    expect(store.availableTools.length).toBe(9)
     const ids = store.availableTools.map((t) => t.id)
     expect(ids).toContain('code_interpreter')
     expect(ids).toContain('web_search_v2')
@@ -18,6 +18,13 @@ describe('useToolsStore', () => {
     expect(ids).toContain('weather')
     expect(ids).toContain('clock_calendar')
     expect(ids).toContain('url_fetcher')
+    expect(ids).toContain('inspect_spreadsheets')
+    expect(ids).toContain('query_spreadsheets')
+    expect(ids).toContain('generate_presentation')
+
+    expect(store.isDataPresentationSuiteEnabled()).toBe(false)
+    store.enableDataPresentationSuite()
+    expect(store.isDataPresentationSuiteEnabled()).toBe(true)
   })
 
   it('能够切换工具的启用与禁用状态', () => {

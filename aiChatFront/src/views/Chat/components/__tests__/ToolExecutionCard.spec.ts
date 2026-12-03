@@ -295,4 +295,54 @@ describe('ToolExecutionCard', () => {
     expect(codeText).toBe(codeSnippet)
     expect(codeText).not.toContain('\\n')
   })
+
+  it('summarizes spreadsheet inspection, cross-table query, and PPT generation cleanly', async () => {
+    const toolCalls: ToolCallItem[] = [
+      {
+        id: 'call_s1',
+        name: 'inspect_spreadsheets',
+        status: 'completed',
+        arguments: {},
+        result: { output: { fileCount: 3 } },
+        durationMs: 45,
+      },
+      {
+        id: 'call_s2',
+        name: 'query_spreadsheets',
+        status: 'completed',
+        arguments: {
+          source: { fileName: 'Q3区域销售.xlsx' },
+          join: { fileName: '区域预算目标.xlsx' },
+        },
+        result: { output: { rows: [] } },
+        durationMs: 65,
+      },
+      {
+        id: 'call_s3',
+        name: 'generate_presentation',
+        status: 'completed',
+        arguments: {
+          mode: 'create',
+          spec: { title: 'Q3 经营复盘', slides: [{}, {}, {}] },
+        },
+        result: { output: { presentation: { presentationId: 'ppt_1' } } },
+        durationMs: 420,
+      },
+    ]
+
+    const wrapper = mount(ToolExecutionCard, {
+      props: { toolCalls },
+    })
+
+    expect(wrapper.find('.tool-group-label').text()).toContain('已调用 3 项工具')
+    await wrapper.find('.tool-group-toggle').trigger('click')
+
+    const steps = wrapper.findAll('.tool-step-row')
+    expect(steps[0]!.text()).toContain('探查表格')
+    expect(steps[0]!.text()).toContain('全部上传表格')
+    expect(steps[1]!.text()).toContain('聚合分析')
+    expect(steps[1]!.text()).toContain('Q3区域销售.xlsx ⋈ 区域预算目标.xlsx')
+    expect(steps[2]!.text()).toContain('生成演示稿')
+    expect(steps[2]!.text()).toContain('Q3 经营复盘 · 3 页')
+  })
 })

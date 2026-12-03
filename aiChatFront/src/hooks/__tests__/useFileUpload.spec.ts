@@ -156,4 +156,47 @@ describe('useFileUpload', () => {
       extractedText: 'export const answer = 42;',
     })
   })
+
+  it('supports uploading up to 6 spreadsheet (.xlsx) files', async () => {
+    mockUploadFiles.mockResolvedValue({
+      code: 0,
+      data: Array.from({ length: 6 }, (_, idx) => ({
+        id: `sheet-${idx + 1}`,
+        url: `/files/sheet-${idx + 1}`,
+        name: `report-${idx + 1}.xlsx`,
+        mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        category: 'document',
+        sizeBytes: 512,
+        charCount: 120,
+        extractedText: 'Sheet1',
+      })),
+      message: 'ok',
+    })
+
+    const wrapper = mount(TestHarness)
+    const api = wrapper.vm as unknown as {
+      addFiles: (files: File[]) => Promise<void>
+      files: Array<{ status: string }>
+    }
+
+    const sheets = Array.from(
+      { length: 6 },
+      (_, idx) =>
+        new File(['xlsx'], `report-${idx + 1}.xlsx`, {
+          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        }),
+    )
+    await api.addFiles(sheets)
+
+    expect(mockUploadFiles).toHaveBeenCalledTimes(6)
+    expect(api.files).toHaveLength(6)
+    expect(api.files.every((f) => f.status === 'uploaded')).toBe(true)
+
+    const extraSheet = new File(['xlsx'], 'report-7.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    })
+    await api.addFiles([extraSheet])
+    expect(mockWarning).toHaveBeenCalledWith('最多只能上传 6 个文件')
+    expect(api.files).toHaveLength(6)
+  })
 })

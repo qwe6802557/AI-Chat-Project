@@ -165,6 +165,8 @@ export interface ToolCallItem {
   title?: string
   arguments?: any
   args?: any
+  output?: any
+  error?: string
   result?: any
   status:
     | 'calling'

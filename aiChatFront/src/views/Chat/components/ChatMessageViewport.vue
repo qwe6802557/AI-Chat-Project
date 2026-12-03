@@ -84,6 +84,11 @@
               v-if="message.role === 'assistant' && message.toolCalls && message.toolCalls.length > 0"
               :tool-calls="message.toolCalls"
             />
+            <PresentationDeliveryCard
+              v-if="message.role === 'assistant' && message.toolCalls && message.toolCalls.length > 0"
+              :message-id="message.id"
+              :tool-calls="message.toolCalls"
+            />
             <SteerInterventionCard
               v-if="message.role === 'assistant' && message.steers && message.steers.length > 0"
               :steers="message.steers"
@@ -379,6 +384,7 @@ import MarkdownMessage from './MarkdownMessage.vue'
 import ChatReasoningPanel from './ChatReasoningPanel.vue'
 import SearchSourceGallery from './SearchSourceGallery.vue'
 import ToolExecutionCard from './ToolExecutionCard.vue'
+import PresentationDeliveryCard from './PresentationDeliveryCard.vue'
 import AgentCollaborationTimeline from './AgentCollaborationTimeline.vue'
 import SteerInterventionCard from './SteerInterventionCard.vue'
 import MemoryRecallBadge from './MemoryRecallBadge.vue'
@@ -387,6 +393,7 @@ import DocumentPreviewModal, { type PreviewableDocument } from './DocumentPrevie
 import KnowledgeSourceDrawer from './KnowledgeSourceDrawer.vue'
 import ArtifactCapsuleCard from './Artifact/ArtifactCapsuleCard.vue'
 import { extractVisibleAssistantContent, type ExtractedArtifactTag } from '../utils/assistantContent'
+import { extractPresentationDeliveries, fetchPresentationPreviewHtml } from '../utils/presentationPayload'
 import { useArtifactStore } from '../stores/useArtifactStore'
 import { getActivePinia } from 'pinia'
 import type { Message, MessageAttachment } from '@/interface/conversation'
@@ -789,6 +796,47 @@ const handleCopyMessage = async (msg: Message) => {
 onBeforeUnmount(() => {
   stopCurrentAudio()
 })
+
+const autoOpenedPresentations = new Set<string>()
+
+// 当流式消息首次产出演示文稿时，宽屏端自动加载 16:9 交互预览进入右侧工作区
+watch(
+  () => {
+    const last = props.messages[props.messages.length - 1]
+    if (!last || last.role !== 'assistant' || !last.streaming || !last.toolCalls?.length) {
+      return null
+    }
+    const items = extractPresentationDeliveries(last.toolCalls).filter(
+      (item) => item.status === 'success' && item.previewUrl,
+    )
+    return items.length > 0 ? { messageId: last.id, item: items[items.length - 1]! } : null
+  },
+  async (latest) => {
+    if (!latest) return
+    const { messageId, item } = latest
+    if (!item.previewUrl || autoOpenedPresentations.has(item.presentationId)) return
+    autoOpenedPresentations.add(item.presentationId)
+
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) return
+    if (!getActivePinia()) return
+
+    try {
+      const html = await fetchPresentationPreviewHtml(item.previewUrl)
+      const artifactStore = useArtifactStore()
+      artifactStore.registerOrUpdateArtifact({
+        identifier: item.artifactId || item.presentationId,
+        type: 'text/html',
+        title: item.title,
+        language: 'html',
+        content: html,
+        messageId,
+        autoOpen: true,
+      })
+    } catch {
+      // 自动展开预览失败时静默降级，用户仍可通过卡片「在线放映」按钮手动打开
+    }
+  },
+)
 </script>
 
 <style scoped lang="scss">

@@ -1,6 +1,7 @@
 import { ref, onBeforeUnmount, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import { sendStreamMessage, steerSessionMessage } from '@/api/chat'
+import { getCurrentUserAccount } from '@/api/user'
 import type { SearchSource, StreamChunk, StreamRequestController } from '@/interface/chat'
 import { useConversationStore } from '@/stores/conversation'
 import { useAuthStore } from '@/stores/auth'
@@ -395,6 +396,15 @@ export function useStreamChat() {
                   conversationStore.patchMessageById(sessionId, messageId, {
                     toolCalls: existingTools,
                   })
+                  if (chunk.type === 'tool_call_result' && toolCall.name === 'generate_presentation') {
+                    void getCurrentUserAccount()
+                      .then((res) => {
+                        if (res?.data?.user?.credits) {
+                          authStore.setUserCredits(res.data.user.credits)
+                        }
+                      })
+                      .catch(() => {})
+                  }
                 }
                 return
               }

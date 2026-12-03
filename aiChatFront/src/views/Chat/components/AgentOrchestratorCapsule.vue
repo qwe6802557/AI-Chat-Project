@@ -17,14 +17,26 @@
 
         <button
           type="button"
-          :class="['mode-option-item', { selected: !workflowId && !roleId }]"
+          :class="['mode-option-item', { selected: !workflowId && !roleId && !isDataSuiteSelected }]"
           @click="selectDefault"
         >
           <div class="option-info">
             <span class="option-name">标准 ReAct 对话</span>
             <span class="option-desc">直连所选大模型、工具插件与知识库</span>
           </div>
-          <CheckOutlined v-if="!workflowId && !roleId" class="check-icon" />
+          <CheckOutlined v-if="!workflowId && !roleId && !isDataSuiteSelected" class="check-icon" />
+        </button>
+
+        <button
+          type="button"
+          :class="['mode-option-item', { selected: !workflowId && !roleId && isDataSuiteSelected }]"
+          @click="selectDataSuite"
+        >
+          <div class="option-info">
+            <span class="option-name">数据分析与 PPT 智能体</span>
+            <span class="option-desc">多表格跨表聚合分析 + 双轨原生 PPT 生成（30 积分/次）</span>
+          </div>
+          <CheckOutlined v-if="!workflowId && !roleId && isDataSuiteSelected" class="check-icon" />
         </button>
 
         <div v-if="publishedWorkflows.length > 0" class="group-label">已发布 DAG 工作流</div>
@@ -79,8 +91,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { ApartmentOutlined, CheckOutlined } from '@ant-design/icons-vue'
+import { getActivePinia } from 'pinia'
 import { getPublishedWorkflows, type WorkflowItem } from '@/api/workflow'
 import { getRoleList, type AgentRole } from '@/api/channel'
+import { useToolsStore } from '@/stores/tools'
 
 defineOptions({
   name: 'AgentOrchestratorCapsule',
@@ -107,6 +121,11 @@ const emit = defineEmits<{
 const isOpen = ref(false)
 const publishedWorkflows = ref<WorkflowItem[]>([])
 const roles = ref<AgentRole[]>([])
+const toolsStore = getActivePinia() ? useToolsStore() : null
+
+const isDataSuiteSelected = computed(() =>
+  Boolean(toolsStore?.isDataPresentationSuiteEnabled()),
+)
 
 const loadOptions = async () => {
   try {
@@ -140,16 +159,27 @@ const activeButtonLabel = computed(() => {
     const found = roles.value.find((r) => r.id === props.roleId)
     return found ? `角色: ${found.name}` : '智能体'
   }
+  if (isDataSuiteSelected.value) {
+    return 'PPT 智能体'
+  }
   return '编排'
 })
 
 const activeTooltip = computed(() => {
   if (props.workflowId) return '当前使用已发布 DAG 工作流执行对话'
   if (props.roleId) return '当前使用选定智能体角色或 Swarm 团队执行对话'
+  if (isDataSuiteSelected.value) return '已启用数据分析与 PPT 生成智能体工具套件'
   return '切换 DAG 工作流或智能体团队协同模式'
 })
 
 const selectDefault = () => {
+  emit('update:workflowId', null)
+  emit('update:roleId', null)
+  isOpen.value = false
+}
+
+const selectDataSuite = () => {
+  toolsStore?.enableDataPresentationSuite()
   emit('update:workflowId', null)
   emit('update:roleId', null)
   isOpen.value = false

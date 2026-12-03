@@ -63,7 +63,43 @@ export const DEFAULT_TOOLS: ToolMetadata[] = [
     supportsPresetMode: true,
     supportsFunctionCall: true,
   },
+  {
+    id: 'inspect_spreadsheets',
+    name: 'inspect_spreadsheets',
+    title: '表格结构探查',
+    description: '探查会话已上传的 Excel / CSV 多表格工作表结构、列类型与样例数据',
+    icon: 'TableOutlined',
+    category: 'data',
+    supportsPresetMode: false,
+    supportsFunctionCall: true,
+  },
+  {
+    id: 'query_spreadsheets',
+    name: 'query_spreadsheets',
+    title: '多表聚合分析',
+    description: '对多份表格执行确定性跨表关联、条件筛选、分组统计与同比/占比计算',
+    icon: 'BarChartOutlined',
+    category: 'data',
+    supportsPresetMode: false,
+    supportsFunctionCall: true,
+  },
+  {
+    id: 'generate_presentation',
+    name: 'generate_presentation',
+    title: 'PPT 生成引擎',
+    description: '将分析洞察双轨渲染为原生可编辑 .pptx 与 16:9 交互放映稿（30 积分/次，失败退还）',
+    icon: 'FilePptOutlined',
+    category: 'data',
+    supportsPresetMode: false,
+    supportsFunctionCall: true,
+  },
 ]
+
+export const DATA_PPT_SUITE_TOOLS = [
+  'inspect_spreadsheets',
+  'query_spreadsheets',
+  'generate_presentation',
+] as const
 
 const STORAGE_KEY = 'aichat_enabled_tools'
 
@@ -131,6 +167,19 @@ export const useToolsStore = defineStore('tools', () => {
     isPluginCenterOpen.value = false
   }
 
+  const isDataPresentationSuiteEnabled = () => {
+    return DATA_PPT_SUITE_TOOLS.every((id) => enabledTools.value.includes(id))
+  }
+
+  const enableDataPresentationSuite = () => {
+    for (const id of DATA_PPT_SUITE_TOOLS) {
+      if (!enabledTools.value.includes(id)) {
+        enabledTools.value.push(id)
+      }
+    }
+    saveEnabledTools()
+  }
+
   return {
     availableTools,
     enabledTools,
@@ -139,6 +188,8 @@ export const useToolsStore = defineStore('tools', () => {
     toggleTool,
     enableTool,
     disableTool,
+    isDataPresentationSuiteEnabled,
+    enableDataPresentationSuite,
     openPluginCenter,
     closePluginCenter,
   }

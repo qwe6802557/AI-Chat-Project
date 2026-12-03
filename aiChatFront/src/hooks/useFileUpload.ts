@@ -20,6 +20,8 @@ export const IMAGE_UPLOAD_MIME_TYPES = [
 export const DOCUMENT_UPLOAD_MIME_TYPES = [
   'application/pdf',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.ms-excel',
   'text/plain',
   'text/markdown',
   'text/csv',
@@ -39,6 +41,8 @@ export const DOCUMENT_UPLOAD_MIME_TYPES = [
 export const DOCUMENT_UPLOAD_EXTENSIONS = [
   '.pdf',
   '.docx',
+  '.xlsx',
+  '.xls',
   '.txt',
   '.md',
   '.markdown',
@@ -125,7 +129,7 @@ export function getAttachmentBadgeLabel(name: string, type?: string): string {
 export function useFileUpload(options: UseFileUploadOptions = {}) {
   const {
     maxSize = 10 * 1024 * 1024,
-    maxCount = 4,
+    maxCount = 6,
     allowedTypes = [...IMAGE_UPLOAD_MIME_TYPES, ...DOCUMENT_UPLOAD_MIME_TYPES],
     allowedExtensions = [...DOCUMENT_UPLOAD_EXTENSIONS],
     autoCompress = true,
