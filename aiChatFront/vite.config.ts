@@ -2,13 +2,17 @@ import { fileURLToPath, URL } from 'node:url'
 import { defineConfig } from 'vitest/config'
 import vue from '@vitejs/plugin-vue'
 
+const projectRoot = fileURLToPath(new URL('.', import.meta.url))
+
 // Web 模式配置（默认）
 // https://vite.dev/config/
 export default defineConfig(() => ({
+  root: projectRoot,
   plugins: [
     vue(),
   ],
   resolve: {
+    dedupe: ['vue', 'pinia', 'vue-router'],
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url))
     },

@@ -4,8 +4,11 @@ import vue from '@vitejs/plugin-vue'
 import vueDevTools from 'vite-plugin-vue-devtools'
 import electron from 'vite-plugin-electron/simple'
 
+const projectRoot = fileURLToPath(new URL('.', import.meta.url))
+
 // Electron 模式配置
 export default defineConfig(({ command }) => ({
+  root: projectRoot,
   base: './',
   plugins: [
     vue(),
@@ -24,6 +27,7 @@ export default defineConfig(({ command }) => ({
     }),
   ],
   resolve: {
+    dedupe: ['vue', 'pinia', 'vue-router'],
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url))
     },
