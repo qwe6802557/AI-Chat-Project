@@ -284,7 +284,6 @@ const handleSteerMessage = (steerText: string) => {
 
 const handleStopGeneration = () => {
   cancelCurrentStream(true)
-  message.info('已停止生成')
 }
 
 /**

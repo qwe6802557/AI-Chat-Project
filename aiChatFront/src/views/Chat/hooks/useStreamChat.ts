@@ -114,22 +114,51 @@ export function useStreamChat() {
   }
 
   /**
-   * 取消当前流式请求
+   * 取消当前流式请求，并在界面上收敛为明确的停止状态
    */
   const cancelCurrentStream = (pauseQueue = false) => {
     if (pauseQueue) {
       isQueuePaused.value = true
     }
+    const streamContext = activeStreamContext.value
     activeRequestId.value = null
     activeController.value?.close()
     activeController.value = null
 
-    if (activeStreamContext.value?.assistantMessageId) {
-      conversationStore.patchMessageById(
-        activeStreamContext.value.conversationId,
-        activeStreamContext.value.assistantMessageId,
-        { streaming: false },
+    if (streamContext?.assistantMessageId) {
+      const targetConversation = conversationStore.getConversationById(
+        streamContext.conversationId,
       )
+      const existingMsg = targetConversation?.messages.find(
+        (m) => m.id === streamContext.assistantMessageId,
+      )
+      conversationStore.patchMessageById(
+        streamContext.conversationId,
+        streamContext.assistantMessageId,
+        {
+          streaming: false,
+          stopped: true,
+          ...(existingMsg?.reasoning?.status === 'streaming'
+            ? {
+                reasoning: {
+                  ...existingMsg.reasoning,
+                  status: 'done',
+                },
+              }
+            : {}),
+        },
+      )
+      conversationStore.saveConversations({ immediate: true })
+    } else if (pauseQueue && streamContext?.conversationId) {
+      // 用户在首个 SSE 帧到达前主动点击停止，写入轻量停止态消息供展示内联状态条与重试入口
+      conversationStore.addMessageToConversation(streamContext.conversationId, {
+        id: createId(),
+        role: 'assistant',
+        content: '',
+        timestamp: Date.now(),
+        streaming: false,
+        stopped: true,
+      })
       conversationStore.saveConversations({ immediate: true })
     }
 

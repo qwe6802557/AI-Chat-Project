@@ -103,7 +103,7 @@
               :artifact="art"
             />
             <MarkdownMessage
-              v-if="message.role === 'assistant' && (message.content || (!message.error && message.reasoning?.status !== 'streaming'))"
+              v-if="shouldRenderAssistantMarkdown(message)"
               class="markdown-content"
               :message-id="message.id"
               :content="message.content"
@@ -111,6 +111,44 @@
               :sources="message.sources || []"
               @open-source="handleOpenKnowledgeSource"
             />
+            <div
+              v-if="isStoppedWithoutContent(message)"
+              class="assistant-status-bar is-stopped"
+            >
+              <span class="status-bar-label">
+                <StopOutlined class="status-bar-icon" />
+                <span>已停止生成</span>
+              </span>
+              <button
+                type="button"
+                class="status-bar-retry-btn"
+                :disabled="loading"
+                title="重新生成此回答"
+                @click="emit('retry-message', message.id)"
+              >
+                <ReloadOutlined class="retry-icon" />
+                <span>重新生成</span>
+              </button>
+            </div>
+            <div
+              v-else-if="isCompletedWithoutContent(message)"
+              class="assistant-status-bar is-empty"
+            >
+              <span class="status-bar-label">
+                <InfoCircleOutlined class="status-bar-icon" />
+                <span>模型本次未返回正文内容</span>
+              </span>
+              <button
+                type="button"
+                class="status-bar-retry-btn"
+                :disabled="loading"
+                title="重新生成此回答"
+                @click="emit('retry-message', message.id)"
+              >
+                <ReloadOutlined class="retry-icon" />
+                <span>重新生成</span>
+              </button>
+            </div>
             <div
               v-if="message.role === 'assistant' && message.error"
               class="assistant-error-card"
@@ -132,14 +170,18 @@
               </button>
             </div>
             <div
-              v-if="message.role === 'assistant' && !message.streaming && (message.content || message.model || message.usage || message.durationMs)"
+              v-if="message.role === 'assistant' && !message.streaming && (hasVisibleContent(message) || message.model || message.usage || message.durationMs)"
               class="assistant-footer-bar"
             >
               <!-- AI 消息操作工具栏：语音朗读、复制、重新生成 -->
               <div
-                v-if="message.content"
+                v-if="hasVisibleContent(message)"
                 class="assistant-actions-bar"
               >
+                <span v-if="message.stopped" class="stopped-inline-chip">
+                  <StopOutlined class="stopped-inline-icon" />
+                  <span>已停止生成</span>
+                </span>
                 <!-- 语音朗读按钮 -->
                 <button
                   type="button"
@@ -319,6 +361,8 @@ import {
   DownOutlined,
   LoadingOutlined,
   ExclamationCircleFilled,
+  InfoCircleOutlined,
+  StopOutlined,
   ReloadOutlined,
   SoundOutlined,
   CopyOutlined,
@@ -456,6 +500,39 @@ const hasMoreMessagesComputed = computed(() => props.hasMoreMessages ?? true)
 const hasStreamingAssistantMessage = computed(() =>
   props.messages.some((message) => message.role === 'assistant' && !!message.streaming)
 )
+
+const hasVisibleContent = (msg: Message): boolean => {
+  return Boolean(msg.content && msg.content.trim().length > 0)
+}
+
+/**
+ * 仅在流式等待期或存在非空正文时渲染 Markdown 气泡，避免停止生成或空回复时残留空白色胶囊框
+ */
+const shouldRenderAssistantMarkdown = (msg: Message): boolean => {
+  if (msg.role !== 'assistant') return false
+  if (hasVisibleContent(msg)) return true
+  return Boolean(msg.streaming && !msg.error && msg.reasoning?.status !== 'streaming')
+}
+
+const isStoppedWithoutContent = (msg: Message): boolean => {
+  return Boolean(
+    msg.role === 'assistant' &&
+    !msg.streaming &&
+    msg.stopped &&
+    !msg.error &&
+    !hasVisibleContent(msg),
+  )
+}
+
+const isCompletedWithoutContent = (msg: Message): boolean => {
+  return Boolean(
+    msg.role === 'assistant' &&
+    !msg.streaming &&
+    !msg.stopped &&
+    !msg.error &&
+    !hasVisibleContent(msg),
+  )
+}
 
 const messagesListRef = ref<HTMLElement | null>(null)
 const messagesContentRef = ref<HTMLElement | null>(null)
@@ -1459,6 +1536,73 @@ $avatar-size: 32px;
         }
       }
 
+      .assistant-status-bar {
+        display: inline-flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        width: fit-content;
+        max-width: 100%;
+        padding: 8px 12px;
+        border-radius: var(--erj-radius-md);
+        border: 1px solid var(--erj-border);
+        background: var(--erj-surface);
+        font-size: 12.5px;
+        color: var(--erj-ink-muted);
+
+        &.is-empty {
+          border-color: #FDE68A;
+          background: var(--erj-amber-soft);
+          color: #92400E;
+
+          .status-bar-icon {
+            color: var(--erj-amber);
+          }
+        }
+
+        .status-bar-label {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          font-weight: 500;
+        }
+
+        .status-bar-icon {
+          font-size: 13px;
+          color: var(--erj-ink-muted);
+        }
+
+        .status-bar-retry-btn {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          padding: 3px 10px;
+          border-radius: var(--erj-radius-sm);
+          border: 1px solid var(--erj-border);
+          background: var(--erj-surface-subtle);
+          color: var(--erj-ink-primary);
+          font-size: 12px;
+          font-weight: 500;
+          cursor: pointer;
+          transition: background-color 0.15s var(--erj-ease-spring), border-color 0.15s var(--erj-ease-spring), color 0.15s var(--erj-ease-spring);
+
+          &:hover:not(:disabled) {
+            background: var(--erj-accent-soft);
+            border-color: var(--erj-accent-border);
+            color: var(--erj-accent);
+          }
+
+          &:disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
+          }
+
+          .retry-icon {
+            font-size: 12px;
+          }
+        }
+      }
+
       .assistant-error-card {
         margin-top: 6px;
         padding: 12px 16px;
@@ -1698,6 +1842,23 @@ $avatar-size: 32px;
   display: flex;
   align-items: center;
   gap: 6px;
+
+  .stopped-inline-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: var(--erj-radius-sm);
+    border: 1px solid var(--erj-border);
+    background: var(--erj-surface-subtle);
+    color: var(--erj-ink-muted);
+    font-size: 11.5px;
+    font-weight: 500;
+
+    .stopped-inline-icon {
+      font-size: 11px;
+    }
+  }
 
   .action-btn {
     display: inline-flex;

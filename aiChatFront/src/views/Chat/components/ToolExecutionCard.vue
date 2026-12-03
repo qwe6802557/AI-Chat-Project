@@ -56,7 +56,28 @@
             <!-- 参数审查 -->
             <div v-if="hasArgs(tool)" class="section-block approval-args-block">
               <div class="section-title">待执行参数审查</div>
-              <pre class="code-block monospace-block"><code>{{ formatJson(getArgs(tool)) }}</code></pre>
+              <template v-if="getCodeArgPreview(tool)">
+                <div class="code-arg-card is-dark">
+                  <div class="code-arg-header">
+                    <span class="code-arg-lang">{{ getCodeArgPreview(tool)!.language }}</span>
+                    <button
+                      type="button"
+                      class="code-copy-btn"
+                      @click.stop="handleCopyCode(tool.id, getCodeArgPreview(tool)!.code)"
+                    >
+                      <CheckOutlined v-if="copiedToolId === tool.id" />
+                      <CopyOutlined v-else />
+                      <span>{{ copiedToolId === tool.id ? '已复制' : '复制代码' }}</span>
+                    </button>
+                  </div>
+                  <pre class="code-block code-arg-pre monospace-block"><code>{{ getCodeArgPreview(tool)!.code }}</code></pre>
+                </div>
+                <pre
+                  v-if="getCodeArgPreview(tool)!.extraArgs"
+                  class="code-block extra-args-block monospace-block"
+                ><code>{{ formatJson(getCodeArgPreview(tool)!.extraArgs) }}</code></pre>
+              </template>
+              <pre v-else class="code-block monospace-block"><code>{{ formatJson(getArgs(tool)) }}</code></pre>
             </div>
 
             <!-- Stitch 触感按键控制条 -->
@@ -89,7 +110,28 @@
             <!-- 调用参数 -->
             <div v-if="hasArgs(tool)" class="section-block">
               <div class="section-title">调用参数</div>
-              <pre class="code-block monospace-block"><code>{{ formatJson(getArgs(tool)) }}</code></pre>
+              <template v-if="getCodeArgPreview(tool)">
+                <div class="code-arg-card">
+                  <div class="code-arg-header">
+                    <span class="code-arg-lang">{{ getCodeArgPreview(tool)!.language }}</span>
+                    <button
+                      type="button"
+                      class="code-copy-btn"
+                      @click.stop="handleCopyCode(tool.id, getCodeArgPreview(tool)!.code)"
+                    >
+                      <CheckOutlined v-if="copiedToolId === tool.id" />
+                      <CopyOutlined v-else />
+                      <span>{{ copiedToolId === tool.id ? '已复制' : '复制代码' }}</span>
+                    </button>
+                  </div>
+                  <pre class="code-block code-arg-pre monospace-block"><code>{{ getCodeArgPreview(tool)!.code }}</code></pre>
+                </div>
+                <pre
+                  v-if="getCodeArgPreview(tool)!.extraArgs"
+                  class="code-block extra-args-block monospace-block"
+                ><code>{{ formatJson(getCodeArgPreview(tool)!.extraArgs) }}</code></pre>
+              </template>
+              <pre v-else class="code-block monospace-block"><code>{{ formatJson(getArgs(tool)) }}</code></pre>
             </div>
 
             <!-- 执行结果与输出 -->
@@ -118,7 +160,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onBeforeUnmount, ref } from 'vue'
 import {
   CodeOutlined,
   GlobalOutlined,
@@ -134,6 +176,7 @@ import {
   SafetyCertificateOutlined,
   CheckOutlined,
   CloseOutlined,
+  CopyOutlined,
 } from '@ant-design/icons-vue'
 import { message } from 'ant-design-vue'
 import { decideApproval } from '@/api/chat'
@@ -149,6 +192,62 @@ defineProps<{
 
 const expandedMap = ref<Record<string, boolean>>({})
 const decidingMap = ref<Record<string, 'approved' | 'rejected'>>({})
+const copiedToolId = ref<string | null>(null)
+let copyResetTimer: ReturnType<typeof setTimeout> | null = null
+
+interface CodeArgPreview {
+  language: string
+  code: string
+  extraArgs: Record<string, unknown> | null
+}
+
+/**
+ * 提取代码执行类工具的多行源码入参，避免 JSON.stringify 将换行符转义为字面量 \n 导致不可读
+ */
+const getCodeArgPreview = (tool: ToolCallItem): CodeArgPreview | null => {
+  const args = getArgs(tool)
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return null
+  const record = args as Record<string, unknown>
+  if (typeof record.code !== 'string' || !record.code.trim()) return null
+
+  const language =
+    typeof record.language === 'string' && record.language.trim()
+      ? record.language.trim().toUpperCase()
+      : 'CODE'
+  const extraEntries = Object.entries(record).filter(
+    ([key]) => key !== 'code' && key !== 'language',
+  )
+  return {
+    language,
+    code: record.code,
+    extraArgs: extraEntries.length > 0 ? Object.fromEntries(extraEntries) : null,
+  }
+}
+
+const handleCopyCode = async (toolId: string, code: string) => {
+  try {
+    await navigator.clipboard.writeText(code)
+    copiedToolId.value = toolId
+    if (copyResetTimer) {
+      clearTimeout(copyResetTimer)
+    }
+    copyResetTimer = setTimeout(() => {
+      if (copiedToolId.value === toolId) {
+        copiedToolId.value = null
+      }
+      copyResetTimer = null
+    }, 1800)
+  } catch {
+    message.error('复制代码失败')
+  }
+}
+
+onBeforeUnmount(() => {
+  if (copyResetTimer) {
+    clearTimeout(copyResetTimer)
+    copyResetTimer = null
+  }
+})
 
 const isExpanded = (id: string, tool?: ToolCallItem): boolean => {
   if (expandedMap.value[id] !== undefined) {
@@ -672,6 +771,60 @@ const formatJson = (val: any): string => {
         margin-bottom: 4px;
         text-transform: uppercase;
         letter-spacing: 0.5px;
+      }
+
+      .code-arg-card {
+        border-radius: var(--erj-radius-sm);
+        overflow: hidden;
+        border: 1px solid #1e293b;
+        background: var(--erj-ink-primary);
+
+        .code-arg-header {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          padding: 5px 10px;
+          background: #1e293b;
+          border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+
+          .code-arg-lang {
+            font-family: var(--erj-font-mono);
+            font-size: 10.5px;
+            font-weight: 600;
+            letter-spacing: 0.04em;
+            color: #cbd5e1;
+          }
+
+          .code-copy-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 2px 7px;
+            border-radius: 4px;
+            border: 1px solid rgba(148, 163, 184, 0.25);
+            background: rgba(255, 255, 255, 0.06);
+            color: #cbd5e1;
+            font-size: 11px;
+            cursor: pointer;
+            transition: background-color 0.15s ease, color 0.15s ease;
+
+            &:hover {
+              background: rgba(255, 255, 255, 0.14);
+              color: #ffffff;
+            }
+          }
+        }
+
+        .code-arg-pre {
+          border-radius: 0;
+          white-space: pre;
+          word-break: normal;
+          overflow-x: auto;
+        }
+      }
+
+      .extra-args-block {
+        margin-top: 6px;
       }
 
       .code-block {

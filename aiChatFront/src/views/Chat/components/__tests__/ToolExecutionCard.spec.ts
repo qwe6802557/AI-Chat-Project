@@ -161,4 +161,37 @@ describe('ToolExecutionCard', () => {
     await wrapper.find('.tool-card-header').trigger('click')
     expect(wrapper.text()).toContain('已被就地终止')
   })
+
+  it('renders code_interpreter code argument as formatted multiline code block without escaped newlines', async () => {
+    const codeSnippet = 'const a = 1;\nconst b = 2;\nconsole.log(a + b);'
+    const toolCalls: ToolCallItem[] = [
+      {
+        id: 'call_code_1',
+        name: 'code_interpreter',
+        title: '代码解释器',
+        status: 'completed',
+        args: {
+          language: 'javascript',
+          code: codeSnippet,
+        },
+        result: {
+          status: 'success',
+          rawOutput: '3\n',
+        },
+        durationMs: 75,
+      },
+    ]
+
+    const wrapper = mount(ToolExecutionCard, {
+      props: { toolCalls },
+    })
+
+    await wrapper.find('.tool-card-header').trigger('click')
+
+    expect(wrapper.find('.code-arg-card').exists()).toBe(true)
+    expect(wrapper.find('.code-arg-lang').text()).toBe('JAVASCRIPT')
+    const codeText = wrapper.find('.code-arg-pre code').text()
+    expect(codeText).toBe(codeSnippet)
+    expect(codeText).not.toContain('\\n')
+  })
 })

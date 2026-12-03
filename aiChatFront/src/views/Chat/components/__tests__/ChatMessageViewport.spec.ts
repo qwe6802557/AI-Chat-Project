@@ -312,4 +312,106 @@ describe('ChatMessageViewport', () => {
     expect(wrapper.text()).toContain('2 KB')
     expect(wrapper.text()).toContain('已解析 1,580 字')
   })
+
+  it('renders inline stopped status bar without empty markdown bubble and emits retry-message', async () => {
+    const wrapper = mount(ChatMessageViewport, {
+      props: {
+        messages: [
+          {
+            id: 'assistant-stopped-1',
+            role: 'assistant',
+            content: '',
+            timestamp: Date.now(),
+            streaming: false,
+            stopped: true,
+          },
+        ],
+        loading: false,
+      },
+      global: {
+        stubs: [
+          'a-avatar',
+          'a-image',
+          'a-image-preview-group',
+          'MarkdownMessage',
+          'ChatReasoningPanel',
+          'DocumentPreviewModal',
+          'KnowledgeSourceDrawer',
+        ],
+      },
+    })
+
+    expect(wrapper.find('.markdown-content').exists()).toBe(false)
+    expect(wrapper.find('.assistant-status-bar.is-stopped').exists()).toBe(true)
+    expect(wrapper.text()).toContain('已停止生成')
+
+    await wrapper.find('.status-bar-retry-btn').trigger('click')
+    expect(wrapper.emitted('retry-message')?.[0]).toEqual(['assistant-stopped-1'])
+  })
+
+  it('renders empty completed notice bar instead of blank markdown pill when content is empty', () => {
+    const wrapper = mount(ChatMessageViewport, {
+      props: {
+        messages: [
+          {
+            id: 'assistant-empty-1',
+            role: 'assistant',
+            content: '',
+            timestamp: Date.now(),
+            streaming: false,
+            model: 'qwen/qwen4-max',
+          },
+        ],
+        loading: false,
+      },
+      global: {
+        stubs: [
+          'a-avatar',
+          'a-image',
+          'a-image-preview-group',
+          'MarkdownMessage',
+          'ChatReasoningPanel',
+          'DocumentPreviewModal',
+          'KnowledgeSourceDrawer',
+        ],
+      },
+    })
+
+    expect(wrapper.find('.markdown-content').exists()).toBe(false)
+    expect(wrapper.find('.assistant-status-bar.is-empty').exists()).toBe(true)
+    expect(wrapper.text()).toContain('模型本次未返回正文内容')
+  })
+
+  it('keeps partial content and shows stopped chip in footer when stopped mid-stream', () => {
+    const wrapper = mount(ChatMessageViewport, {
+      props: {
+        messages: [
+          {
+            id: 'assistant-stopped-partial',
+            role: 'assistant',
+            content: '已生成的一半正文',
+            timestamp: Date.now(),
+            streaming: false,
+            stopped: true,
+          },
+        ],
+        loading: false,
+      },
+      global: {
+        stubs: [
+          'a-avatar',
+          'a-image',
+          'a-image-preview-group',
+          'MarkdownMessage',
+          'ChatReasoningPanel',
+          'DocumentPreviewModal',
+          'KnowledgeSourceDrawer',
+        ],
+      },
+    })
+
+    expect(wrapper.find('.markdown-content').exists()).toBe(true)
+    expect(wrapper.find('.assistant-status-bar').exists()).toBe(false)
+    expect(wrapper.find('.stopped-inline-chip').text()).toContain('已停止生成')
+  })
 })

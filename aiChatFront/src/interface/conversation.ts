@@ -106,6 +106,7 @@ export interface Message {
   }
   attachments?: MessageAttachment[]
   artifacts?: import('@/views/Chat/utils/assistantContent').ExtractedArtifactTag[]
+  stopped?: boolean
   error?: string
 }
 

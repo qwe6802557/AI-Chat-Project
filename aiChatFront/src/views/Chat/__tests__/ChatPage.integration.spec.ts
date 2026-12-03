@@ -451,7 +451,7 @@ describe('ChatPage integration', () => {
     expect(wrapper.find('.model-probe').text()).toBe('spark-x2.6-4b')
   })
 
-  it('handles stop-generation by cancelling active stream and showing message.info', async () => {
+  it('handles stop-generation by cancelling active stream and marking stopped state inline without toast', async () => {
     let closed = false
     mockSendStreamMessage.mockImplementation(() => ({
       close: () => {
@@ -468,8 +468,15 @@ describe('ChatPage integration', () => {
     await flushPromises()
 
     expect(closed).toBe(true)
-    expect(mockMessageInfo).toHaveBeenCalledWith('已停止生成')
+    expect(mockMessageInfo).not.toHaveBeenCalled()
     expect(wrapper.find('.loading-probe').text()).toBe('false')
+    const messages = JSON.parse(wrapper.find('.messages-probe').text()) as Array<Record<string, unknown>>
+    expect(messages[1]).toMatchObject({
+      role: 'assistant',
+      streaming: false,
+      stopped: true,
+      content: '',
+    })
   })
 
   it('creates a local temporary conversation when session initialization fails', async () => {
