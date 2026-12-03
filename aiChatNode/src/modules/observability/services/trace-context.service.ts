@@ -357,8 +357,10 @@ export class TraceContextService {
     T extends {
       type?: string;
       error?: unknown;
+      finish_reason?: string | null;
       failover?: { activeModelId?: string } & Record<string, unknown>;
-      delta?: { content?: string };
+      delta?: { content?: string; tool_calls?: Array<{ index?: number }> };
+      reasoning?: { content?: string } | null;
       usage?: {
         promptTokens?: number;
         completionTokens?: number;
@@ -393,6 +395,9 @@ export class TraceContextService {
         let estimatedCredits = 0;
         let textSnippet = '';
         let errorMessage: string | null = null;
+        let finishReason: string | null = null;
+        let reasoningChars = 0;
+        const seenToolCallIndexes = new Set<number>();
         const metadata: Record<string, unknown> = options.metadata
           ? { ...options.metadata }
           : {};
@@ -403,8 +408,20 @@ export class TraceContextService {
               modelId = chunk.failover.activeModelId;
               metadata.failover = chunk.failover;
             }
-            if (chunk?.delta?.content && textSnippet.length < 600) {
+            if (chunk?.finish_reason) {
+              finishReason = chunk.finish_reason;
+            }
+            if (chunk?.type === 'reasoning_delta') {
+              const reasoningPart =
+                chunk.delta?.content || chunk.reasoning?.content || '';
+              reasoningChars += String(reasoningPart).length;
+            } else if (chunk?.delta?.content && textSnippet.length < 600) {
               textSnippet += String(chunk.delta.content);
+            }
+            if (Array.isArray(chunk?.delta?.tool_calls)) {
+              for (const tc of chunk.delta.tool_calls) {
+                seenToolCallIndexes.add(tc?.index ?? seenToolCallIndexes.size);
+              }
             }
             if (chunk?.usage) {
               promptTokens = Math.max(
@@ -434,6 +451,15 @@ export class TraceContextService {
           errorMessage = err instanceof Error ? err.message : String(err);
           throw err;
         } finally {
+          if (finishReason) {
+            metadata.finishReason = finishReason;
+          }
+          if (reasoningChars > 0) {
+            metadata.reasoningChars = reasoningChars;
+          }
+          if (seenToolCallIndexes.size > 0) {
+            metadata.toolCallsCount = seenToolCallIndexes.size;
+          }
           als.run(parentStore, () => {
             recordUsage({
               promptTokens,

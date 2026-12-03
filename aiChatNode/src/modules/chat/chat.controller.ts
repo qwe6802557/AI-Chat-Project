@@ -407,6 +407,38 @@ export class ChatController {
 
       const durationMs = Date.now() - streamStartTime;
 
+      // 防止模型未输出正文（如思考耗尽 max_tokens 或工具收口异常）时静默落库空回复并扣费
+      if (!fullMessage.trim()) {
+        const emptyReason = this.resolveEmptyStreamReason({
+          finishReason: finalFinishReason,
+          hasReasoning: reasoningBuffer.trim().length > 0,
+          hasToolExecutions: Boolean(streamContext.toolExecutions?.length),
+        });
+
+        if (hasActiveCharge && userId && clientRequestId && !chargeFinalized) {
+          await this.chatService.releaseReservedChatChargeSafely({
+            userId,
+            clientRequestId,
+            sessionId,
+            failureReason: emptyReason,
+          });
+          chargeFinalized = true;
+        }
+
+        this.traceContext?.markCurrentTraceOutcome('failed', emptyReason);
+
+        if (!res.writableEnded) {
+          res.write(
+            `data: ${JSON.stringify({
+              traceId: activeTraceId || null,
+              error: emptyReason,
+            })}\n\n`,
+          );
+          res.end();
+        }
+        return;
+      }
+
       if (finalFinishReason || fullMessage) {
         const finalizeResult =
           activeTraceId || collectedTimeline.length > 0
@@ -521,6 +553,26 @@ export class ChatController {
     } else {
       await executeStreamCycle(null);
     }
+  }
+
+  /**
+   * 依据流结束原因与上下文构造空正文诊断提示
+   */
+  private resolveEmptyStreamReason(params: {
+    finishReason: string | null;
+    hasReasoning: boolean;
+    hasToolExecutions: boolean;
+  }): string {
+    if (params.finishReason === 'length' && params.hasReasoning) {
+      return '模型思考过程已耗尽输出长度上限，未能生成正文，请重试或切换模型';
+    }
+    if (params.finishReason === 'length') {
+      return '模型输出已达长度上限且未返回正文，请精简问题后重试';
+    }
+    if (params.hasToolExecutions) {
+      return '工具已执行完成，但模型未返回最终回答正文，请点击重新生成';
+    }
+    return '模型本次未返回有效正文内容，请稍后重试或切换模型';
   }
 
   /**

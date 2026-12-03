@@ -253,4 +253,59 @@ describe('ChatController', () => {
     );
     expect(res.end).toHaveBeenCalled();
   });
+
+  it('流式结束但未返回任何正文时应释放预占积分、拒绝落库并返回中文诊断错误帧', async () => {
+    async function* createEmptyAnswerChunks() {
+      await Promise.resolve();
+      yield {
+        type: 'reasoning_start',
+        reasoning: { mode: 'raw', source: 'provider_block' },
+      };
+      yield {
+        type: 'reasoning_delta',
+        delta: { content: '仅输出思考链' },
+      };
+      yield {
+        delta: { content: '' },
+        finish_reason: 'length',
+      };
+    }
+
+    const res = {
+      on: jest.fn(),
+      setHeader: jest.fn(),
+      status: jest.fn().mockReturnThis(),
+      write: jest.fn(),
+      end: jest.fn(),
+      headersSent: true,
+      writableEnded: false,
+    } as unknown as Response;
+
+    chatService.createStream.mockResolvedValue({
+      sessionId: 'session-empty',
+      userId: 'current-user',
+      userMessage: '测试空正文',
+      modelId: 'qwen/qwen4-max',
+      clientRequestId: 'request-empty',
+      attachmentIds: [],
+      toolExecutions: [],
+      stream: createEmptyAnswerChunks(),
+    });
+
+    await controller.createStream({ message: '测试空正文' }, res, 'current-user');
+
+    expect(chatService.saveStreamMessage).not.toHaveBeenCalled();
+    expect(chatService.releaseReservedChatChargeSafely).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'current-user',
+        clientRequestId: 'request-empty',
+        sessionId: 'session-empty',
+        failureReason: expect.stringContaining('思考过程已耗尽输出长度上限'),
+      }),
+    );
+    expect(res.write).toHaveBeenCalledWith(
+      expect.stringContaining('模型思考过程已耗尽输出长度上限'),
+    );
+    expect(res.end).toHaveBeenCalled();
+  });
 });

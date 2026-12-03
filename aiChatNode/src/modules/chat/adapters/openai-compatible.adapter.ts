@@ -93,7 +93,7 @@ export class OpenAICompatibleAdapter implements IProviderAdapter {
           model,
           messages: messages as OpenAI.Chat.ChatCompletionMessageParam[],
           temperature: options?.temperature ?? 0.7,
-          max_tokens: options?.maxTokens ?? 4096,
+          max_tokens: options?.maxTokens ?? 8192,
           stream: false,
           ...(options?.tools?.length ? { tools: options.tools } : {}),
           ...(options?.toolChoice ? { tool_choice: options.toolChoice } : {}),
@@ -116,7 +116,7 @@ export class OpenAICompatibleAdapter implements IProviderAdapter {
       model,
       messages: messages as OpenAI.Chat.ChatCompletionMessageParam[],
       temperature: options?.temperature ?? 0.7,
-      max_tokens: options?.maxTokens ?? 4096,
+      max_tokens: options?.maxTokens ?? 8192,
       stream: true,
       stream_options: {
         include_usage: true,

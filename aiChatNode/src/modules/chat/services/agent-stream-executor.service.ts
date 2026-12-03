@@ -46,7 +46,8 @@ export class AgentStreamExecutorService {
     const { sessionId, userId } = params.context;
     const maxLoops = params.maxLoops ?? 5;
     const startTime = Date.now();
-    const timeoutMs = params.timeoutMs ?? 30000;
+    const timeoutMs = params.timeoutMs ?? 120000;
+    let approvalWaitMs = 0;
 
     // 绑定/复用 AbortController
     const abortController = new AbortController();
@@ -117,9 +118,19 @@ export class AgentStreamExecutorService {
           break;
         }
 
-        const isTimeExhausted = Date.now() - startTime >= timeoutMs;
+        const elapsedExecutionMs = Date.now() - startTime - approvalWaitMs;
+        const isTimeExhausted = elapsedExecutionMs >= timeoutMs;
         const isMaxLoop = loopCount >= maxLoops || isTimeExhausted;
-        const roundTools = isMaxLoop ? undefined : params.tools;
+        const hasToolHistory = currentMessages.some(
+          (m) => m.role === 'tool' || Boolean(m.tool_calls?.length),
+        );
+        // 历史消息已包含工具调用记录时保留 tools 定义并以 toolChoice='none' 收口，避免 OpenAI/Qwen 上游协议不兼容
+        const roundTools =
+          !isMaxLoop || hasToolHistory ? params.tools : undefined;
+        const roundToolChoice =
+          isMaxLoop && hasToolHistory && params.tools?.length
+            ? 'none'
+            : params.options?.toolChoice;
 
         // Checkpoint 1: 检查并在补全前注入未决的即时干预指令
         const pendingSteersBefore = this.activeStreamRegistry.consumeSteerQueue(sessionId);
@@ -147,6 +158,7 @@ export class AgentStreamExecutorService {
             ...params.options,
             abortSignal: abortController.signal,
             tools: roundTools,
+            toolChoice: roundToolChoice,
           },
         );
 
@@ -267,9 +279,11 @@ export class AgentStreamExecutorService {
               },
             };
 
+            const approvalStartAt = Date.now();
             const decisionResult = await this.approvalManagerService.waitForDecision(
               pendingApproval.approvalId,
             );
+            approvalWaitMs += Date.now() - approvalStartAt;
 
             if (decisionResult.decision !== 'approved') {
               const rejectionReason =

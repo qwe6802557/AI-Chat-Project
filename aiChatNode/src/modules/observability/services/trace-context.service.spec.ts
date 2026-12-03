@@ -135,4 +135,45 @@ describe('TraceContextService & Sanitizer', () => {
       totalCredits: 1,
     });
   });
+
+  it('records finishReason, reasoningChars, and toolCallsCount in stream span metadata', async () => {
+    const appendedSpans: Parameters<TraceStorageService['appendSpan']>[0][] = [];
+    const mockStorage: Partial<TraceStorageService> = {
+      createTrace: jest.fn(() => Promise.resolve()),
+      finalizeTrace: jest.fn(() => Promise.resolve()),
+      appendSpan: jest.fn((input) => {
+        appendedSpans.push(input);
+        return Promise.resolve();
+      }),
+    };
+
+    const service = new TraceContextService(mockStorage as TraceStorageService);
+    await service.runWithTrace(
+      { userId: 'u-1', source: 'web_chat', title: '元数据观测测试' },
+      async () => {
+        const stream = service.wrapAsyncIterableSpan(
+          { spanType: 'llm', name: 'LLM Stream', modelId: 'qwen/qwen4-max' },
+          (async function* () {
+            await Promise.resolve();
+            yield { type: 'reasoning_delta', delta: { content: '思考内容' } };
+            yield {
+              type: 'answer_delta',
+              delta: { tool_calls: [{ index: 0 }] },
+              finish_reason: 'tool_calls',
+            };
+          })(),
+        );
+        for await (const _chunk of stream) {
+          // consume
+        }
+      },
+    );
+
+    expect(appendedSpans).toHaveLength(1);
+    expect(appendedSpans[0]?.metadata).toEqual({
+      finishReason: 'tool_calls',
+      reasoningChars: 4,
+      toolCallsCount: 1,
+    });
+  });
 });

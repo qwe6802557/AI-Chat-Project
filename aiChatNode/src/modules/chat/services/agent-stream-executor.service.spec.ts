@@ -131,4 +131,121 @@ describe('AgentStreamExecutorService', () => {
     );
     expect(steerMessage).toBeDefined();
   });
+
+  it('在包含工具历史且到达终轮收口时应保留 tools 定义并传入 toolChoice=none', async () => {
+    const tools = [
+      {
+        type: 'function' as const,
+        function: {
+          name: 'code_interpreter',
+          description: 'run code',
+          parameters: { type: 'object', properties: {} },
+        },
+      },
+    ];
+
+    async function* mockRound1(): AsyncIterable<CompletionChunk> {
+      yield {
+        delta: {
+          tool_calls: [
+            {
+              index: 0,
+              id: 'call_ci_1',
+              function: { name: 'code_interpreter', arguments: '{"language":"javascript","code":"console.log(1)"}' },
+            },
+          ],
+        },
+      };
+    }
+
+    async function* mockRound2(): AsyncIterable<CompletionChunk> {
+      yield { delta: { content: '最终总结' }, finish_reason: 'stop' };
+    }
+
+    (aiClientServiceMock.createStreamChatCompletion as jest.Mock)
+      .mockResolvedValueOnce(mockRound1())
+      .mockResolvedValueOnce(mockRound2());
+
+    const chunks: CompletionChunk[] = [];
+    for await (const chunk of service.executeStream({
+      modelId: 'qwen/qwen4-max',
+      initialMessages: [{ role: 'user', content: '测试' }],
+      tools,
+      maxLoops: 1,
+      context: { userId: 'u1', sessionId: 'sess-maxloop', userMessage: '测试' },
+      toolExecutionRecords: [],
+    })) {
+      chunks.push(chunk);
+    }
+
+    const secondCallOptions = (aiClientServiceMock.createStreamChatCompletion as jest.Mock).mock.calls[1][2];
+    expect(secondCallOptions.tools).toEqual(tools);
+    expect(secondCallOptions.toolChoice).toBe('none');
+    expect(chunks.map((c) => c.delta?.content || '').join('')).toBe('最终总结');
+  });
+
+  it('高危审批等待耗时不应计入 ReAct 执行超时预算', async () => {
+    const tools = [
+      {
+        type: 'function' as const,
+        function: {
+          name: 'code_interpreter',
+          description: 'run code',
+          parameters: { type: 'object', properties: {} },
+        },
+      },
+    ];
+
+    (toolRegistryServiceMock.evaluateToolRisk as jest.Mock).mockReturnValueOnce({
+      level: 'high',
+      requiresApproval: true,
+      reason: '需要人工审批',
+    });
+    (approvalManagerServiceMock.createPendingApproval as jest.Mock).mockResolvedValueOnce({
+      approvalId: 'apr-1',
+    });
+    (approvalManagerServiceMock.waitForDecision as jest.Mock).mockImplementationOnce(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      return { decision: 'approved' };
+    });
+
+    async function* mockRound1(): AsyncIterable<CompletionChunk> {
+      yield {
+        delta: {
+          tool_calls: [
+            {
+              index: 0,
+              id: 'call_apr_1',
+              function: { name: 'code_interpreter', arguments: '{"language":"javascript","code":"1+1"}' },
+            },
+          ],
+        },
+      };
+    }
+
+    async function* mockRound2(): AsyncIterable<CompletionChunk> {
+      yield { delta: { content: '审批后完成' }, finish_reason: 'stop' };
+    }
+
+    (aiClientServiceMock.createStreamChatCompletion as jest.Mock)
+      .mockResolvedValueOnce(mockRound1())
+      .mockResolvedValueOnce(mockRound2());
+
+    for await (const _chunk of service.executeStream({
+      modelId: 'qwen/qwen4-max',
+      initialMessages: [{ role: 'user', content: '执行代码' }],
+      tools,
+      maxLoops: 3,
+      timeoutMs: 40,
+      context: { userId: 'u1', sessionId: 'sess-hitl-timeout', userMessage: '执行代码' },
+      toolExecutionRecords: [],
+    })) {
+      // consume
+    }
+
+    // 审批等待 60ms 被扣除后，第 2 轮仍处于有效超时预算内，不应强制设 toolChoice='none'
+    const secondCallOptions = (aiClientServiceMock.createStreamChatCompletion as jest.Mock).mock.calls[1][2];
+    expect(secondCallOptions.tools).toEqual(tools);
+    expect(secondCallOptions.toolChoice).toBeUndefined();
+  });
 });

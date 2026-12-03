@@ -165,8 +165,9 @@ describe('MemoryVectorStoreService', () => {
     expect(String(queryMock.mock.calls[2]?.[0])).toContain(
       '1 - ("embedding" <=> $1::vector(1024))',
     );
-    expect(String(queryMock.mock.calls[3]?.[0])).toContain(
-      'word_similarity($3, "content")',
-    );
+    const sparseSql = String(queryMock.mock.calls[3]?.[0]);
+    expect(sparseSql).toContain('word_similarity($3, "content")');
+    expect(sparseSql).toContain('EXISTS (');
+    expect(sparseSql).not.toContain('ILIKE ANY(');
   });
 });

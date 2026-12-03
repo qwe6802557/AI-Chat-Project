@@ -294,7 +294,14 @@ export class MemoryVectorStoreService {
                 )::float8 AS "trgmScore"
               FROM "agent_daily_memories"
               WHERE "userId" = $1
-                AND ("content" ILIKE ANY($2::text[]) ESCAPE '\\' OR word_similarity($3, "content") >= 0.25)
+                AND (
+                  EXISTS (
+                    SELECT 1
+                    FROM unnest($2::text[]) AS p
+                    WHERE "content" ILIKE p ESCAPE '\\'
+                  )
+                  OR word_similarity($3, "content") >= 0.25
+                )
                 ${sparseFilterSql}
               ORDER BY "matchCount" DESC, "trgmScore" DESC, "createdAt" DESC
               LIMIT ${recallLimit}
