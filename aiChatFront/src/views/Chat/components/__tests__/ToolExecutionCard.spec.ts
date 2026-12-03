@@ -13,13 +13,43 @@ describe('ToolExecutionCard', () => {
     expect(wrapper.find('.tool-execution-container').exists()).toBe(false)
   })
 
-  it('renders calling state correctly', () => {
+  it('aggregates multiple same-type web searches into one capsule and reveals query timeline on click', async () => {
     const toolCalls: ToolCallItem[] = [
       {
-        id: 'call_1',
-        name: 'calculator',
-        status: 'calling',
-        arguments: { expression: '12 * 8' },
+        id: 'call_ws_1',
+        name: 'web_search_v2',
+        title: '网络搜索',
+        status: 'completed',
+        arguments: { query: 'Node.js PostgreSQL 高并发性能瓶颈' },
+        result: { output: [{ title: 'Node PG Tuning' }] },
+        durationMs: 285,
+      },
+      {
+        id: 'call_ws_2',
+        name: 'web_search_v2',
+        title: '网络搜索',
+        status: 'completed',
+        arguments: { query: 'PostgreSQL 连接池最佳实践' },
+        result: { output: [{ title: 'PgBouncer Guide' }] },
+        durationMs: 248,
+      },
+      {
+        id: 'call_ws_3',
+        name: 'web_search_v2',
+        title: '网络搜索',
+        status: 'completed',
+        arguments: { query: 'Node.js event loop lag 排查' },
+        result: { output: [{ title: 'Event Loop Guide' }] },
+        durationMs: 269,
+      },
+      {
+        id: 'call_ws_4',
+        name: 'web_search_v2',
+        title: '网络搜索',
+        status: 'completed',
+        arguments: { query: 'pg_stat_statements 慢查询分析' },
+        result: { output: [{ title: 'Slow Query Guide' }] },
+        durationMs: 248,
       },
     ]
 
@@ -27,16 +57,82 @@ describe('ToolExecutionCard', () => {
       props: { toolCalls },
     })
 
-    expect(wrapper.text()).toContain('计算器')
-    expect(wrapper.text()).toContain('准备调用')
-    expect(wrapper.find('.badge-calling').exists()).toBe(true)
+    // 一级：仅渲染一枚聚合胶囊，不平铺 4 张卡片
+    expect(wrapper.findAll('.tool-group-panel')).toHaveLength(1)
+    expect(wrapper.find('.tool-group-label').text()).toBe('已完成 4 次网络搜索')
+    expect(wrapper.find('.tool-group-meta').text()).toBe('1.05s')
+    expect(wrapper.find('.tool-timeline').exists()).toBe(false)
+
+    // 二级：点击胶囊展开轻时间轴，每步展示语义关键词而非重复绿徽章
+    await wrapper.find('.tool-group-toggle').trigger('click')
+    const steps = wrapper.findAll('.tool-step-row')
+    expect(steps).toHaveLength(4)
+    expect(steps[0]!.text()).toContain('搜索')
+    expect(steps[0]!.text()).toContain('Node.js PostgreSQL 高并发性能瓶颈')
+    expect(steps[0]!.text()).toContain('285ms')
+    expect(wrapper.find('.tool-step-detail').exists()).toBe(false)
+
+    // 三级：点击某一步展开原始参数与输出
+    await steps[1]!.trigger('click')
+    expect(wrapper.findAll('.tool-step-detail')).toHaveLength(1)
+    expect(wrapper.text()).toContain('调用参数')
+    expect(wrapper.text()).toContain('PgBouncer Guide')
   })
 
-  it('renders executing state correctly', () => {
+  it('aggregates mixed tool types into a concise breakdown label', () => {
     const toolCalls: ToolCallItem[] = [
       {
-        id: 'call_2',
+        id: 'call_mix_1',
         name: 'web_search_v2',
+        title: '网络搜索',
+        status: 'completed',
+        arguments: { query: 'Vue 3.5' },
+        result: { output: 'ok' },
+        durationMs: 200,
+      },
+      {
+        id: 'call_mix_2',
+        name: 'web_search_v2',
+        title: '网络搜索',
+        status: 'completed',
+        arguments: { query: 'Vite 7' },
+        result: { output: 'ok' },
+        durationMs: 180,
+      },
+      {
+        id: 'call_mix_3',
+        name: 'code_interpreter',
+        title: '代码解释器',
+        status: 'completed',
+        arguments: { language: 'python', code: 'print(42)' },
+        result: { rawOutput: '42' },
+        durationMs: 90,
+      },
+    ]
+
+    const wrapper = mount(ToolExecutionCard, {
+      props: { toolCalls },
+    })
+
+    expect(wrapper.find('.tool-group-label').text()).toBe('已调用 3 项工具（网络搜索 ×2、代码解释器）')
+    expect(wrapper.find('.tool-group-meta').text()).toBe('470ms')
+  })
+
+  it('shows live semantic progress while tools are running', () => {
+    const toolCalls: ToolCallItem[] = [
+      {
+        id: 'call_run_1',
+        name: 'web_search_v2',
+        title: '网络搜索',
+        status: 'completed',
+        arguments: { query: 'first query' },
+        result: { output: 'ok' },
+        durationMs: 210,
+      },
+      {
+        id: 'call_run_2',
+        name: 'web_search_v2',
+        title: '网络搜索',
         status: 'executing',
         arguments: { query: 'AI最新资讯' },
       },
@@ -46,15 +142,15 @@ describe('ToolExecutionCard', () => {
       props: { toolCalls },
     })
 
-    expect(wrapper.text()).toContain('深度联网搜索')
-    expect(wrapper.text()).toContain('正在执行...')
-    expect(wrapper.find('.badge-executing').exists()).toBe(true)
+    expect(wrapper.find('.tool-group-panel.running').exists()).toBe(true)
+    expect(wrapper.find('.tool-group-label').text()).toBe('正在搜索「AI最新资讯」')
+    expect(wrapper.find('.tool-group-meta').text()).toBe('2/2')
   })
 
-  it('renders completed state with duration and output upon expand', async () => {
+  it('expands detail directly on first click for a single completed tool', async () => {
     const toolCalls: ToolCallItem[] = [
       {
-        id: 'call_3',
+        id: 'call_single_1',
         name: 'calculator',
         status: 'completed',
         arguments: { expression: '12 * 8' },
@@ -67,24 +163,23 @@ describe('ToolExecutionCard', () => {
       props: { toolCalls },
     })
 
-    expect(wrapper.text()).toContain('执行成功')
-    expect(wrapper.text()).toContain('42ms')
+    expect(wrapper.find('.tool-group-label').text()).toBe('已计算「12 * 8」')
+    expect(wrapper.find('.tool-group-meta').text()).toBe('42ms')
+    expect(wrapper.find('.tool-step-detail').exists()).toBe(false)
 
-    expect(wrapper.find('.tool-card-body').exists()).toBe(false)
+    await wrapper.find('.tool-group-toggle').trigger('click')
 
-    await wrapper.find('.tool-card-header').trigger('click')
-
-    expect(wrapper.find('.tool-card-body').exists()).toBe(true)
+    expect(wrapper.find('.tool-step-detail').exists()).toBe(true)
     expect(wrapper.text()).toContain('调用参数')
     expect(wrapper.text()).toContain('12 * 8')
     expect(wrapper.text()).toContain('执行输出')
     expect(wrapper.text()).toContain('96')
   })
 
-  it('renders failed state with error message upon expand', async () => {
+  it('highlights failed state on capsule and shows error message on expand', async () => {
     const toolCalls: ToolCallItem[] = [
       {
-        id: 'call_4',
+        id: 'call_fail_1',
         name: 'weather',
         status: 'failed',
         arguments: { city: 'Mars' },
@@ -97,17 +192,25 @@ describe('ToolExecutionCard', () => {
       props: { toolCalls },
     })
 
-    expect(wrapper.text()).toContain('天气查询')
-    expect(wrapper.text()).toContain('执行失败')
-    expect(wrapper.text()).toContain('85ms')
+    expect(wrapper.find('.tool-group-panel.has-issue').exists()).toBe(true)
+    expect(wrapper.find('.tool-group-label').text()).toContain('天气查询失败')
+    expect(wrapper.find('.tool-group-meta').text()).toBe('85ms')
 
-    await wrapper.find('.tool-card-header').trigger('click')
-
+    await wrapper.find('.tool-group-toggle').trigger('click')
     expect(wrapper.text()).toContain('City not found')
   })
 
-  it('renders pending_approval state with Stitch authorization micro-card', () => {
+  it('keeps pending_approval tool pinned and expanded separately from regular tool capsule', () => {
     const toolCalls: ToolCallItem[] = [
+      {
+        id: 'call_ws_done',
+        name: 'web_search_v2',
+        title: '网络搜索',
+        status: 'completed',
+        arguments: { query: 'test' },
+        result: { output: 'ok' },
+        durationMs: 120,
+      },
       {
         id: 'call_danger_1',
         name: 'code_interpreter',
@@ -123,21 +226,17 @@ describe('ToolExecutionCard', () => {
       props: { toolCalls },
     })
 
-    expect(wrapper.text()).toContain('待审批确认')
-    expect(wrapper.find('.badge-approval').exists()).toBe(true)
     expect(wrapper.find('.tool-card.is-pending-approval').exists()).toBe(true)
-
-    // 默认自动展开
+    expect(wrapper.find('.badge-approval').exists()).toBe(true)
     expect(wrapper.find('.tool-card-body').exists()).toBe(true)
+    expect(wrapper.text()).toContain('待审批确认')
     expect(wrapper.text()).toContain('高危操作授权确认')
     expect(wrapper.text()).toContain('HIGH RISK')
-    expect(wrapper.text()).toContain('检测到底层系统操作指令，必须授权后执行')
-
-    // 触感按键
-    expect(wrapper.find('.stitch-btn-approve').exists()).toBe(true)
-    expect(wrapper.find('.stitch-btn-reject').exists()).toBe(true)
     expect(wrapper.text()).toContain('放行执行')
     expect(wrapper.text()).toContain('终止调用')
+
+    // 常规工具仍独立收拢于聚合胶囊中
+    expect(wrapper.find('.tool-group-label').text()).toBe('已搜索「test」')
   })
 
   it('renders rejected state correctly', async () => {
@@ -155,10 +254,10 @@ describe('ToolExecutionCard', () => {
       props: { toolCalls },
     })
 
-    expect(wrapper.text()).toContain('已终止执行')
-    expect(wrapper.find('.badge-rejected').exists()).toBe(true)
+    expect(wrapper.find('.tool-group-panel.has-issue').exists()).toBe(true)
+    expect(wrapper.find('.tool-group-label').text()).toContain('已终止')
 
-    await wrapper.find('.tool-card-header').trigger('click')
+    await wrapper.find('.tool-group-toggle').trigger('click')
     expect(wrapper.text()).toContain('已被就地终止')
   })
 
@@ -186,7 +285,9 @@ describe('ToolExecutionCard', () => {
       props: { toolCalls },
     })
 
-    await wrapper.find('.tool-card-header').trigger('click')
+    expect(wrapper.find('.tool-group-label').text()).toBe('已运行代码「JAVASCRIPT · 3 行」')
+
+    await wrapper.find('.tool-group-toggle').trigger('click')
 
     expect(wrapper.find('.code-arg-card').exists()).toBe(true)
     expect(wrapper.find('.code-arg-lang').text()).toBe('JAVASCRIPT')
