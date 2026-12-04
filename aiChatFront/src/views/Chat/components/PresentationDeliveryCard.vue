@@ -32,12 +32,15 @@
             <span v-if="item.visualCount && item.visualCount > 0" class="visual-chip">
               含 {{ item.visualCount }} 张定制配图
             </span>
+            <span v-if="item.hasBrandLogo || item.brandName" class="brand-chip">
+              {{ item.brandName ? `品牌 · ${item.brandName}` : '已印制品牌 Logo' }}
+            </span>
             <span v-if="item.sizeBytes" class="mono-item">{{ formatFileSize(item.sizeBytes) }}</span>
             <span v-if="item.creditsCharged && item.creditsCharged > 0" class="credit-chip">
               消耗 {{ item.creditsCharged }} 积分
             </span>
             <span v-else-if="item.creditsCharged === 0" class="free-retheme-chip">
-              免费换肤 · 0 积分
+              {{ item.freeActionLabel || '免费换肤 · 0 积分' }}
             </span>
           </div>
 
@@ -56,6 +59,18 @@
           :disabled="loadingPreviewKey === item.key"
           @rethemed="handleRethemed"
         />
+
+        <button
+          type="button"
+          class="action-btn is-secondary"
+          :disabled="loadingPreviewKey === item.key"
+          title="单页配图精修（改词重绘 / 本地上传替换 / 移除配图）"
+          data-testid="open-revisual-studio"
+          @click="openVisualStudio(item)"
+        >
+          <PictureOutlined />
+          <span>配图精修</span>
+        </button>
 
         <button
           v-if="item.previewUrl"
@@ -80,16 +95,24 @@
         </a>
       </div>
     </div>
+
+    <SlideVisualStudioDrawer
+      v-model:open="studioOpen"
+      :item="studioTargetItem"
+      :initial-slide-index="studioInitialSlide"
+      @updated="handleRevisualUpdated"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   DownloadOutlined,
   ExclamationCircleOutlined,
   FilePptOutlined,
   LoadingOutlined,
+  PictureOutlined,
   PlayCircleOutlined,
 } from '@ant-design/icons-vue'
 import { message } from 'ant-design-vue'
@@ -99,6 +122,7 @@ import { resolveApiAssetUrl } from '@/utils/common'
 import type { ToolCallItem } from '@/interface/chat'
 import { useArtifactStore } from '../stores/useArtifactStore'
 import PresentationRethemePopover from './Presentation/PresentationRethemePopover.vue'
+import SlideVisualStudioDrawer from './Presentation/SlideVisualStudioDrawer.vue'
 import {
   extractPresentationDeliveries,
   fetchPresentationPreviewHtml,
@@ -116,12 +140,46 @@ const props = defineProps<{
 
 const loadingPreviewKey = ref<string | null>(null)
 const rethemedOverrides = ref<Record<string, PresentationDeliveryItem>>({})
+const studioOpen = ref(false)
+const studioTargetKey = ref<string | null>(null)
+const studioInitialSlide = ref<number | undefined>(undefined)
 
 const deliveries = computed(() =>
   extractPresentationDeliveries(props.toolCalls).map(
     (item) => rethemedOverrides.value[item.key] || item,
   ),
 )
+
+const studioTargetItem = computed(() => {
+  if (!studioTargetKey.value) return null
+  return deliveries.value.find((item) => item.key === studioTargetKey.value) || null
+})
+
+const openVisualStudio = (item: PresentationDeliveryItem, slideIndex?: number) => {
+  studioTargetKey.value = item.key
+  studioInitialSlide.value = slideIndex
+  studioOpen.value = true
+}
+
+// 监听 16:9 放映器 iframe 底部“精修此页配图”按钮发出的联动请求
+const artifactStoreRef = getActivePinia() ? useArtifactStore() : null
+if (artifactStoreRef) {
+  watch(
+    () => artifactStoreRef.pendingRevisualRequest,
+    (req) => {
+      if (!req) return
+      const matched = deliveries.value.find(
+        (d) =>
+          d.status === 'success' &&
+          (d.presentationId === req.presentationId ||
+            (d.artifactId && d.artifactId === req.artifactId)),
+      )
+      if (!matched) return
+      artifactStoreRef.consumePresentationRevisual()
+      openVisualStudio(matched, req.slideIndex)
+    },
+  )
+}
 
 const handleRethemed = async (updated: PresentationDeliveryItem, msg: string) => {
   rethemedOverrides.value = {
@@ -132,7 +190,20 @@ const handleRethemed = async (updated: PresentationDeliveryItem, msg: string) =>
   await handlePreview(updated)
 }
 
-const handlePreview = async (item: PresentationDeliveryItem) => {
+const handleRevisualUpdated = async (
+  updated: PresentationDeliveryItem,
+  msg: string,
+  slideIndex: number,
+) => {
+  rethemedOverrides.value = {
+    ...rethemedOverrides.value,
+    [updated.key]: updated,
+  }
+  message.success(msg || '单页配图精修已完成')
+  await handlePreview(updated, slideIndex)
+}
+
+const handlePreview = async (item: PresentationDeliveryItem, jumpToSlide?: number) => {
   if (!item.previewUrl || loadingPreviewKey.value === item.key) return
   loadingPreviewKey.value = item.key
 
@@ -146,9 +217,13 @@ const handlePreview = async (item: PresentationDeliveryItem) => {
         title: item.title,
         language: 'html',
         content: html,
-        messageId: props.messageId,
+        presentationId: item.presentationId,
+        messageId: item.version > 1 ? `${props.messageId}:v${item.version}` : props.messageId,
         autoOpen: true,
       })
+      if (typeof jumpToSlide === 'number') {
+        artifactStore.requestPresentationSlideJump(jumpToSlide)
+      }
     }
   } catch (err: unknown) {
     message.error(err instanceof Error ? err.message : '加载演示稿预览失败')
@@ -290,6 +365,18 @@ const handlePreview = async (item: PresentationDeliveryItem) => {
   color: var(--erj-accent, #2563eb);
   background: var(--erj-accent-soft, #eff6ff);
   border: 1px solid var(--erj-accent-border, #bfdbfe);
+  border-radius: 5px;
+  padding: 0 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.brand-chip {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--erj-ink-primary, #0f172a);
+  background: var(--erj-surface-subtle, #f1f5f9);
+  border: 1px solid var(--erj-border, #cbd5e1);
   border-radius: 5px;
   padding: 0 6px;
   white-space: nowrap;

@@ -68,6 +68,18 @@
                 @change="handleNotesToggle"
               />
             </div>
+
+            <BrandKitPanel
+              :logo="styleStore.brandLogo"
+              :brand-name="styleStore.brandName"
+              :logo-enabled="styleStore.brandLogoEnabled"
+              :loading="styleStore.brandLogoLoading"
+              :disabled="disabled"
+              @update:brand-name="styleStore.setBrandName"
+              @update:logo-enabled="styleStore.setBrandLogoEnabled"
+              @upload-logo="handleUploadLogo"
+              @delete-logo="handleDeleteLogo"
+            />
           </div>
 
           <div class="popover-tip">
@@ -101,11 +113,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { BgColorsOutlined, DownOutlined } from '@ant-design/icons-vue'
+import { message } from 'ant-design-vue'
 import { getActivePinia } from 'pinia'
 import { PRESENTATION_THEME_OPTIONS } from '@/constants/presentationThemes'
 import { usePresentationStyleStore } from '@/stores/presentationStyle'
+import BrandKitPanel from './BrandKitPanel.vue'
 import ThemeSwatchGrid from './ThemeSwatchGrid.vue'
 import VisualModeSelector from './VisualModeSelector.vue'
 
@@ -128,18 +142,51 @@ const styleStore = getActivePinia()
       includeSpeakerNotes: false,
       visualMode: 'editorial',
       visualModeLabel: '精装配图',
+      brandName: '',
+      brandLogoEnabled: true,
+      brandLogo: null,
+      brandLogoLoading: false,
       activeThemeOption: PRESENTATION_THEME_OPTIONS[0]!,
       effectiveAccentColor: '#2563EB',
+      ensureBrandLogoLoaded: async () => {},
+      uploadUserLogo: async () => {},
+      removeUserLogo: async () => {},
       setTheme: () => {},
       setCustomAccentHex: () => {},
       setDensity: () => {},
       setIncludeSpeakerNotes: () => {},
       setVisualMode: () => {},
+      setBrandName: () => {},
+      setBrandLogoEnabled: () => {},
       reset: () => {},
     } as any)
 
+watch(isOpen, (open) => {
+  if (open) {
+    void styleStore.ensureBrandLogoLoaded()
+  }
+})
+
 const handleNotesToggle = (checked: boolean | string | number) => {
   styleStore.setIncludeSpeakerNotes(Boolean(checked))
+}
+
+const handleUploadLogo = async (file: File) => {
+  try {
+    await styleStore.uploadUserLogo(file)
+    message.success('企业品牌 Logo 已上传并完成对比度适配')
+  } catch (err: unknown) {
+    message.error(err instanceof Error ? err.message : '企业 Logo 上传失败')
+  }
+}
+
+const handleDeleteLogo = async () => {
+  try {
+    await styleStore.removeUserLogo()
+    message.success('已清除企业品牌 Logo')
+  } catch (err: unknown) {
+    message.error(err instanceof Error ? err.message : '删除企业 Logo 失败')
+  }
 }
 
 const handleReset = () => {

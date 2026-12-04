@@ -22,8 +22,20 @@
           :disabled="submitting"
         />
 
+        <BrandKitPanel
+          :logo="styleStore.brandLogo"
+          :brand-name="draftBrandName"
+          :logo-enabled="draftBrandLogoEnabled"
+          :loading="styleStore.brandLogoLoading"
+          :disabled="submitting"
+          @update:brand-name="draftBrandName = $event"
+          @update:logo-enabled="draftBrandLogoEnabled = $event"
+          @upload-logo="handleUploadLogo"
+          @delete-logo="handleDeleteLogo"
+        />
+
         <div class="retheme-footer">
-          <span class="retheme-note">保留全部页内数据与文案，仅切换主题与品牌主色</span>
+          <span class="retheme-note">保留全部数据与配图，0 积分同步切换主题与品牌 Logo</span>
           <button
             type="button"
             class="apply-retheme-btn"
@@ -54,10 +66,13 @@
 import { ref, watch } from 'vue'
 import { BgColorsOutlined, LoadingOutlined } from '@ant-design/icons-vue'
 import { message } from 'ant-design-vue'
+import { getActivePinia } from 'pinia'
 import { rethemePresentation } from '@/api/presentation'
 import { normalizeAccentHex } from '@/constants/presentationThemes'
 import type { PresentationThemeId } from '@/interface/presentation'
+import { usePresentationStyleStore } from '@/stores/presentationStyle'
 import type { PresentationDeliveryItem } from '../../utils/presentationPayload'
+import BrandKitPanel from './BrandKitPanel.vue'
 import ThemeSwatchGrid from './ThemeSwatchGrid.vue'
 
 defineOptions({
@@ -73,17 +88,52 @@ const emit = defineEmits<{
   rethemed: [updated: PresentationDeliveryItem, message: string]
 }>()
 
+const styleStore = getActivePinia()
+  ? usePresentationStyleStore()
+  : ({
+      brandLogo: null,
+      brandLogoLoading: false,
+      ensureBrandLogoLoaded: async () => {},
+      uploadUserLogo: async () => null,
+      removeUserLogo: async () => {},
+    } as any)
+
 const isOpen = ref(false)
 const submitting = ref(false)
 const draftTheme = ref<PresentationThemeId>(props.item.theme || 'editorial_cobalt')
 const draftAccent = ref<string>(normalizeAccentHex(props.item.customAccentHex))
+const draftBrandName = ref<string>(props.item.brandName || '')
+const draftBrandLogoEnabled = ref<boolean>(Boolean(props.item.hasBrandLogo))
 
 watch(isOpen, (open) => {
   if (open) {
     draftTheme.value = props.item.theme || 'editorial_cobalt'
     draftAccent.value = normalizeAccentHex(props.item.customAccentHex)
+    draftBrandName.value = props.item.brandName || ''
+    draftBrandLogoEnabled.value = Boolean(props.item.hasBrandLogo)
+    void styleStore.ensureBrandLogoLoaded()
   }
 })
+
+const handleUploadLogo = async (file: File) => {
+  try {
+    await styleStore.uploadUserLogo(file)
+    draftBrandLogoEnabled.value = true
+    message.success('企业品牌 Logo 已上传，点击应用换肤即可 0 积分加印')
+  } catch (err: unknown) {
+    message.error(err instanceof Error ? err.message : '企业 Logo 上传失败')
+  }
+}
+
+const handleDeleteLogo = async () => {
+  try {
+    await styleStore.removeUserLogo()
+    draftBrandLogoEnabled.value = false
+    message.success('已删除企业品牌 Logo')
+  } catch (err: unknown) {
+    message.error(err instanceof Error ? err.message : '删除企业 Logo 失败')
+  }
+}
 
 const handleApplyRetheme = async () => {
   if (!props.item.presentationId || submitting.value) return
@@ -91,9 +141,27 @@ const handleApplyRetheme = async () => {
 
   try {
     const normalizedHex = normalizeAccentHex(draftAccent.value)
+    const activeLogoId =
+      draftBrandLogoEnabled.value && styleStore.brandLogo?.logoId
+        ? styleStore.brandLogo.logoId
+        : draftBrandLogoEnabled.value && props.item.brandLogoId
+          ? props.item.brandLogoId
+          : null
+    const trimmedBrandName = draftBrandName.value.trim()
+    const brandChanged =
+      Boolean(props.item.hasBrandLogo) !== Boolean(activeLogoId) ||
+      (props.item.brandName || '') !== trimmedBrandName ||
+      (activeLogoId !== null && activeLogoId !== props.item.brandLogoId)
+
     const res = await rethemePresentation(props.item.presentationId, {
       theme: draftTheme.value,
       customAccentHex: normalizedHex || null,
+      ...(brandChanged
+        ? {
+            brandLogoId: activeLogoId,
+            brandName: trimmedBrandName || null,
+          }
+        : {}),
     })
 
     const data = res?.data
@@ -117,6 +185,10 @@ const handleApplyRetheme = async () => {
       visualMode: pres.visualMode ?? props.item.visualMode,
       visualCount:
         typeof pres.visualCount === 'number' ? pres.visualCount : props.item.visualCount,
+      hasBrandLogo:
+        typeof pres.hasBrandLogo === 'boolean' ? pres.hasBrandLogo : props.item.hasBrandLogo,
+      brandLogoId: pres.brandLogoId,
+      brandName: pres.brandName,
       slideCount: pres.slideCount,
       sizeBytes: pres.sizeBytes,
       fileName: pres.fileName,

@@ -16,18 +16,40 @@ export type PresentationDensity = 'executive' | 'detailed'
 
 export type PresentationVisualMode = 'none' | 'editorial' | 'showcase'
 
+export type BrandLogoTone = 'dark' | 'light' | 'balanced'
+
+export type RevisualActionType = 'regenerate' | 'upload' | 'remove'
+
+export type RevisualProviderPreference = 'auto' | 'siliconflow' | 'zhipu'
+
+export interface BrandLogoInfo {
+  logoId: string
+  assetPath: string
+  tone: BrandLogoTone
+  width: number
+  height: number
+  updatedAt: string
+  previewDataUri: string
+}
+
 export interface PptStylePreference {
   theme?: PresentationThemeId
   customAccentHex?: string
   density?: PresentationDensity
   includeSpeakerNotes?: boolean
   visualMode?: PresentationVisualMode
+  brandLogoId?: string
+  brandName?: string
 }
 
 export interface RethemePresentationPayload {
   theme: PresentationThemeId
   /** 传 null 或空字符串表示清除自定义品牌色回归主题默认色板 */
   customAccentHex?: string | null
+  /** 传 null 或空字符串表示撤除企业品牌 Logo */
+  brandLogoId?: string | null
+  /** 传 null 或空字符串表示清除企业署名 */
+  brandName?: string | null
 }
 
 export interface RethemePresentationResult {
@@ -42,6 +64,9 @@ export interface RethemePresentationResult {
   customAccentHex?: string
   visualMode?: PresentationVisualMode
   visualCount?: number
+  hasBrandLogo?: boolean
+  brandLogoId?: string
+  brandName?: string
   slideCount: number
   sizeBytes: number
   fileName: string
@@ -53,5 +78,52 @@ export interface RethemePresentationResult {
 
 export interface RethemePresentationResponse {
   presentation: RethemePresentationResult
+  message: string
+}
+
+export interface PresentationSlideVisualSummary {
+  slideIndex: number
+  layout: 'cover' | 'section_divider' | 'image_text_split' | string
+  title: string
+  subtitle?: string
+  visualPrompt: string
+  visualCaption: string
+  hasVisual: boolean
+  previewDataUri: string | null
+  provider: 'zhipu' | 'siliconflow' | 'upload' | null
+  modelId: string | null
+  aspectRatio?: '16:9' | '3:4' | '1:1'
+}
+
+export interface PresentationSlidesSummaryResponse {
+  presentationId: string
+  artifactId: string
+  version: number
+  title: string
+  theme: PresentationThemeId
+  visualMode: PresentationVisualMode
+  totalSlides: number
+  revisualCreditCost: number
+  brandKit: {
+    logoId: string | null
+    brandName: string
+    logoTone: BrandLogoTone
+    previewDataUri: string | null
+  } | null
+  slides: PresentationSlideVisualSummary[]
+}
+
+export interface RevisualPresentationPayload {
+  slideIndex: number
+  action: RevisualActionType
+  visualPrompt?: string
+  visualCaption?: string
+  providerPreference?: RevisualProviderPreference
+  file?: File
+}
+
+export interface RevisualPresentationResponse {
+  presentation: RethemePresentationResult
+  updatedSlide: PresentationSlideVisualSummary
   message: string
 }

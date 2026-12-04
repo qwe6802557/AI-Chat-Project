@@ -28,6 +28,8 @@
           :content="currentVersion?.content || ''"
           :type="activeArtifact?.type || 'application/vnd.ant.code'"
           :viewport-mode="viewportMode"
+          :target-slide-jump="pendingSlideJump"
+          @revisual-slide="handleRevisualSlide"
         />
         <ArtifactCodeViewer
           v-else-if="activeTab === 'code'"
@@ -66,7 +68,12 @@ const {
   activeArtifact,
   currentVersion,
   activeVersionIndex,
+  pendingSlideJump,
 } = storeToRefs(artifactStore)
+
+const handleRevisualSlide = (slideIndex: number) => {
+  artifactStore.requestPresentationRevisual(slideIndex)
+}
 
 let isDragging = false
 let containerWidth = 0

@@ -19,12 +19,16 @@ export interface PresentationDeliveryItem {
   customAccentHex?: string
   visualMode?: PresentationVisualMode
   visualCount?: number
+  hasBrandLogo?: boolean
+  brandLogoId?: string
+  brandName?: string
   slideCount?: number
   sizeBytes?: number
   fileName?: string
   downloadUrl?: string
   previewUrl?: string
   creditsCharged?: number
+  freeActionLabel?: string
   creditsRefunded?: number
   errorMessage?: string
 }
@@ -78,6 +82,11 @@ export function extractPresentationDeliveries(
             : undefined,
         visualCount:
           typeof presentation.visualCount === 'number' ? presentation.visualCount : undefined,
+        hasBrandLogo: Boolean(presentation.hasBrandLogo),
+        brandLogoId:
+          typeof presentation.brandLogoId === 'string' ? presentation.brandLogoId : undefined,
+        brandName:
+          typeof presentation.brandName === 'string' ? presentation.brandName : undefined,
         slideCount:
           typeof presentation.slideCount === 'number' ? presentation.slideCount : undefined,
         sizeBytes:

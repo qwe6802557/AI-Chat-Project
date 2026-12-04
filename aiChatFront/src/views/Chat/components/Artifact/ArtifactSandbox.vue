@@ -11,6 +11,7 @@
           :srcdoc="safeHtmlSrcdoc"
           sandbox="allow-scripts allow-modals"
           title="Artifact Sandbox"
+          @load="handleIframeLoad"
         />
 
         <!-- 2. SVG 矢量图形渲染 -->
@@ -49,6 +50,11 @@ const props = defineProps<{
   content: string
   type: ArtifactType
   viewportMode: ViewportMode
+  targetSlideJump?: { slideIndex: number; token: number } | null
+}>()
+
+const emit = defineEmits<{
+  (e: 'revisualSlide', slideIndex: number): void
 }>()
 
 const isDarkCanvas = ref(false)
@@ -161,8 +167,28 @@ ${raw}
   }
 })
 
+const postPendingSlideJump = () => {
+  if (!props.targetSlideJump || !iframeRef.value?.contentWindow) return
+  try {
+    iframeRef.value.contentWindow.postMessage(
+      {
+        type: 'presentation-goto-slide',
+        slideIndex: props.targetSlideJump.slideIndex,
+      },
+      '*',
+    )
+  } catch {
+    // 忽略跨域沙箱偶发未就绪异常
+  }
+}
+
+const handleIframeLoad = () => {
+  postPendingSlideJump()
+}
+
 const handleWindowMessage = (e: MessageEvent) => {
-  if (e.data && e.data.type === 'artifact-console-log') {
+  if (!e.data || typeof e.data !== 'object') return
+  if (e.data.type === 'artifact-console-log') {
     logIdCounter++
     consoleEntries.value.push({
       id: `log-${logIdCounter}-${Date.now()}`,
@@ -170,8 +196,22 @@ const handleWindowMessage = (e: MessageEvent) => {
       message: String(e.data.message || ''),
       time: e.data.time || Date.now(),
     })
+    return
+  }
+  if (
+    e.data.type === 'presentation-revisual-request' &&
+    typeof e.data.slideIndex === 'number'
+  ) {
+    emit('revisualSlide', e.data.slideIndex)
   }
 }
+
+watch(
+  () => props.targetSlideJump?.token,
+  () => {
+    postPendingSlideJump()
+  },
+)
 
 const clearConsole = () => {
   consoleEntries.value = []

@@ -1,6 +1,13 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import type { ArtifactItem, ArtifactVersion, ArtifactType, ViewportMode, ArtifactWorkspaceTab } from '../types/artifact'
+import type {
+  ArtifactItem,
+  ArtifactVersion,
+  ArtifactType,
+  ViewportMode,
+  ArtifactWorkspaceTab,
+  PresentationRevisualRequest,
+} from '../types/artifact'
 
 export const useArtifactStore = defineStore('chatArtifact', () => {
   /** 产物字典，key 为 identifier */
@@ -29,6 +36,12 @@ export const useArtifactStore = defineStore('chatArtifact', () => {
 
   /** 跨轮次迭代修改时预填至输入框的 prompt */
   const pendingPrompt = ref<string | null>(null)
+
+  /** 来自 16:9 放映器 iframe 内部“精修此页配图”按钮的桥接请求 */
+  const pendingRevisualRequest = ref<PresentationRevisualRequest | null>(null)
+
+  /** 精修完成后通知放映器 iframe 定位回目标页码 */
+  const pendingSlideJump = ref<{ slideIndex: number; token: number } | null>(null)
 
   /**
    * 全部产物列表（按更新时间降序）
@@ -82,10 +95,20 @@ export const useArtifactStore = defineStore('chatArtifact', () => {
     language?: string
     content: string
     messageId?: string
+    presentationId?: string
     autoOpen?: boolean
   }): ArtifactItem {
     const now = Date.now()
-    const { identifier, type, title, language, content, messageId, autoOpen = true } = payload
+    const {
+      identifier,
+      type,
+      title,
+      language,
+      content,
+      messageId,
+      presentationId,
+      autoOpen = true,
+    } = payload
     const existing = artifacts.value[identifier]
 
     if (!existing) {
@@ -102,6 +125,7 @@ export const useArtifactStore = defineStore('chatArtifact', () => {
         title,
         type,
         language,
+        ...(presentationId ? { presentationId } : {}),
         versions: [initialVersion],
         createdAt: now,
         updatedAt: now,
@@ -121,6 +145,10 @@ export const useArtifactStore = defineStore('chatArtifact', () => {
     // 存在旧产物，检查是否属于同消息的就地刷新还是新迭代
     const latestVersion = existing.versions[existing.versions.length - 1]
     const isSameMessage = latestVersion && messageId && latestVersion.messageId === messageId
+
+    if (presentationId) {
+      existing.presentationId = presentationId
+    }
 
     if (latestVersion && isSameMessage) {
       // 流式中更新当前最新版本
@@ -244,6 +272,33 @@ export const useArtifactStore = defineStore('chatArtifact', () => {
   }
 
   /**
+   * 由放映器 iframe 发起单页配图精修请求
+   */
+  function requestPresentationRevisual(slideIndex: number) {
+    const art = activeArtifact.value
+    if (!art) return
+    pendingRevisualRequest.value = {
+      artifactId: art.identifier,
+      presentationId: art.presentationId,
+      slideIndex,
+      requestedAt: Date.now(),
+    }
+  }
+
+  function consumePresentationRevisual(): PresentationRevisualRequest | null {
+    const req = pendingRevisualRequest.value
+    pendingRevisualRequest.value = null
+    return req
+  }
+
+  function requestPresentationSlideJump(slideIndex: number) {
+    pendingSlideJump.value = {
+      slideIndex,
+      token: Date.now(),
+    }
+  }
+
+  /**
    * 清空产物（例如切换会话时）
    */
   function clearArtifacts() {
@@ -254,6 +309,8 @@ export const useArtifactStore = defineStore('chatArtifact', () => {
     isMaximized.value = false
     activeTab.value = 'preview'
     pendingPrompt.value = null
+    pendingRevisualRequest.value = null
+    pendingSlideJump.value = null
   }
 
   return {
@@ -266,6 +323,8 @@ export const useArtifactStore = defineStore('chatArtifact', () => {
     viewportMode,
     activeTab,
     pendingPrompt,
+    pendingRevisualRequest,
+    pendingSlideJump,
     artifactList,
     activeArtifact,
     currentVersion,
@@ -280,6 +339,9 @@ export const useArtifactStore = defineStore('chatArtifact', () => {
     setActiveTab,
     requestIteration,
     consumePendingPrompt,
+    requestPresentationRevisual,
+    consumePresentationRevisual,
+    requestPresentationSlideJump,
     clearArtifacts,
   }
 })

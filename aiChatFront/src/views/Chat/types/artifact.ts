@@ -33,12 +33,21 @@ export interface ArtifactItem {
   type: ArtifactType
   /** 默认主要语言 */
   language?: string
+  /** 若该产物为 PPT 放映稿，关联其最新版本 presentationId */
+  presentationId?: string
   /** 历史版本列表，升序排列 */
   versions: ArtifactVersion[]
   /** 首次创建时间戳 */
   createdAt: number
   /** 最近更新时间戳 */
   updatedAt: number
+}
+
+export interface PresentationRevisualRequest {
+  artifactId: string
+  presentationId?: string
+  slideIndex: number
+  requestedAt: number
 }
 
 /** 视口模拟模式 */
