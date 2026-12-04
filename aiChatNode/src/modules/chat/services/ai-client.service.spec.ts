@@ -899,5 +899,151 @@ describe('AIClientService', () => {
       expect(chunks.map((item) => item.type)).toEqual(['answer_delta']);
       expect(chunks[0]?.delta?.content).toBe('可见正文');
     });
+
+    it('流式调用遇到 429 限流时应短退避原模型重试成功且不盲目降级', async () => {
+      const delaySpy = jest
+        .spyOn(service as unknown as { delayWithAbort: (ms: number) => Promise<void> }, 'delayWithAbort')
+        .mockResolvedValue(undefined);
+      const qiniuStreamMock = jest
+        .fn()
+        .mockRejectedValueOnce(new Error('429 rate limit reached for RPM'))
+        .mockResolvedValueOnce(
+          createAsyncChunks([
+            {
+              delta: { content: '重试后成功' },
+              finish_reason: 'stop',
+            },
+          ]),
+        );
+
+      jest.spyOn(dynamicRegistry, 'getOrCreate').mockReturnValue({
+        providerName: 'Qiniu',
+        isConfigured: true,
+        createChatCompletion: jest.fn(),
+        createStreamChatCompletion: qiniuStreamMock,
+        healthCheck: jest.fn(),
+      } as never);
+
+      findByModelIdMock.mockResolvedValue({
+        id: 'm-qiniu-glm',
+        modelId: 'z-ai/glm-5.4',
+        modelName: 'GLM-5.4 (Qiniu)',
+        isActive: true,
+        supportsReasoning: false,
+        inputPrice: 0,
+        outputPrice: 0,
+        provider: {
+          id: 'p-qiniu',
+          name: 'Qiniu',
+          adapterType: 'openai_compatible',
+          baseUrl: 'https://api.qnaigc.com/v1',
+          apiKey: 'sk-qiniu-secret',
+          isActive: true,
+        },
+      });
+
+      const stream = await service.createStreamChatCompletion('z-ai/glm-5.4', [
+        { role: 'user', content: '生成PPT' },
+      ]);
+      const chunks: CompletionChunk[] = [];
+      for await (const chunk of stream) {
+        chunks.push(chunk);
+      }
+
+      expect(delaySpy).toHaveBeenCalledTimes(1);
+      expect(qiniuStreamMock).toHaveBeenCalledTimes(2);
+      expect(findActiveModelsMock).not.toHaveBeenCalled();
+      expect(chunks.map((c) => c.delta?.content || '').join('')).toBe('重试后成功');
+    });
+
+    it('流式降级遇到失效候选通道时应自动跳过并切换至下一个可用通道', async () => {
+      jest
+        .spyOn(service as unknown as { delayWithAbort: (ms: number) => Promise<void> }, 'delayWithAbort')
+        .mockResolvedValue(undefined);
+
+      const qiniuStreamMock = jest
+        .fn()
+        .mockRejectedValue(new Error('503 Service Unavailable'));
+      jest.spyOn(dynamicRegistry, 'getOrCreate').mockReturnValue({
+        providerName: 'Qiniu',
+        isConfigured: true,
+        createChatCompletion: jest.fn(),
+        createStreamChatCompletion: qiniuStreamMock,
+        healthCheck: jest.fn(),
+      } as never);
+
+      findByModelIdMock.mockResolvedValue({
+        id: 'm-qiniu-conatus',
+        modelId: 'qiniu/conatus-free',
+        modelName: 'Qiniu Conatus Free',
+        isActive: true,
+        supportsReasoning: false,
+        inputPrice: 0,
+        outputPrice: 0,
+        provider: {
+          id: 'p-qiniu',
+          name: 'Qiniu',
+          adapterType: 'openai_compatible',
+          baseUrl: 'https://api.qnaigc.com/v1',
+          apiKey: 'sk-qiniu-secret',
+          isActive: true,
+        },
+      });
+
+      findActiveModelsMock.mockResolvedValue([
+        {
+          id: 'm-grok',
+          modelId: 'grok-chat-fast',
+          modelName: 'Grok Fast',
+          isActive: true,
+          sortOrder: 1,
+          inputPrice: 0,
+          outputPrice: 0,
+          provider: { id: 'p-grok', name: 'Grok2API', isActive: true },
+        },
+        {
+          id: 'm-zhipu',
+          modelId: 'glm-4-flash',
+          modelName: 'GLM-4-Flash',
+          isActive: true,
+          sortOrder: 2,
+          inputPrice: 0,
+          outputPrice: 0,
+          provider: { id: 'p-zhipu', name: 'Zhipu', isActive: true },
+        },
+      ] as any);
+
+      grok2apiCreateStreamChatCompletionMock.mockRejectedValueOnce(
+        new Error('502 Bad Gateway'),
+      );
+      (zhipuAdapter.createStreamChatCompletion as jest.Mock).mockResolvedValueOnce(
+        createAsyncChunks([
+          {
+            delta: { content: '第二备用通道成功' },
+            finish_reason: 'stop',
+          },
+        ]),
+      );
+
+      const stream = await service.createStreamChatCompletion(
+        'qiniu/conatus-free',
+        [{ role: 'user', content: '测试降级' }],
+      );
+      const chunks: CompletionChunk[] = [];
+      for await (const chunk of stream) {
+        chunks.push(chunk);
+      }
+
+      expect(grok2apiCreateStreamChatCompletionMock).toHaveBeenCalledTimes(1);
+      expect(zhipuAdapter.createStreamChatCompletion).toHaveBeenCalledTimes(1);
+      expect(chunks[0]?.type).toBe('failover_notice');
+      expect(chunks[0]?.failover?.activeModelId).toBe('glm-4-flash');
+      expect(
+        chunks
+          .filter((c) => c.type !== 'failover_notice')
+          .map((c) => c.delta?.content || '')
+          .join(''),
+      ).toBe('第二备用通道成功');
+    });
   });
 });

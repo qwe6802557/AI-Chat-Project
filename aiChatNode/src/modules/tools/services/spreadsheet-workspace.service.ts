@@ -49,9 +49,10 @@ export interface SpreadsheetQueryInput {
   }>;
   derivedMetrics?: Array<{
     alias: string;
-    formula: 'ratio' | 'diff' | 'pct_change';
+    formula: 'ratio' | 'pct' | 'diff' | 'pct_change' | 'multiply' | 'pct_of_total';
     numerator: string;
-    denominator: string;
+    denominator?: string;
+    scale?: number;
   }>;
   selectColumns?: string[];
   sortBy?: {
@@ -501,6 +502,7 @@ export class SpreadsheetWorkspaceService {
     );
 
     let workingRows: SheetRowRecord[] = primary.sheet.rows.map((r) => ({ ...r }));
+    const joinedColumns = new Set<string>();
 
     if (query.join) {
       const rightTarget = this.resolveTargetSheet(
@@ -535,6 +537,7 @@ export class SpreadsheetWorkspaceService {
             if (k === query.join.rightKey && k in merged) continue;
             const targetKey = k in merged ? `${joinPrefix}${k}` : k;
             merged[targetKey] = v;
+            joinedColumns.add(targetKey);
           }
           joined.push(merged);
         }
@@ -612,41 +615,96 @@ export class SpreadsheetWorkspaceService {
             outRow[alias] = Math.max(...nums);
           }
         }
+        // 自动保留跨表关联中组内值唯一的维表字段（如预算目标、毛利率、负责人），避免被 groupBy 丢弃
+        for (const col of joinedColumns) {
+          if (col in outRow) continue;
+          const uniqueNonNull = new Set<CellScalar>();
+          for (const row of group.rows) {
+            const val = row[col];
+            if (val !== null && val !== undefined) {
+              uniqueNonNull.add(val);
+              if (uniqueNonNull.size > 1) break;
+            }
+          }
+          if (uniqueNonNull.size === 1) {
+            outRow[col] = uniqueNonNull.values().next().value ?? null;
+          }
+        }
         resultRows.push(outRow);
       }
-    } else if (query.selectColumns?.length) {
-      resultRows = workingRows.map((row) => {
-        const picked: Record<string, CellScalar> = {};
-        for (const col of query.selectColumns!) {
-          picked[col] = row[col] ?? null;
-        }
-        return picked;
-      });
     } else {
       resultRows = workingRows;
     }
 
     if (query.derivedMetrics?.length) {
-      resultRows = resultRows.map((row) => {
-        const next = { ...row };
-        for (const metric of query.derivedMetrics!) {
-          const num = this.toComparableNumber(next[metric.numerator]);
-          const den = this.toComparableNumber(next[metric.denominator]);
-          if (num === null || den === null) {
-            next[metric.alias] = null;
-            continue;
+      const rowMetrics = query.derivedMetrics.filter((m) => m.formula !== 'pct_of_total');
+      const totalShareMetrics = query.derivedMetrics.filter((m) => m.formula === 'pct_of_total');
+
+      if (rowMetrics.length > 0) {
+        resultRows = resultRows.map((row) => {
+          const next = { ...row };
+          for (const metric of rowMetrics) {
+            const num = this.toComparableNumber(next[metric.numerator]);
+            const den = metric.denominator
+              ? this.toComparableNumber(next[metric.denominator])
+              : null;
+            if (num === null || den === null) {
+              next[metric.alias] = null;
+              continue;
+            }
+            if (metric.formula === 'diff') {
+              next[metric.alias] = this.roundMetric(num - den);
+            } else if (metric.formula === 'multiply') {
+              const scale =
+                typeof metric.scale === 'number' && Number.isFinite(metric.scale)
+                  ? metric.scale
+                  : 1;
+              next[metric.alias] = this.roundMetric(num * den * scale);
+            } else if (den === 0) {
+              next[metric.alias] = null;
+            } else if (metric.formula === 'ratio') {
+              next[metric.alias] = this.roundMetric(num / den);
+            } else if (metric.formula === 'pct') {
+              next[metric.alias] = this.roundMetric((num / den) * 100);
+            } else if (metric.formula === 'pct_change') {
+              next[metric.alias] = this.roundMetric(((num - den) / Math.abs(den)) * 100);
+            }
           }
-          if (metric.formula === 'diff') {
-            next[metric.alias] = this.roundMetric(num - den);
-          } else if (den === 0) {
-            next[metric.alias] = null;
-          } else if (metric.formula === 'ratio') {
-            next[metric.alias] = this.roundMetric(num / den);
-          } else if (metric.formula === 'pct_change') {
-            next[metric.alias] = this.roundMetric(((num - den) / Math.abs(den)) * 100);
-          }
+          return next;
+        });
+      }
+
+      if (totalShareMetrics.length > 0) {
+        for (const metric of totalShareMetrics) {
+          const total = resultRows.reduce((sum, row) => {
+            const val = this.toComparableNumber(row[metric.numerator]);
+            return sum + (val ?? 0);
+          }, 0);
+          resultRows = resultRows.map((row) => {
+            const val = this.toComparableNumber(row[metric.numerator]);
+            return {
+              ...row,
+              [metric.alias]:
+                val === null || total === 0
+                  ? null
+                  : this.roundMetric((val / total) * 100),
+            };
+          });
         }
-        return next;
+      }
+    }
+
+    if (query.selectColumns?.length) {
+      const derivedAliases = (query.derivedMetrics ?? []).map((m) => m.alias);
+      const projectedCols = Array.from(
+        new Set([...query.selectColumns, ...derivedAliases]),
+      );
+      resultRows = resultRows.map((row) => {
+        const picked: Record<string, CellScalar> = {};
+        for (const col of projectedCols) {
+          picked[col] = row[col] ?? null;
+        }
+        return picked;
       });
     }
 

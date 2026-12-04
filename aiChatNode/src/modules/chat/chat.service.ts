@@ -564,9 +564,9 @@ export class ChatService {
 
   private readonly DATA_PPT_SYSTEM_INSTRUCTION = [
     '【数据分析与演示文稿生成规范】',
-    '1. 遇到 Excel/CSV 表格数据分析需求时，严禁凭肉眼猜测或心算汇总数字，必须先调用 inspect_spreadsheets 探查字段结构，再调用 query_spreadsheets 进行精确的跨表关联（join）、筛选、分组统计与同比/占比计算。',
-    '2. 需要生成 PPT 演示文稿时，调用 generate_presentation 输出结构化 Slide DSL，合理搭配封面、目录、KPI 看板（kpi_grid）、原生图表洞察（chart_split）、对比表（comparison_table）、双栏对比（two_column）、路线图（timeline）与总结页（summary），确保每页核心数字均来自真实查询结果。',
-    '3. 当用户对已有 PPT 进行局部修改（如调整某页图表、改文案或切换主题）时，优先使用 mode="patch" 并传入上一版返回的 basePresentationId 进行增量重渲染。',
+    '- 遇到 Excel/CSV 表格数据分析需求时，严禁凭肉眼猜测或心算汇总数字：先一次调用 inspect_spreadsheets 探查全部表格结构，再用 1~3 次 query_spreadsheets 通过 join + groupBy + derivedMetrics（支持 pct 达成率/费用率、multiply+scale 计算毛利额、pct_of_total 计算占比）一次性算齐跨表指标，避免将零散四则运算拆成大量 calculator 调用。',
+    '- 指标核实完毕后立即调用 generate_presentation 输出结构化 Slide DSL，合理搭配封面、目录、KPI 看板（kpi_grid）、原生图表洞察（chart_split）、对比表（comparison_table）、双栏对比（two_column）、路线图（timeline）与总结页（summary），确保每页核心数字均来自真实查询结果。',
+    '- 当用户对已有 PPT 进行局部修改（如调整某页图表、改文案或切换主题）时，优先使用 mode="patch" 并传入上一版返回的 basePresentationId 进行增量重渲染。',
   ].join('\n');
 
   private isSpreadsheetFilename(name?: string): boolean {

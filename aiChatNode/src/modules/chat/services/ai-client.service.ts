@@ -132,6 +132,42 @@ export class AIClientService {
   }
 
   /**
+   * 判定错误是否属于上游 429 速率/并发限流异常（优先在原模型短退避重试，避免多轮工具流被过早切换）
+   */
+  isRateLimitError(error: any): boolean {
+    if (!error) return false;
+    const status = error.status || error.statusCode || error.response?.status;
+    if (status === 429) return true;
+    const msg = (error instanceof Error ? error.message : String(error)).toLowerCase();
+    return (
+      msg.includes('429') ||
+      msg.includes('rate limit') ||
+      msg.includes('too many requests')
+    );
+  }
+
+  private readonly STREAM_RATE_LIMIT_RETRY_DELAYS_MS = [2500, 5000];
+
+  private delayWithAbort(ms: number, abortSignal?: AbortSignal): Promise<void> {
+    if (ms <= 0) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      if (abortSignal?.aborted) {
+        reject(new Error('请求已中止'));
+        return;
+      }
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(new Error('请求已中止'));
+      };
+      const timer = setTimeout(() => {
+        abortSignal?.removeEventListener('abort', onAbort);
+        resolve();
+      }, ms);
+      abortSignal?.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+
+  /**
    * 判定错误是否属于可降级切换的上游异常（429 限流、403 额度/订单授权异常、5xx 网关故障、网络超时）
    */
   isTransientProviderError(error: any): boolean {
@@ -205,20 +241,20 @@ export class AIClientService {
   }
 
   /**
-   * 查找同级别且已配置、健康的备用模型（携带图片时仅限支持视觉能力的模型）
+   * 查找所有健康的异源备用模型候选列表（携带图片时仅限支持视觉能力的模型）
    */
-  async findFallbackModel(
+  async findFallbackCandidates(
     primaryModelId: string,
     primaryProviderName: string,
     options?: { requireVision?: boolean },
-  ): Promise<AiModel | null> {
+  ): Promise<AiModel[]> {
     try {
       const activeModels = await this.aiModelService.findActiveModels(
         true,
         'chat',
         true,
       );
-      const candidates = activeModels.filter(
+      return activeModels.filter(
         (m) =>
           m.modelId !== primaryModelId &&
           m.provider &&
@@ -235,12 +271,26 @@ export class AIClientService {
           this.isProviderConfigured(m.provider) &&
           !this.isProviderCircuitOpen(m.provider.name),
       );
-
-      return candidates.length > 0 ? candidates[0] : null;
     } catch (err: any) {
       this.logger.warn(`寻找备用模型失败: ${err.message}`);
-      return null;
+      return [];
     }
+  }
+
+  /**
+   * 查找同级别且已配置、健康的备用模型（携带图片时仅限支持视觉能力的模型）
+   */
+  async findFallbackModel(
+    primaryModelId: string,
+    primaryProviderName: string,
+    options?: { requireVision?: boolean },
+  ): Promise<AiModel | null> {
+    const candidates = await this.findFallbackCandidates(
+      primaryModelId,
+      primaryProviderName,
+      options,
+    );
+    return candidates.length > 0 ? candidates[0] : null;
   }
 
   private readonly DEFAULT_PROVIDER_HEALTH_CACHE_TTL_SECONDS = 60;
@@ -870,134 +920,166 @@ export class AIClientService {
 
     if (this.isProviderCircuitOpen(providerName)) {
       this.logger.warn(`供应商 ${providerName} 处于熔断冷却中，流式自动调度备用通道`);
-      const fallback = await this.findFallbackModel(modelId, providerName, {
+      const candidates = await this.findFallbackCandidates(modelId, providerName, {
         requireVision: this.hasImageContent(messages),
       });
-      if (fallback) {
-        return this.executeStreamChatCompletionWithFailover(
-          fallback,
+      if (candidates.length > 0) {
+        return this.executeStreamFailoverCandidates(candidates, messages, options, {
+          primaryModelId: modelId,
+          primaryProviderName: providerName,
+          reason: `供应商 ${providerName} 处于熔断冷却中`,
+        });
+      }
+    }
+
+    const adapter = this.resolveAdapter(model.provider);
+    const reasoningProfile = resolveModelReasoningProfile({
+      providerName,
+      adapterType: model.provider.adapterType,
+      supportsReasoning: model.supportsReasoning,
+      modelId,
+    });
+
+    const maxRateLimitRetries = this.STREAM_RATE_LIMIT_RETRY_DELAYS_MS.length;
+    let lastError: any;
+
+    for (let attempt = 0; attempt <= maxRateLimitRetries; attempt += 1) {
+      try {
+        this.logger.log(
+          `使用供应商: ${providerName}, 模型: ${model.modelName} (${modelId}) - 流式模式`,
+        );
+
+        await this.aiProviderService.incrementAccessCount(model.provider.id);
+
+        const stream = await adapter.createStreamChatCompletion(
           messages,
+          upstreamModelId,
           options,
+        );
+
+        this.recordProviderSuccess(providerName);
+
+        return this.decorateStreamWithEstimatedCost(
+          this.normalizeStreamWithReasoning(stream, reasoningProfile),
           {
-            primaryModelId: modelId,
-            primaryProviderName: providerName,
-            reason: `供应商 ${providerName} 处于熔断冷却中`,
+            inputPrice: Number(model.inputPrice || 0),
+            outputPrice: Number(model.outputPrice || 0),
           },
         );
-      }
-    }
-
-    try {
-      this.logger.log(
-        `使用供应商: ${providerName}, 模型: ${model.modelName} (${modelId}) - 流式模式`,
-      );
-
-      const adapter = this.resolveAdapter(model.provider);
-      const reasoningProfile = resolveModelReasoningProfile({
-        providerName,
-        adapterType: model.provider.adapterType,
-        supportsReasoning: model.supportsReasoning,
-        modelId,
-      });
-
-      await this.aiProviderService.incrementAccessCount(model.provider.id);
-
-      const stream = await adapter.createStreamChatCompletion(
-        messages,
-        upstreamModelId,
-        options,
-      );
-
-      this.recordProviderSuccess(providerName);
-
-      return this.decorateStreamWithEstimatedCost(
-        this.normalizeStreamWithReasoning(stream, reasoningProfile),
-        {
-          inputPrice: Number(model.inputPrice || 0),
-          outputPrice: Number(model.outputPrice || 0),
-        },
-      );
-    } catch (error: any) {
-      if (this.isTransientProviderError(error)) {
-        this.recordProviderFailure(providerName);
-        const fallback = await this.findFallbackModel(modelId, providerName, {
-          requireVision: this.hasImageContent(messages),
-        });
-        if (fallback) {
+      } catch (error: any) {
+        lastError = error;
+        if (
+          this.isRateLimitError(error) &&
+          attempt < maxRateLimitRetries &&
+          !options?.abortSignal?.aborted
+        ) {
+          const delayMs = this.STREAM_RATE_LIMIT_RETRY_DELAYS_MS[attempt]!;
           this.logger.warn(
-            `主模型 ${modelId} (${providerName}) 流式调用异常: ${error.message}，启动热切换降级至 ${fallback.modelName} (${fallback.modelId})`,
+            `主模型 ${modelId} (${providerName}) 触发 429 限流，等待 ${delayMs}ms 后执行第 ${attempt + 1} 次原模型重试`,
           );
-          return this.executeStreamChatCompletionWithFailover(
-            fallback,
-            messages,
-            options,
-            {
-              primaryModelId: modelId,
-              primaryProviderName: providerName,
-              reason: error.message,
-            },
-          );
+          await this.delayWithAbort(delayMs, options?.abortSignal);
+          continue;
         }
+        break;
       }
-      throw error;
     }
+
+    if (this.isTransientProviderError(lastError)) {
+      this.recordProviderFailure(providerName);
+      const candidates = await this.findFallbackCandidates(modelId, providerName, {
+        requireVision: this.hasImageContent(messages),
+      });
+      if (candidates.length > 0) {
+        return this.executeStreamFailoverCandidates(candidates, messages, options, {
+          primaryModelId: modelId,
+          primaryProviderName: providerName,
+          reason: lastError?.message || '上游服务异常',
+        });
+      }
+    }
+    throw lastError;
   }
 
-  private async *executeStreamChatCompletionWithFailover(
-    fallbackModel: AiModel,
+  private async *executeStreamFailoverCandidates(
+    candidates: AiModel[],
     messages: ChatMessage[],
-    options?: CompletionOptions,
-    failoverMeta?: {
+    options: CompletionOptions | undefined,
+    failoverMeta: {
       primaryModelId: string;
       primaryProviderName: string;
       reason: string;
     },
   ): AsyncIterable<CompletionChunk> {
-    if (failoverMeta) {
-      yield {
-        type: 'failover_notice',
-        failover: {
-          primaryModelId: failoverMeta.primaryModelId,
-          activeModelId: fallbackModel.modelId,
+    let lastFallbackError: any;
+    const triedProviders = new Set<string>();
+
+    for (const fallbackModel of candidates) {
+      const providerKey = fallbackModel.provider.name.toLowerCase();
+      if (triedProviders.has(providerKey)) continue;
+      triedProviders.add(providerKey);
+
+      try {
+        const adapter = this.resolveAdapter(fallbackModel.provider);
+        const reasoningProfile = resolveModelReasoningProfile({
           providerName: fallbackModel.provider.name,
-          reason: failoverMeta.reason,
-        },
-      };
+          adapterType: fallbackModel.provider.adapterType,
+          supportsReasoning: fallbackModel.supportsReasoning,
+          modelId: fallbackModel.modelId,
+        });
+        const upstreamModelId = this.resolveUpstreamModelId(
+          fallbackModel,
+          fallbackModel.modelId,
+        );
+
+        this.logger.warn(
+          `主模型 ${failoverMeta.primaryModelId} (${failoverMeta.primaryProviderName}) 流式调用异常: ${failoverMeta.reason}，启动热切换降级至 ${fallbackModel.modelName} (${fallbackModel.modelId})`,
+        );
+
+        await this.aiProviderService.incrementAccessCount(fallbackModel.provider.id);
+
+        const stream = await adapter.createStreamChatCompletion(
+          messages,
+          upstreamModelId,
+          options,
+        );
+
+        this.recordProviderSuccess(fallbackModel.provider.name);
+
+        yield {
+          type: 'failover_notice',
+          failover: {
+            primaryModelId: failoverMeta.primaryModelId,
+            activeModelId: fallbackModel.modelId,
+            providerName: fallbackModel.provider.name,
+            reason: failoverMeta.reason,
+          },
+        };
+
+        const decorated = this.decorateStreamWithEstimatedCost(
+          this.normalizeStreamWithReasoning(stream, reasoningProfile),
+          {
+            inputPrice: Number(fallbackModel.inputPrice || 0),
+            outputPrice: Number(fallbackModel.outputPrice || 0),
+          },
+        );
+        for await (const chunk of decorated) {
+          yield chunk;
+        }
+        return;
+      } catch (err: any) {
+        lastFallbackError = err;
+        if (this.isTransientProviderError(err)) {
+          this.recordProviderFailure(fallbackModel.provider.name);
+          this.logger.warn(
+            `备用通道 ${fallbackModel.modelName} (${fallbackModel.modelId}) 也发生瞬时异常: ${err?.message || err}，尝试下一个备用通道`,
+          );
+          continue;
+        }
+        throw err;
+      }
     }
 
-    const adapter = this.resolveAdapter(fallbackModel.provider);
-    const reasoningProfile = resolveModelReasoningProfile({
-      providerName: fallbackModel.provider.name,
-      adapterType: fallbackModel.provider.adapterType,
-      supportsReasoning: fallbackModel.supportsReasoning,
-      modelId: fallbackModel.modelId,
-    });
-    const upstreamModelId = this.resolveUpstreamModelId(
-      fallbackModel,
-      fallbackModel.modelId,
-    );
-
-    await this.aiProviderService.incrementAccessCount(fallbackModel.provider.id);
-
-    const stream = await adapter.createStreamChatCompletion(
-      messages,
-      upstreamModelId,
-      options,
-    );
-
-    this.recordProviderSuccess(fallbackModel.provider.name);
-
-    const decorated = this.decorateStreamWithEstimatedCost(
-      this.normalizeStreamWithReasoning(stream, reasoningProfile),
-      {
-        inputPrice: Number(fallbackModel.inputPrice || 0),
-        outputPrice: Number(fallbackModel.outputPrice || 0),
-      },
-    );
-
-    for await (const chunk of decorated) {
-      yield chunk;
-    }
+    throw lastFallbackError;
   }
 
   private async *decorateStreamWithEstimatedCost(

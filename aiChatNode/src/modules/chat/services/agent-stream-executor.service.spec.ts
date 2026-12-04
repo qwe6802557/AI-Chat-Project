@@ -248,4 +248,140 @@ describe('AgentStreamExecutorService', () => {
     expect(secondCallOptions.tools).toEqual(tools);
     expect(secondCallOptions.toolChoice).toBeUndefined();
   });
+
+  it('在倒数第二轮尚未调用 generate_presentation 时应注入立即生成演示文稿提示', async () => {
+    const tools = [
+      {
+        type: 'function' as const,
+        function: {
+          name: 'query_spreadsheets',
+          description: 'query sheets',
+          parameters: { type: 'object', properties: {} },
+        },
+      },
+      {
+        type: 'function' as const,
+        function: {
+          name: 'generate_presentation',
+          description: 'generate ppt',
+          parameters: { type: 'object', properties: {} },
+        },
+      },
+    ];
+
+    async function* mockRound1(): AsyncIterable<CompletionChunk> {
+      yield {
+        delta: {
+          tool_calls: [
+            {
+              index: 0,
+              id: 'call_qs_1',
+              function: { name: 'query_spreadsheets', arguments: '{}' },
+            },
+          ],
+        },
+      };
+    }
+
+    async function* mockRound2(): AsyncIterable<CompletionChunk> {
+      yield {
+        delta: {
+          tool_calls: [
+            {
+              index: 0,
+              id: 'call_ppt_1',
+              function: { name: 'generate_presentation', arguments: '{}' },
+            },
+          ],
+        },
+      };
+    }
+
+    async function* mockRound3(): AsyncIterable<CompletionChunk> {
+      yield { delta: { content: 'PPT 已生成完毕' }, finish_reason: 'stop' };
+    }
+
+    (aiClientServiceMock.createStreamChatCompletion as jest.Mock)
+      .mockResolvedValueOnce(mockRound1())
+      .mockResolvedValueOnce(mockRound2())
+      .mockResolvedValueOnce(mockRound3());
+
+    (toolRegistryServiceMock.executeTool as jest.Mock)
+      .mockResolvedValueOnce({
+        id: 'call_qs_1',
+        name: 'query_spreadsheets',
+        result: { status: 'success', output: '{"rows":[]}', durationMs: 30 },
+      })
+      .mockResolvedValueOnce({
+        id: 'call_ppt_1',
+        name: 'generate_presentation',
+        result: { status: 'success', output: '{"version":1}', durationMs: 80 },
+      });
+
+    const chunks: CompletionChunk[] = [];
+    for await (const chunk of service.executeStream({
+      modelId: 'z-ai/glm-5.4',
+      initialMessages: [{ role: 'user', content: '分析数据并做PPT' }],
+      tools,
+      maxLoops: 2,
+      context: { userId: 'u1', sessionId: 'sess-ppt-nudge', userMessage: '分析数据并做PPT' },
+      toolExecutionRecords: [],
+    })) {
+      chunks.push(chunk);
+    }
+
+    const secondCallMessages = (aiClientServiceMock.createStreamChatCompletion as jest.Mock).mock.calls[1][1];
+    const nudgeMsg = secondCallMessages.find(
+      (m: any) => m.role === 'system' && typeof m.content === 'string' && m.content.includes('generate_presentation'),
+    );
+    expect(nudgeMsg).toBeDefined();
+    expect(chunks.map((c) => c.delta?.content || '').join('')).toBe('PPT 已生成完毕');
+  });
+
+  it('终轮收口若上游忽略 toolChoice=none 仅返回工具调用且无正文时应输出显式提示', async () => {
+    const tools = [
+      {
+        type: 'function' as const,
+        function: {
+          name: 'calculator',
+          description: 'calc',
+          parameters: { type: 'object', properties: {} },
+        },
+      },
+    ];
+
+    async function* mockToolOnly(): AsyncIterable<CompletionChunk> {
+      yield {
+        delta: {
+          tool_calls: [
+            {
+              index: 0,
+              id: 'call_calc_1',
+              function: { name: 'calculator', arguments: '{"expression":"1+1"}' },
+            },
+          ],
+        },
+        finish_reason: 'tool_calls',
+      };
+    }
+
+    (aiClientServiceMock.createStreamChatCompletion as jest.Mock)
+      .mockResolvedValueOnce(mockToolOnly())
+      .mockResolvedValueOnce(mockToolOnly());
+
+    const chunks: CompletionChunk[] = [];
+    for await (const chunk of service.executeStream({
+      modelId: 'z-ai/glm-5.4',
+      initialMessages: [{ role: 'user', content: '算账' }],
+      tools,
+      maxLoops: 1,
+      context: { userId: 'u1', sessionId: 'sess-empty-final', userMessage: '算账' },
+      toolExecutionRecords: [],
+    })) {
+      chunks.push(chunk);
+    }
+
+    const finalText = chunks.map((c) => c.delta?.content || '').join('');
+    expect(finalText).toContain('已达到本轮工具调用上限');
+  });
 });

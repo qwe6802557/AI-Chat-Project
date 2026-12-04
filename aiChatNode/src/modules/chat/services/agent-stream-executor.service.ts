@@ -69,6 +69,7 @@ export class AgentStreamExecutorService {
     });
 
     let loopCount = 0;
+    let hasInjectedPptDeadlineHint = false;
     const currentMessages: ChatMessage[] = [...params.initialMessages];
     let accumulatedPromptTokens = 0;
     let accumulatedCompletionTokens = 0;
@@ -129,6 +130,29 @@ export class AgentStreamExecutorService {
         const hasToolHistory = currentMessages.some(
           (m) => m.role === 'tool' || Boolean(m.tool_calls?.length),
         );
+        const hasPresentationTool = Boolean(
+          params.tools?.some((t) => t.function.name === 'generate_presentation'),
+        );
+        const hasGeneratedPresentation = params.toolExecutionRecords.some(
+          (rec) =>
+            rec.name === 'generate_presentation' &&
+            rec.result.status === 'success',
+        );
+        if (
+          !isMaxLoop &&
+          !hasInjectedPptDeadlineHint &&
+          maxLoops >= 2 &&
+          loopCount === maxLoops - 1 &&
+          hasPresentationTool &&
+          !hasGeneratedPresentation
+        ) {
+          hasInjectedPptDeadlineHint = true;
+          currentMessages.push({
+            role: 'system',
+            content:
+              '已进入最后一轮工具调用预算，请停止继续拆分零散计算，立即基于已核实的表格数据调用 generate_presentation 输出最终演示文稿。',
+          });
+        }
         // 历史消息已包含工具调用记录时保留 tools 定义并以 toolChoice='none' 收口，避免 OpenAI/Qwen 上游协议不兼容
         const roundTools =
           !isMaxLoop || hasToolHistory ? params.tools : undefined;
@@ -222,7 +246,22 @@ export class AgentStreamExecutorService {
         }
 
         const toolCalls = Array.from(toolCallMap.values()).filter((c) => c.name);
-        if (toolCalls.length === 0 || isMaxLoop) {
+        if (toolCalls.length === 0) {
+          break;
+        }
+        if (isMaxLoop) {
+          this.logger.warn(
+            `会话 ${sessionId} 达到最大工具轮次 (${maxLoops})，模型在收口轮仍发起 ${toolCalls.length} 个工具调用，终止循环`,
+          );
+          if (!roundContent.trim()) {
+            yield {
+              type: 'answer_delta',
+              delta: {
+                content:
+                  '\n\n> 已达到本轮工具调用上限，模型未能继续完成最终步骤，请点击「重新生成」或缩小需求范围后重试。',
+              },
+            };
+          }
           break;
         }
 

@@ -20,7 +20,7 @@ export class SpreadsheetQueryPlugin implements IToolPlugin {
     name: 'query_spreadsheets',
     title: '多表聚合分析',
     description:
-      '对已上传的 Excel/CSV 表格执行确定性跨表关联（join）、条件筛选（filters）、分组聚合（sum/avg/count/min/max/distinct_count）、同比/占比衍生指标（derivedMetrics）及排序截断，确保所有统计数字 100% 精确。',
+      '对已上传的 Excel/CSV 表格执行确定性跨表关联（join，分组聚合时自动保留组内唯一的右表维表列）、条件筛选（filters）、分组聚合（sum/avg/count/min/max/distinct_count）、衍生指标（ratio/pct/diff/pct_change/multiply/pct_of_total）及排序截断，确保所有统计数字 100% 精确。',
     icon: 'chart',
     category: 'data',
     supportsPresetMode: false,
@@ -89,19 +89,21 @@ export class SpreadsheetQueryPlugin implements IToolPlugin {
         },
         derivedMetrics: {
           type: 'array',
-          description: '基于聚合或列结果计算衍生比率或差值',
+          description:
+            '基于聚合结果或关联维表列计算衍生指标：ratio(比值)、pct(百分比=num/den*100)、diff(差值)、pct_change(变化率%)、multiply(乘积=num*den*scale，计算毛利额时可设 scale: 0.01)、pct_of_total(占结果集总计百分比，无需 denominator)',
           items: {
             type: 'object',
             properties: {
               alias: { type: 'string' },
               formula: {
                 type: 'string',
-                enum: ['ratio', 'diff', 'pct_change'],
+                enum: ['ratio', 'pct', 'diff', 'pct_change', 'multiply', 'pct_of_total'],
               },
               numerator: { type: 'string' },
               denominator: { type: 'string' },
+              scale: { type: 'number', description: '仅 multiply 可选缩放系数（如百分率列乘积填 0.01）' },
             },
-            required: ['alias', 'formula', 'numerator', 'denominator'],
+            required: ['alias', 'formula', 'numerator'],
           },
         },
         selectColumns: {

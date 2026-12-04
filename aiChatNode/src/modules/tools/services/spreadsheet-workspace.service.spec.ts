@@ -138,6 +138,63 @@ describe('SpreadsheetWorkspaceService', () => {
     ]);
   });
 
+  it('auto-retains single-valued joined columns under groupBy and computes pct, multiply, pct_of_total with selectColumns', async () => {
+    const res = await service.queryWorkbooks(
+      { userId: 'user-1', sessionId: 'sess-1' },
+      {
+        source: { fileName: 'Q3区域销售.xlsx' },
+        join: {
+          fileName: '区域预算目标.xlsx',
+          leftKey: '区域',
+          rightKey: '区域',
+        },
+        groupBy: ['区域'],
+        aggregations: [{ column: '实际营收', op: 'sum', alias: '总营收' }],
+        derivedMetrics: [
+          {
+            alias: '预算达成率',
+            formula: 'pct',
+            numerator: '总营收',
+            denominator: '预算目标',
+          },
+          {
+            alias: '营收占比',
+            formula: 'pct_of_total',
+            numerator: '总营收',
+          },
+          {
+            alias: '估算净利',
+            formula: 'multiply',
+            numerator: '总营收',
+            denominator: '预算达成率',
+            scale: 0.001,
+          },
+        ],
+        selectColumns: ['区域', '总营收', '预算目标', '预算达成率', '营收占比', '估算净利'],
+        sortBy: { column: '总营收', order: 'desc' },
+      },
+    );
+
+    expect(res.rows).toEqual([
+      {
+        区域: '华东',
+        总营收: 1000,
+        预算目标: 800,
+        预算达成率: 125,
+        营收占比: 66.6667,
+        估算净利: 125,
+      },
+      {
+        区域: '华南',
+        总营收: 500,
+        预算目标: 500,
+        预算达成率: 100,
+        营收占比: 33.3333,
+        估算净利: 50,
+      },
+    ]);
+  });
+
   it('rejects requests without user context', async () => {
     await expect(service.inspectWorkbooks({})).rejects.toThrow(
       BadRequestException,
