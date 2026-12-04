@@ -202,6 +202,7 @@ const selectRole = (id: string) => {
 .orchestrator-capsule-btn {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   gap: 5px;
   height: 28px;
   padding: 0 9px;

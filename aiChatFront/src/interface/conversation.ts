@@ -54,11 +54,13 @@ export interface ConversationStatsSummary {
  * 消息附件接口
  */
 export interface MessageAttachment {
+  id?: string
   type: AttachmentType
   name: string
   preview: string
   base64?: string
   url?: string
+  mimeType?: string
   sizeBytes?: number
   charCount?: number | null
   extractedText?: string | null

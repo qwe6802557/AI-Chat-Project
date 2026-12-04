@@ -186,4 +186,106 @@ describe('useStreamChat', () => {
     expect(assistantMsg?.sources).toEqual(mockSources)
     expect(assistantMsg?.content).toBe('今天天气晴朗')
   })
+
+  it('retryMessage uses override model, orchestration context, and recovers uploaded fileIds', async () => {
+    const { useAuthStore, useConversationStore } = await import('@/stores')
+    const authStore = useAuthStore()
+    authStore.setAuthSession({
+      token: 'token-retry',
+      user: {
+        id: 'user-1',
+        username: 'tester',
+        credits: { total: 2000, consumed: 0, remaining: 2000, reserved: 0 },
+        role: 'user',
+        isActive: true,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+    })
+
+    const store = useConversationStore()
+    store.createConversation()
+
+    let firstCallbacks: { onError: (error: string) => void } | undefined
+    mockSendStreamMessage.mockImplementation((_data, cb) => {
+      if (!firstCallbacks) {
+        firstCallbacks = cb
+      }
+      return { close: vi.fn() }
+    })
+
+    const { useStreamChat } = await import('../useStreamChat')
+    const Harness = defineComponent({
+      setup(_, { expose }) {
+        const api = useStreamChat()
+        expose(api)
+        return () => null
+      },
+    })
+
+    const wrapper = mount(Harness)
+    const api = wrapper.vm as unknown as {
+      sendMessage: (
+        userId: string,
+        content: string,
+        options?: {
+          model?: string
+          fileIds?: string[]
+          serverFiles?: Array<{ id: string; url: string; name: string; type: string }>
+        },
+      ) => Promise<void>
+      retryMessage: (
+        sessionId: string,
+        failedMessageId: string,
+        overrideOptions?: {
+          model?: string
+          knowledgeBaseIds?: string[]
+          roleId?: string | null
+          workflowId?: string | null
+        },
+      ) => Promise<void>
+    }
+
+    await api.sendMessage('user-1', '请基于附件生成 PPT', {
+      model: 'z-ai/glm-5.4',
+      fileIds: ['sheet-1', 'sheet-2'],
+      serverFiles: [
+        {
+          id: 'sheet-1',
+          url: '/files/sheet-1',
+          name: 'Q3_sales.xlsx',
+          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        },
+        {
+          id: 'sheet-2',
+          url: '/files/sheet-2',
+          name: 'Q3_budget.xlsx',
+          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        },
+      ],
+    })
+
+    firstCallbacks?.onError('429 rate limit')
+    await nextTick()
+
+    const failedAssistant = store
+      .getConversationById('session-1')
+      ?.messages.find((m) => m.role === 'assistant')
+    expect(failedAssistant?.id).toBeTruthy()
+
+    await api.retryMessage('session-1', failedAssistant!.id, {
+      model: 'qiniu/conatus-free',
+      knowledgeBaseIds: ['kb-1'],
+      roleId: 'role-analyst',
+      workflowId: null,
+    })
+
+    const retryPayload = mockSendStreamMessage.mock.calls[1]?.[0]
+    expect(retryPayload).toMatchObject({
+      model: 'qiniu/conatus-free',
+      fileIds: ['sheet-1', 'sheet-2'],
+      knowledgeBaseIds: ['kb-1'],
+      roleId: 'role-analyst',
+    })
+  })
 })

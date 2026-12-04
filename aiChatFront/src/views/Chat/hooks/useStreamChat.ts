@@ -31,10 +31,12 @@ const mapFileTypeToAttachmentType = (mimeType: string): MessageAttachment['type'
  */
 const convertServerFilesToAttachments = (serverFiles: ServerFileInfo[]): MessageAttachment[] => {
   return serverFiles.map(file => ({
+    id: file.id,
     type: file.category || mapFileTypeToAttachmentType(file.type),
     name: file.name,
     url: file.url,
     preview: file.url,
+    mimeType: file.type,
     sizeBytes: file.sizeBytes,
     charCount: file.charCount ?? null,
     extractedText: file.extractedText ?? null,
@@ -681,7 +683,16 @@ export function useStreamChat() {
   /**
    * 重试某条失败的消息
    */
-  const retryMessage = async (sessionId: string, failedMessageId: string) => {
+  const retryMessage = async (
+    sessionId: string,
+    failedMessageId: string,
+    overrideOptions?: {
+      model?: string
+      knowledgeBaseIds?: string[]
+      roleId?: string | null
+      workflowId?: string | null
+    },
+  ) => {
     const conversation = conversationStore.getConversationById(sessionId)
     if (!conversation) return
 
@@ -703,6 +714,21 @@ export function useStreamChat() {
     const failedMsg = messages[failedIndex]
     const hadWebSearch = Boolean(failedMsg?.sources?.length || failedMsg?.searchQuery)
 
+    // 从原用户消息附件恢复服务端文件 ID，确保带表格/文档重试时上下文不丢失
+    const recoveredServerFiles: ServerFileInfo[] = (userMessage.attachments || [])
+      .filter((item): item is MessageAttachment & { id: string } => Boolean(item.id))
+      .map((item) => ({
+        id: item.id,
+        url: item.url || item.preview,
+        name: item.name,
+        type: item.mimeType || '',
+        category: item.type,
+        sizeBytes: item.sizeBytes,
+        charCount: item.charCount ?? null,
+        extractedText: item.extractedText ?? null,
+      }))
+    const recoveredFileIds = recoveredServerFiles.map((item) => item.id)
+
     // 删除当前失败的助手消息
     conversationStore.deleteMessageById(sessionId, failedMessageId)
 
@@ -713,8 +739,13 @@ export function useStreamChat() {
     }
 
     await sendMessage(userId, userMessage.content, {
-      model: userMessage.model || undefined,
+      model: overrideOptions?.model || userMessage.model || undefined,
       webSearch: hadWebSearch,
+      fileIds: recoveredFileIds.length > 0 ? recoveredFileIds : undefined,
+      serverFiles: recoveredServerFiles.length > 0 ? recoveredServerFiles : undefined,
+      knowledgeBaseIds: overrideOptions?.knowledgeBaseIds,
+      roleId: overrideOptions?.roleId,
+      workflowId: overrideOptions?.workflowId,
     })
   }
 

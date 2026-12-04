@@ -305,9 +305,21 @@ const handleSendQueuedNow = async (item: import('@/interface/conversation').Queu
 /**
  * 重试生成失败的消息
  */
-const handleRetryMessage = async (messageId: string) => {
+const handleRetryMessage = async (
+  messageId: string,
+  options?: {
+    knowledgeBaseIds?: string[]
+    roleId?: string | null
+    workflowId?: string | null
+  },
+) => {
   if (!currentConversationId.value) return
-  await retryMessage(currentConversationId.value, messageId)
+  await retryMessage(currentConversationId.value, messageId, {
+    model: selectedModel.value,
+    knowledgeBaseIds: options?.knowledgeBaseIds,
+    roleId: options?.roleId,
+    workflowId: options?.workflowId,
+  })
 }
 
 // 加载更多消息

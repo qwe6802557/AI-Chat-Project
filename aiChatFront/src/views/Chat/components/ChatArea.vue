@@ -25,7 +25,11 @@
       :load-more-messages="loadMoreMessages"
       :scroll-signal="scrollSignal"
       @prompt-click="handlePromptClick"
-      @retry-message="(messageId) => emit('retry-message', messageId)"
+      @retry-message="(messageId) => emit('retry-message', messageId, {
+        knowledgeBaseIds: selectedKnowledgeBaseIds.length > 0 ? [...selectedKnowledgeBaseIds] : undefined,
+        roleId: selectedRoleId,
+        workflowId: selectedWorkflowId,
+      })"
     />
 
     <div class="input-area-container">
@@ -289,7 +293,14 @@ const emit = defineEmits<{
   ]
   'stop-generation': []
   'steer-message': [content: string]
-  'retry-message': [messageId: string]
+  'retry-message': [
+    messageId: string,
+    options?: {
+      knowledgeBaseIds?: string[]
+      roleId?: string | null
+      workflowId?: string | null
+    },
+  ]
   'send-queued-now': [item: QueuedMessage]
   'resume-queue': []
 }>()
@@ -1209,6 +1220,21 @@ $font-size-lg: 16px;
   }
 
   :deep(.memory-vault-trigger .vault-icon) {
+    font-size: 14px;
+  }
+
+  :deep(.orchestrator-capsule-btn) {
+    min-width: 28px;
+    padding: 0 7px;
+    justify-content: center;
+    gap: 4px;
+  }
+
+  :deep(.orchestrator-capsule-btn .capsule-label) {
+    display: none;
+  }
+
+  :deep(.orchestrator-capsule-btn .capsule-icon) {
     font-size: 14px;
   }
 
