@@ -30,6 +30,7 @@
             ref="controlBarRef"
             :loading="isGenerating"
             :unit-credit-cost="unitCreditCost"
+            @cost-change="handleUnitCostChange"
             @submit="handleGenerate"
             @stop="handleStopGenerate"
           />
@@ -71,8 +72,12 @@ const tasks = ref<ImageGenerationTask[]>([])
 const isGenerating = ref(false)
 const generatingPrompt = ref('')
 const generatingElapsedSeconds = ref(0)
-const unitCreditCost = ref(100)
+const unitCreditCost = ref(10)
 const deletingTaskId = ref<string | null>(null)
+
+const handleUnitCostChange = (cost: number) => {
+  unitCreditCost.value = cost
+}
 
 let timerId: ReturnType<typeof setInterval> | null = null
 let activeAbortController: AbortController | null = null

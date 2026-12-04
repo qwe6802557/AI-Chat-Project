@@ -49,7 +49,7 @@ describe('ImageControlBar', () => {
     expect(emitted).toBeTruthy()
     expect(emitted![0][0]).toEqual({
       prompt: 'A photorealistic futuristic cyberpunk city',
-      model: 'grok-imagine-image-2.0',
+      model: 'cogview-3-flash',
       n: 1,
       aspect_ratio: '1:1',
       resolution: '1k',
@@ -71,6 +71,7 @@ describe('ImageControlBar', () => {
     const vm = wrapper.vm as any
     vm.setFormValues({
       prompt: 'Retro arcade style',
+      model: 'grok-imagine-image-2.0',
       quality: 'low',
       n: 2,
     })
@@ -78,6 +79,7 @@ describe('ImageControlBar', () => {
 
     const textarea = wrapper.find('.prompt-textarea')
     expect((textarea.element as HTMLTextAreaElement).value).toBe('Retro arcade style')
+    expect(wrapper.find('.model-select').attributes('data-value')).toBe('cogview-3-flash')
 
     vm.clearPrompt()
     await wrapper.vm.$nextTick()

@@ -84,7 +84,7 @@
           <div class="task-meta-bar">
             <div class="meta-tags">
               <span v-if="task.status === 'failed'" class="meta-tag failed-tag">生成失败</span>
-              <span class="meta-tag model-tag">{{ task.modelId }}</span>
+              <span class="meta-tag model-tag" :title="task.modelId">{{ formatModelDisplayName(task.modelId) }}</span>
               <span class="meta-tag">{{ task.aspectRatio }}</span>
               <span class="meta-tag">{{ task.resolution }}</span>
               <span class="meta-tag">{{ task.quality }}</span>
@@ -207,6 +207,23 @@ const formatTime = (seconds: number = 0): string => {
   const m = Math.floor(seconds / 60)
   const s = seconds % 60
   return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}s`
+}
+
+/**
+ * 将生图模型 ID 格式化为友好的界面展示名称
+ */
+const IMAGE_MODEL_DISPLAY_NAME_MAP: Record<string, string> = {
+  'cogview-3-flash': 'CogView-3 Flash (智谱)',
+  'Kwai-Kolors/Kolors': 'Kolors 可图 (硅基流动)',
+  'gemini-2.5-flash-image': 'Gemini 2.5 Flash Image (七牛)',
+  'gemini-3.0-pro-image-preview': 'Gemini 3.0 Pro Image (七牛)',
+  'grok-imagine-image-lite': 'Grok Imagine Image Lite',
+  'grok-imagine-image-2.0': 'Grok Imagine Image 2.0',
+}
+
+const formatModelDisplayName = (modelId?: string): string => {
+  if (!modelId) return ''
+  return IMAGE_MODEL_DISPLAY_NAME_MAP[modelId] || modelId
 }
 
 const formatDate = (dateStr: string): string => {

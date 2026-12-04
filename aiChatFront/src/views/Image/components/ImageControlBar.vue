@@ -128,10 +128,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import {
   ArrowUpOutlined,
-  LoadingOutlined,
   ThunderboltFilled,
   ThunderboltOutlined,
 } from '@ant-design/icons-vue'
@@ -158,11 +157,12 @@ const props = defineProps<{
 const emit = defineEmits<{
   'submit': [params: CreateImageGenerationParams]
   'stop': []
+  'cost-change': [unitCreditCost: number]
 }>()
 
 const textareaRef = ref<HTMLTextAreaElement | null>(null)
 const promptText = ref('')
-const selectedModel = ref('grok-imagine-image-2.0')
+const selectedModel = ref('cogview-3-flash')
 const selectedCount = ref(1)
 const selectedAspectRatio = ref('1:1')
 const selectedResolution = ref('1k')
@@ -170,10 +170,9 @@ const selectedQuality = ref('medium')
 
 const modelOptions = ref<ImageModelOption[]>([
   {
-    label: 'grok-imagine-image-2.0',
-    value: 'grok-imagine-image-2.0',
+    label: 'CogView-3 Flash (智谱)',
+    value: 'cogview-3-flash',
     isDefault: true,
-    creditCost: 100,
   },
 ])
 
@@ -219,10 +218,21 @@ const canSubmit = computed(() => {
   return promptText.value.trim().length > 0 && !props.loading
 })
 
-const estimatedCost = computed(() => {
+const selectedUnitCost = computed(() => {
   const currentOpt = modelOptions.value.find((opt) => opt.value === selectedModel.value)
-  const unit = currentOpt?.creditCost ?? props.unitCreditCost ?? 100
-  return unit * selectedCount.value
+  return currentOpt?.creditCost ?? props.unitCreditCost ?? 10
+})
+
+watch(
+  selectedUnitCost,
+  (unitCost) => {
+    emit('cost-change', unitCost)
+  },
+  { immediate: true },
+)
+
+const estimatedCost = computed(() => {
+  return selectedUnitCost.value * selectedCount.value
 })
 
 const handleKeydown = (e: KeyboardEvent) => {
@@ -261,7 +271,12 @@ const handleSubmit = () => {
  */
 const setFormValues = (params: Partial<CreateImageGenerationParams>) => {
   if (params.prompt !== undefined) promptText.value = params.prompt
-  if (params.model !== undefined) selectedModel.value = params.model
+  if (
+    params.model !== undefined &&
+    modelOptions.value.some((opt) => opt.value === params.model)
+  ) {
+    selectedModel.value = params.model
+  }
   if (params.n !== undefined) selectedCount.value = params.n
   if (params.aspect_ratio !== undefined) selectedAspectRatio.value = params.aspect_ratio
   if (params.resolution !== undefined) selectedResolution.value = params.resolution

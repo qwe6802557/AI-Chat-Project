@@ -84,6 +84,8 @@ interface ChatModelOption {
 
 const PREFERRED_MODEL_ORDER: string[] = [
   'grok-chat-fast',
+  'Console/grok-4.5',
+  'Console/grok-4.3',
   'spark-x2.6',
   'glm-4-flash',
   'deepseek-ai/DeepSeek-R1-Distill-Qwen-7B',
@@ -158,9 +160,13 @@ const isChatModel = (model: { modelId?: string; category?: string } | null | und
   if (
     id === 'grok-imagine-image-lite' ||
     id === 'grok-imagine-image-2.0' ||
+    id.startsWith('cogview-') ||
+    id.includes('kolors') ||
     id.includes('imagine-image') ||
     id.includes('image-lite') ||
-    id.includes('image-2.0')
+    id.includes('image-2.0') ||
+    id.endsWith('-image') ||
+    id.includes('-image-')
   ) {
     return false
   }

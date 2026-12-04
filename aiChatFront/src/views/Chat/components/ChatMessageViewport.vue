@@ -247,7 +247,7 @@
                 <span v-if="message.failover" class="meta-chip failover-chip">
                   <ThunderboltOutlined class="failover-chip-icon" /> 高可用备用通道
                 </span>
-                <span v-if="message.model" class="meta-item meta-model">{{ message.model }}</span>
+                <span v-if="message.model" class="meta-item meta-model" :title="message.model">{{ formatModelDisplayName(message.model) }}</span>
                 <span v-if="message.usage" class="meta-item">
                   <a-tooltip :title="formatUsageTooltip(message.usage)" placement="top">
                     <span class="meta-tokens">{{ message.usage.totalTokens }} tok</span>
@@ -642,6 +642,20 @@ const openDocumentPreview = (att: MessageAttachment) => {
     charCount: att.charCount,
     extractedText: att.extractedText,
   }
+}
+
+/**
+ * 将上游模型 ID 映射为界面展示名称（实际请求仍使用原始 modelId）
+ */
+const MODEL_DISPLAY_NAME_MAP: Record<string, string> = {
+  'grok-chat-fast': 'Grok Chat Fast',
+  'Console/grok-4.5': 'Grok 4.5',
+  'Console/grok-4.3': 'Grok 4.3',
+}
+
+const formatModelDisplayName = (modelId?: string | null): string => {
+  if (!modelId) return ''
+  return MODEL_DISPLAY_NAME_MAP[modelId] || modelId
 }
 
 /**
