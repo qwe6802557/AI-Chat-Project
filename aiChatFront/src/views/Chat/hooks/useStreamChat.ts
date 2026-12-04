@@ -16,6 +16,7 @@ import type {
   MessageUsageStats,
 } from '@/interface/conversation'
 import type { ServerFileInfo } from '@/interface/upload'
+import type { PptStylePreference } from '@/interface/presentation'
 
 /**
  * 将文件类型映射为附件类型
@@ -199,6 +200,7 @@ export function useStreamChat() {
       knowledgeBaseIds?: string[]
       roleId?: string | null
       workflowId?: string | null
+      pptStyle?: PptStylePreference
     },
   ) => {
     cancelCurrentStream(false)
@@ -214,6 +216,7 @@ export function useStreamChat() {
       knowledgeBaseIds,
       roleId,
       workflowId,
+      pptStyle,
     } = options || {}
 
     if (!userId) {
@@ -346,6 +349,7 @@ export function useStreamChat() {
           knowledgeBaseIds,
           ...(roleId !== undefined ? { roleId } : {}),
           ...(workflowId !== undefined ? { workflowId } : {}),
+          ...(pptStyle ? { pptStyle } : {}),
         },
         {
           onChunk: (chunk: StreamChunk) => {

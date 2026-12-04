@@ -68,6 +68,7 @@ import { getActiveModels } from '@/api/model'
 import { getCurrentUserAccount } from '@/api/user'
 import { isAuthFailureError } from '@/utils/request'
 import type { ServerFileInfo } from '@/interface/upload'
+import type { PptStylePreference } from '@/interface/presentation'
 
 interface ChatModelOption {
   label: string
@@ -247,6 +248,7 @@ const handleSendMessage = async (
     knowledgeBaseIds?: string[]
     roleId?: string | null
     workflowId?: string | null
+    pptStyle?: PptStylePreference
   }
 ) => {
   const userId = getUserId()

@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import PresentationDeliveryCard from '../PresentationDeliveryCard.vue'
@@ -49,6 +49,11 @@ describe('PresentationDeliveryCard', () => {
         messageId: 'msg-1',
         toolCalls,
       },
+      global: {
+        stubs: {
+          'a-popover': { template: '<div><slot /></div>' },
+        },
+      },
     })
 
     expect(wrapper.find('.ppt-title').text()).toBe('Q3 经营复盘报告')
@@ -91,9 +96,95 @@ describe('PresentationDeliveryCard', () => {
         messageId: 'msg-2',
         toolCalls,
       },
+      global: {
+        stubs: {
+          'a-popover': { template: '<div><slot /></div>' },
+        },
+      },
     })
 
     expect(wrapper.find('.ppt-delivery-card.is-refunded').exists()).toBe(true)
     expect(wrapper.text()).toContain('30 积分已全额退还')
+  })
+
+  it('updates delivery card metadata and refreshes ArtifactWorkspace immediately after free retheme', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response('<!DOCTYPE html><html><body>Rethemed Terracotta Deck</body></html>', {
+          status: 200,
+        }),
+      )
+
+    const toolCalls: ToolCallItem[] = [
+      {
+        id: 'call_ppt_retheme',
+        name: 'generate_presentation',
+        status: 'success',
+        output: {
+          presentation: {
+            presentationId: 'ppt_v1',
+            artifactId: 'ppt_deck_retheme',
+            version: 1,
+            title: 'Q3 复盘',
+            theme: 'editorial_cobalt',
+            themeLabel: '建筑画廊蓝',
+            accentColor: '#2563EB',
+            slideCount: 8,
+            sizeBytes: 180000,
+            fileName: 'Q3 复盘.pptx',
+            downloadUrl: '/files/generated/ppt_v1/download',
+            previewUrl: '/files/generated/ppt_v1/preview',
+            creditsCharged: 30,
+          },
+        },
+      },
+    ]
+
+    const wrapper = mount(PresentationDeliveryCard, {
+      props: {
+        messageId: 'msg-3',
+        toolCalls,
+      },
+      global: {
+        stubs: {
+          'a-popover': { template: '<div><slot /></div>' },
+        },
+      },
+    })
+
+    const rethemePopover = wrapper.findComponent({ name: 'PresentationRethemePopover' })
+    expect(rethemePopover.exists()).toBe(true)
+
+    rethemePopover.vm.$emit(
+      'rethemed',
+      {
+        key: 'call_ppt_retheme',
+        status: 'success',
+        presentationId: 'ppt_v2',
+        artifactId: 'ppt_deck_retheme',
+        version: 2,
+        title: 'Q3 复盘',
+        theme: 'terracotta_atelier',
+        themeLabel: '暖陶艺术建筑',
+        accentColor: '#0EA5E9',
+        customAccentHex: '#0EA5E9',
+        slideCount: 8,
+        sizeBytes: 185000,
+        fileName: 'Q3 复盘.pptx',
+        downloadUrl: '/files/generated/ppt_v2/download',
+        previewUrl: '/files/generated/ppt_v2/preview',
+        creditsCharged: 0,
+      },
+      '已免费切换为「暖陶艺术建筑」（v2，消耗 0 积分）',
+    )
+    await flushPromises()
+
+    expect(wrapper.find('.version-chip').text()).toBe('v2')
+    expect(wrapper.text()).toContain('暖陶艺术建筑')
+    expect(wrapper.text()).toContain('免费换肤 · 0 积分')
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    const artifactStore = useArtifactStore()
+    expect(artifactStore.currentVersion?.content).toContain('Rethemed Terracotta Deck')
   })
 })

@@ -13,6 +13,7 @@ export interface SwarmTimelineEvent {
 }
 
 import type { UserCredits } from '@/types/user'
+import type { PptStylePreference } from '@/interface/presentation'
 
 /**
  * 返回的附件信息
@@ -154,6 +155,7 @@ export interface SendMessageParams {
   knowledgeBaseIds?: string[]
   roleId?: string | null
   workflowId?: string | null
+  pptStyle?: PptStylePreference
 }
 
 /**

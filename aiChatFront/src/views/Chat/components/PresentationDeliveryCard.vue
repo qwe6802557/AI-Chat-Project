@@ -30,8 +30,11 @@
               <span>{{ item.themeLabel }}</span>
             </span>
             <span v-if="item.sizeBytes" class="mono-item">{{ formatFileSize(item.sizeBytes) }}</span>
-            <span v-if="item.creditsCharged" class="credit-chip">
+            <span v-if="item.creditsCharged && item.creditsCharged > 0" class="credit-chip">
               消耗 {{ item.creditsCharged }} 积分
+            </span>
+            <span v-else-if="item.creditsCharged === 0" class="free-retheme-chip">
+              免费换肤 · 0 积分
             </span>
           </div>
 
@@ -45,6 +48,12 @@
       </div>
 
       <div v-if="item.status === 'success'" class="card-actions">
+        <PresentationRethemePopover
+          :item="item"
+          :disabled="loadingPreviewKey === item.key"
+          @rethemed="handleRethemed"
+        />
+
         <button
           v-if="item.previewUrl"
           type="button"
@@ -86,6 +95,7 @@ import { formatFileSize } from '@/hooks/useFileUpload'
 import { resolveApiAssetUrl } from '@/utils/common'
 import type { ToolCallItem } from '@/interface/chat'
 import { useArtifactStore } from '../stores/useArtifactStore'
+import PresentationRethemePopover from './Presentation/PresentationRethemePopover.vue'
 import {
   extractPresentationDeliveries,
   fetchPresentationPreviewHtml,
@@ -102,8 +112,22 @@ const props = defineProps<{
 }>()
 
 const loadingPreviewKey = ref<string | null>(null)
+const rethemedOverrides = ref<Record<string, PresentationDeliveryItem>>({})
 
-const deliveries = computed(() => extractPresentationDeliveries(props.toolCalls))
+const deliveries = computed(() =>
+  extractPresentationDeliveries(props.toolCalls).map(
+    (item) => rethemedOverrides.value[item.key] || item,
+  ),
+)
+
+const handleRethemed = async (updated: PresentationDeliveryItem, msg: string) => {
+  rethemedOverrides.value = {
+    ...rethemedOverrides.value,
+    [updated.key]: updated,
+  }
+  message.success(msg || '已免费切换演示文稿主题')
+  await handlePreview(updated)
+}
 
 const handlePreview = async (item: PresentationDeliveryItem) => {
   if (!item.previewUrl || loadingPreviewKey.value === item.key) return
@@ -255,6 +279,17 @@ const handlePreview = async (item: PresentationDeliveryItem) => {
   color: var(--erj-ink-secondary);
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+.free-retheme-chip {
+  font-size: 11px;
+  font-weight: 600;
+  color: #047857;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  border-radius: 5px;
+  padding: 0 6px;
+  white-space: nowrap;
 }
 
 .theme-dot {

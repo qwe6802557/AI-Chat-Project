@@ -151,6 +151,11 @@
 
             <ToolQuickCapsules :disabled="loading" />
 
+            <PptStylePopover
+              v-if="showPptStyleCapsule"
+              :disabled="loading"
+            />
+
             <KnowledgeBaseCapsule
               :selected-ids="selectedKnowledgeBaseIds"
               :disabled="loading"
@@ -213,8 +218,11 @@ import {
   ArrowUpOutlined,
   ThunderboltFilled,
 } from '@ant-design/icons-vue'
+import { getActivePinia } from 'pinia'
 import { IMAGE_UPLOAD_ACCEPT, useFileUpload } from '@/hooks/useFileUpload'
 import { useConversationStore } from '@/stores'
+import { useToolsStore } from '@/stores/tools'
+import { usePresentationStyleStore } from '@/stores/presentationStyle'
 import { useArtifactStore } from '../stores/useArtifactStore'
 import FilePreview from './FilePreview.vue'
 import ChatMessageViewport from './ChatMessageViewport.vue'
@@ -223,12 +231,14 @@ import ModelSelectorPopover from './ModelSelectorPopover.vue'
 import type { QueuedMessage } from '@/interface/conversation'
 import WebSearchToggle from './WebSearchToggle.vue'
 import ToolQuickCapsules from './ToolQuickCapsules.vue'
+import PptStylePopover from './Presentation/PptStylePopover.vue'
 import KnowledgeBaseCapsule from './KnowledgeBaseCapsule.vue'
 import PluginCenterModal from './PluginCenterModal.vue'
 import MemoryVaultTrigger from './MemoryVaultTrigger.vue'
 import MemoryVaultDrawer from './MemoryVaultDrawer.vue'
 import AgentOrchestratorCapsule from './AgentOrchestratorCapsule.vue'
 import type { Message } from '@/interface/conversation'
+import type { PptStylePreference } from '@/interface/presentation'
 import type { ServerFileInfo } from '@/interface/upload'
 
 defineOptions({
@@ -289,6 +299,7 @@ const emit = defineEmits<{
       knowledgeBaseIds?: string[]
       roleId?: string | null
       workflowId?: string | null
+      pptStyle?: PptStylePreference
     }
   ]
   'stop-generation': []
@@ -373,6 +384,15 @@ const handleKnowledgeBaseUpdate = (ids: string[]) => {
 
 const isDragging = ref(false)
 let dragCounter = 0
+
+const toolsStore = getActivePinia() ? useToolsStore() : null
+const presentationStyleStore = getActivePinia() ? usePresentationStyleStore() : null
+
+const isSpreadsheetFilename = (name?: string): boolean =>
+  /\.(xlsx|xls|csv)$/i.test(name || '')
+
+const hasPptIntentKeyword = (text?: string): boolean =>
+  /(ppt|pptx|幻灯片|演示文稿|汇报材料|汇报稿|复盘报告)/i.test(text || '')
 
 const {
   files: uploadedFiles,
@@ -468,6 +488,16 @@ const canSend = computed(() => {
 })
 
 const activeConvId = computed(() => props.currentSessionId || conversationStore.currentConversationId || currentConversation.value?.id || '')
+
+const showPptStyleCapsule = computed(() => {
+  const enabled = toolsStore?.enabledTools || []
+  const hasPptTool =
+    enabled.includes('generate_presentation') ||
+    enabled.includes('inspect_spreadsheets') ||
+    enabled.includes('query_spreadsheets')
+  const hasSpreadsheet = uploadedFiles.value.some((f) => isSpreadsheetFilename(f.name))
+  return hasPptTool || hasSpreadsheet || hasPptIntentKeyword(inputMessage.value)
+})
 
 const currentQueuedMessages = computed<QueuedMessage[]>(() => {
   if (!activeConvId.value) return []
@@ -568,6 +598,7 @@ const handleSend = () => {
     knowledgeBaseIds?: string[]
     roleId?: string | null
     workflowId?: string | null
+    pptStyle?: PptStylePreference
   } | undefined
 
   if (hasFiles.value) {
@@ -601,6 +632,13 @@ const handleSend = () => {
       ...(sendOptions || {}),
       workflowId: selectedWorkflowId.value,
       roleId: selectedRoleId.value,
+    }
+  }
+
+  if (presentationStyleStore && (showPptStyleCapsule.value || hasPptIntentKeyword(content))) {
+    sendOptions = {
+      ...(sendOptions || {}),
+      pptStyle: presentationStyleStore.toRequestPayload(),
     }
   }
 
