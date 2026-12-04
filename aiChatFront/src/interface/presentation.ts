@@ -14,11 +14,14 @@ export type PresentationThemeId =
 
 export type PresentationDensity = 'executive' | 'detailed'
 
+export type PresentationVisualMode = 'none' | 'editorial' | 'showcase'
+
 export interface PptStylePreference {
   theme?: PresentationThemeId
   customAccentHex?: string
   density?: PresentationDensity
   includeSpeakerNotes?: boolean
+  visualMode?: PresentationVisualMode
 }
 
 export interface RethemePresentationPayload {
@@ -37,6 +40,8 @@ export interface RethemePresentationResult {
   themeLabel: string
   accentColor: string
   customAccentHex?: string
+  visualMode?: PresentationVisualMode
+  visualCount?: number
   slideCount: number
   sizeBytes: number
   fileName: string

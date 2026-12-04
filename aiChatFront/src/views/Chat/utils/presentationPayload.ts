@@ -1,6 +1,9 @@
 import { resolveApiAssetUrl } from '@/utils/common'
 import type { ToolCallItem } from '@/interface/chat'
-import type { PresentationThemeId } from '@/interface/presentation'
+import type {
+  PresentationThemeId,
+  PresentationVisualMode,
+} from '@/interface/presentation'
 
 export interface PresentationDeliveryItem {
   key: string
@@ -14,6 +17,8 @@ export interface PresentationDeliveryItem {
   themeLabel?: string
   accentColor?: string
   customAccentHex?: string
+  visualMode?: PresentationVisualMode
+  visualCount?: number
   slideCount?: number
   sizeBytes?: number
   fileName?: string
@@ -65,6 +70,14 @@ export function extractPresentationDeliveries(
           typeof presentation.customAccentHex === 'string'
             ? presentation.customAccentHex
             : undefined,
+        visualMode:
+          presentation.visualMode === 'none' ||
+          presentation.visualMode === 'editorial' ||
+          presentation.visualMode === 'showcase'
+            ? presentation.visualMode
+            : undefined,
+        visualCount:
+          typeof presentation.visualCount === 'number' ? presentation.visualCount : undefined,
         slideCount:
           typeof presentation.slideCount === 'number' ? presentation.slideCount : undefined,
         sizeBytes:

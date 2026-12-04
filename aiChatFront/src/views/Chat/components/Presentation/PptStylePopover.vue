@@ -28,6 +28,12 @@
           />
 
           <div class="option-section">
+            <VisualModeSelector
+              :model-value="styleStore.visualMode"
+              :disabled="disabled"
+              @update:model-value="styleStore.setVisualMode"
+            />
+
             <div class="option-row">
               <span class="option-label">信息密度</span>
               <div class="density-group">
@@ -71,7 +77,7 @@
       </template>
 
       <a-tooltip
-        :title="`当前 PPT 风格：${styleStore.activeThemeOption.label}${styleStore.includeSpeakerNotes ? ' · 含演讲词' : ''}`"
+        :title="`当前 PPT 风格：${styleStore.activeThemeOption.label} · ${styleStore.visualModeLabel}${styleStore.includeSpeakerNotes ? ' · 含演讲词' : ''}`"
         placement="top"
         :open="isOpen ? false : undefined"
       >
@@ -101,6 +107,7 @@ import { getActivePinia } from 'pinia'
 import { PRESENTATION_THEME_OPTIONS } from '@/constants/presentationThemes'
 import { usePresentationStyleStore } from '@/stores/presentationStyle'
 import ThemeSwatchGrid from './ThemeSwatchGrid.vue'
+import VisualModeSelector from './VisualModeSelector.vue'
 
 defineOptions({
   name: 'PptStylePopover',
@@ -119,12 +126,15 @@ const styleStore = getActivePinia()
       customAccentHex: '',
       density: 'executive',
       includeSpeakerNotes: false,
+      visualMode: 'editorial',
+      visualModeLabel: '精装配图',
       activeThemeOption: PRESENTATION_THEME_OPTIONS[0]!,
       effectiveAccentColor: '#2563EB',
       setTheme: () => {},
       setCustomAccentHex: () => {},
       setDensity: () => {},
       setIncludeSpeakerNotes: () => {},
+      setVisualMode: () => {},
       reset: () => {},
     } as any)
 

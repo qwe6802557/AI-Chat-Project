@@ -29,6 +29,9 @@
               />
               <span>{{ item.themeLabel }}</span>
             </span>
+            <span v-if="item.visualCount && item.visualCount > 0" class="visual-chip">
+              含 {{ item.visualCount }} 张定制配图
+            </span>
             <span v-if="item.sizeBytes" class="mono-item">{{ formatFileSize(item.sizeBytes) }}</span>
             <span v-if="item.creditsCharged && item.creditsCharged > 0" class="credit-chip">
               消耗 {{ item.creditsCharged }} 积分
@@ -277,6 +280,18 @@ const handlePreview = async (item: PresentationDeliveryItem) => {
   align-items: center;
   gap: 5px;
   color: var(--erj-ink-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.visual-chip {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--erj-accent, #2563eb);
+  background: var(--erj-accent-soft, #eff6ff);
+  border: 1px solid var(--erj-accent-border, #bfdbfe);
+  border-radius: 5px;
+  padding: 0 6px;
   white-space: nowrap;
   flex-shrink: 0;
 }

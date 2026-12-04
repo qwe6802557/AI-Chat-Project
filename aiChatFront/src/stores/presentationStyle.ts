@@ -9,16 +9,25 @@ import type {
   PptStylePreference,
   PresentationDensity,
   PresentationThemeId,
+  PresentationVisualMode,
 } from '@/interface/presentation'
 
 const STORAGE_KEY = 'erj_ppt_style_preference_v1'
 const VALID_THEME_IDS = new Set<string>(PRESENTATION_THEME_OPTIONS.map((t) => t.id))
+const VALID_VISUAL_MODES = new Set<PresentationVisualMode>(['none', 'editorial', 'showcase'])
+
+const VISUAL_MODE_LABELS: Record<PresentationVisualMode, string> = {
+  none: '纯矢量',
+  editorial: '精装配图',
+  showcase: '画报配图',
+}
 
 interface PersistedPptStyle {
   theme?: PresentationThemeId
   customAccentHex?: string
   density?: PresentationDensity
   includeSpeakerNotes?: boolean
+  visualMode?: PresentationVisualMode
 }
 
 function loadPersistedStyle(): PersistedPptStyle {
@@ -35,6 +44,10 @@ function loadPersistedStyle(): PersistedPptStyle {
           ? parsed.density
           : undefined,
       includeSpeakerNotes: Boolean(parsed.includeSpeakerNotes),
+      visualMode:
+        parsed.visualMode && VALID_VISUAL_MODES.has(parsed.visualMode)
+          ? parsed.visualMode
+          : undefined,
     }
   } catch {
     return {}
@@ -51,6 +64,7 @@ export const usePresentationStyleStore = defineStore('presentationStyle', () => 
   const customAccentHex = ref<string>(initial.customAccentHex || '')
   const density = ref<PresentationDensity>(initial.density || 'executive')
   const includeSpeakerNotes = ref<boolean>(initial.includeSpeakerNotes ?? false)
+  const visualMode = ref<PresentationVisualMode>(initial.visualMode || 'editorial')
 
   const persist = () => {
     if (typeof window === 'undefined' || !window.localStorage) return
@@ -60,6 +74,7 @@ export const usePresentationStyleStore = defineStore('presentationStyle', () => 
         customAccentHex: customAccentHex.value || undefined,
         density: density.value,
         includeSpeakerNotes: includeSpeakerNotes.value,
+        visualMode: visualMode.value,
       }
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload))
     } catch {
@@ -71,6 +86,7 @@ export const usePresentationStyleStore = defineStore('presentationStyle', () => 
   const effectiveAccentColor = computed(
     () => normalizeAccentHex(customAccentHex.value) || activeThemeOption.value.accent,
   )
+  const visualModeLabel = computed(() => VISUAL_MODE_LABELS[visualMode.value] || '精装配图')
 
   const setTheme = (next: PresentationThemeId) => {
     if (!VALID_THEME_IDS.has(next)) return
@@ -93,11 +109,18 @@ export const usePresentationStyleStore = defineStore('presentationStyle', () => 
     persist()
   }
 
+  const setVisualMode = (next: PresentationVisualMode) => {
+    if (!VALID_VISUAL_MODES.has(next)) return
+    visualMode.value = next
+    persist()
+  }
+
   const reset = () => {
     theme.value = 'editorial_cobalt'
     customAccentHex.value = ''
     density.value = 'executive'
     includeSpeakerNotes.value = false
+    visualMode.value = 'editorial'
     persist()
   }
 
@@ -108,6 +131,7 @@ export const usePresentationStyleStore = defineStore('presentationStyle', () => 
       ...(normalizedHex ? { customAccentHex: normalizedHex } : {}),
       density: density.value,
       includeSpeakerNotes: includeSpeakerNotes.value,
+      visualMode: visualMode.value,
     }
   }
 
@@ -116,12 +140,15 @@ export const usePresentationStyleStore = defineStore('presentationStyle', () => 
     customAccentHex,
     density,
     includeSpeakerNotes,
+    visualMode,
+    visualModeLabel,
     activeThemeOption,
     effectiveAccentColor,
     setTheme,
     setCustomAccentHex,
     setDensity,
     setIncludeSpeakerNotes,
+    setVisualMode,
     reset,
     toRequestPayload,
   }

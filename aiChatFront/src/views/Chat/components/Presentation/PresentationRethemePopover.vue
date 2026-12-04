@@ -114,6 +114,9 @@ const handleApplyRetheme = async () => {
       themeLabel: pres.themeLabel,
       accentColor: pres.accentColor,
       customAccentHex: pres.customAccentHex,
+      visualMode: pres.visualMode ?? props.item.visualMode,
+      visualCount:
+        typeof pres.visualCount === 'number' ? pres.visualCount : props.item.visualCount,
       slideCount: pres.slideCount,
       sizeBytes: pres.sizeBytes,
       fileName: pres.fileName,

@@ -32,10 +32,14 @@ describe('PptStylePopover', () => {
     })
 
     expect(wrapper.find('.trigger-theme-badge').text()).toBe('画廊蓝')
+    expect(store.visualMode).toBe('editorial')
 
     await wrapper.find('[data-theme-id="obsidian_gold"]').trigger('click')
     expect(store.theme).toBe('obsidian_gold')
     expect(wrapper.find('.trigger-theme-badge').text()).toBe('鎏金黑炭')
+
+    await wrapper.find('[data-visual-mode="showcase"]').trigger('click')
+    expect(store.visualMode).toBe('showcase')
 
     await wrapper.findAll('.density-btn')[1]!.trigger('click')
     expect(store.density).toBe('detailed')
@@ -47,6 +51,10 @@ describe('PptStylePopover', () => {
       theme: 'obsidian_gold',
       density: 'detailed',
       includeSpeakerNotes: true,
+      visualMode: 'showcase',
     })
+
+    await wrapper.find('.reset-link').trigger('click')
+    expect(store.visualMode).toBe('editorial')
   })
 })
