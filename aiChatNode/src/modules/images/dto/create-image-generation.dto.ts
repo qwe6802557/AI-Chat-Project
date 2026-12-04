@@ -23,8 +23,8 @@ export class CreateImageGenerationDto {
 
   @ApiProperty({
     description: '生图模型',
-    example: 'grok-imagine-image-lite',
-    default: 'grok-imagine-image-lite',
+    example: 'cogview-3-flash',
+    default: 'cogview-3-flash',
     required: false,
   })
   @IsOptional()

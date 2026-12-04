@@ -28,7 +28,11 @@ describe('ImagesService', () => {
       get: jest.fn().mockImplementation((key: string) => {
         if (key === 'IMAGE_API_BASE_URL' || key === 'GROK2API_BASE_URL') return 'http://1.15.171.111:8000/v1';
         if (key === 'IMAGE_API_KEY' || key === 'GROK2API_KEY') return 'test-api-key';
-        if (key === 'DEFAULT_IMAGE_MODEL') return 'grok-imagine-image-2.0';
+        if (key === 'ZHIPU_BASE_URL') return 'https://open.bigmodel.cn/api/paas/v4';
+        if (key === 'ZHIPU_API_KEY') return 'test-zhipu-key';
+        if (key === 'SILICONFLOW_BASE_URL') return 'https://api.siliconflow.cn/v1';
+        if (key === 'SILICONFLOW_API_KEY') return 'test-sf-key';
+        if (key === 'DEFAULT_IMAGE_MODEL') return 'cogview-3-flash';
         return null;
       }),
     };
@@ -42,10 +46,17 @@ describe('ImagesService', () => {
     aiModelServiceMock = {
       findByModelIdOrNull: jest.fn().mockResolvedValue({
         id: 'model-uuid',
-        modelId: 'grok-imagine-image-2.0',
+        modelId: 'cogview-3-flash',
         creditCost: 100,
         category: 'image',
         isActive: true,
+        provider: {
+          id: 'zhipu-provider-id',
+          name: 'Zhipu',
+          adapterType: 'builtin',
+          baseUrl: null,
+          apiKey: null,
+        },
       } as any),
     };
 
@@ -73,15 +84,15 @@ describe('ImagesService', () => {
   it('非管理员尝试使用已停用的模型时应抛出 BadRequestException', async () => {
     aiModelServiceMock.findByModelIdOrNull = jest.fn().mockResolvedValue({
       id: 'model-inactive',
-      modelId: 'grok-imagine-image-lite',
-      modelName: 'Grok Imagine Image Lite',
+      modelId: 'grok-imagine-image-2.0',
+      modelName: 'Grok Imagine Image 2.0',
       isActive: false,
     } as any);
 
     await expect(
       service.generateImages('user-1', {
         prompt: '测试图片',
-        model: 'grok-imagine-image-lite',
+        model: 'grok-imagine-image-2.0',
       }),
     ).rejects.toThrow('已被管理员停用');
   });
@@ -126,6 +137,99 @@ describe('ImagesService', () => {
     );
     expect(result.status).toBe('success');
     expect(result.imageUrls).toContain('/images/media/saved.png');
+    expect(globalFetchMock).toHaveBeenCalledWith(
+      'https://open.bigmodel.cn/api/paas/v4/images/generations',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ Authorization: 'Bearer test-zhipu-key' }),
+      }),
+    );
+  });
+
+  it('硅基流动 Kolors 模型应路由至 SiliconFlow 并解析 images[] 与回退横屏尺寸', async () => {
+    creditsServiceMock.getSnapshotForUser = jest.fn().mockResolvedValue({ remaining: 500, total: 500, consumed: 0, reserved: 0 });
+    aiModelServiceMock.findByModelIdOrNull = jest.fn().mockResolvedValue({
+      id: 'model-kolors',
+      modelId: 'Kwai-Kolors/Kolors',
+      creditCost: 10,
+      category: 'image',
+      isActive: true,
+      provider: { id: 'sf-id', name: 'SiliconFlow', adapterType: 'builtin' },
+    } as any);
+
+    const globalFetchMock = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        images: [{ url: 'https://sc-maas.oss-cn-shanghai.aliyuncs.com/kolors.png' }],
+      }),
+    });
+    global.fetch = globalFetchMock;
+    jest.spyOn(service as any, 'downloadAndSaveImage').mockResolvedValue('/images/media/kolors.png');
+
+    const result = await service.generateImages('user-1', {
+      prompt: '一只金毛犬',
+      model: 'Kwai-Kolors/Kolors',
+      aspect_ratio: '16:9',
+      n: 1,
+    });
+
+    expect(result.status).toBe('success');
+    expect(globalFetchMock).toHaveBeenCalledWith(
+      'https://api.siliconflow.cn/v1/images/generations',
+      expect.objectContaining({
+        body: JSON.stringify({
+          model: 'Kwai-Kolors/Kolors',
+          prompt: '一只金毛犬',
+          image_size: '1024x1024',
+          batch_size: 1,
+        }),
+      }),
+    );
+  });
+
+  it('七牛云 Gemini 生图模型应使用动态供应商凭据并扣除 100 积分', async () => {
+    creditsServiceMock.getSnapshotForUser = jest.fn().mockResolvedValue({ remaining: 500, total: 500, consumed: 0, reserved: 0 });
+    aiModelServiceMock.findByModelIdOrNull = jest.fn().mockResolvedValue({
+      id: 'model-gemini-img',
+      modelId: 'gemini-2.5-flash-image',
+      creditCost: 100,
+      category: 'image',
+      isActive: true,
+      provider: {
+        id: 'qiniu-id',
+        name: 'Qiniu',
+        adapterType: 'openai_compatible',
+        baseUrl: 'https://api.qnaigc.com/v1',
+        apiKey: 'qiniu-secret-key',
+      },
+    } as any);
+
+    const globalFetchMock = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        data: [{ b64_json: Buffer.from('fake-png').toString('base64') }],
+      }),
+    });
+    global.fetch = globalFetchMock;
+    jest.spyOn(service as any, 'downloadAndSaveImage').mockResolvedValue('/images/media/qiniu.png');
+
+    const result = await service.generateImages('user-1', {
+      prompt: 'cyberpunk cat',
+      model: 'gemini-2.5-flash-image',
+      aspect_ratio: '16:9',
+      n: 1,
+    });
+
+    expect(result.status).toBe('success');
+    expect(creditsServiceMock.deductDirectCredits).toHaveBeenCalledWith(
+      expect.objectContaining({ amount: 100, modelId: 'gemini-2.5-flash-image' }),
+    );
+    expect(globalFetchMock).toHaveBeenCalledWith(
+      'https://api.qnaigc.com/v1/images/generations',
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: 'Bearer qiniu-secret-key' }),
+      }),
+    );
   });
 
   it('上游生图调用失败时应全额退还扣除积分', async () => {

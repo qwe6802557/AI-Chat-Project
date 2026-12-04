@@ -196,23 +196,37 @@ export class DatabaseSeederService implements OnModuleInit {
         sortOrder: 1,
         isActive: true,
       },
+      {
+        modelId: 'Console/grok-4.5',
+        modelName: 'Grok 4.5',
+        description: '本机 Grok2API 4.5 旗舰聊天模型（Console 通道）',
+        sortOrder: 2,
+        isActive: true,
+      },
+      {
+        modelId: 'Console/grok-4.3',
+        modelName: 'Grok 4.3',
+        description: '本机 Grok2API 4.3 高性能聊天模型（Console 通道）',
+        sortOrder: 3,
+        isActive: true,
+      },
     ];
 
     const GROK2API_IMAGE_MODELS = [
       {
-        modelId: 'grok-imagine-image-2.0',
-        modelName: 'Grok Imagine Image 2.0',
-        description: 'Grok 2.0 官方图片生成旗舰模型，支持 n、宽高比、1k/2k',
-        sortOrder: 1,
-        isActive: true,
+        modelId: 'grok-imagine-image-lite',
+        modelName: 'Grok Imagine Image Lite',
+        description: 'Grok Web 图片生成轻量模型（上游风控假图池降级，已下架停用）',
+        sortOrder: 98,
+        isActive: false,
         category: 'image' as const,
         creditCost: 100,
       },
       {
-        modelId: 'grok-imagine-image-lite',
-        modelName: 'Grok Imagine Image Lite',
-        description: 'Grok Web 图片生成轻量模型（历史模型，管理员暂未启用）',
-        sortOrder: 2,
+        modelId: 'grok-imagine-image-2.0',
+        modelName: 'Grok Imagine Image 2.0',
+        description: 'Grok 2.0 官方图片生成旗舰模型（已下架停用）',
+        sortOrder: 99,
         isActive: false,
         category: 'image' as const,
         creditCost: 100,
@@ -227,14 +241,19 @@ export class DatabaseSeederService implements OnModuleInit {
       'grok-4.6',
       'grok-4.7',
       'grok-composer-2.5-fast',
+      'grok-imagine-image-lite',
+      'grok-imagine-image-2.0',
       'moonshotai/Kimi-K3',
       'spark-x2.5',
     ];
     for (const deprecatedId of DEPRECATED_MODEL_IDS) {
       try {
         const existing = await this.aiModelService.findByModelIdOrNull(deprecatedId);
-        if (existing && existing.isActive) {
-          await this.aiModelService.update(existing.id, { isActive: false });
+        if (existing && (existing.isActive || existing.isDefault)) {
+          await this.aiModelService.update(existing.id, {
+            isActive: false,
+            isDefault: false,
+          });
           this.logger.log(`已下架不可用模型: ${deprecatedId}`);
         }
       } catch (err) {
@@ -396,6 +415,39 @@ export class DatabaseSeederService implements OnModuleInit {
       summary[result === 'created' ? 'createdModels' : 'skippedModels'] += 1;
     }
 
+    const ZHIPU_IMAGE_MODELS = [
+      {
+        modelId: 'cogview-3-flash',
+        modelName: 'CogView-3 Flash (智谱)',
+        description: '智谱 AI 官方永久免费文生图主力模型，中文理解精准，原生支持横屏/竖屏/方图全比例',
+        sortOrder: 1,
+        isActive: true,
+        category: 'image' as const,
+        creditCost: 10,
+      },
+    ];
+
+    for (const model of ZHIPU_IMAGE_MODELS) {
+      const result = await this.ensureModel({
+        providerId: zhipuProviderResult.provider.id,
+        modelName: model.modelName,
+        modelId: model.modelId,
+        inputPrice: 0,
+        outputPrice: 0,
+        contextLength: 0,
+        maxOutput: 0,
+        availability: 100,
+        tps: 0,
+        description: model.description,
+        billingMode: DEFAULT_MODEL_BILLING_MODE,
+        creditCost: model.creditCost,
+        sortOrder: model.sortOrder,
+        isActive: model.isActive,
+        category: model.category,
+      });
+      summary[result === 'created' ? 'createdModels' : 'skippedModels'] += 1;
+    }
+
     // ===== SiliconFlow (硅基流动) 供应商及模型种子 =====
     const siliconFlowProviderResult = await this.ensureProvider({
       name: 'SiliconFlow',
@@ -453,6 +505,85 @@ export class DatabaseSeederService implements OnModuleInit {
         supportsVision: model.supportsVision,
       });
       summary[result === 'created' ? 'createdModels' : 'skippedModels'] += 1;
+    }
+
+    const SILICONFLOW_IMAGE_MODELS = [
+      {
+        modelId: 'Kwai-Kolors/Kolors',
+        modelName: 'Kolors 可图 (硅基流动)',
+        description: '硅基流动免费极速高清文生图备用模型，细节质感细腻，约 5 秒出图',
+        sortOrder: 2,
+        isActive: true,
+        category: 'image' as const,
+        creditCost: 10,
+      },
+    ];
+
+    for (const model of SILICONFLOW_IMAGE_MODELS) {
+      const result = await this.ensureModel({
+        providerId: siliconFlowProviderResult.provider.id,
+        modelName: model.modelName,
+        modelId: model.modelId,
+        inputPrice: 0,
+        outputPrice: 0,
+        contextLength: 0,
+        maxOutput: 0,
+        availability: 100,
+        tps: 0,
+        description: model.description,
+        billingMode: DEFAULT_MODEL_BILLING_MODE,
+        creditCost: model.creditCost,
+        sortOrder: model.sortOrder,
+        isActive: model.isActive,
+        category: model.category,
+      });
+      summary[result === 'created' ? 'createdModels' : 'skippedModels'] += 1;
+    }
+
+    // ===== Qiniu (七牛云) 已有动态供应商生图模型种子（仅在 Qiniu 供应商存在时挂接，不覆盖其密钥） =====
+    const qiniuProvider = await this.aiProviderService.findByName('Qiniu');
+    if (qiniuProvider) {
+      const QINIU_IMAGE_MODELS = [
+        {
+          modelId: 'gemini-2.5-flash-image',
+          modelName: 'Gemini 2.5 Flash Image (七牛)',
+          description: '七牛云接入 Google Nano Banana 文生图模型，语义遵循精准、细节表现出色，单张 100 积分',
+          sortOrder: 3,
+          isActive: true,
+          category: 'image' as const,
+          creditCost: 100,
+        },
+        {
+          modelId: 'gemini-3.0-pro-image-preview',
+          modelName: 'Gemini 3.0 Pro Image (七牛)',
+          description: '七牛云接入 Google Nano Banana Pro 旗舰文生图模型，极致画面质感，单张 100 积分',
+          sortOrder: 4,
+          isActive: true,
+          category: 'image' as const,
+          creditCost: 100,
+        },
+      ];
+
+      for (const model of QINIU_IMAGE_MODELS) {
+        const result = await this.ensureModel({
+          providerId: qiniuProvider.id,
+          modelName: model.modelName,
+          modelId: model.modelId,
+          inputPrice: 0,
+          outputPrice: 0,
+          contextLength: 0,
+          maxOutput: 0,
+          availability: 100,
+          tps: 0,
+          description: model.description,
+          billingMode: DEFAULT_MODEL_BILLING_MODE,
+          creditCost: model.creditCost,
+          sortOrder: model.sortOrder,
+          isActive: model.isActive,
+          category: model.category,
+        });
+        summary[result === 'created' ? 'createdModels' : 'skippedModels'] += 1;
+      }
     }
 
     const SILICONFLOW_VIDEO_MODELS = [
@@ -665,11 +796,14 @@ export class DatabaseSeederService implements OnModuleInit {
         }
       }
 
-      // 检查是否已存在默认生图模型，若无则初始化 grok-imagine-image-2.0 为默认
-      const hasDefaultImage = allModels.some((m) => m.category === 'image' && m.isDefault);
-      if (!hasDefaultImage) {
+      // 检查是否已存在启用的默认生图模型，若无则初始化 cogview-3-flash 为默认
+      const hasActiveDefaultImage = allModels.some(
+        (m) => m.category === 'image' && m.isDefault && m.isActive,
+      );
+      if (!hasActiveDefaultImage) {
         const defaultCandidate =
-          allModels.find((m) => m.modelId === 'grok-imagine-image-2.0') ||
+          allModels.find((m) => m.modelId === 'cogview-3-flash' && m.isActive) ||
+          allModels.find((m) => m.modelId === 'Kwai-Kolors/Kolors' && m.isActive) ||
           allModels.find((m) => m.category === 'image' && m.isActive);
         if (defaultCandidate) {
           await this.aiModelService.setDefaultModel(defaultCandidate.id);

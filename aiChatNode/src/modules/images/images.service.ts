@@ -16,6 +16,7 @@ import { ImageGeneration } from './entities/image-generation.entity';
 import { CreateImageGenerationDto } from './dto/create-image-generation.dto';
 import { CreditsService } from '../credits/credits.service';
 import { AiModelService } from '../ai-provider/ai-model.service';
+import { AiModel } from '../ai-provider/entities/ai-model.entity';
 import { UserService } from '../user/user.service';
 import { CreditBusinessType } from '../credits/types/credits.types';
 
@@ -27,6 +28,20 @@ export interface UpstreamImageItem {
 export interface UpstreamImageResponse {
   created?: number;
   data?: UpstreamImageItem[];
+  images?: UpstreamImageItem[];
+}
+
+type ImageUpstreamChannel =
+  | 'zhipu'
+  | 'siliconflow'
+  | 'openai_compatible'
+  | 'grok2api';
+
+interface ResolvedImageRoute {
+  channel: ImageUpstreamChannel;
+  baseUrl: string;
+  apiKey?: string;
+  upstreamModelId: string;
 }
 
 @Injectable()
@@ -129,7 +144,7 @@ export class ImagesService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * 生成图片主流程：积分校验、扣费、上游调用、本地转存
+   * 生成图片主流程：积分校验、扣费、多供应商路由调用、本地转存
    */
   async generateImages(
     userId: string,
@@ -137,13 +152,17 @@ export class ImagesService implements OnModuleInit, OnModuleDestroy {
   ): Promise<ImageGeneration> {
     const defaultModel =
       this.configService.get<string>('DEFAULT_IMAGE_MODEL') ||
-      'grok-imagine-image-2.0';
+      'cogview-3-flash';
     const modelId = dto.model || defaultModel;
 
     const user = await this.userService.findById(userId);
     const isAdmin = user?.role === 'admin';
 
-    const model = await this.aiModelService.findByModelIdOrNull(modelId);
+    const model = await this.aiModelService.findByModelIdOrNull(
+      modelId,
+      true,
+      true,
+    );
     if (!isAdmin && model && !model.isActive) {
       throw new BadRequestException(
         `模型 ${model.modelName || modelId} 当前已被管理员停用，暂不可用`,
@@ -163,13 +182,17 @@ export class ImagesService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
+    const aspectRatio = dto.aspect_ratio || '1:1';
+    const resolution = dto.resolution || '1k';
+    const quality = dto.quality || 'medium';
+
     const task = this.imageRepo.create({
       userId,
       prompt: dto.prompt,
       modelId,
-      aspectRatio: dto.aspect_ratio || '1:1',
-      resolution: dto.resolution || '1k',
-      quality: dto.quality || 'medium',
+      aspectRatio,
+      resolution,
+      quality,
       numGenerations,
       imageUrls: [],
       costCredits: totalCost,
@@ -189,56 +212,14 @@ export class ImagesService implements OnModuleInit, OnModuleDestroy {
     }
 
     try {
-      const baseUrl =
-        this.configService.get<string>('IMAGE_API_BASE_URL') ||
-        this.configService.get<string>('GROK2API_BASE_URL') ||
-        'http://1.15.171.111:8000/v1';
-      const apiKey =
-        this.configService.get<string>('IMAGE_API_KEY') ||
-        this.configService.get<string>('GROK2API_KEY') ||
-        this.configService.get<string>('GROK2API_API_KEY');
-
-      const upstreamUrl = `${baseUrl.replace(/\/+$/, '')}/images/generations`;
-
-      const requestPayload = {
-        model: modelId,
+      const route = this.resolveUpstreamRoute(modelId, model);
+      const items = await this.requestUpstreamImages(route, {
         prompt: dto.prompt,
-        n: numGenerations,
-        aspect_ratio: dto.aspect_ratio || '1:1',
-        resolution: dto.resolution || '1k',
-        quality: dto.quality || 'medium',
-        response_format: 'url',
-      };
-
-      const requestHeaders = {
-        'Content-Type': 'application/json',
-        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
-      };
-
-      let response = await fetch(upstreamUrl, {
-        method: 'POST',
-        headers: requestHeaders,
-        body: JSON.stringify(requestPayload),
+        numGenerations,
+        aspectRatio,
+        resolution,
+        quality,
       });
-
-      // 若遇上游账号轮换或暂时繁忙 (502/503)，自动等待 1.5 秒重试一次
-      if (!response.ok && (response.status === 502 || response.status === 503)) {
-        this.logger.warn(`上游返回 ${response.status}，将在 1.5 秒后自动重试一次...`);
-        await new Promise((r) => setTimeout(r, 1500));
-        response = await fetch(upstreamUrl, {
-          method: 'POST',
-          headers: requestHeaders,
-          body: JSON.stringify(requestPayload),
-        });
-      }
-
-      if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(`上游生图响应异常 (${response.status}): ${errorText}`);
-      }
-
-      const resData = (await response.json()) as UpstreamImageResponse;
-      const items = resData.data || [];
 
       if (items.length === 0) {
         throw new Error('上游接口未返回任何图片数据');
@@ -251,7 +232,7 @@ export class ImagesService implements OnModuleInit, OnModuleDestroy {
           savedTask.id,
           i,
           item,
-          baseUrl,
+          route.baseUrl,
         );
         localUrls.push(savedUrl);
       }
@@ -279,6 +260,263 @@ export class ImagesService implements OnModuleInit, OnModuleDestroy {
       }
 
       throw new BadRequestException(`生图失败: ${msg}`);
+    }
+  }
+
+  /**
+   * 按模型所属供应商解析生图上游地址与认证凭据
+   */
+  private resolveUpstreamRoute(
+    modelId: string,
+    model: AiModel | null,
+  ): ResolvedImageRoute {
+    const provider = model?.provider;
+    const providerName = (provider?.name || '').trim().toLowerCase();
+    const upstreamModelId = model?.upstreamModelId?.trim() || modelId;
+
+    // 1. 智谱 AI（CogView / GLM-Image）
+    if (
+      providerName === 'zhipu' ||
+      modelId.toLowerCase().startsWith('cogview-') ||
+      modelId.toLowerCase() === 'glm-image'
+    ) {
+      const baseUrl =
+        provider?.baseUrl?.trim() ||
+        this.configService.get<string>('ZHIPU_BASE_URL') ||
+        'https://open.bigmodel.cn/api/paas/v4';
+      const apiKey =
+        provider?.apiKey?.trim() ||
+        this.configService.get<string>('ZHIPU_API_KEY');
+      if (!apiKey) {
+        throw new Error('智谱生图凭据未配置（ZHIPU_API_KEY）');
+      }
+      return { channel: 'zhipu', baseUrl, apiKey, upstreamModelId };
+    }
+
+    // 2. 硅基流动（Kolors / Z-Image / Qwen-Image 等）
+    if (
+      providerName === 'siliconflow' ||
+      /^(Kwai-Kolors|Tongyi-MAI|Qwen|OpenMOSS-Team)\//i.test(modelId)
+    ) {
+      const baseUrl =
+        provider?.baseUrl?.trim() ||
+        this.configService.get<string>('SILICONFLOW_BASE_URL') ||
+        'https://api.siliconflow.cn/v1';
+      const apiKey =
+        provider?.apiKey?.trim() ||
+        this.configService.get<string>('SILICONFLOW_API_KEY');
+      if (!apiKey) {
+        throw new Error('硅基流动生图凭据未配置（SILICONFLOW_API_KEY）');
+      }
+      return { channel: 'siliconflow', baseUrl, apiKey, upstreamModelId };
+    }
+
+    // 3. 动态 OpenAI 兼容供应商（如七牛云 Gemini Image）
+    if (
+      provider?.adapterType === 'openai_compatible' ||
+      providerName === 'qiniu'
+    ) {
+      const baseUrl =
+        provider?.baseUrl?.trim() ||
+        this.configService.get<string>('QINIU_BASE_URL') ||
+        'https://api.qnaigc.com/v1';
+      const apiKey =
+        provider?.apiKey?.trim() ||
+        this.configService.get<string>('QINIU_API_KEY');
+      if (!apiKey) {
+        throw new Error(`供应商 ${provider?.name || 'Qiniu'} 生图凭据未配置`);
+      }
+      return { channel: 'openai_compatible', baseUrl, apiKey, upstreamModelId };
+    }
+
+    // 4. 默认兼容 Grok2API 通道
+    const baseUrl =
+      this.configService.get<string>('IMAGE_API_BASE_URL') ||
+      this.configService.get<string>('GROK2API_BASE_URL') ||
+      'http://1.15.171.111:8000/v1';
+    const apiKey =
+      this.configService.get<string>('IMAGE_API_KEY') ||
+      this.configService.get<string>('GROK2API_KEY') ||
+      this.configService.get<string>('GROK2API_API_KEY');
+
+    return { channel: 'grok2api', baseUrl, apiKey, upstreamModelId };
+  }
+
+  /**
+   * 按供应商协议组装载荷并拉取上游生图结果
+   */
+  private async requestUpstreamImages(
+    route: ResolvedImageRoute,
+    params: {
+      prompt: string;
+      numGenerations: number;
+      aspectRatio: string;
+      resolution: string;
+      quality: string;
+    },
+  ): Promise<UpstreamImageItem[]> {
+    const upstreamUrl = `${route.baseUrl.replace(/\/+$/, '')}/images/generations`;
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...(route.apiKey ? { Authorization: `Bearer ${route.apiKey}` } : {}),
+    };
+
+    if (route.channel === 'siliconflow') {
+      const payload = {
+        model: route.upstreamModelId,
+        prompt: params.prompt,
+        image_size: this.mapSiliconFlowImageSize(
+          params.aspectRatio,
+          route.upstreamModelId,
+        ),
+        batch_size: params.numGenerations,
+      };
+      const resData = await this.postJsonWithRetry(upstreamUrl, headers, payload);
+      return resData.images || resData.data || [];
+    }
+
+    if (route.channel === 'zhipu') {
+      const size = this.mapZhipuImageSize(params.aspectRatio);
+      const items: UpstreamImageItem[] = [];
+      // 智谱 CogView 单次调用固定返回 1 张，按需循环补足目标张数
+      for (let i = 0; i < params.numGenerations; i++) {
+        const resData = await this.postJsonWithRetry(upstreamUrl, headers, {
+          model: route.upstreamModelId,
+          prompt: params.prompt,
+          size,
+        });
+        items.push(...(resData.data || []));
+      }
+      return items;
+    }
+
+    if (route.channel === 'openai_compatible') {
+      const size = this.mapOpenAiImageSize(params.aspectRatio);
+      const items: UpstreamImageItem[] = [];
+      // 兼容仅支持单张直出的网关（如七牛云 Gemini Image），按张数循环请求确保数量准确
+      for (let i = 0; i < params.numGenerations; i++) {
+        const resData = await this.postJsonWithRetry(upstreamUrl, headers, {
+          model: route.upstreamModelId,
+          prompt: params.prompt,
+          n: 1,
+          size,
+        });
+        items.push(...(resData.data || resData.images || []));
+      }
+      return items;
+    }
+
+    const resData = await this.postJsonWithRetry(upstreamUrl, headers, {
+      model: route.upstreamModelId,
+      prompt: params.prompt,
+      n: params.numGenerations,
+      aspect_ratio: params.aspectRatio,
+      resolution: params.resolution,
+      quality: params.quality,
+      response_format: 'url',
+    });
+    return resData.data || [];
+  }
+
+  /**
+   * 发送上游生图 JSON 请求，遇 502/503 自动等待 1.5 秒重试一次
+   */
+  private async postJsonWithRetry(
+    upstreamUrl: string,
+    headers: Record<string, string>,
+    payload: Record<string, unknown>,
+  ): Promise<UpstreamImageResponse> {
+    let response = await fetch(upstreamUrl, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    });
+
+    if (!response.ok && (response.status === 502 || response.status === 503)) {
+      this.logger.warn(`上游返回 ${response.status}，将在 1.5 秒后自动重试一次...`);
+      await new Promise((r) => setTimeout(r, 1500));
+      response = await fetch(upstreamUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+      });
+    }
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      throw new Error(`上游生图响应异常 (${response.status}): ${errorText}`);
+    }
+
+    return (await response.json()) as UpstreamImageResponse;
+  }
+
+  /**
+   * 将前端比例映射为智谱 CogView 官方支持的像素尺寸
+   */
+  private mapZhipuImageSize(aspectRatio: string): string {
+    switch (aspectRatio) {
+      case '16:9':
+        return '1344x768';
+      case '9:16':
+        return '768x1344';
+      case '4:3':
+      case '3:2':
+        return '1152x864';
+      case '3:4':
+      case '2:3':
+        return '864x1152';
+      case '1:1':
+      default:
+        return '1024x1024';
+    }
+  }
+
+  /**
+   * 将前端比例映射为硅基流动各模型支持的 image_size（Kolors 不支持横屏时回退 1024x1024）
+   */
+  private mapSiliconFlowImageSize(
+    aspectRatio: string,
+    upstreamModelId: string,
+  ): string {
+    if (upstreamModelId.toLowerCase().includes('kolors')) {
+      switch (aspectRatio) {
+        case '3:4':
+          return '960x1280';
+        case '2:3':
+          return '768x1024';
+        case '9:16':
+          return '720x1280';
+        case '1:1':
+        case '16:9':
+        case '3:2':
+        case '4:3':
+        default:
+          return '1024x1024';
+      }
+    }
+    return this.mapOpenAiImageSize(aspectRatio);
+  }
+
+  /**
+   * 通用 OpenAI 兼容生图尺寸映射
+   */
+  private mapOpenAiImageSize(aspectRatio: string): string {
+    switch (aspectRatio) {
+      case '16:9':
+        return '1344x768';
+      case '9:16':
+        return '768x1344';
+      case '4:3':
+        return '1152x864';
+      case '3:4':
+        return '864x1152';
+      case '3:2':
+        return '1248x832';
+      case '2:3':
+        return '832x1248';
+      case '1:1':
+      default:
+        return '1024x1024';
     }
   }
 
