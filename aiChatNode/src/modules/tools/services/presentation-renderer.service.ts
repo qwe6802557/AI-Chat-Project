@@ -18,6 +18,7 @@ import {
   applyPresentationPatch,
   normalizeAndValidateSpec,
 } from './presentation/spec-normalizer';
+import { loadVisualDataUriMapSync } from './presentation/presentation-visual.service';
 
 /**
  * 双轨演示文稿渲染服务（Facade 门面）
@@ -54,15 +55,25 @@ export class PresentationRendererService {
 
     const theme = resolveThemePalette(spec.theme, spec.customAccentHex);
     const tokens = buildPptxHexTokens(theme);
+    const visualDataUris = loadVisualDataUriMapSync(spec);
     const total = spec.slides.length;
 
     spec.slides.forEach((slideSpec, idx) => {
       const slide = pptx.addSlide();
       slide.background = { color: tokens.canvas };
       attachSpeakerNotes(slide, slideSpec.speakerNotes);
+      const slideVisualDataUri = visualDataUris.get(idx);
 
       if (slideSpec.layout === 'cover') {
-        renderCoverSlide(pptx, slide, slideSpec, spec, theme, tokens);
+        renderCoverSlide(
+          pptx,
+          slide,
+          slideSpec,
+          spec,
+          theme,
+          tokens,
+          slideVisualDataUri,
+        );
         return;
       }
 
@@ -76,12 +87,20 @@ export class PresentationRendererService {
           tokens,
           idx,
           total,
+          slideVisualDataUri,
         );
         return;
       }
 
       addSlideChrome(pptx, slide, slideSpec, spec, theme, tokens, idx, total);
-      renderPptxContentLayout(pptx, slide, slideSpec, theme, tokens);
+      renderPptxContentLayout(
+        pptx,
+        slide,
+        slideSpec,
+        theme,
+        tokens,
+        slideVisualDataUri,
+      );
     });
 
     const out = await pptx.write({ outputType: 'nodebuffer' });
@@ -89,10 +108,11 @@ export class PresentationRendererService {
   }
 
   /**
-   * 生成同源 16:9 离线可放映交互 HTML
+   * 生成同源 16:9 离线可放映交互 HTML（自动内联已落盘定制配图为离线 Data URI）
    */
   renderPreviewHtml(spec: PresentationSpec): string {
     const theme = resolveThemePalette(spec.theme, spec.customAccentHex);
-    return buildPresentationPreviewHtml(spec, theme);
+    const visualDataUris = loadVisualDataUriMapSync(spec);
+    return buildPresentationPreviewHtml(spec, theme, visualDataUris);
   }
 }

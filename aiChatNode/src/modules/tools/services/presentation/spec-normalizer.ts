@@ -5,14 +5,17 @@ import type {
   PresentationSlideSpec,
   PresentationSpec,
   PresentationThemeId,
+  PresentationVisualMode,
   SlideBentoItem,
   SlideChartType,
   SlideLayoutType,
+  SlideVisualAsset,
 } from '../../types/presentation.types';
 import {
   normalizeHexColor,
   PRESENTATION_THEMES,
 } from '../presentation-themes';
+import { DATA_VISUAL_BANNED_LAYOUTS } from './visual-prompt.builder';
 
 export const VALID_LAYOUTS = new Set<SlideLayoutType>([
   'cover',
@@ -26,6 +29,7 @@ export const VALID_LAYOUTS = new Set<SlideLayoutType>([
   'two_column',
   'timeline',
   'quote_spotlight',
+  'image_text_split',
   'summary',
 ]);
 
@@ -38,6 +42,13 @@ const VALID_CHART_TYPES = new Set<SlideChartType>([
 
 const VALID_KPI_TRENDS = new Set(['up', 'down', 'neutral']);
 const VALID_DENSITIES = new Set<PresentationDensity>(['executive', 'detailed']);
+const VALID_VISUAL_MODES = new Set<PresentationVisualMode>([
+  'none',
+  'editorial',
+  'showcase',
+]);
+const VALID_VISUAL_PROVIDERS = new Set(['zhipu', 'siliconflow']);
+const VALID_VISUAL_ASPECTS = new Set(['16:9', '3:4', '1:1']);
 
 const TAKEAWAY_PREFIX_PATTERN = /^(?:(?:核心结论|核心行动建议|关键结论)\s*[:：]\s*)+/;
 
@@ -130,6 +141,46 @@ export function normalizeSlide(
     : '';
   const rawAuthor = raw.quoteAuthor ?? rawRec.author ?? rawRec.attribution;
   const rawNotes = raw.speakerNotes ?? rawRec.notes;
+  const allowVisual = !DATA_VISUAL_BANNED_LAYOUTS.has(layout);
+  const rawVisualPrompt = allowVisual
+    ? (raw.visualPrompt ?? rawRec.imagePrompt)
+    : undefined;
+  const rawVisualCaption = allowVisual
+    ? (raw.visualCaption ?? rawRec.caption)
+    : undefined;
+
+  let visualAsset: SlideVisualAsset | undefined;
+  if (allowVisual && raw.visualAsset && typeof raw.visualAsset === 'object') {
+    const asset = raw.visualAsset as unknown as Record<string, unknown>;
+    const assetPath =
+      typeof asset.assetPath === 'string' ? asset.assetPath.trim() : '';
+    const provider =
+      typeof asset.provider === 'string' &&
+      VALID_VISUAL_PROVIDERS.has(asset.provider)
+        ? (asset.provider as SlideVisualAsset['provider'])
+        : null;
+    const aspectRatio =
+      typeof asset.aspectRatio === 'string' &&
+      VALID_VISUAL_ASPECTS.has(asset.aspectRatio)
+        ? (asset.aspectRatio as SlideVisualAsset['aspectRatio'])
+        : null;
+    const promptHash =
+      typeof asset.promptHash === 'string' ? asset.promptHash.trim() : '';
+    if (assetPath && provider && aspectRatio && promptHash) {
+      visualAsset = {
+        assetPath,
+        provider,
+        modelId: clipText(asset.modelId || '', 64),
+        aspectRatio,
+        width: Math.max(1, Math.round(parseNumericMetric(asset.width) || 960)),
+        height: Math.max(
+          1,
+          Math.round(parseNumericMetric(asset.height) || 1280),
+        ),
+        promptHash: clipText(promptHash, 32),
+      };
+    }
+  }
 
   const normalized: PresentationSlideSpec = {
     layout,
@@ -140,6 +191,11 @@ export function normalizeSlide(
     ...(raw.sourceNote ? { sourceNote: clipText(raw.sourceNote, 80) } : {}),
     ...(rawAuthor ? { quoteAuthor: clipText(rawAuthor, 64) } : {}),
     ...(rawNotes ? { speakerNotes: clipText(rawNotes, 420) } : {}),
+    ...(rawVisualPrompt ? { visualPrompt: clipText(rawVisualPrompt, 280) } : {}),
+    ...(rawVisualCaption
+      ? { visualCaption: clipText(rawVisualCaption, 80) }
+      : {}),
+    ...(visualAsset ? { visualAsset } : {}),
   };
 
   const rawBullets = raw.bullets ?? rawRec.points ?? rawRec.items;
@@ -409,6 +465,10 @@ export function normalizeAndValidateSpec(
   const customAccentHex = normalizeHexColor(raw.customAccentHex);
   const density: PresentationDensity | undefined =
     raw.density && VALID_DENSITIES.has(raw.density) ? raw.density : undefined;
+  const visualMode: PresentationVisualMode | undefined =
+    raw.visualMode && VALID_VISUAL_MODES.has(raw.visualMode)
+      ? raw.visualMode
+      : undefined;
 
   return {
     title,
@@ -421,6 +481,7 @@ export function normalizeAndValidateSpec(
     theme: themeId,
     ...(customAccentHex ? { customAccentHex } : {}),
     ...(density ? { density } : {}),
+    ...(visualMode ? { visualMode } : {}),
     slides: raw.slides.slice(0, 20).map((s) => normalizeSlide(s)),
   };
 }
@@ -442,7 +503,18 @@ export function applyPresentationPatch(
   if (patch.replaceSlides?.length) {
     for (const item of patch.replaceSlides) {
       if (item.slideIndex >= 0 && item.slideIndex < nextSlides.length) {
-        nextSlides[item.slideIndex] = normalizeSlide(item.slide);
+        const prev = nextSlides[item.slideIndex];
+        const nextSlide = normalizeSlide(item.slide);
+        // 若替换页的版式与视觉提示词未变，保留原有落盘配图引用以供零成本复用
+        if (
+          !nextSlide.visualAsset &&
+          prev?.visualAsset &&
+          prev.layout === nextSlide.layout &&
+          (prev.visualPrompt || '') === (nextSlide.visualPrompt || '')
+        ) {
+          nextSlide.visualAsset = prev.visualAsset;
+        }
+        nextSlides[item.slideIndex] = nextSlide;
       }
     }
   }
@@ -467,6 +539,7 @@ export function applyPresentationPatch(
     subtitle: patch.updateSubtitle ?? baseSpec.subtitle,
     theme: patch.updateTheme ?? baseSpec.theme,
     customAccentHex: nextCustomAccent,
+    visualMode: patch.updateVisualMode ?? baseSpec.visualMode,
     slides: nextSlides,
   });
 }

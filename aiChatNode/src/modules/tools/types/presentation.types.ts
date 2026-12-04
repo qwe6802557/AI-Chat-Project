@@ -24,17 +24,39 @@ export type SlideLayoutType =
   | 'two_column'
   | 'timeline'
   | 'quote_spotlight'
+  | 'image_text_split'
   | 'summary';
 
 export type SlideChartType = 'bar' | 'bar_horizontal' | 'line' | 'pie';
 
 export type PresentationDensity = 'executive' | 'detailed';
 
+/** AI 定制配图档位：纯矢量 / 精装（默认 2~3 张）/ 画报（最多 4 张） */
+export type PresentationVisualMode = 'none' | 'editorial' | 'showcase';
+
+export type VisualAspectRatio = '16:9' | '3:4' | '1:1';
+
+export type VisualProviderId = 'zhipu' | 'siliconflow';
+
+/** 服务端落盘的 PPT 专属配图资产指针（与个人图片工作台完全隔离，严禁存储 Base64） */
+export interface SlideVisualAsset {
+  /** 相对于 UPLOAD_DIR 的隔离路径，如 presentations/visuals/ppt_xxx_s0.jpg */
+  assetPath: string;
+  provider: VisualProviderId;
+  modelId: string;
+  aspectRatio: VisualAspectRatio;
+  width: number;
+  height: number;
+  /** 合成提示词与画幅的短摘要，支撑 retheme / patch 时零成本复用已有图片 */
+  promptHash: string;
+}
+
 export interface PptStylePreference {
   theme?: PresentationThemeId;
   customAccentHex?: string;
   density?: PresentationDensity;
   includeSpeakerNotes?: boolean;
+  visualMode?: PresentationVisualMode;
 }
 
 export interface SlideKpiItem {
@@ -110,6 +132,12 @@ export interface PresentationSlideSpec {
   quoteAuthor?: string;
   /** 逐页演讲者备注（写入 .pptx 原生 Notes 并在 HTML 放映器提词器展示） */
   speakerNotes?: string;
+  /** 可选定制配图画面描述（仅 cover / image_text_split / showcase 章节页使用，禁止用于数据与图表页） */
+  visualPrompt?: string;
+  /** image_text_split 版式右侧配图下方的简短图注 */
+  visualCaption?: string;
+  /** 服务端生图引擎落盘后的配图资产指针 */
+  visualAsset?: SlideVisualAsset;
   takeaway?: string;
   sourceNote?: string;
 }
@@ -124,6 +152,8 @@ export interface PresentationSpec {
   customAccentHex?: string;
   /** 信息排版密度 */
   density?: PresentationDensity;
+  /** AI 配图视觉档位（默认 editorial 精装） */
+  visualMode?: PresentationVisualMode;
   slides: PresentationSlideSpec[];
 }
 
@@ -133,6 +163,8 @@ export interface PresentationPatchInput {
   updateTheme?: PresentationThemeId;
   /** 传 null 可清除自定义品牌色回归主题默认色板 */
   updateCustomAccentHex?: string | null;
+  /** 可选切换配图视觉档位 */
+  updateVisualMode?: PresentationVisualMode;
   replaceSlides?: Array<{
     slideIndex: number;
     slide: PresentationSlideSpec;

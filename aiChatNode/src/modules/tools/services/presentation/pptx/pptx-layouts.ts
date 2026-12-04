@@ -11,6 +11,7 @@ import {
   renderTakeawayBanner,
   type PptxHexTokens,
 } from './pptx-chrome';
+import { renderImageTextSplitLayout } from './pptx-visuals';
 
 function renderAgendaLayout(
   pptx: PptxGenJS,
@@ -1139,7 +1140,7 @@ function renderSummaryLayout(
 }
 
 /**
- * 分发渲染 10 种内页正文版式（cover 与 section_divider 由 pptx-chrome 处理）
+ * 分发渲染 11 种内页正文版式（cover 与 section_divider 由 pptx-chrome 处理）
  */
 export function renderPptxContentLayout(
   pptx: PptxGenJS,
@@ -1147,6 +1148,7 @@ export function renderPptxContentLayout(
   spec: PresentationSlideSpec,
   theme: PresentationThemePalette,
   tokens: PptxHexTokens,
+  visualPath?: string,
 ): void {
   switch (spec.layout) {
     case 'agenda':
@@ -1181,6 +1183,9 @@ export function renderPptxContentLayout(
       return;
     case 'quote_spotlight':
       renderQuoteSpotlightLayout(pptx, slide, spec, tokens);
+      return;
+    case 'image_text_split':
+      renderImageTextSplitLayout(pptx, slide, spec, tokens, visualPath);
       return;
     default:
       break;

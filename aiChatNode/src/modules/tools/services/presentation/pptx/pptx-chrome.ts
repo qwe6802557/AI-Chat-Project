@@ -112,8 +112,13 @@ export function renderTakeawayBanner(
   });
 }
 
+import {
+  renderCoverVisualFrame,
+  renderSectionBackdropVisual,
+} from './pptx-visuals';
+
 /**
- * 渲染高对比深色建筑感封面页（覆盖深浅全部 8 套主题）
+ * 渲染高对比深色建筑感封面页（覆盖深浅全部 8 套主题，支持右侧非对称定制配图画框）
  */
 export function renderCoverSlide(
   pptx: PptxGenJS,
@@ -122,8 +127,13 @@ export function renderCoverSlide(
   deckSpec: PresentationSpec,
   theme: PresentationThemePalette,
   tokens: PptxHexTokens,
+  visualPath?: string,
 ): void {
   slide.background = { color: tokens.coverBg };
+  const hasVisual = Boolean(visualPath);
+  const titleW = hasVisual ? 6.45 : 7.45;
+  const subW = hasVisual ? 6.35 : 7.3;
+  const dividerW = hasVisual ? 6.25 : 7.2;
 
   // 左侧顶部细装饰条
   slide.addShape(pptx.ShapeType.rect, {
@@ -160,11 +170,11 @@ export function renderCoverSlide(
   slide.addText(spec.title, {
     x: 0.75,
     y: 2.02,
-    w: 7.45,
+    w: titleW,
     h: 1.9,
     valign: 'top',
     fontFace: PPTX_FONT_SANS,
-    fontSize: 33,
+    fontSize: hasVisual ? 31 : 33,
     bold: true,
     color: tokens.coverInk,
   });
@@ -174,7 +184,7 @@ export function renderCoverSlide(
     slide.addText(spec.subtitle, {
       x: 0.75,
       y: 4.02,
-      w: 7.3,
+      w: subW,
       h: 1.05,
       valign: 'top',
       fontFace: PPTX_FONT_SANS,
@@ -187,7 +197,7 @@ export function renderCoverSlide(
   slide.addShape(pptx.ShapeType.line, {
     x: 0.75,
     y: 5.75,
-    w: 7.2,
+    w: dividerW,
     h: 0,
     line: { color: tokens.coverSurface, pt: 1.2 },
   });
@@ -196,13 +206,19 @@ export function renderCoverSlide(
     {
       x: 0.75,
       y: 5.95,
-      w: 7.3,
+      w: subW,
       h: 0.36,
       fontFace: PPTX_FONT_MONO,
       fontSize: 11,
       color: tokens.coverInkMuted,
     },
   );
+
+  // 若存在定制配图则渲染右侧 45% 精装视觉画框，否则回退建筑几何色块
+  if (visualPath) {
+    renderCoverVisualFrame(pptx, slide, visualPath, theme, tokens, deckSpec);
+    return;
+  }
 
   // 右侧多层建筑几何色块与主题徽标
   slide.addShape(pptx.ShapeType.roundRect, {
@@ -296,7 +312,7 @@ export function renderCoverSlide(
 }
 
 /**
- * 渲染全幅深色章节过渡页（section_divider）
+ * 渲染全幅深色章节过渡页（section_divider，画报模式下支持 16:9 氛围底图 + 深色蒙版）
  */
 export function renderSectionDividerSlide(
   pptx: PptxGenJS,
@@ -307,8 +323,12 @@ export function renderSectionDividerSlide(
   tokens: PptxHexTokens,
   index: number,
   total: number,
+  visualPath?: string,
 ): void {
   slide.background = { color: tokens.coverBg };
+  if (visualPath) {
+    renderSectionBackdropVisual(pptx, slide, visualPath, tokens);
+  }
   const numStr = String(index + 1).padStart(2, '0');
   const totalStr = String(total).padStart(2, '0');
 

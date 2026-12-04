@@ -22,7 +22,7 @@ function renderBentoCardHtml(item: SlideBentoItem, extraClass = ''): string {
 }
 
 /**
- * 渲染单页 16:9 幻灯片内部 HTML（与 .pptx 12 种版式视觉 1:1 同源）
+ * 渲染单页 16:9 幻灯片内部 HTML（与 .pptx 13 种版式及定制配图视觉 1:1 同源）
  */
 export function renderSlideBodyHtml(
   slide: PresentationSlideSpec,
@@ -30,13 +30,41 @@ export function renderSlideBodyHtml(
   theme: PresentationThemePalette,
   index: number,
   total: number,
+  visualDataUri?: string,
 ): string {
   const numStr = String(index + 1).padStart(2, '0');
   const totalStr = String(total).padStart(2, '0');
 
   if (slide.layout === 'cover') {
+    const rightVisualHtml = visualDataUri
+      ? `
+        <figure class="cover-editorial-frame anim-card" style="--stagger:1">
+          <div class="cover-frame-accent" aria-hidden="true"></div>
+          <div class="cover-photo-wrap">
+            <img class="cover-photo" src="${visualDataUri}" alt="${escapeHtml(slide.title)}" />
+          </div>
+          <figcaption class="cover-frame-meta">
+            <span class="cover-frame-theme">${escapeHtml(theme.label)}</span>
+            <span class="cover-frame-count mono">${totalStr} SLIDES</span>
+          </figcaption>
+        </figure>`
+      : `
+        <div class="cover-visual" aria-hidden="true">
+          <div class="arch-block arch-1">
+            <span class="arch-label">${escapeHtml(theme.label)}</span>
+            <span class="arch-sub mono">${totalStr} SLIDES DECK</span>
+          </div>
+          <div class="arch-block arch-2">
+            <div class="arch-inset">
+              <span class="arch-num mono">01</span>
+              <span class="arch-caption mono">EXECUTIVE DECK</span>
+            </div>
+          </div>
+          <div class="arch-block arch-3 mono">${escapeHtml(spec.dateLabel || '')}</div>
+        </div>`;
+
     return `
-      <div class="slide-inner layout-cover">
+      <div class="slide-inner layout-cover ${visualDataUri ? 'has-visual' : ''}">
         <div class="cover-main">
           <div class="cover-accent-rule"></div>
           <div class="cover-kicker-pill mono">${escapeHtml(slide.kicker || 'DATA INTELLIGENCE REPORT')}</div>
@@ -50,25 +78,21 @@ export function renderSlideBodyHtml(
             <span>${total} 页演示文稿</span>
           </div>
         </div>
-        <div class="cover-visual" aria-hidden="true">
-          <div class="arch-block arch-1">
-            <span class="arch-label">${escapeHtml(theme.label)}</span>
-            <span class="arch-sub mono">${totalStr} SLIDES DECK</span>
-          </div>
-          <div class="arch-block arch-2">
-            <div class="arch-inset">
-              <span class="arch-num mono">01</span>
-              <span class="arch-caption mono">EXECUTIVE DECK</span>
-            </div>
-          </div>
-          <div class="arch-block arch-3 mono">${escapeHtml(spec.dateLabel || '')}</div>
-        </div>
+        ${rightVisualHtml}
       </div>`;
   }
 
   if (slide.layout === 'section_divider') {
+    const backdropHtml = visualDataUri
+      ? `
+        <div class="section-backdrop-layer" aria-hidden="true">
+          <img class="section-backdrop-img" src="${visualDataUri}" alt="" />
+          <div class="section-backdrop-scrim"></div>
+        </div>`
+      : '';
     return `
-      <div class="slide-inner layout-section">
+      ${backdropHtml}
+      <div class="slide-inner layout-section ${visualDataUri ? 'has-backdrop' : ''}">
         <div class="section-main">
           <div class="section-watermark mono">${numStr}</div>
           <div class="section-accent-rule"></div>
@@ -316,6 +340,46 @@ export function renderSlideBodyHtml(
           <div class="quote-author mono">— ${escapeHtml(attribution)}</div>
         </div>
         ${slide.takeaway ? `<div class="takeaway-bar"><strong>核心结论：</strong>${escapeHtml(stripTakeawayPrefix(slide.takeaway))}</div>` : ''}
+      </div>`;
+  } else if (slide.layout === 'image_text_split') {
+    const bullets = (slide.bullets || []).slice(0, 4);
+    const displayBullets =
+      bullets.length > 0 ? bullets : [slide.subtitle || slide.title];
+    const mediaHtml = visualDataUri
+      ? `
+        <figure class="editorial-media-card anim-card" style="--stagger:1">
+          <div class="editorial-media-photo-wrap">
+            <img class="editorial-media-photo" src="${visualDataUri}" alt="${escapeHtml(slide.visualCaption || slide.title)}" />
+          </div>
+          ${slide.visualCaption ? `<figcaption class="editorial-media-caption mono">${escapeHtml(slide.visualCaption)}</figcaption>` : ''}
+        </figure>`
+      : `
+        <div class="editorial-media-fallback anim-card" style="--stagger:1">
+          <div class="editorial-fallback-rule"></div>
+          <div class="editorial-fallback-kicker mono">${escapeHtml(slide.kicker || 'EDITORIAL FOCUS')}</div>
+          <div class="editorial-fallback-title">${escapeHtml(slide.visualCaption || slide.subtitle || slide.title)}</div>
+          <div class="editorial-fallback-badge mono">VISUAL SPOTLIGHT · EDITORIAL EDITION</div>
+        </div>`;
+
+    bodyHtml = `
+      <div class="editorial-split-grid">
+        <div class="editorial-copy-col anim-card" style="--stagger:0">
+          <ul class="editorial-bullet-list">
+            ${displayBullets
+              .map(
+                (b, idx) => `
+              <li class="editorial-bullet-item">
+                <span class="editorial-bullet-num mono">${String(idx + 1).padStart(2, '0')}</span>
+                <span class="editorial-bullet-text">${escapeHtml(b)}</span>
+              </li>`,
+              )
+              .join('')}
+          </ul>
+          ${slide.takeaway ? `<div class="insight-callout"><strong>核心洞察：</strong>${escapeHtml(stripTakeawayPrefix(slide.takeaway))}</div>` : ''}
+        </div>
+        <div class="editorial-media-col">
+          ${mediaHtml}
+        </div>
       </div>`;
   } else {
     const bullets = (slide.bullets || []).slice(0, 6);

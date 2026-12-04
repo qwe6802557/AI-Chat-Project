@@ -10,6 +10,7 @@ import type {
   CompletionOptions,
 } from '../types/completion.types';
 import type { ToolExecutionRecord } from '../../tools/types/tools.types';
+import type { PptStylePreference } from '../../tools/types/presentation.types';
 
 export interface AgentStreamOptions {
   modelId: string;
@@ -21,6 +22,7 @@ export interface AgentStreamOptions {
     sessionId: string;
     userMessage: string;
     attachmentIds?: string[];
+    pptStyle?: PptStylePreference;
   };
   toolExecutionRecords: ToolExecutionRecord[];
   maxLoops?: number;

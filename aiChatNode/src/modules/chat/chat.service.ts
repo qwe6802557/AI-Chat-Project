@@ -570,7 +570,8 @@ export class ChatService {
   private readonly DATA_PPT_SYSTEM_INSTRUCTION = [
     '【数据分析与演示文稿生成规范】',
     '- 遇到 Excel/CSV 表格数据分析需求时，严禁凭肉眼猜测或心算汇总数字：先一次调用 inspect_spreadsheets 探查全部表格结构，再用 1~3 次 query_spreadsheets 通过 join + groupBy + derivedMetrics（支持 pct 达成率/费用率、multiply+scale 计算毛利额、pct_of_total 计算占比）一次性算齐跨表指标，避免将零散四则运算拆成大量 calculator 调用。',
-    '- 指标核实完毕后立即调用 generate_presentation 输出结构化 Slide DSL。积极组合 12 种高级商业版式制造视觉节奏：深色封面（cover）、章节过渡页（section_divider）、目录（agenda）、KPI 达成进度看板（kpi_grid，推荐传入 0~100 的 progress）、焦点指标大卡（hero_metric）、非对称 Bento 视觉网格（bento_grid，3~5 张 bentoItems）、原生图表洞察（chart_split，有预算/红线时可配 targetLine 基准虚线）、对比明细表（comparison_table）、双栏对比（two_column）、连接轨道路线图（timeline）、观点金句聚焦（quote_spotlight）与总结建议（summary），确保每页核心数字均来自真实查询结果且不重复“核心结论：”前缀。',
+    '- 指标核实完毕后立即调用 generate_presentation 输出结构化 Slide DSL。积极组合 13 种高级商业版式制造视觉节奏：深色封面（cover）、章节过渡页（section_divider）、目录（agenda）、KPI 达成进度看板（kpi_grid，推荐传入 0~100 的 progress）、焦点指标大卡（hero_metric）、非对称 Bento 视觉网格（bento_grid，3~5 张 bentoItems）、原生图表洞察（chart_split，有预算/红线时可配 targetLine 基准虚线）、对比明细表（comparison_table）、双栏对比（two_column）、连接轨道路线图（timeline）、观点金句聚焦（quote_spotlight）、图文聚焦（image_text_split，左 56% 观点洞察 + 右 44% 定制视觉图）与总结建议（summary），确保每页核心数字均来自真实查询结果且不重复“核心结论：”前缀。',
+    '- AI 定制配图规范：在精装（editorial，默认）或画报（showcase）模式下，为封面页（cover）与 1~2 页定性洞察/战略愿景页（使用 image_text_split 版式）撰写简洁英文 visualPrompt（描述具象建筑/材质/静物光影，严禁在画面中要求文字、字母或图表，并可附中文 visualCaption）。严禁在 kpi_grid / hero_metric / chart_split / comparison_table / timeline 等数据页设置 visualPrompt，确保商业数据清晰零干扰。',
     '- 可根据汇报气质挑选 8 套商业主题：editorial_cobalt（建筑画廊蓝）、obsidian_slate（深炭精密商务）、emerald_finance（翡翠财务研报）、warm_sand（暖砂编辑极简）、obsidian_gold（鎏金黑炭年报）、midnight_ocean（午夜深海科技）、crimson_research（绯红投研研报）、terracotta_atelier（暖陶艺术建筑）。',
     '- 当用户对已有 PPT 进行局部修改（如调整某页图表、改文案或改结构）时，优先使用 mode="patch" 并传入上一版返回的 basePresentationId 进行增量重渲染。',
   ].join('\n');
@@ -605,6 +606,19 @@ export class ChatService {
     if (pptStyle.includeSpeakerNotes) {
       lines.push(
         '- 演讲词开关已开启：请为每一页（含封面与章节页）编写 1~2 句自然口语化、可直接上台讲述的演讲者备注，写入每页的 speakerNotes 字段。',
+      );
+    }
+    if (pptStyle.visualMode === 'none') {
+      lines.push(
+        '- 配图档位：纯矢量极速模式（spec.visualMode="none"），全篇使用几何矢量卡片与原生图表排版，无需使用 image_text_split 或填写 visualPrompt。',
+      );
+    } else if (pptStyle.visualMode === 'showcase') {
+      lines.push(
+        '- 配图档位：画报精装模式（spec.visualMode="showcase"，最多 4 张定制配图）。请为 cover 页、1~2 页 image_text_split 战略/场景页以及关键 section_divider 章节页编写精炼的英文 visualPrompt（画廊级摄影或极简雕塑材质意象，严禁包含任何文字/数字/图表）。',
+      );
+    } else if (pptStyle.visualMode === 'editorial') {
+      lines.push(
+        '- 配图档位：精装配图模式（spec.visualMode="editorial"，2~3 张定制配图）。请为 cover 页与 1~2 页核心洞察页（采用 image_text_split 版式）编写简洁英文 visualPrompt 与中文 visualCaption，数据/图表/表格页保持纯净矢量排版。',
       );
     }
     return lines.length > 0
@@ -1001,6 +1015,7 @@ export class ChatService {
                   userMessage: createChatDto.message,
                   attachmentIds,
                   toolCallId: tc.id,
+                  pptStyle: createChatDto.pptStyle,
                 },
               );
               execRecord.id = tc.id || execRecord.id;
@@ -1508,6 +1523,7 @@ export class ChatService {
               sessionId,
               userMessage: createChatDto.message,
               attachmentIds,
+              pptStyle: createChatDto.pptStyle,
             },
             toolExecutionRecords,
             maxLoops: isDataPptActive ? 10 : undefined,
@@ -1529,6 +1545,7 @@ export class ChatService {
             sessionId,
             userMessage: createChatDto.message,
             attachmentIds,
+            pptStyle: createChatDto.pptStyle,
           },
           toolExecutionRecords,
           maxLoops: isDataPptActive ? 10 : undefined,

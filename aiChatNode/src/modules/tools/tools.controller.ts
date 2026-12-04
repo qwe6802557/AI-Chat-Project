@@ -113,6 +113,9 @@ export class ToolsController {
       updatedSpec.theme,
       updatedSpec.customAccentHex,
     );
+    const visualCount = updatedSpec.slides.filter((s) =>
+      Boolean(s.visualAsset?.assetPath),
+    ).length;
     const presentation = {
       presentationId: saved.meta.presentationId,
       artifactId: saved.meta.artifactId,
@@ -125,6 +128,8 @@ export class ToolsController {
       ...(updatedSpec.customAccentHex
         ? { customAccentHex: updatedSpec.customAccentHex }
         : {}),
+      ...(updatedSpec.visualMode ? { visualMode: updatedSpec.visualMode } : {}),
+      visualCount,
       slideCount: saved.meta.slideCount,
       sizeBytes: saved.meta.sizeBytes,
       fileName: saved.meta.fileName,

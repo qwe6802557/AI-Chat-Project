@@ -1,3 +1,7 @@
+import * as fs from 'node:fs/promises';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import sharp from 'sharp';
 import type { PresentationSpec } from '../types/presentation.types';
 import { PresentationRendererService } from './presentation-renderer.service';
 
@@ -432,5 +436,106 @@ describe('PresentationRendererService', () => {
     });
     expect(cleared.theme).toBe('terracotta_atelier');
     expect(cleared.customAccentHex).toBeUndefined();
+  });
+
+  it('embeds isolated JPEG visuals into both .pptx ZIP and offline HTML for cover, section_divider, and image_text_split while stripping visuals from data slides', async () => {
+    const prevUploadDir = process.env.UPLOAD_DIR;
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ppt-render-vis-'));
+    process.env.UPLOAD_DIR = tempDir;
+
+    try {
+      const visualsDir = path.join(tempDir, 'presentations', 'visuals');
+      await fs.mkdir(visualsDir, { recursive: true });
+      const jpegBuf = await sharp({
+        create: {
+          width: 960,
+          height: 1280,
+          channels: 3,
+          background: { r: 29, g: 78, b: 216 },
+        },
+      })
+        .jpeg({ quality: 82 })
+        .toBuffer();
+
+      const relAssetPath = 'presentations/visuals/ppt_demo001_s0_abcdef12.jpg';
+      await fs.writeFile(path.join(tempDir, ...relAssetPath.split('/')), jpegBuf);
+
+      const visualAsset = {
+        assetPath: relAssetPath,
+        provider: 'siliconflow' as const,
+        modelId: 'Kwai-Kolors/Kolors',
+        aspectRatio: '3:4' as const,
+        width: 960,
+        height: 1280,
+        promptHash: 'abcdef1234567890',
+      };
+
+      const spec = service.normalizeAndValidateSpec({
+        title: 'AI 精装版视觉测试',
+        theme: 'editorial_cobalt',
+        visualMode: 'showcase',
+        slides: [
+          {
+            layout: 'cover',
+            title: 'AI 精装版视觉测试',
+            subtitle: '非对称画廊封面',
+            visualPrompt: 'cobalt glass monolith',
+            visualAsset,
+          },
+          {
+            layout: 'section_divider',
+            title: '战略全景',
+            visualAsset,
+          },
+          {
+            layout: 'image_text_split',
+            title: '组织提效洞察',
+            bullets: ['知识流自动沉淀', '跨团队实时协同'],
+            visualCaption: '建筑空间光影隐喻协同效率',
+            takeaway: '聚焦核心高价值场景落地',
+            visualAsset,
+          },
+          {
+            layout: 'kpi_grid',
+            title: '核心数据页禁图校验',
+            kpis: [{ label: '营收', value: '1,200 万' }],
+            visualPrompt: 'must be stripped',
+            visualAsset,
+          },
+        ],
+      });
+
+      // 数据页的 visualPrompt / visualAsset 必须被归一化阶段强制剔除
+      expect(spec.slides[3].visualPrompt).toBeUndefined();
+      expect(spec.slides[3].visualAsset).toBeUndefined();
+      expect(spec.slides[0].visualAsset?.assetPath).toBe(relAssetPath);
+
+      const html = service.renderPreviewHtml(spec);
+      expect(html).toContain('cover-editorial-frame');
+      expect(html).toContain('section-backdrop-img');
+      expect(html).toContain('editorial-split-grid');
+      expect(html).toContain('建筑空间光影隐喻协同效率');
+      expect(html).toContain('data:image/jpeg;base64,');
+      expect(html).not.toContain('https://');
+      expect(html).not.toContain('http://');
+
+      const pptxBuf = await service.renderPptxBuffer(spec);
+      expect(pptxBuf.subarray(0, 2).toString('utf8')).toBe('PK');
+      expect(pptxBuf.toString('latin1')).toContain('ppt/media/image');
+
+      // 验证 retheme / patch 改主题后原有未修改页的 visualAsset 被完整保留
+      const rethemed = service.applyPatch(spec, {
+        updateTheme: 'obsidian_gold',
+      });
+      expect(rethemed.slides[0].visualAsset?.assetPath).toBe(relAssetPath);
+      expect(rethemed.slides[2].visualAsset?.assetPath).toBe(relAssetPath);
+    } finally {
+      if (prevUploadDir === undefined) {
+        delete process.env.UPLOAD_DIR;
+      } else {
+        process.env.UPLOAD_DIR = prevUploadDir;
+      }
+      await fs.rm(tempDir, { recursive: true, force: true });
+    }
   });
 });

@@ -20,6 +20,7 @@ import { PRESENTATION_THEME_IDS } from '../../tools/dto/retheme-presentation.dto
 import type {
   PresentationDensity,
   PresentationThemeId,
+  PresentationVisualMode,
 } from '../../tools/types/presentation.types';
 
 /**
@@ -66,6 +67,17 @@ export class PptStylePreferenceDto {
   @IsOptional()
   @IsBoolean({ message: 'pptStyle.includeSpeakerNotes 必须是布尔值' })
   includeSpeakerNotes?: boolean;
+
+  @ApiProperty({
+    description: 'AI 配图视觉档位（none 纯矢量 / editorial 精装 / showcase 画报）',
+    enum: ['none', 'editorial', 'showcase'],
+    required: false,
+  })
+  @IsOptional()
+  @IsIn(['none', 'editorial', 'showcase'], {
+    message: 'pptStyle.visualMode 必须是 none、editorial 或 showcase',
+  })
+  visualMode?: PresentationVisualMode;
 }
 
 /**

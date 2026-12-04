@@ -3,6 +3,7 @@ import { CreditBusinessType, DEFAULT_PPT_CREDIT_COST } from '../../credits/types
 import type { CreditsService } from '../../credits/credits.service';
 import type { FilesService } from '../../files/files.service';
 import type { PresentationRendererService } from '../services/presentation-renderer.service';
+import type { PresentationVisualService } from '../services/presentation/presentation-visual.service';
 import { PresentationGeneratorPlugin } from './presentation-generator.plugin';
 
 describe('PresentationGeneratorPlugin', () => {
@@ -194,7 +195,15 @@ describe('PresentationGeneratorPlugin', () => {
         .items.properties.detail,
     ).toBeDefined();
     expect(schema.properties.spec.properties.theme.enum).toHaveLength(8);
-    expect(slideProps.layout.enum).toHaveLength(12);
+    expect(slideProps.layout.enum).toHaveLength(13);
+    expect(slideProps.layout.enum).toContain('image_text_split');
+    expect(slideProps.visualPrompt).toBeDefined();
+    expect(slideProps.visualCaption).toBeDefined();
+    expect(schema.properties.spec.properties.visualMode.enum).toEqual([
+      'none',
+      'editorial',
+      'showcase',
+    ]);
     expect(slideProps.kpis.items.properties.progress).toBeDefined();
     expect(slideProps.chart.properties.targetLine).toBeDefined();
     expect(slideProps.bentoItems.items.properties.metric).toBeDefined();
@@ -202,5 +211,80 @@ describe('PresentationGeneratorPlugin', () => {
     expect(slideProps.speakerNotes).toBeDefined();
     expect(schema.properties.spec.properties.customAccentHex).toBeDefined();
     expect(schema.properties.patch.properties.updateCustomAccentHex).toBeDefined();
+    expect(schema.properties.patch.properties.updateVisualMode).toBeDefined();
+  });
+
+  it('propagates context.pptStyle.visualMode and hydrates visuals via PresentationVisualService', async () => {
+    const hydrateMock = jest.fn(async (spec) => ({
+      spec: {
+        ...spec,
+        slides: spec.slides.map((s: any, idx: number) =>
+          idx === 0
+            ? {
+                ...s,
+                visualAsset: {
+                  assetPath: 'presentations/visuals/ppt_hydrated_s0_12345678.jpg',
+                  provider: 'siliconflow',
+                  modelId: 'Kwai-Kolors/Kolors',
+                  aspectRatio: '3:4',
+                  width: 960,
+                  height: 1280,
+                  promptHash: '1234567890abcdef',
+                },
+              }
+            : s,
+        ),
+      },
+      generatedCount: 1,
+      reusedCount: 0,
+      failedCount: 0,
+      totalVisualCount: 1,
+    }));
+
+    const visualPlugin = new PresentationGeneratorPlugin(
+      mockRenderer,
+      mockFiles,
+      mockCredits,
+      { hydrateSpecVisuals: hydrateMock } as unknown as PresentationVisualService,
+    );
+
+    normalizeMock.mockImplementation((raw) => raw);
+    deductMock.mockResolvedValue({ remaining: 1970 });
+    renderPptxMock.mockResolvedValue(Buffer.from('PK-vis'));
+    renderHtmlMock.mockReturnValue('<html>vis</html>');
+    saveMock.mockImplementation(async (payload) => ({
+      meta: {
+        presentationId: payload.presentationId,
+        artifactId: payload.artifactId,
+        version: payload.version,
+        title: payload.spec.title,
+        theme: payload.spec.theme,
+        slideCount: payload.spec.slides.length,
+        sizeBytes: payload.pptxBuffer.length,
+        fileName: 'Q3 经营复盘.pptx',
+        createdAt: '2026-12-05T06:00:00.000Z',
+      },
+      downloadUrl: '/files/generated/vis/download',
+      previewUrl: '/files/generated/vis/preview',
+    }));
+
+    const res = await visualPlugin.execute(
+      { mode: 'create', spec: sampleSpec },
+      {
+        userId: 'user-1',
+        sessionId: 'sess-1',
+        toolCallId: 'call_vis_1',
+        pptStyle: { visualMode: 'showcase' },
+      },
+    );
+
+    expect(res.status).toBe('success');
+    expect(normalizeMock).toHaveBeenCalledWith(
+      expect.objectContaining({ visualMode: 'showcase' }),
+    );
+    expect(hydrateMock).toHaveBeenCalledTimes(1);
+    expect(res.output.presentation.visualMode).toBe('showcase');
+    expect(res.output.presentation.visualCount).toBe(1);
+    expect(res.output.message).toContain('含 1 张定制配图');
   });
 });

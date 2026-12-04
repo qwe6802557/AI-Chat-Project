@@ -1,6 +1,7 @@
 /**
  * 工具插件类型定义
  */
+import type { PptStylePreference } from './presentation.types';
 
 export type ToolRiskLevel = 'low' | 'medium' | 'high';
 
@@ -41,6 +42,8 @@ export interface ToolExecutionContext {
   userMessage?: string;
   attachmentIds?: string[];
   toolCallId?: string;
+  /** 前端工具栏传入的 PPT 视觉风格偏好（用于透传 visualMode 等配置） */
+  pptStyle?: PptStylePreference;
 }
 
 export interface IToolPlugin {

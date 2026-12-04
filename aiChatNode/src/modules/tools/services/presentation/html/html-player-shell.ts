@@ -19,16 +19,18 @@ const LAYOUT_BADGE_LABELS: Record<SlideLayoutType, string> = {
   two_column: '双栏对比',
   timeline: '行动路线图',
   quote_spotlight: '观点聚焦',
+  image_text_split: '图文聚焦',
   summary: '总结建议',
 };
 
 /**
  * 构建零外部依赖、16:9 等比自适应交互放映 HTML（与 .pptx 视觉同源）
- * - 支持键盘翻页、G 键/按钮总览网格缩略图跳转、可折叠演讲者备注提词器与减弱动效适配
+ * - 支持键盘翻页、G 键/按钮总览网格缩略图跳转、可折叠演讲者备注提词器、内联离线定制配图与减弱动效适配
  */
 export function buildPresentationPreviewHtml(
   spec: PresentationSpec,
   theme: PresentationThemePalette,
+  visualDataUris?: Map<number, string>,
 ): string {
   const total = spec.slides.length;
   const totalStr = String(total).padStart(2, '0');
@@ -42,7 +44,7 @@ export function buildPresentationPreviewHtml(
     .map(
       (slide, idx) => `
       <section class="slide-frame ${isDarkFrameLayout(slide.layout) ? 'slide-frame--dark' : ''} ${idx === 0 ? 'is-active' : ''}" data-index="${idx}" data-layout="${escapeHtml(slide.layout)}">
-        ${renderSlideBodyHtml(slide, spec, theme, idx, total)}
+        ${renderSlideBodyHtml(slide, spec, theme, idx, total, visualDataUris?.get(idx))}
       </section>`,
     )
     .join('\n');
@@ -60,6 +62,11 @@ export function buildPresentationPreviewHtml(
     .map((slide, idx) => {
       const darkThumb = isDarkFrameLayout(slide.layout);
       const layoutLabel = LAYOUT_BADGE_LABELS[slide.layout] || slide.layout;
+      const hasVisual = Boolean(visualDataUris?.get(idx));
+      const metaBadges = [
+        hasVisual ? '定制配图' : '',
+        slide.speakerNotes ? '含演讲词' : '',
+      ].filter(Boolean);
       return `
       <button type="button" class="overview-card ${darkThumb ? 'is-dark-thumb' : ''} ${idx === 0 ? 'is-active' : ''}" data-overview-jump="${idx}">
         <div class="overview-card-top mono">
@@ -67,7 +74,7 @@ export function buildPresentationPreviewHtml(
           <span>${escapeHtml(layoutLabel)}</span>
         </div>
         <div class="overview-card-title">${escapeHtml(slide.title)}</div>
-        ${slide.speakerNotes ? '<div class="overview-card-note">含演讲词</div>' : ''}
+        ${metaBadges.length > 0 ? `<div class="overview-card-note">${escapeHtml(metaBadges.join(' · '))}</div>` : ''}
       </button>`;
     })
     .join('');

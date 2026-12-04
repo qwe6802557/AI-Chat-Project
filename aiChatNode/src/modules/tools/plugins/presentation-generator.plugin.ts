@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { CreditsService } from '../../credits/credits.service';
 import {
@@ -7,10 +7,12 @@ import {
 } from '../../credits/types/credits.types';
 import { FilesService } from '../../files/files.service';
 import { PresentationRendererService } from '../services/presentation-renderer.service';
+import { PresentationVisualService } from '../services/presentation/presentation-visual.service';
 import { resolveThemePalette } from '../services/presentation-themes';
 import type {
   PresentationPatchInput,
   PresentationSpec,
+  PresentationVisualMode,
 } from '../types/presentation.types';
 import type {
   IToolPlugin,
@@ -50,6 +52,7 @@ const SLIDE_ITEM_SCHEMA = {
         'two_column',
         'timeline',
         'quote_spotlight',
+        'image_text_split',
         'summary',
       ],
     },
@@ -166,6 +169,15 @@ const SLIDE_ITEM_SCHEMA = {
       type: 'string',
       description: '本页演讲者备注（写入 .pptx 原生 Notes 并在 HTML 放映器提词器展示）',
     },
+    visualPrompt: {
+      type: 'string',
+      description:
+        '定制配图英文场景描述（仅用于 cover、image_text_split 以及 showcase 模式的 section_divider；严禁填写在数据/图表/表格/KPI/时间轴页，且画面严禁包含文字或图表）',
+    },
+    visualCaption: {
+      type: 'string',
+      description: 'image_text_split 版式右侧视觉卡片下方的简短中文图注',
+    },
     takeaway: { type: 'string' },
     sourceNote: { type: 'string' },
   },
@@ -225,6 +237,12 @@ export class PresentationGeneratorPlugin implements IToolPlugin {
               enum: ['executive', 'detailed'],
               description: '信息密度：executive 高管精简 / detailed 深度研报',
             },
+            visualMode: {
+              type: 'string',
+              enum: ['none', 'editorial', 'showcase'],
+              description:
+                'AI 配图视觉档位：none 纯矢量极速 / editorial 精装配图（默认，2~3 张）/ showcase 画报配图（最多 4 张，含章节氛围底图）',
+            },
             slides: {
               type: 'array',
               items: SLIDE_ITEM_SCHEMA,
@@ -245,6 +263,11 @@ export class PresentationGeneratorPlugin implements IToolPlugin {
             updateCustomAccentHex: {
               type: 'string',
               description: '可选新品牌主色（#RRGGBB）；传空字符串可清除自定义品牌色',
+            },
+            updateVisualMode: {
+              type: 'string',
+              enum: ['none', 'editorial', 'showcase'],
+              description: '可选切换配图视觉档位',
             },
             replaceSlides: {
               type: 'array',
@@ -270,6 +293,8 @@ export class PresentationGeneratorPlugin implements IToolPlugin {
     private readonly rendererService: PresentationRendererService,
     private readonly filesService: FilesService,
     private readonly creditsService: CreditsService,
+    @Optional()
+    private readonly visualService?: PresentationVisualService,
   ) {}
 
   async execute(
@@ -313,12 +338,25 @@ export class PresentationGeneratorPlugin implements IToolPlugin {
           context.userId,
         );
         const patchPayload = (args.patch || {}) as PresentationPatchInput;
-        targetSpec = this.rendererService.applyPatch(loaded.spec, patchPayload);
+        const effectiveVisualMode: PresentationVisualMode =
+          patchPayload.updateVisualMode ??
+          loaded.spec.visualMode ??
+          context.pptStyle?.visualMode ??
+          'editorial';
+        targetSpec = this.rendererService.applyPatch(loaded.spec, {
+          ...patchPayload,
+          updateVisualMode: effectiveVisualMode,
+        });
         artifactId = loaded.meta.artifactId || loaded.meta.presentationId;
         version = (loaded.meta.version || 1) + 1;
       } else {
         const rawSpec = (args.spec ?? args) as Partial<PresentationSpec>;
-        targetSpec = this.rendererService.normalizeAndValidateSpec(rawSpec);
+        const effectiveVisualMode: PresentationVisualMode =
+          rawSpec.visualMode ?? context.pptStyle?.visualMode ?? 'editorial';
+        targetSpec = this.rendererService.normalizeAndValidateSpec({
+          ...rawSpec,
+          visualMode: effectiveVisualMode,
+        });
         artifactId = presentationId;
         version = 1;
       }
@@ -356,8 +394,20 @@ export class PresentationGeneratorPlugin implements IToolPlugin {
       };
     }
 
-    // 3. 执行双轨渲染与落盘；任何失败立即全额退还 30 积分
+    // 3. 补全定制配图（单图异常优雅降级为矢量）并执行双轨渲染与落盘；任何失败立即全额退还 30 积分
     try {
+      let visualCount = targetSpec.slides.filter((s) =>
+        Boolean(s.visualAsset?.assetPath),
+      ).length;
+      if (this.visualService) {
+        const hydrated = await this.visualService.hydrateSpecVisuals(
+          targetSpec,
+          presentationId,
+        );
+        targetSpec = hydrated.spec;
+        visualCount = hydrated.totalVisualCount;
+      }
+
       const [pptxBuffer, previewHtml] = await Promise.all([
         this.rendererService.renderPptxBuffer(targetSpec),
         Promise.resolve(this.rendererService.renderPreviewHtml(targetSpec)),
@@ -390,6 +440,8 @@ export class PresentationGeneratorPlugin implements IToolPlugin {
         ...(targetSpec.customAccentHex
           ? { customAccentHex: targetSpec.customAccentHex }
           : {}),
+        visualMode: targetSpec.visualMode ?? 'editorial',
+        visualCount,
         slideCount: saved.meta.slideCount,
         sizeBytes: saved.meta.sizeBytes,
         fileName: saved.meta.fileName,
@@ -399,11 +451,13 @@ export class PresentationGeneratorPlugin implements IToolPlugin {
         createdAt: saved.meta.createdAt,
       };
 
+      const visualNote =
+        visualCount > 0 ? `，含 ${visualCount} 张定制配图` : '';
       return {
         status: 'success',
         output: {
           presentation,
-          message: `已生成「${presentation.title}」（共 ${presentation.slideCount} 页，主题：${theme.label}，消耗 ${DEFAULT_PPT_CREDIT_COST} 积分）。如需修改特定页，请以 mode="patch" 传入 basePresentationId="${presentation.presentationId}"。`,
+          message: `已生成「${presentation.title}」（共 ${presentation.slideCount} 页${visualNote}，主题：${theme.label}，消耗 ${DEFAULT_PPT_CREDIT_COST} 积分）。如需修改特定页，请以 mode="patch" 传入 basePresentationId="${presentation.presentationId}"。`,
         },
         durationMs: Date.now() - startTime,
       };
