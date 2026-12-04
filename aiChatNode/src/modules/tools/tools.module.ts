@@ -16,6 +16,7 @@ import { PresentationGeneratorPlugin } from './plugins/presentation-generator.pl
 import { SpreadsheetWorkspaceService } from './services/spreadsheet-workspace.service';
 import { PresentationRendererService } from './services/presentation-renderer.service';
 import { PresentationVisualService } from './services/presentation/presentation-visual.service';
+import { PresentationBrandService } from './services/presentation/presentation-brand.service';
 
 @Module({
   imports: [WebSearchModule, FilesModule, CreditsModule],
@@ -25,6 +26,7 @@ import { PresentationVisualService } from './services/presentation/presentation-
     SpreadsheetWorkspaceService,
     PresentationRendererService,
     PresentationVisualService,
+    PresentationBrandService,
     CodeInterpreterPlugin,
     WebSearchPlugin,
     UrlFetcherPlugin,
@@ -40,6 +42,7 @@ import { PresentationVisualService } from './services/presentation/presentation-
     SpreadsheetWorkspaceService,
     PresentationRendererService,
     PresentationVisualService,
+    PresentationBrandService,
   ],
 })
 export class ToolsModule {}

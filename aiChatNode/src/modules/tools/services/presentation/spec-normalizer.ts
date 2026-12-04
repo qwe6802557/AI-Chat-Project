@@ -1,5 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import type {
+  BrandLogoTone,
+  PresentationBrandKit,
   PresentationDensity,
   PresentationPatchInput,
   PresentationSlideSpec,
@@ -47,8 +49,38 @@ const VALID_VISUAL_MODES = new Set<PresentationVisualMode>([
   'editorial',
   'showcase',
 ]);
-const VALID_VISUAL_PROVIDERS = new Set(['zhipu', 'siliconflow']);
+const VALID_VISUAL_PROVIDERS = new Set(['zhipu', 'siliconflow', 'upload']);
 const VALID_VISUAL_ASPECTS = new Set(['16:9', '3:4', '1:1']);
+const VALID_LOGO_TONES = new Set<BrandLogoTone>(['dark', 'light', 'balanced']);
+
+function normalizeBrandKit(
+  raw?: Partial<PresentationBrandKit> | null,
+): PresentationBrandKit | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const brandName =
+    typeof raw.brandName === 'string' ? clipText(raw.brandName, 32) : '';
+  const logoAssetPath =
+    typeof raw.logoAssetPath === 'string' ? raw.logoAssetPath.trim() : '';
+  const logoId = typeof raw.logoId === 'string' ? clipText(raw.logoId, 32) : '';
+  const logoTone: BrandLogoTone | undefined =
+    raw.logoTone && VALID_LOGO_TONES.has(raw.logoTone)
+      ? raw.logoTone
+      : undefined;
+
+  if (!brandName && !logoAssetPath) return undefined;
+  return {
+    ...(logoId ? { logoId } : {}),
+    ...(logoAssetPath ? { logoAssetPath } : {}),
+    ...(logoTone ? { logoTone } : {}),
+    ...(typeof raw.logoWidth === 'number' && raw.logoWidth > 0
+      ? { logoWidth: Math.round(raw.logoWidth) }
+      : {}),
+    ...(typeof raw.logoHeight === 'number' && raw.logoHeight > 0
+      ? { logoHeight: Math.round(raw.logoHeight) }
+      : {}),
+    ...(brandName ? { brandName } : {}),
+  };
+}
 
 const TAKEAWAY_PREFIX_PATTERN = /^(?:(?:核心结论|核心行动建议|关键结论)\s*[:：]\s*)+/;
 
@@ -469,6 +501,7 @@ export function normalizeAndValidateSpec(
     raw.visualMode && VALID_VISUAL_MODES.has(raw.visualMode)
       ? raw.visualMode
       : undefined;
+  const brandKit = normalizeBrandKit(raw.brandKit);
 
   return {
     title,
@@ -482,6 +515,7 @@ export function normalizeAndValidateSpec(
     ...(customAccentHex ? { customAccentHex } : {}),
     ...(density ? { density } : {}),
     ...(visualMode ? { visualMode } : {}),
+    ...(brandKit ? { brandKit } : {}),
     slides: raw.slides.slice(0, 20).map((s) => normalizeSlide(s)),
   };
 }
@@ -533,6 +567,13 @@ export function applyPresentationPatch(
       normalizeHexColor(patch.updateCustomAccentHex) ?? baseSpec.customAccentHex;
   }
 
+  let nextBrandKit = baseSpec.brandKit;
+  if (patch.updateBrandKit === null) {
+    nextBrandKit = undefined;
+  } else if (patch.updateBrandKit !== undefined) {
+    nextBrandKit = normalizeBrandKit(patch.updateBrandKit);
+  }
+
   return normalizeAndValidateSpec({
     ...baseSpec,
     title: patch.updateTitle ?? baseSpec.title,
@@ -540,6 +581,7 @@ export function applyPresentationPatch(
     theme: patch.updateTheme ?? baseSpec.theme,
     customAccentHex: nextCustomAccent,
     visualMode: patch.updateVisualMode ?? baseSpec.visualMode,
+    brandKit: nextBrandKit,
     slides: nextSlides,
   });
 }

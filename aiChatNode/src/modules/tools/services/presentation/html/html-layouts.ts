@@ -21,8 +21,26 @@ function renderBentoCardHtml(item: SlideBentoItem, extraClass = ''): string {
     </div>`;
 }
 
+function renderHtmlBrandLogoBadge(
+  spec: PresentationSpec,
+  brandLogoDataUri: string | null | undefined,
+  surfaceIsDark: boolean,
+  sizeClass: 'is-cover' | 'is-section' | 'is-footer',
+): string {
+  if (!brandLogoDataUri) return '';
+  const tone = spec.brandKit?.logoTone || 'balanced';
+  const pillClass =
+    surfaceIsDark && tone === 'dark'
+      ? 'is-light-pill'
+      : !surfaceIsDark && tone === 'light'
+        ? 'is-dark-pill'
+        : '';
+  const alt = escapeHtml(spec.brandKit?.brandName || 'Brand Logo');
+  return `<span class="brand-logo-wrap ${sizeClass} ${pillClass}"><img class="brand-logo-img" src="${brandLogoDataUri}" alt="${alt}" /></span>`;
+}
+
 /**
- * 渲染单页 16:9 幻灯片内部 HTML（与 .pptx 13 种版式及定制配图视觉 1:1 同源）
+ * 渲染单页 16:9 幻灯片内部 HTML（与 .pptx 13 种版式、定制配图及企业品牌 Logo 1:1 同源）
  */
 export function renderSlideBodyHtml(
   slide: PresentationSlideSpec,
@@ -31,11 +49,20 @@ export function renderSlideBodyHtml(
   index: number,
   total: number,
   visualDataUri?: string,
+  brandLogoDataUri?: string | null,
 ): string {
   const numStr = String(index + 1).padStart(2, '0');
   const totalStr = String(total).padStart(2, '0');
 
   if (slide.layout === 'cover') {
+    const coverBrandHtml =
+      brandLogoDataUri || spec.brandKit?.brandName
+        ? `
+          <div class="cover-brand-lockup">
+            ${renderHtmlBrandLogoBadge(spec, brandLogoDataUri, true, 'is-cover')}
+            ${spec.brandKit?.brandName ? `<span class="cover-brand-name mono">${escapeHtml(spec.brandKit.brandName)}</span>` : ''}
+          </div>`
+        : '';
     const rightVisualHtml = visualDataUri
       ? `
         <figure class="cover-editorial-frame anim-card" style="--stagger:1">
@@ -66,6 +93,7 @@ export function renderSlideBodyHtml(
     return `
       <div class="slide-inner layout-cover ${visualDataUri ? 'has-visual' : ''}">
         <div class="cover-main">
+          ${coverBrandHtml}
           <div class="cover-accent-rule"></div>
           <div class="cover-kicker-pill mono">${escapeHtml(slide.kicker || 'DATA INTELLIGENCE REPORT')}</div>
           <h1 class="cover-title">${escapeHtml(slide.title)}</h1>
@@ -99,7 +127,10 @@ export function renderSlideBodyHtml(
           <div class="section-kicker mono">${escapeHtml(slide.kicker || `PART ${numStr}`)}</div>
           <h2 class="section-title">${escapeHtml(slide.title)}</h2>
           ${slide.subtitle ? `<p class="section-subtitle">${escapeHtml(slide.subtitle)}</p>` : ''}
-          <div class="section-footer mono">${escapeHtml(spec.title)} · ${escapeHtml(theme.label)}</div>
+          <div class="section-footer mono">
+            ${renderHtmlBrandLogoBadge(spec, brandLogoDataUri, true, 'is-section')}
+            <span>${escapeHtml(spec.brandKit?.brandName ? `${spec.brandKit.brandName} · ${spec.title}` : `${spec.title} · ${theme.label}`)}</span>
+          </div>
         </div>
         <div class="section-rail" aria-hidden="true">
           <span class="section-rail-bar"></span>
@@ -124,7 +155,10 @@ export function renderSlideBodyHtml(
   const footerHtml = `
     <div class="slide-footer">
       <span class="footer-note">${escapeHtml(slide.sourceNote || spec.title)}</span>
-      <span class="footer-brand mono">ERJ Chat · ${escapeHtml(theme.label)}</span>
+      <span class="footer-brand-lockup mono">
+        ${renderHtmlBrandLogoBadge(spec, brandLogoDataUri, theme.isDark, 'is-footer')}
+        <span>${escapeHtml(spec.brandKit?.brandName || 'ERJ Chat')} · ${escapeHtml(theme.label)}</span>
+      </span>
     </div>`;
 
   let bodyHtml = '';

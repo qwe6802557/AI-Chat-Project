@@ -8,6 +8,8 @@ export const DEFAULT_CHAT_MODEL_CREDIT_COST = 10;
 export const DEFAULT_MODEL_CREDIT_COST = 100;
 // 智能体生成原生 PPT 的固定单次扣费
 export const DEFAULT_PPT_CREDIT_COST = 30;
+// PPT 单页 AI 配图重绘的轻量单次扣费（本地上传替换与移除免费）
+export const DEFAULT_PPT_REVISUAL_CREDIT_COST = 5;
 // Claude 系列通常输出倍率更高，默认提高预占上限避免低估。
 export const ZAIWEN_CLAUDE_MODEL_CREDIT_COST = 200;
 export const DEFAULT_MODEL_BILLING_MODE = 'token_usage_with_reserve';

@@ -78,6 +78,24 @@ export class PptStylePreferenceDto {
     message: 'pptStyle.visualMode 必须是 none、editorial 或 showcase',
   })
   visualMode?: PresentationVisualMode;
+
+  @ApiProperty({
+    description: '可选已上传企业品牌 Logo ID',
+    required: false,
+  })
+  @IsOptional()
+  @IsString({ message: 'pptStyle.brandLogoId 必须是字符串' })
+  @MaxLength(40, { message: 'pptStyle.brandLogoId 长度不能超过 40 字符' })
+  brandLogoId?: string;
+
+  @ApiProperty({
+    description: '可选企业/团队署名（印制于封面与内页页脚）',
+    required: false,
+  })
+  @IsOptional()
+  @IsString({ message: 'pptStyle.brandName 必须是字符串' })
+  @MaxLength(32, { message: 'pptStyle.brandName 长度不能超过 32 字符' })
+  brandName?: string;
 }
 
 /**

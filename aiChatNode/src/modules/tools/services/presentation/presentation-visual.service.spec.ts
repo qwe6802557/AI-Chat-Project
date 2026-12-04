@@ -290,4 +290,72 @@ describe('PresentationVisualService', () => {
     const sampleB = data[lastRowOffset + (960 - 10) * 3 + 2];
     expect((sampleR + sampleG + sampleB) / 3).toBeLessThan(60);
   });
+
+  it('supports single-slide regenerate with explicit providerPreference and 0-credit local upload without trimming bottom pixels', async () => {
+    const calledUrls: string[] = [];
+    const fetchMock = jest.fn(async (url: string | URL) => {
+      const target = String(url);
+      calledUrls.push(target);
+      if (target.startsWith('https://mock-zhipu.test/v4/images/generations')) {
+        return new Response(
+          JSON.stringify({ data: [{ url: 'https://cdn.mock.test/zhipu-redraw.png' }] }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (target === 'https://cdn.mock.test/zhipu-redraw.png') {
+        return new Response(new Uint8Array(samplePngBuffer), {
+          status: 200,
+          headers: { 'Content-Type': 'image/png' },
+        });
+      }
+      throw new Error(`Unexpected URL: ${target}`);
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const spec: PresentationSpec = {
+      title: '单页重绘测试',
+      theme: 'obsidian_gold',
+      visualMode: 'none',
+      slides: [
+        { layout: 'cover', title: '封面' },
+        { layout: 'kpi_grid', title: '数据页', kpis: [{ label: 'A', value: '1' }] },
+      ],
+    };
+
+    // 1. 指定 zhipu 偏好：即使 3:4 封面也优先直连智谱并自动激活 visualMode
+    const redrawn = await service.regenerateSingleSlideVisual({
+      spec,
+      slideIndex: 0,
+      presentationId: 'ppt_redraw01',
+      customPrompt: '极简香槟金几何雕塑',
+      providerPreference: 'zhipu',
+    });
+    expect(calledUrls[0]).toContain('mock-zhipu.test');
+    expect(redrawn.asset.provider).toBe('zhipu');
+    expect(redrawn.spec.visualMode).toBe('editorial');
+    expect(redrawn.spec.slides[0].visualPrompt).toBe('极简香槟金几何雕塑');
+
+    // 2. 数据页严禁重绘
+    await expect(
+      service.regenerateSingleSlideVisual({
+        spec,
+        slideIndex: 1,
+        presentationId: 'ppt_redraw02',
+      }),
+    ).rejects.toThrow();
+
+    // 3. 本地上传替换：保留完整构图、provider='upload'
+    const uploaded = await service.saveUploadedSlideVisual({
+      spec,
+      slideIndex: 0,
+      presentationId: 'ppt_upload01',
+      fileBuffer: samplePngBuffer,
+      mimetype: 'image/png',
+      originalname: 'studio-photo.png',
+    });
+    expect(uploaded.asset.provider).toBe('upload');
+    expect(uploaded.asset.modelId).toBe('user-upload');
+    expect(uploaded.asset.width).toBe(960);
+    expect(uploaded.asset.height).toBe(1280);
+  });
 });

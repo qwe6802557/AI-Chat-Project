@@ -168,6 +168,61 @@ export function buildPresentationStyles(theme: PresentationThemePalette): string
     color: var(--cover-accent);
     letter-spacing: 0.06em;
   }
+  .cover-brand-lockup {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+  .cover-brand-name {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--cover-ink);
+    opacity: 0.92;
+  }
+  .brand-logo-wrap {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .brand-logo-wrap.is-cover .brand-logo-img {
+    max-height: 26px;
+    max-width: 112px;
+    width: auto;
+    height: auto;
+    display: block;
+    object-fit: contain;
+  }
+  .brand-logo-wrap.is-section .brand-logo-img {
+    max-height: 18px;
+    max-width: 82px;
+    width: auto;
+    height: auto;
+    display: block;
+    object-fit: contain;
+  }
+  .brand-logo-wrap.is-footer .brand-logo-img {
+    max-height: 16px;
+    max-width: 68px;
+    width: auto;
+    height: auto;
+    display: block;
+    object-fit: contain;
+  }
+  .brand-logo-wrap.is-light-pill {
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: rgba(248, 250, 252, 0.92);
+    border: 1px solid rgba(226, 232, 240, 0.72);
+  }
+  .brand-logo-wrap.is-dark-pill {
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: rgba(15, 23, 42, 0.88);
+    border: 1px solid rgba(51, 65, 85, 0.72);
+  }
   .cover-accent-rule {
     width: 56px;
     height: 4px;
@@ -333,6 +388,9 @@ export function buildPresentationStyles(theme: PresentationThemePalette): string
   .section-footer {
     margin-top: auto;
     padding-top: 18px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
     font-size: 11px;
     color: var(--cover-ink-muted);
   }
@@ -412,10 +470,17 @@ export function buildPresentationStyles(theme: PresentationThemePalette): string
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 12px;
     font-size: 11px;
     color: var(--muted);
     padding-top: 6px;
     border-top: 1px solid var(--border);
+  }
+  .footer-brand-lockup {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
   }
 
   /* Agenda */
@@ -1153,6 +1218,13 @@ export function buildPresentationStyles(theme: PresentationThemePalette): string
     color: var(--accent-ink);
     font-weight: 600;
   }
+  .nav-btn-revisual {
+    border-color: color-mix(in srgb, var(--accent) 45%, ${toolbarBorder});
+    color: var(--accent-ink);
+    background: var(--accent-soft);
+    font-weight: 600;
+  }
+  .nav-btn-revisual[hidden] { display: none; }
   .counter-text { font-size: 12px; color: ${toolbarMuted}; white-space: nowrap; margin-left: 4px; }
 
   /* Subtle Micro-motion guarded by prefers-reduced-motion */

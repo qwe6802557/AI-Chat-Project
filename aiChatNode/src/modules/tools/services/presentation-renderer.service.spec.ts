@@ -529,6 +529,49 @@ describe('PresentationRendererService', () => {
       });
       expect(rethemed.slides[0].visualAsset?.assetPath).toBe(relAssetPath);
       expect(rethemed.slides[2].visualAsset?.assetPath).toBe(relAssetPath);
+
+      // 验证企业品牌 Logo（深色标）在深色封面套象牙雾白托底胶囊、白底内页透明渲染，并写入 .pptx 与放映器联动按钮
+      const brandsDir = path.join(tempDir, 'presentations', 'brands', 'user_demo1');
+      await fs.mkdir(brandsDir, { recursive: true });
+      const logoPng = await sharp({
+        create: {
+          width: 180,
+          height: 60,
+          channels: 4,
+          background: { r: 15, g: 23, b: 42, alpha: 1 },
+        },
+      })
+        .png()
+        .toBuffer();
+      const logoRelPath = 'presentations/brands/user_demo1/logo_abcdef123456.png';
+      await fs.writeFile(path.join(tempDir, ...logoRelPath.split('/')), logoPng);
+
+      const brandedSpec = service.applyPatch(spec, {
+        updateBrandKit: {
+          logoId: 'logo_abcdef123456',
+          logoAssetPath: logoRelPath,
+          logoTone: 'dark',
+          logoWidth: 180,
+          logoHeight: 60,
+          brandName: '星澜科技战略部',
+        },
+      });
+      const brandedHtml = service.renderPreviewHtml(brandedSpec);
+      expect(brandedHtml).toContain('cover-brand-lockup');
+      expect(brandedHtml).toContain('星澜科技战略部');
+      expect(brandedHtml).toContain('is-light-pill');
+      expect(brandedHtml).toContain('data:image/png;base64,');
+      expect(brandedHtml).toContain('presentation-revisual-request');
+      expect(brandedHtml).toContain('revisualBtn');
+
+      const brandedPptx = await service.renderPptxBuffer(brandedSpec);
+      expect(brandedPptx.subarray(0, 2).toString('utf8')).toBe('PK');
+      expect(brandedPptx.toString('latin1')).toContain('ppt/media/image');
+
+      const unbranded = service.applyPatch(brandedSpec, {
+        updateBrandKit: null,
+      });
+      expect(unbranded.brandKit).toBeUndefined();
     } finally {
       if (prevUploadDir === undefined) {
         delete process.env.UPLOAD_DIR;

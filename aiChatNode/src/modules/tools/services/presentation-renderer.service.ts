@@ -19,6 +19,7 @@ import {
   normalizeAndValidateSpec,
 } from './presentation/spec-normalizer';
 import { loadVisualDataUriMapSync } from './presentation/presentation-visual.service';
+import { loadBrandLogoDataUriSync } from './presentation/presentation-brand.service';
 
 /**
  * 双轨演示文稿渲染服务（Facade 门面）
@@ -56,6 +57,7 @@ export class PresentationRendererService {
     const theme = resolveThemePalette(spec.theme, spec.customAccentHex);
     const tokens = buildPptxHexTokens(theme);
     const visualDataUris = loadVisualDataUriMapSync(spec);
+    const brandLogoDataUri = loadBrandLogoDataUriSync(spec.brandKit);
     const total = spec.slides.length;
 
     spec.slides.forEach((slideSpec, idx) => {
@@ -73,6 +75,7 @@ export class PresentationRendererService {
           theme,
           tokens,
           slideVisualDataUri,
+          brandLogoDataUri,
         );
         return;
       }
@@ -88,11 +91,22 @@ export class PresentationRendererService {
           idx,
           total,
           slideVisualDataUri,
+          brandLogoDataUri,
         );
         return;
       }
 
-      addSlideChrome(pptx, slide, slideSpec, spec, theme, tokens, idx, total);
+      addSlideChrome(
+        pptx,
+        slide,
+        slideSpec,
+        spec,
+        theme,
+        tokens,
+        idx,
+        total,
+        brandLogoDataUri,
+      );
       renderPptxContentLayout(
         pptx,
         slide,
@@ -108,11 +122,17 @@ export class PresentationRendererService {
   }
 
   /**
-   * 生成同源 16:9 离线可放映交互 HTML（自动内联已落盘定制配图为离线 Data URI）
+   * 生成同源 16:9 离线可放映交互 HTML（自动内联已落盘定制配图与企业品牌 Logo 为离线 Data URI）
    */
   renderPreviewHtml(spec: PresentationSpec): string {
     const theme = resolveThemePalette(spec.theme, spec.customAccentHex);
     const visualDataUris = loadVisualDataUriMapSync(spec);
-    return buildPresentationPreviewHtml(spec, theme, visualDataUris);
+    const brandLogoDataUri = loadBrandLogoDataUriSync(spec.brandKit);
+    return buildPresentationPreviewHtml(
+      spec,
+      theme,
+      visualDataUris,
+      brandLogoDataUri,
+    );
   }
 }

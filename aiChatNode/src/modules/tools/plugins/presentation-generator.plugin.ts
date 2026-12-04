@@ -8,6 +8,7 @@ import {
 import { FilesService } from '../../files/files.service';
 import { PresentationRendererService } from '../services/presentation-renderer.service';
 import { PresentationVisualService } from '../services/presentation/presentation-visual.service';
+import { PresentationBrandService } from '../services/presentation/presentation-brand.service';
 import { resolveThemePalette } from '../services/presentation-themes';
 import type {
   PresentationPatchInput,
@@ -295,6 +296,8 @@ export class PresentationGeneratorPlugin implements IToolPlugin {
     private readonly creditsService: CreditsService,
     @Optional()
     private readonly visualService?: PresentationVisualService,
+    @Optional()
+    private readonly brandService?: PresentationBrandService,
   ) {}
 
   async execute(
@@ -359,6 +362,25 @@ export class PresentationGeneratorPlugin implements IToolPlugin {
         });
         artifactId = presentationId;
         version = 1;
+      }
+
+      // 若用户在风格面板中绑定了企业品牌 Logo 或企业署名，按用户归属安全装配到 Spec
+      if (
+        this.brandService &&
+        !targetSpec.brandKit &&
+        (context.pptStyle?.brandLogoId || context.pptStyle?.brandName)
+      ) {
+        const resolvedBrandKit =
+          await this.brandService.resolveBrandKitForUser(context.userId, {
+            brandLogoId: context.pptStyle?.brandLogoId,
+            brandName: context.pptStyle?.brandName,
+          });
+        if (resolvedBrandKit) {
+          targetSpec = {
+            ...targetSpec,
+            brandKit: resolvedBrandKit,
+          };
+        }
       }
     } catch (validationErr: unknown) {
       return {
@@ -442,6 +464,13 @@ export class PresentationGeneratorPlugin implements IToolPlugin {
           : {}),
         visualMode: targetSpec.visualMode ?? 'editorial',
         visualCount,
+        hasBrandLogo: Boolean(targetSpec.brandKit?.logoAssetPath),
+        ...(targetSpec.brandKit?.logoId
+          ? { brandLogoId: targetSpec.brandKit.logoId }
+          : {}),
+        ...(targetSpec.brandKit?.brandName
+          ? { brandName: targetSpec.brandKit.brandName }
+          : {}),
         slideCount: saved.meta.slideCount,
         sizeBytes: saved.meta.sizeBytes,
         fileName: saved.meta.fileName,

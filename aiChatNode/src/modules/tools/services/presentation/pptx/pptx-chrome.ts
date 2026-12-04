@@ -117,8 +117,92 @@ import {
   renderSectionBackdropVisual,
 } from './pptx-visuals';
 
+function toPptxLogoImageData(dataUri: string): string {
+  return dataUri.startsWith('data:') ? dataUri.slice(5) : dataUri;
+}
+
+function calcBrandLogoBoxWidth(
+  deckSpec: PresentationSpec,
+  boxH: number,
+  maxW: number,
+): number {
+  const w = deckSpec.brandKit?.logoWidth || 0;
+  const h = deckSpec.brandKit?.logoHeight || 0;
+  const ratio = w > 0 && h > 0 ? Math.max(0.55, Math.min(4.0, w / h)) : 2.2;
+  return Math.min(maxW, Number((boxH * ratio).toFixed(3)));
+}
+
 /**
- * 渲染高对比深色建筑感封面页（覆盖深浅全部 8 套主题，支持右侧非对称定制配图画框）
+ * 渲染封面左上角极简品牌 Lockup（Logo + 企业署名，遇深色背景与深色 Logo 冲突时自动加象牙雾白托底）
+ */
+function renderPptxBrandLockup(
+  pptx: PptxGenJS,
+  slide: PptxGenJS.Slide,
+  deckSpec: PresentationSpec,
+  brandLogoDataUri: string | null | undefined,
+  opts: {
+    x: number;
+    y: number;
+    logoH: number;
+    maxLogoW: number;
+    surfaceIsDark: boolean;
+    textColor: string;
+    fontSize: number;
+    labelText?: string;
+    maxTotalW: number;
+  },
+): void {
+  const tone = deckSpec.brandKit?.logoTone || 'balanced';
+  let cursorX = opts.x;
+
+  if (brandLogoDataUri) {
+    const imgW = calcBrandLogoBoxWidth(deckSpec, opts.logoH, opts.maxLogoW);
+    const needsLightPill = opts.surfaceIsDark && tone === 'dark';
+    const needsDarkPill = !opts.surfaceIsDark && tone === 'light';
+    const padX = needsLightPill || needsDarkPill ? 0.08 : 0;
+    const padY = needsLightPill || needsDarkPill ? 0.04 : 0;
+
+    if (needsLightPill || needsDarkPill) {
+      slide.addShape(pptx.ShapeType.roundRect, {
+        x: cursorX,
+        y: opts.y - padY,
+        w: imgW + padX * 2,
+        h: opts.logoH + padY * 2,
+        fill: { color: needsLightPill ? 'F8FAFC' : '0F172A', transparency: 8 },
+        line: { color: needsLightPill ? 'E2E8F0' : '334155', pt: 0.5 },
+        rectRadius: 0.06,
+      });
+    }
+
+    slide.addImage({
+      data: toPptxLogoImageData(brandLogoDataUri),
+      x: cursorX + padX,
+      y: opts.y,
+      w: imgW,
+      h: opts.logoH,
+      sizing: { type: 'contain', w: imgW, h: opts.logoH },
+    });
+    cursorX += imgW + padX * 2 + 0.14;
+  }
+
+  if (opts.labelText) {
+    const remainW = Math.max(0.8, opts.maxTotalW - (cursorX - opts.x));
+    slide.addText(opts.labelText, {
+      x: cursorX,
+      y: opts.y - 0.02,
+      w: remainW,
+      h: opts.logoH + 0.04,
+      valign: 'middle',
+      fontFace: PPTX_FONT_MONO,
+      fontSize: opts.fontSize,
+      bold: true,
+      color: opts.textColor,
+    });
+  }
+}
+
+/**
+ * 渲染高对比深色建筑感封面页（覆盖深浅全部 8 套主题，支持右侧非对称定制配图画框与左上角企业品牌位）
  */
 export function renderCoverSlide(
   pptx: PptxGenJS,
@@ -128,12 +212,28 @@ export function renderCoverSlide(
   theme: PresentationThemePalette,
   tokens: PptxHexTokens,
   visualPath?: string,
+  brandLogoDataUri?: string | null,
 ): void {
   slide.background = { color: tokens.coverBg };
   const hasVisual = Boolean(visualPath);
   const titleW = hasVisual ? 6.45 : 7.45;
   const subW = hasVisual ? 6.35 : 7.3;
   const dividerW = hasVisual ? 6.25 : 7.2;
+
+  // 封面左上角独立企业品牌锁区（与 y=1.05 装饰条保持充足净空，零重叠）
+  if (brandLogoDataUri || deckSpec.brandKit?.brandName) {
+    renderPptxBrandLockup(pptx, slide, deckSpec, brandLogoDataUri, {
+      x: 0.75,
+      y: 0.44,
+      logoH: 0.34,
+      maxLogoW: 1.5,
+      surfaceIsDark: true,
+      textColor: tokens.coverInk,
+      fontSize: 10.5,
+      labelText: deckSpec.brandKit?.brandName || undefined,
+      maxTotalW: hasVisual ? 6.2 : 7.2,
+    });
+  }
 
   // 左侧顶部细装饰条
   slide.addShape(pptx.ShapeType.rect, {
@@ -324,6 +424,7 @@ export function renderSectionDividerSlide(
   index: number,
   total: number,
   visualPath?: string,
+  brandLogoDataUri?: string | null,
 ): void {
   slide.background = { color: tokens.coverBg };
   if (visualPath) {
@@ -422,19 +523,36 @@ export function renderSectionDividerSlide(
     bold: true,
     color: tokens.coverAccent,
   });
-  slide.addText(`${deckSpec.title}   ·   ${theme.label}`, {
-    x: 0.85,
-    y: 6.78,
-    w: 9.4,
-    h: 0.3,
-    fontFace: PPTX_FONT_MONO,
-    fontSize: 10,
-    color: tokens.coverInkMuted,
-  });
+  const sectionFooterLabel = deckSpec.brandKit?.brandName
+    ? `${deckSpec.brandKit.brandName}   ·   ${deckSpec.title}`
+    : `${deckSpec.title}   ·   ${theme.label}`;
+  if (brandLogoDataUri) {
+    renderPptxBrandLockup(pptx, slide, deckSpec, brandLogoDataUri, {
+      x: 0.85,
+      y: 6.76,
+      logoH: 0.26,
+      maxLogoW: 1.05,
+      surfaceIsDark: true,
+      textColor: tokens.coverInkMuted,
+      fontSize: 10,
+      labelText: sectionFooterLabel,
+      maxTotalW: 9.4,
+    });
+  } else {
+    slide.addText(sectionFooterLabel, {
+      x: 0.85,
+      y: 6.78,
+      w: 9.4,
+      h: 0.3,
+      fontFace: PPTX_FONT_MONO,
+      fontSize: 10,
+      color: tokens.coverInkMuted,
+    });
+  }
 }
 
 /**
- * 渲染标准内页眉脚装饰框架（标题、副标题、页码胶囊与页脚来源）
+ * 渲染标准内页眉脚装饰框架（标题、副标题、页码胶囊、页脚来源与右下角极简品牌锁区）
  */
 export function addSlideChrome(
   pptx: PptxGenJS,
@@ -445,6 +563,7 @@ export function addSlideChrome(
   tokens: PptxHexTokens,
   index: number,
   total: number,
+  brandLogoDataUri?: string | null,
 ): void {
   const numStr = String(index + 1).padStart(2, '0');
   const totalStr = String(total).padStart(2, '0');
@@ -539,14 +658,57 @@ export function addSlideChrome(
     color: tokens.muted,
   });
 
-  slide.addText(`ERJ Chat · ${theme.label}`, {
-    x: 9.2,
-    y: 7.02,
-    w: 3.48,
-    h: 0.26,
-    align: 'right',
-    fontFace: PPTX_FONT_MONO,
-    fontSize: 9.5,
-    color: tokens.muted,
-  });
+  const footerBrandLabel = `${deckSpec.brandKit?.brandName || 'ERJ Chat'} · ${theme.label}`;
+  if (brandLogoDataUri) {
+    const logoH = 0.22;
+    const logoW = calcBrandLogoBoxWidth(deckSpec, logoH, 0.88);
+    const tone = deckSpec.brandKit?.logoTone || 'balanced';
+    const needsLightPill = theme.isDark && tone === 'dark';
+    const needsDarkPill = !theme.isDark && tone === 'light';
+    const padX = needsLightPill || needsDarkPill ? 0.05 : 0;
+    const padY = needsLightPill || needsDarkPill ? 0.025 : 0;
+    const labelW = 2.6;
+    const logoX = 12.68 - labelW - logoW - padX * 2 - 0.1;
+
+    if (needsLightPill || needsDarkPill) {
+      slide.addShape(pptx.ShapeType.roundRect, {
+        x: logoX,
+        y: 7.04 - padY,
+        w: logoW + padX * 2,
+        h: logoH + padY * 2,
+        fill: { color: needsLightPill ? 'F8FAFC' : '0F172A', transparency: 8 },
+        line: { color: needsLightPill ? 'E2E8F0' : '334155', pt: 0.5 },
+        rectRadius: 0.04,
+      });
+    }
+    slide.addImage({
+      data: toPptxLogoImageData(brandLogoDataUri),
+      x: logoX + padX,
+      y: 7.04,
+      w: logoW,
+      h: logoH,
+      sizing: { type: 'contain', w: logoW, h: logoH },
+    });
+    slide.addText(footerBrandLabel, {
+      x: 12.68 - labelW,
+      y: 7.02,
+      w: labelW,
+      h: 0.26,
+      align: 'right',
+      fontFace: PPTX_FONT_MONO,
+      fontSize: 9.5,
+      color: tokens.muted,
+    });
+  } else {
+    slide.addText(footerBrandLabel, {
+      x: 9.2,
+      y: 7.02,
+      w: 3.48,
+      h: 0.26,
+      align: 'right',
+      fontFace: PPTX_FONT_MONO,
+      fontSize: 9.5,
+      color: tokens.muted,
+    });
+  }
 }

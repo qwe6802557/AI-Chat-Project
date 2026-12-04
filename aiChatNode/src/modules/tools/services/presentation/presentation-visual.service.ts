@@ -1,19 +1,36 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { createHash, randomBytes } from 'node:crypto';
 import * as fsSync from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import sharp from 'sharp';
 import type {
+  PresentationSlideSpec,
   PresentationSpec,
+  SlideLayoutType,
   SlideVisualAsset,
   VisualAspectRatio,
-  VisualProviderId,
 } from '../../types/presentation.types';
 import {
+  composeVisualPrompt,
+  computeVisualPromptHash,
+  DATA_VISUAL_BANNED_LAYOUTS,
   planVisualSlots,
   type VisualSlotPlan,
+  type VisualSlotRole,
 } from './visual-prompt.builder';
+
+type RemoteVisualProviderId = 'zhipu' | 'siliconflow';
+export type VisualProviderPreference = 'auto' | RemoteVisualProviderId;
+
+const ALLOWED_UPLOAD_VISUAL_MIMES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/jpg',
+  'image/webp',
+]);
+const MAX_UPLOAD_VISUAL_BYTES = 8 * 1024 * 1024;
 
 const VISUAL_ASSET_RELATIVE_PATTERN =
   /^presentations\/visuals\/[a-zA-Z0-9_-]{6,120}\.jpg$/;
@@ -30,9 +47,53 @@ const MIN_VALID_IMAGE_BYTES = 1024;
 const MAX_DOWNLOAD_IMAGE_BYTES = 20 * 1024 * 1024;
 
 interface ProviderAttemptSpec {
-  provider: VisualProviderId;
+  provider: RemoteVisualProviderId;
   modelId: string;
   requestSize: string;
+}
+
+/**
+ * 判断页面版式是否允许配置视觉配图（数据/图表/表格/时间轴页严禁配图）
+ */
+export function isVisualEligibleSlideLayout(layout: SlideLayoutType): boolean {
+  if (DATA_VISUAL_BANNED_LAYOUTS.has(layout)) {
+    return false;
+  }
+  return (
+    layout === 'cover' ||
+    layout === 'image_text_split' ||
+    layout === 'section_divider'
+  );
+}
+
+/**
+ * 解析单页对应的槽位角色与标准裁切画幅
+ */
+export function resolveSingleSlideSlotSpec(
+  slide: PresentationSlideSpec,
+): {
+  role: VisualSlotRole;
+  aspectRatio: VisualAspectRatio;
+  targetWidth: number;
+  targetHeight: number;
+} | null {
+  if (!isVisualEligibleSlideLayout(slide.layout)) {
+    return null;
+  }
+  if (slide.layout === 'section_divider') {
+    return {
+      role: 'section_backdrop',
+      aspectRatio: '16:9',
+      targetWidth: 1344,
+      targetHeight: 768,
+    };
+  }
+  return {
+    role: slide.layout === 'cover' ? 'cover_frame' : 'editorial_card',
+    aspectRatio: '3:4',
+    targetWidth: 960,
+    targetHeight: 1280,
+  };
 }
 
 export interface HydrateVisualsOptions {
@@ -158,47 +219,54 @@ export function loadVisualDataUriMapSync(
  */
 export function resolveVisualProviderRoute(
   aspectRatio: VisualAspectRatio,
+  preference: VisualProviderPreference = 'auto',
 ): ProviderAttemptSpec[] {
-  if (aspectRatio === '16:9') {
-    return [
-      {
-        provider: 'zhipu',
-        modelId: ZHIPU_MODEL_ID,
-        requestSize: '1344x768',
-      },
-      {
-        provider: 'siliconflow',
-        modelId: SILICONFLOW_MODEL_ID,
-        requestSize: '1024x1024',
-      },
-    ];
+  const defaultRoute: ProviderAttemptSpec[] =
+    aspectRatio === '16:9'
+      ? [
+          {
+            provider: 'zhipu',
+            modelId: ZHIPU_MODEL_ID,
+            requestSize: '1344x768',
+          },
+          {
+            provider: 'siliconflow',
+            modelId: SILICONFLOW_MODEL_ID,
+            requestSize: '1024x1024',
+          },
+        ]
+      : aspectRatio === '1:1'
+        ? [
+            {
+              provider: 'siliconflow',
+              modelId: SILICONFLOW_MODEL_ID,
+              requestSize: '1024x1024',
+            },
+            {
+              provider: 'zhipu',
+              modelId: ZHIPU_MODEL_ID,
+              requestSize: '1024x1024',
+            },
+          ]
+        : [
+            {
+              provider: 'siliconflow',
+              modelId: SILICONFLOW_MODEL_ID,
+              requestSize: '960x1280',
+            },
+            {
+              provider: 'zhipu',
+              modelId: ZHIPU_MODEL_ID,
+              requestSize: '864x1152',
+            },
+          ];
+
+  if (preference === 'auto') {
+    return defaultRoute;
   }
-  if (aspectRatio === '1:1') {
-    return [
-      {
-        provider: 'siliconflow',
-        modelId: SILICONFLOW_MODEL_ID,
-        requestSize: '1024x1024',
-      },
-      {
-        provider: 'zhipu',
-        modelId: ZHIPU_MODEL_ID,
-        requestSize: '1024x1024',
-      },
-    ];
-  }
-  return [
-    {
-      provider: 'siliconflow',
-      modelId: SILICONFLOW_MODEL_ID,
-      requestSize: '960x1280',
-    },
-    {
-      provider: 'zhipu',
-      modelId: ZHIPU_MODEL_ID,
-      requestSize: '864x1152',
-    },
-  ];
+  const preferred = defaultRoute.filter((item) => item.provider === preference);
+  const fallback = defaultRoute.filter((item) => item.provider !== preference);
+  return [...preferred, ...fallback];
 }
 
 /**
@@ -210,7 +278,7 @@ export function resolveVisualProviderRoute(
 export class PresentationVisualService {
   private readonly logger = new Logger(PresentationVisualService.name);
   private readonly providerSemaphores: Record<
-    VisualProviderId,
+    RemoteVisualProviderId,
     ProviderSemaphore
   > = {
     zhipu: new ProviderSemaphore(PER_PROVIDER_MAX_CONCURRENCY),
@@ -342,6 +410,207 @@ export class PresentationVisualService {
   }
 
   /**
+   * 单页 AI 精修重绘（供 revisual 接口调用：失败直接抛错以便控制器全额退还 5 积分）
+   */
+  async regenerateSingleSlideVisual(params: {
+    spec: PresentationSpec;
+    slideIndex: number;
+    presentationId: string;
+    customPrompt?: string;
+    customCaption?: string;
+    providerPreference?: VisualProviderPreference;
+    slotTimeoutMs?: number;
+  }): Promise<{ spec: PresentationSpec; asset: SlideVisualAsset }> {
+    const { spec, slideIndex, presentationId } = params;
+    const targetSlide = spec.slides[slideIndex];
+    if (!targetSlide) {
+      throw new BadRequestException(`未找到第 ${slideIndex + 1} 页幻灯片`);
+    }
+    const slotMeta = resolveSingleSlideSlotSpec(targetSlide);
+    if (!slotMeta) {
+      throw new BadRequestException(
+        '当前版式为数据/图表/结构化信息页，已开启纯净排版保护，不支持挂载 AI 配图',
+      );
+    }
+
+    const nextSlides = spec.slides.map((s) => ({ ...s }));
+    const editedSlide: PresentationSlideSpec = { ...nextSlides[slideIndex] };
+
+    if (typeof params.customPrompt === 'string') {
+      const cleanedPrompt = params.customPrompt.replace(/[\r\n]+/g, ' ').trim().slice(0, 280);
+      if (cleanedPrompt) {
+        editedSlide.visualPrompt = cleanedPrompt;
+      }
+    }
+    if (typeof params.customCaption === 'string') {
+      const cleanedCaption = params.customCaption.replace(/[\r\n]+/g, ' ').trim().slice(0, 80);
+      if (cleanedCaption) {
+        editedSlide.visualCaption = cleanedCaption;
+      } else {
+        delete editedSlide.visualCaption;
+      }
+    }
+
+    const composedPrompt = composeVisualPrompt({
+      slide: editedSlide,
+      deck: spec,
+      role: slotMeta.role,
+    });
+    // 单页主动重绘附加随机微盐，确保点击“换一张”即使未改词也会生成全新独立资产文件
+    const freshSalt = randomBytes(4).toString('hex');
+    const promptHash = computeVisualPromptHash(
+      `${composedPrompt}|${freshSalt}`,
+      slotMeta.aspectRatio,
+      slotMeta.role,
+    );
+
+    const visualsDir = getPresentationVisualsRootDir();
+    await fs.mkdir(visualsDir, { recursive: true });
+
+    const asset = await this.generateAndPersistSlotVisual(
+      {
+        slideIndex,
+        role: slotMeta.role,
+        aspectRatio: slotMeta.aspectRatio,
+        targetWidth: slotMeta.targetWidth,
+        targetHeight: slotMeta.targetHeight,
+        composedPrompt,
+        promptHash,
+      },
+      presentationId,
+      visualsDir,
+      params.slotTimeoutMs ?? DEFAULT_SLOT_TIMEOUT_MS,
+      params.providerPreference ?? 'auto',
+    );
+
+    editedSlide.visualAsset = asset;
+    nextSlides[slideIndex] = editedSlide;
+
+    const nextVisualMode =
+      spec.visualMode === 'none'
+        ? targetSlide.layout === 'section_divider'
+          ? 'showcase'
+          : 'editorial'
+        : spec.visualMode || 'editorial';
+
+    return {
+      spec: {
+        ...spec,
+        visualMode: nextVisualMode,
+        slides: nextSlides,
+      },
+      asset,
+    };
+  }
+
+  /**
+   * 单页本地图片上传替换（0 积分，保留用户原图完整构图不做底部水印裁切）
+   */
+  async saveUploadedSlideVisual(params: {
+    spec: PresentationSpec;
+    slideIndex: number;
+    presentationId: string;
+    fileBuffer: Buffer;
+    mimetype?: string;
+    originalname?: string;
+    customCaption?: string;
+  }): Promise<{ spec: PresentationSpec; asset: SlideVisualAsset }> {
+    const { spec, slideIndex, presentationId, fileBuffer } = params;
+    const targetSlide = spec.slides[slideIndex];
+    if (!targetSlide) {
+      throw new BadRequestException(`未找到第 ${slideIndex + 1} 页幻灯片`);
+    }
+    const slotMeta = resolveSingleSlideSlotSpec(targetSlide);
+    if (!slotMeta) {
+      throw new BadRequestException(
+        '当前版式为数据/图表/结构化信息页，已开启纯净排版保护，不支持替换配图',
+      );
+    }
+    if (!fileBuffer || fileBuffer.length === 0) {
+      throw new BadRequestException('请上传有效的替换图片文件');
+    }
+    if (fileBuffer.length > MAX_UPLOAD_VISUAL_BYTES) {
+      throw new BadRequestException('单页替换图片体积不能超过 8 MB');
+    }
+
+    const mime = (params.mimetype || '').toLowerCase();
+    const ext = path.extname(params.originalname || '').toLowerCase();
+    const allowed =
+      ALLOWED_UPLOAD_VISUAL_MIMES.has(mime) ||
+      ['.png', '.jpg', '.jpeg', '.webp'].includes(ext);
+    if (!allowed) {
+      throw new BadRequestException('仅支持 PNG、JPG 或 WebP 格式图片');
+    }
+
+    let optimizedJpeg: Buffer;
+    try {
+      optimizedJpeg = await sharp(fileBuffer)
+        .rotate()
+        .resize(slotMeta.targetWidth, slotMeta.targetHeight, {
+          fit: 'cover',
+          position: 'centre',
+        })
+        .jpeg({ quality: 86, mozjpeg: true })
+        .toBuffer();
+    } catch {
+      throw new BadRequestException('图片解码失败，请上传未损坏的图片文件');
+    }
+
+    const visualsDir = getPresentationVisualsRootDir();
+    await fs.mkdir(visualsDir, { recursive: true });
+
+    const hash = createHash('sha256')
+      .update(optimizedJpeg)
+      .digest('hex')
+      .slice(0, 16);
+    const safePresId =
+      presentationId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || 'ppt';
+    const fileName = `${safePresId}_s${slideIndex}_u${hash.slice(0, 8)}.jpg`;
+    await fs.writeFile(path.join(visualsDir, fileName), optimizedJpeg);
+
+    const asset: SlideVisualAsset = {
+      assetPath: `presentations/visuals/${fileName}`,
+      provider: 'upload',
+      modelId: 'user-upload',
+      aspectRatio: slotMeta.aspectRatio,
+      width: slotMeta.targetWidth,
+      height: slotMeta.targetHeight,
+      promptHash: hash,
+    };
+
+    const nextSlides = spec.slides.map((s) => ({ ...s }));
+    const editedSlide: PresentationSlideSpec = {
+      ...nextSlides[slideIndex],
+      visualAsset: asset,
+    };
+    if (typeof params.customCaption === 'string') {
+      const cleanedCaption = params.customCaption.replace(/[\r\n]+/g, ' ').trim().slice(0, 80);
+      if (cleanedCaption) {
+        editedSlide.visualCaption = cleanedCaption;
+      } else {
+        delete editedSlide.visualCaption;
+      }
+    }
+    nextSlides[slideIndex] = editedSlide;
+
+    const nextVisualMode =
+      spec.visualMode === 'none'
+        ? targetSlide.layout === 'section_divider'
+          ? 'showcase'
+          : 'editorial'
+        : spec.visualMode || 'editorial';
+
+    return {
+      spec: {
+        ...spec,
+        visualMode: nextVisualMode,
+        slides: nextSlides,
+      },
+      asset,
+    };
+  }
+
+  /**
    * 为单个槽位执行主备供应商生图 + 下载 + sharp 居中裁切压缩 + 隔离落盘
    */
   private async generateAndPersistSlotVisual(
@@ -349,9 +618,13 @@ export class PresentationVisualService {
     presentationId: string,
     visualsDir: string,
     slotTimeoutMs: number,
+    providerPreference: VisualProviderPreference = 'auto',
   ): Promise<SlideVisualAsset> {
     const deadlineAt = Date.now() + slotTimeoutMs;
-    const route = resolveVisualProviderRoute(slot.aspectRatio);
+    const route = resolveVisualProviderRoute(
+      slot.aspectRatio,
+      providerPreference,
+    );
     const errors: string[] = [];
 
     for (const attempt of route) {
@@ -409,7 +682,7 @@ export class PresentationVisualService {
   }
 
   private resolveProviderCredentials(
-    provider: VisualProviderId,
+    provider: RemoteVisualProviderId,
   ): { baseUrl: string; apiKey: string } | null {
     if (provider === 'zhipu') {
       const apiKey = this.configService.get<string>('ZHIPU_API_KEY')?.trim();

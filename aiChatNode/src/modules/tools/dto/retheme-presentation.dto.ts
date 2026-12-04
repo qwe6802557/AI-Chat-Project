@@ -45,4 +45,22 @@ export class RethemePresentationDto {
     message: 'customAccentHex 必须是 6 位十六进制色值（如 #0EA5E9）',
   })
   customAccentHex?: string | null;
+
+  @ApiPropertyOptional({
+    description: '可选绑定企业品牌 Logo ID；传 null 或空字符串表示撤除品牌 Logo',
+    nullable: true,
+  })
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null && value !== '')
+  @IsString({ message: 'brandLogoId 必须是字符串' })
+  brandLogoId?: string | null;
+
+  @ApiPropertyOptional({
+    description: '可选企业/团队署名；传 null 或空字符串表示清除企业署名',
+    nullable: true,
+  })
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null && value !== '')
+  @IsString({ message: 'brandName 必须是字符串' })
+  brandName?: string | null;
 }

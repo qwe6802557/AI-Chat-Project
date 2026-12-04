@@ -6,6 +6,7 @@ import type { PresentationThemePalette } from '../../presentation-themes';
 import { escapeHtml } from './html-chart-svg';
 import { isDarkFrameLayout, renderSlideBodyHtml } from './html-layouts';
 import { buildPresentationStyles } from './html-styles';
+import { isVisualEligibleSlideLayout } from '../presentation-visual.service';
 
 const LAYOUT_BADGE_LABELS: Record<SlideLayoutType, string> = {
   cover: '封面',
@@ -31,6 +32,7 @@ export function buildPresentationPreviewHtml(
   spec: PresentationSpec,
   theme: PresentationThemePalette,
   visualDataUris?: Map<number, string>,
+  brandLogoDataUri?: string | null,
 ): string {
   const total = spec.slides.length;
   const totalStr = String(total).padStart(2, '0');
@@ -39,12 +41,15 @@ export function buildPresentationPreviewHtml(
   const serializedNotes = JSON.stringify(notesList)
     .replace(/</g, '\\u003c')
     .replace(/>/g, '\\u003e');
+  const visualEligibleFlags = JSON.stringify(
+    spec.slides.map((s) => isVisualEligibleSlideLayout(s.layout)),
+  );
 
   const slidesHtml = spec.slides
     .map(
       (slide, idx) => `
       <section class="slide-frame ${isDarkFrameLayout(slide.layout) ? 'slide-frame--dark' : ''} ${idx === 0 ? 'is-active' : ''}" data-index="${idx}" data-layout="${escapeHtml(slide.layout)}">
-        ${renderSlideBodyHtml(slide, spec, theme, idx, total, visualDataUris?.get(idx))}
+        ${renderSlideBodyHtml(slide, spec, theme, idx, total, visualDataUris?.get(idx), brandLogoDataUri)}
       </section>`,
     )
     .join('\n');
@@ -121,6 +126,7 @@ export function buildPresentationPreviewHtml(
     </div>
     <div class="toolbar-nav">${navDots}</div>
     <div class="toolbar-right">
+      <button type="button" class="nav-btn nav-btn-revisual" id="revisualBtn" hidden title="打开单页配图精修工作室">精修此页配图</button>
       ${hasAnyNotes ? '<button type="button" class="nav-btn" id="notesBtn" title="切换演讲者备注 (快捷键 N)">演讲词</button>' : ''}
       <button type="button" class="nav-btn" id="overviewBtn" title="查看全片总览网格 (快捷键 G)">总览</button>
     </div>
@@ -130,6 +136,7 @@ export function buildPresentationPreviewHtml(
   var BASE_W = 960;
   var BASE_H = 540;
   var NOTES = ${serializedNotes};
+  var VISUAL_ELIGIBLE = ${visualEligibleFlags};
   var viewport = document.getElementById('stageViewport');
   var shell = document.getElementById('slideScaleShell');
   var box = document.getElementById('slideAspectBox');
@@ -138,6 +145,7 @@ export function buildPresentationPreviewHtml(
   var overviewCards = Array.prototype.slice.call(document.querySelectorAll('.overview-card'));
   var prevBtn = document.getElementById('prevBtn');
   var nextBtn = document.getElementById('nextBtn');
+  var revisualBtn = document.getElementById('revisualBtn');
   var overviewBtn = document.getElementById('overviewBtn');
   var overviewCloseBtn = document.getElementById('overviewCloseBtn');
   var overviewOverlay = document.getElementById('overviewOverlay');
@@ -201,11 +209,32 @@ export function buildPresentationPreviewHtml(
     prevBtn.disabled = active === 0;
     nextBtn.disabled = active === slides.length - 1;
     counter.textContent = pad(active) + ' / ' + (slides.length < 10 ? '0' + slides.length : slides.length);
+    if (revisualBtn) {
+      var inHost = false;
+      try { inHost = Boolean(window.parent && window.parent !== window); } catch (e) { inHost = true; }
+      revisualBtn.hidden = !(inHost && Boolean(VISUAL_ELIGIBLE[active]));
+    }
     syncNotes();
   }
 
   prevBtn.addEventListener('click', function() { go(active - 1); });
   nextBtn.addEventListener('click', function() { go(active + 1); });
+  if (revisualBtn) {
+    revisualBtn.addEventListener('click', function() {
+      try {
+        window.parent.postMessage({
+          type: 'presentation-revisual-request',
+          slideIndex: active
+        }, '*');
+      } catch (e) {}
+    });
+  }
+  window.addEventListener('message', function(e) {
+    if (e && e.data && e.data.type === 'presentation-goto-slide' && typeof e.data.slideIndex === 'number') {
+      setOverview(false);
+      go(e.data.slideIndex);
+    }
+  });
   if (overviewBtn) {
     overviewBtn.addEventListener('click', function() { setOverview(!overviewOpen); });
   }

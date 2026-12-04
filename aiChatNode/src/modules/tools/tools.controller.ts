@@ -1,12 +1,19 @@
 import {
+  BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
+  Logger,
+  Optional,
   Param,
   Post,
   UnauthorizedException,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { randomUUID } from 'node:crypto';
 import {
   ApiBearerAuth,
@@ -16,20 +23,45 @@ import {
 } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { CreditsService } from '../credits/credits.service';
+import {
+  CreditBusinessType,
+  DEFAULT_PPT_REVISUAL_CREDIT_COST,
+} from '../credits/types/credits.types';
 import { FilesService } from '../files/files.service';
 import { RethemePresentationDto } from './dto/retheme-presentation.dto';
+import { RevisualPresentationDto } from './dto/revisual-presentation.dto';
 import { PresentationRendererService } from './services/presentation-renderer.service';
 import { resolveThemePalette } from './services/presentation-themes';
+import {
+  loadBrandLogoDataUriSync,
+  PresentationBrandService,
+} from './services/presentation/presentation-brand.service';
+import {
+  isVisualEligibleSlideLayout,
+  loadVisualDataUriMapSync,
+  PresentationVisualService,
+  resolveSingleSlideSlotSpec,
+} from './services/presentation/presentation-visual.service';
 import { ToolRegistryService } from './tools.registry.service';
+import type { PresentationBrandKit } from './types/presentation.types';
 import type { ToolExecutionRecord, ToolMetadata } from './types/tools.types';
 
 @ApiTags('插件工具中心')
 @Controller('tools')
 export class ToolsController {
+  private readonly logger = new Logger(ToolsController.name);
+
   constructor(
     private readonly toolRegistryService: ToolRegistryService,
     private readonly filesService: FilesService,
     private readonly presentationRendererService: PresentationRendererService,
+    @Optional()
+    private readonly creditsService?: CreditsService,
+    @Optional()
+    private readonly presentationVisualService?: PresentationVisualService,
+    @Optional()
+    private readonly presentationBrandService?: PresentationBrandService,
   ) {}
 
   /**
@@ -57,12 +89,359 @@ export class ToolsController {
   }
 
   /**
-   * 免费毫秒级一键换肤重渲染（不调用 LLM、不扣积分，校验演示文稿归属权）
+   * 获取当前用户已上传的企业品牌 Logo 元数据与预览
+   */
+  @Get('presentations/brand-logo')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: '获取当前用户的 PPT 企业品牌 Logo' })
+  async getBrandLogo(@CurrentUser('id') userId?: string) {
+    if (!userId) {
+      throw new UnauthorizedException('缺少用户身份信息');
+    }
+    const brandLogo = this.presentationBrandService
+      ? await this.presentationBrandService.getUserBrandLogo(userId)
+      : null;
+    return { brandLogo };
+  }
+
+  /**
+   * 上传并清洗当前用户的企业品牌 Logo（透明 PNG ≤320px + 自动测算明暗对比度）
+   */
+  @Post('presentations/brand-logo')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: 2 * 1024 * 1024 },
+    }),
+  )
+  @ApiOperation({ summary: '上传企业品牌 Logo（支持 PNG/JPG/WebP/SVG，≤2MB）' })
+  async uploadBrandLogo(
+    @UploadedFile() file: Express.Multer.File,
+    @CurrentUser('id') userId?: string,
+  ) {
+    if (!userId) {
+      throw new UnauthorizedException('缺少用户身份信息');
+    }
+    if (!this.presentationBrandService) {
+      throw new BadRequestException('品牌资产服务尚未就绪');
+    }
+    if (!file) {
+      throw new BadRequestException('请选择需要上传的企业 Logo 图片');
+    }
+    const brandLogo = await this.presentationBrandService.uploadUserBrandLogo(
+      userId,
+      file,
+    );
+    return {
+      brandLogo,
+      message: '企业品牌 Logo 已保存并完成深浅对比度适配',
+    };
+  }
+
+  /**
+   * 删除当前用户已上传的企业品牌 Logo
+   */
+  @Delete('presentations/brand-logo')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: '删除当前用户的 PPT 企业品牌 Logo' })
+  async deleteBrandLogo(@CurrentUser('id') userId?: string) {
+    if (!userId) {
+      throw new UnauthorizedException('缺少用户身份信息');
+    }
+    if (!this.presentationBrandService) {
+      return { deleted: false };
+    }
+    return this.presentationBrandService.deleteUserBrandLogo(userId);
+  }
+
+  /**
+   * 获取指定演示文稿的可精修视觉页摘要（用于单页配图精修工作室抽屉）
+   */
+  @Get('presentations/:id/slides-summary')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: '获取已生成 PPT 的可精修视觉页摘要与品牌信息' })
+  async getPresentationSlidesSummary(
+    @Param('id') id: string,
+    @CurrentUser('id') userId?: string,
+  ) {
+    if (!userId) {
+      throw new UnauthorizedException('缺少用户身份信息');
+    }
+
+    const loaded = await this.filesService.loadGeneratedPresentationSpec(
+      id,
+      userId,
+    );
+    const visualDataUris = loadVisualDataUriMapSync(loaded.spec);
+    const brandLogoDataUri = loadBrandLogoDataUriSync(loaded.spec.brandKit);
+
+    const visualSlides = loaded.spec.slides
+      .map((slide, slideIndex) => {
+        if (!isVisualEligibleSlideLayout(slide.layout)) {
+          return null;
+        }
+        const slotSpec = resolveSingleSlideSlotSpec(slide);
+        return {
+          slideIndex,
+          layout: slide.layout,
+          title: slide.title,
+          subtitle: slide.subtitle,
+          visualPrompt: slide.visualPrompt || '',
+          visualCaption: slide.visualCaption || '',
+          hasVisual: Boolean(visualDataUris.get(slideIndex)),
+          previewDataUri: visualDataUris.get(slideIndex) || null,
+          provider: slide.visualAsset?.provider || null,
+          modelId: slide.visualAsset?.modelId || null,
+          aspectRatio: slotSpec?.aspectRatio || '3:4',
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+
+    return {
+      presentationId: loaded.meta.presentationId,
+      artifactId: loaded.meta.artifactId || loaded.meta.presentationId,
+      version: loaded.meta.version || 1,
+      title: loaded.spec.title,
+      theme: loaded.spec.theme,
+      visualMode: loaded.spec.visualMode || 'editorial',
+      totalSlides: loaded.spec.slides.length,
+      revisualCreditCost: DEFAULT_PPT_REVISUAL_CREDIT_COST,
+      brandKit: loaded.spec.brandKit
+        ? {
+            logoId: loaded.spec.brandKit.logoId || null,
+            brandName: loaded.spec.brandKit.brandName || '',
+            logoTone: loaded.spec.brandKit.logoTone || 'balanced',
+            previewDataUri: brandLogoDataUri,
+          }
+        : null,
+      slides: visualSlides,
+    };
+  }
+
+  /**
+   * 单页配图精修（regenerate 消耗 5 积分失败全额退还；upload 与 remove 消耗 0 积分）
+   */
+  @Post('presentations/:id/revisual')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: 8 * 1024 * 1024 },
+    }),
+  )
+  @ApiOperation({ summary: '单页配图精修（AI 改词重绘 / 本地上传替换 / 移除退回矢量）' })
+  @ApiResponse({ status: 201, description: '单页配图精修完成并返回新版本演示文稿' })
+  async revisualPresentationSlide(
+    @Param('id') id: string,
+    @Body() dto: RevisualPresentationDto,
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @CurrentUser('id') userId?: string,
+  ) {
+    if (!userId) {
+      throw new UnauthorizedException('缺少用户身份信息');
+    }
+    if (!this.presentationVisualService) {
+      throw new BadRequestException('配图引擎服务尚未就绪');
+    }
+
+    const loaded = await this.filesService.loadGeneratedPresentationSpec(
+      id,
+      userId,
+    );
+    const targetSlide = loaded.spec.slides[dto.slideIndex];
+    if (!targetSlide) {
+      throw new BadRequestException(`未找到第 ${dto.slideIndex + 1} 页幻灯片`);
+    }
+    if (!isVisualEligibleSlideLayout(targetSlide.layout)) {
+      throw new BadRequestException(
+        '数据、图表、表格与路线图页受纯净排版保护，不支持挂载或重绘配图',
+      );
+    }
+
+    if (dto.action === 'upload' && !file?.buffer) {
+      throw new BadRequestException('请上传需要替换的图片文件（PNG/JPG/WebP）');
+    }
+
+    const presentationId = `ppt_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
+    const artifactId = loaded.meta.artifactId || loaded.meta.presentationId;
+    const version = (loaded.meta.version || 1) + 1;
+    const isRegenerate = dto.action === 'regenerate';
+    const chargeId = `revisual_${presentationId}`;
+    let creditsCharged = 0;
+
+    // 1. 仅 AI 重绘预扣 5 积分（本地上传替换与移除完全免费）
+    if (isRegenerate && this.creditsService) {
+      await this.creditsService.deductDirectCredits({
+        userId,
+        amount: DEFAULT_PPT_REVISUAL_CREDIT_COST,
+        businessType: CreditBusinessType.PPT_GENERATION,
+        businessId: chargeId,
+        remark: `PPT 单页配图重绘：${loaded.spec.title}（第 ${dto.slideIndex + 1} 页）`,
+      });
+      creditsCharged = DEFAULT_PPT_REVISUAL_CREDIT_COST;
+    }
+
+    // 2. 执行单页视觉更新 + 双轨重渲染 + 落盘；若重绘失败立即全额退还 5 积分
+    try {
+      let updatedSpec = loaded.spec;
+
+      if (dto.action === 'regenerate') {
+        const res =
+          await this.presentationVisualService.regenerateSingleSlideVisual({
+            spec: loaded.spec,
+            slideIndex: dto.slideIndex,
+            presentationId,
+            customPrompt: dto.visualPrompt,
+            customCaption: dto.visualCaption,
+            providerPreference: dto.providerPreference || 'auto',
+          });
+        updatedSpec = res.spec;
+      } else if (dto.action === 'upload') {
+        const res =
+          await this.presentationVisualService.saveUploadedSlideVisual({
+            spec: loaded.spec,
+            slideIndex: dto.slideIndex,
+            presentationId,
+            fileBuffer: file!.buffer,
+            mimetype: file!.mimetype,
+            originalname: file!.originalname,
+            customCaption: dto.visualCaption,
+          });
+        updatedSpec = res.spec;
+      } else {
+        const nextSlides = loaded.spec.slides.map((s) => ({ ...s }));
+        const cleanedSlide = { ...nextSlides[dto.slideIndex] };
+        delete cleanedSlide.visualAsset;
+        if (typeof dto.visualCaption === 'string') {
+          const trimmed = dto.visualCaption.trim().slice(0, 80);
+          if (trimmed) {
+            cleanedSlide.visualCaption = trimmed;
+          } else {
+            delete cleanedSlide.visualCaption;
+          }
+        }
+        nextSlides[dto.slideIndex] = cleanedSlide;
+        updatedSpec = { ...loaded.spec, slides: nextSlides };
+      }
+
+      const [pptxBuffer, previewHtml] = await Promise.all([
+        this.presentationRendererService.renderPptxBuffer(updatedSpec),
+        Promise.resolve(
+          this.presentationRendererService.renderPreviewHtml(updatedSpec),
+        ),
+      ]);
+
+      const saved = await this.filesService.saveGeneratedPresentation({
+        presentationId,
+        artifactId,
+        userId,
+        sessionId: loaded.meta.sessionId ?? undefined,
+        spec: updatedSpec,
+        pptxBuffer,
+        previewHtml,
+        version,
+      });
+
+      const theme = resolveThemePalette(
+        updatedSpec.theme,
+        updatedSpec.customAccentHex,
+      );
+      const visualDataUris = loadVisualDataUriMapSync(updatedSpec);
+      const visualCount = updatedSpec.slides.filter((s) =>
+        Boolean(s.visualAsset?.assetPath),
+      ).length;
+      const updatedSlideSpec = updatedSpec.slides[dto.slideIndex];
+
+      const presentation = {
+        presentationId: saved.meta.presentationId,
+        artifactId: saved.meta.artifactId,
+        version: saved.meta.version,
+        title: saved.meta.title,
+        subtitle: saved.meta.subtitle,
+        theme: saved.meta.theme,
+        themeLabel: theme.label,
+        accentColor: theme.accent,
+        ...(updatedSpec.customAccentHex
+          ? { customAccentHex: updatedSpec.customAccentHex }
+          : {}),
+        ...(updatedSpec.visualMode
+          ? { visualMode: updatedSpec.visualMode }
+          : {}),
+        visualCount,
+        hasBrandLogo: Boolean(updatedSpec.brandKit?.logoAssetPath),
+        ...(updatedSpec.brandKit?.logoId
+          ? { brandLogoId: updatedSpec.brandKit.logoId }
+          : {}),
+        ...(updatedSpec.brandKit?.brandName
+          ? { brandName: updatedSpec.brandKit.brandName }
+          : {}),
+        slideCount: saved.meta.slideCount,
+        sizeBytes: saved.meta.sizeBytes,
+        fileName: saved.meta.fileName,
+        downloadUrl: saved.downloadUrl,
+        previewUrl: saved.previewUrl,
+        creditsCharged,
+        createdAt: saved.meta.createdAt,
+      };
+
+      const actionLabel =
+        dto.action === 'regenerate'
+          ? `已重绘第 ${dto.slideIndex + 1} 页配图（v${presentation.version}，消耗 ${creditsCharged} 积分）`
+          : dto.action === 'upload'
+            ? `已用本地图片替换第 ${dto.slideIndex + 1} 页配图（v${presentation.version}，消耗 0 积分）`
+            : `已移除第 ${dto.slideIndex + 1} 页配图并恢复纯净矢量版式（v${presentation.version}，消耗 0 积分）`;
+
+      return {
+        presentation,
+        updatedSlide: {
+          slideIndex: dto.slideIndex,
+          layout: updatedSlideSpec.layout,
+          title: updatedSlideSpec.title,
+          visualPrompt: updatedSlideSpec.visualPrompt || '',
+          visualCaption: updatedSlideSpec.visualCaption || '',
+          hasVisual: Boolean(visualDataUris.get(dto.slideIndex)),
+          previewDataUri: visualDataUris.get(dto.slideIndex) || null,
+          provider: updatedSlideSpec.visualAsset?.provider || null,
+          modelId: updatedSlideSpec.visualAsset?.modelId || null,
+        },
+        message: actionLabel,
+      };
+    } catch (err: unknown) {
+      if (creditsCharged > 0 && this.creditsService) {
+        try {
+          await this.creditsService.refundDirectCredits({
+            userId,
+            amount: creditsCharged,
+            businessType: CreditBusinessType.PPT_GENERATION,
+            businessId: chargeId,
+            remark: `PPT 单页配图重绘失败全额退还：${loaded.spec.title}`,
+          });
+        } catch (refundErr: unknown) {
+          this.logger.error(
+            `单页重绘退还积分失败: ${refundErr instanceof Error ? refundErr.message : String(refundErr)}`,
+          );
+        }
+      }
+      const reason = err instanceof Error ? err.message : '单页配图精修失败';
+      throw new BadRequestException(
+        creditsCharged > 0
+          ? `${reason}（${creditsCharged} 积分已全额退还）`
+          : reason,
+      );
+    }
+  }
+
+  /**
+   * 免费毫秒级一键换肤重渲染（不调用 LLM、不扣积分，同步支持 0 积分加印或撤除企业品牌 Logo）
    */
   @Post('presentations/:id/retheme')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
-  @ApiOperation({ summary: '免费一键切换已生成 PPT 的视觉主题与品牌主色' })
+  @ApiOperation({ summary: '免费一键切换已生成 PPT 的视觉主题、品牌主色与企业 Logo' })
   @ApiResponse({ status: 201, description: '换肤重渲染完成（0 积分）' })
   async rethemePresentation(
     @Param('id') id: string,
@@ -77,6 +456,29 @@ export class ToolsController {
       id,
       userId,
     );
+
+    let updateBrandKit: PresentationBrandKit | null | undefined = undefined;
+    if (dto.brandLogoId !== undefined || dto.brandName !== undefined) {
+      const nextLogoId =
+        dto.brandLogoId !== undefined
+          ? dto.brandLogoId
+          : (loaded.spec.brandKit?.logoId ?? null);
+      const nextBrandName =
+        dto.brandName !== undefined
+          ? dto.brandName
+          : (loaded.spec.brandKit?.brandName ?? null);
+
+      const resolved = this.presentationBrandService
+        ? await this.presentationBrandService.resolveBrandKitForUser(userId, {
+            brandLogoId: nextLogoId,
+            brandName: nextBrandName,
+          })
+        : nextBrandName
+          ? { brandName: nextBrandName.trim().slice(0, 32) }
+          : undefined;
+      updateBrandKit = resolved ?? null;
+    }
+
     const updatedSpec = this.presentationRendererService.applyPatch(
       loaded.spec,
       {
@@ -84,6 +486,7 @@ export class ToolsController {
         ...(dto.customAccentHex !== undefined
           ? { updateCustomAccentHex: dto.customAccentHex }
           : {}),
+        ...(updateBrandKit !== undefined ? { updateBrandKit } : {}),
       },
     );
 
@@ -130,6 +533,13 @@ export class ToolsController {
         : {}),
       ...(updatedSpec.visualMode ? { visualMode: updatedSpec.visualMode } : {}),
       visualCount,
+      hasBrandLogo: Boolean(updatedSpec.brandKit?.logoAssetPath),
+      ...(updatedSpec.brandKit?.logoId
+        ? { brandLogoId: updatedSpec.brandKit.logoId }
+        : {}),
+      ...(updatedSpec.brandKit?.brandName
+        ? { brandName: updatedSpec.brandKit.brandName }
+        : {}),
       slideCount: saved.meta.slideCount,
       sizeBytes: saved.meta.sizeBytes,
       fileName: saved.meta.fileName,

@@ -36,7 +36,7 @@ export type PresentationVisualMode = 'none' | 'editorial' | 'showcase';
 
 export type VisualAspectRatio = '16:9' | '3:4' | '1:1';
 
-export type VisualProviderId = 'zhipu' | 'siliconflow';
+export type VisualProviderId = 'zhipu' | 'siliconflow' | 'upload';
 
 /** 服务端落盘的 PPT 专属配图资产指针（与个人图片工作台完全隔离，严禁存储 Base64） */
 export interface SlideVisualAsset {
@@ -51,12 +51,31 @@ export interface SlideVisualAsset {
   promptHash: string;
 }
 
+/** 品牌 Logo 平均感知亮度等级，用于深浅主题背景自动对比度托底 */
+export type BrandLogoTone = 'dark' | 'light' | 'balanced';
+
+/** 演示文稿专属企业品牌套件（服务端按用户隔离落盘，严禁存储 Base64） */
+export interface PresentationBrandKit {
+  /** 服务端生成的 Logo 短标识，如 logo_a1b2c3d4e5f6 */
+  logoId?: string;
+  /** 相对于 UPLOAD_DIR 的隔离路径，如 presentations/brands/<userId>/logo_xxx.png */
+  logoAssetPath?: string;
+  /** 上传时由 sharp 测算的非透明像素感知亮度等级 */
+  logoTone?: BrandLogoTone;
+  logoWidth?: number;
+  logoHeight?: number;
+  /** 可选企业/团队署名（如 "星澜科技战略部"） */
+  brandName?: string;
+}
+
 export interface PptStylePreference {
   theme?: PresentationThemeId;
   customAccentHex?: string;
   density?: PresentationDensity;
   includeSpeakerNotes?: boolean;
   visualMode?: PresentationVisualMode;
+  brandLogoId?: string;
+  brandName?: string;
 }
 
 export interface SlideKpiItem {
@@ -154,6 +173,8 @@ export interface PresentationSpec {
   density?: PresentationDensity;
   /** AI 配图视觉档位（默认 editorial 精装） */
   visualMode?: PresentationVisualMode;
+  /** 可选企业品牌套件（封面左上角 + 内页右下角极简印制） */
+  brandKit?: PresentationBrandKit;
   slides: PresentationSlideSpec[];
 }
 
@@ -165,6 +186,8 @@ export interface PresentationPatchInput {
   updateCustomAccentHex?: string | null;
   /** 可选切换配图视觉档位 */
   updateVisualMode?: PresentationVisualMode;
+  /** 可选更新企业品牌套件；传 null 可清除品牌 Logo 与署名 */
+  updateBrandKit?: PresentationBrandKit | null;
   replaceSlides?: Array<{
     slideIndex: number;
     slide: PresentationSlideSpec;
