@@ -171,4 +171,106 @@ describe('PresentationRendererService', () => {
     const pptxBuf = await service.renderPptxBuffer(patched);
     expect(pptxBuf.subarray(0, 2).toString('utf8')).toBe('PK');
   });
+
+  it('normalizes common LLM field aliases across kpi, chart, table, columns, timeline and summary', async () => {
+    const aliasRawSpec = {
+      title: 'Q3 别名容错验证',
+      theme: 'emerald_finance' as const,
+      slides: [
+        {
+          layout: 'kpi_grid' as const,
+          title: '核心 KPI',
+          kpis: [
+            { label: '总营收', value: '2,850', unit: '万元', trend: '+6.7% vs 预算', note: '3大区合计' },
+            { label: '预算达成率', value: '106.7', unit: '%' },
+          ],
+        },
+        {
+          layout: 'chart_split' as const,
+          title: '大区对比',
+          chart: {
+            type: 'bar',
+            title: '营收 vs 预算',
+            xLabels: ['华东', '华南', '华北'],
+            series: [
+              { name: '实际营收', data: ['1,400', 1000, 450] },
+              { name: 'Q3预算', data: [1200, 950, 520] },
+            ],
+          },
+          bullets: ['华东超额 200 万'],
+        },
+        {
+          layout: 'comparison_table' as const,
+          title: '区域明细',
+          table: {
+            columns: ['大区', '营收'],
+            rows: [
+              { 大区: '华东', 营收: '1,400 万' },
+              { 大区: '华南', 营收: '1,000 万' },
+            ],
+          },
+        },
+        {
+          layout: 'two_column' as const,
+          title: '亮点与短板',
+          columns: [
+            { heading: '亮点', bullets: ['华东达成率 116.7%'] },
+            { heading: '短板', bullets: ['华北缺口 70 万'] },
+          ],
+          takeaway: '聚焦华北补位。',
+        },
+        {
+          layout: 'timeline' as const,
+          title: 'Q4冲刺行动计划',
+          steps: [
+            { period: '10月', title: '华北订单量攻坚', description: '大客户专项突破至 30 单' },
+            { period: '11月', title: 'AI协同套件提毛利', description: '上线高阶套餐提升至 71%' },
+          ],
+          takeaway: '支撑 Q4 营收突破 3,000 万元。',
+        },
+        {
+          layout: 'summary' as const,
+          title: '总结',
+          steps: [{ phase: '01', title: '守住华东基本盘', detail: '维持高续费率 92%' }],
+        },
+      ],
+    };
+
+    const normalized = service.normalizeAndValidateSpec(
+      aliasRawSpec as unknown as Partial<PresentationSpec>,
+    );
+
+    expect(normalized.slides[0]?.kpis?.[0]).toEqual({
+      label: '总营收',
+      value: '2,850 万元',
+      delta: '+6.7% vs 预算',
+      trend: 'up',
+      hint: '3大区合计',
+    });
+    expect(normalized.slides[0]?.kpis?.[1]?.value).toBe('106.7%');
+    expect(normalized.slides[1]?.chart?.categories).toEqual(['华东', '华南', '华北']);
+    expect(normalized.slides[1]?.chart?.series[0]?.values).toEqual([1400, 1000, 450]);
+    expect(normalized.slides[2]?.table?.headers).toEqual(['大区', '营收']);
+    expect(normalized.slides[2]?.table?.rows).toEqual([
+      ['华东', '1,400 万'],
+      ['华南', '1,000 万'],
+    ]);
+    expect(normalized.slides[3]?.columns?.[0]?.points).toEqual(['华东达成率 116.7%']);
+    expect(normalized.slides[4]?.steps?.[0]).toEqual({
+      phase: '10月',
+      title: '华北订单量攻坚',
+      detail: '大客户专项突破至 30 单',
+    });
+    expect(normalized.slides[5]?.bullets).toEqual(['守住华东基本盘：维持高续费率 92%']);
+
+    const html = service.renderPreviewHtml(normalized);
+    expect(html).toContain('1,400');
+    expect(html).toContain('大客户专项突破至 30 单');
+    expect(html).toContain('支撑 Q4 营收突破 3,000 万元。');
+    expect(html).toContain('slide-scale-shell');
+    expect(html).toContain('ResizeObserver');
+
+    const pptxBuf = await service.renderPptxBuffer(normalized);
+    expect(pptxBuf.subarray(0, 2).toString('utf8')).toBe('PK');
+  });
 });

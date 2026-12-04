@@ -345,36 +345,42 @@ function renderSlideBodyHtml(
       </div>`;
   } else if (slide.layout === 'two_column' && slide.columns) {
     bodyHtml = `
-      <div class="two-col-grid">
-        ${slide.columns
-          .map(
-            (col) => `
-          <div class="col-card">
-            <div class="col-head">
-              <span class="col-title">${escapeHtml(col.heading)}</span>
-              ${col.accentTag ? `<span class="col-tag mono">${escapeHtml(col.accentTag)}</span>` : ''}
-            </div>
-            <ul class="bullet-list">
-              ${(col.points || []).slice(0, 5).map((p) => `<li>${escapeHtml(p)}</li>`).join('')}
-            </ul>
-          </div>`,
-          )
-          .join('')}
+      <div class="two-col-stage">
+        <div class="two-col-grid">
+          ${slide.columns
+            .map(
+              (col) => `
+            <div class="col-card">
+              <div class="col-head">
+                <span class="col-title">${escapeHtml(col.heading)}</span>
+                ${col.accentTag ? `<span class="col-tag mono">${escapeHtml(col.accentTag)}</span>` : ''}
+              </div>
+              <ul class="bullet-list">
+                ${(col.points || []).slice(0, 5).map((p) => `<li>${escapeHtml(p)}</li>`).join('')}
+              </ul>
+            </div>`,
+            )
+            .join('')}
+        </div>
+        ${slide.takeaway ? `<div class="takeaway-bar"><strong>核心结论：</strong>${escapeHtml(slide.takeaway)}</div>` : ''}
       </div>`;
   } else if (slide.layout === 'timeline') {
     const steps = (slide.steps || []).slice(0, 5);
     bodyHtml = `
-      <div class="timeline-grid cols-${Math.max(1, steps.length)}">
-        ${steps
-          .map(
-            (st, idx) => `
-          <div class="timeline-card">
-            <div class="timeline-phase mono">${escapeHtml(st.phase || `STAGE 0${idx + 1}`)}</div>
-            <div class="timeline-title">${escapeHtml(st.title)}</div>
-            <div class="timeline-detail">${escapeHtml(st.detail)}</div>
-          </div>`,
-          )
-          .join('')}
+      <div class="timeline-stage">
+        <div class="timeline-grid cols-${Math.max(1, steps.length)}">
+          ${steps
+            .map(
+              (st, idx) => `
+            <div class="timeline-card">
+              <div class="timeline-phase mono">${escapeHtml(st.phase || `STAGE 0${idx + 1}`)}</div>
+              <div class="timeline-title">${escapeHtml(st.title)}</div>
+              <div class="timeline-detail">${escapeHtml(st.detail)}</div>
+            </div>`,
+            )
+            .join('')}
+        </div>
+        ${slide.takeaway ? `<div class="takeaway-bar"><strong>核心结论：</strong>${escapeHtml(slide.takeaway)}</div>` : ''}
       </div>`;
   } else {
     const bullets = (slide.bullets || []).slice(0, 6);
@@ -466,14 +472,22 @@ export function buildPresentationPreviewHtml(
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 16px;
+    padding: 14px;
+    overflow: hidden;
+  }
+  .slide-scale-shell {
+    position: relative;
+    width: 960px;
+    height: 540px;
+    flex-shrink: 0;
   }
   .slide-aspect-box {
-    width: 100%;
-    max-width: 1040px;
-    aspect-ratio: 16 / 9;
-    max-height: 100%;
-    position: relative;
+    width: 960px;
+    height: 540px;
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform-origin: top left;
     background: var(--canvas);
     border: 1px solid var(--border);
     border-radius: 12px;
@@ -484,7 +498,7 @@ export function buildPresentationPreviewHtml(
     position: absolute;
     inset: 0;
     display: none;
-    padding: clamp(18px, 3vw, 36px) clamp(22px, 3.6vw, 44px);
+    padding: 26px 34px;
     background: var(--canvas);
   }
   .slide-frame.is-active { display: block; }
@@ -493,7 +507,7 @@ export function buildPresentationPreviewHtml(
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    gap: 14px;
+    gap: 12px;
   }
   .layout-cover {
     display: grid;
@@ -513,7 +527,7 @@ export function buildPresentationPreviewHtml(
     margin-bottom: 14px;
   }
   .cover-title {
-    font-size: clamp(22px, 3.1vw, 34px);
+    font-size: 32px;
     font-weight: 700;
     line-height: 1.22;
     letter-spacing: -0.02em;
@@ -521,7 +535,7 @@ export function buildPresentationPreviewHtml(
   }
   .cover-subtitle {
     margin-top: 12px;
-    font-size: clamp(13px, 1.4vw, 16px);
+    font-size: 15px;
     line-height: 1.55;
     color: var(--ink-2);
   }
@@ -561,7 +575,7 @@ export function buildPresentationPreviewHtml(
     margin-bottom: 4px;
   }
   .slide-title {
-    font-size: clamp(17px, 2vw, 22px);
+    font-size: 20px;
     font-weight: 700;
     letter-spacing: -0.015em;
     color: var(--ink);
@@ -638,7 +652,7 @@ export function buildPresentationPreviewHtml(
     gap: 6px;
   }
   .kpi-label { font-size: 12px; font-weight: 600; color: var(--ink-2); }
-  .kpi-value { font-size: clamp(20px, 2.2vw, 26px); font-weight: 700; color: var(--ink); }
+  .kpi-value { font-size: 24px; font-weight: 700; color: var(--ink); }
   .kpi-delta { font-size: 12px; font-weight: 600; }
   .kpi-delta.trend-up { color: #059669; }
   .kpi-delta.trend-down { color: #DC2626; }
@@ -740,11 +754,19 @@ export function buildPresentationPreviewHtml(
     background: var(--accent-soft);
   }
 
+  .two-col-stage, .timeline-stage {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    height: 100%;
+    justify-content: center;
+  }
   .two-col-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 16px;
-    height: 100%;
+    flex: 1;
+    min-height: 0;
   }
   .col-card {
     background: var(--surface);
@@ -854,9 +876,11 @@ export function buildPresentationPreviewHtml(
 </style>
 </head>
 <body>
-  <div class="stage-viewport">
-    <div class="slide-aspect-box">
-      ${slidesHtml}
+  <div class="stage-viewport" id="stageViewport">
+    <div class="slide-scale-shell" id="slideScaleShell">
+      <div class="slide-aspect-box" id="slideAspectBox">
+        ${slidesHtml}
+      </div>
     </div>
   </div>
   <div class="deck-toolbar">
@@ -869,12 +893,27 @@ export function buildPresentationPreviewHtml(
   </div>
 <script>
 (function() {
+  var BASE_W = 960;
+  var BASE_H = 540;
+  var viewport = document.getElementById('stageViewport');
+  var shell = document.getElementById('slideScaleShell');
+  var box = document.getElementById('slideAspectBox');
   var slides = Array.prototype.slice.call(document.querySelectorAll('.slide-frame'));
   var pills = Array.prototype.slice.call(document.querySelectorAll('.nav-pill'));
   var prevBtn = document.getElementById('prevBtn');
   var nextBtn = document.getElementById('nextBtn');
   var counter = document.getElementById('counterLabel');
   var active = 0;
+
+  function fitStage() {
+    if (!viewport || !shell || !box) return;
+    var availW = Math.max(240, viewport.clientWidth - 28);
+    var availH = Math.max(135, viewport.clientHeight - 28);
+    var scale = Math.min(availW / BASE_W, availH / BASE_H);
+    shell.style.width = Math.round(BASE_W * scale) + 'px';
+    shell.style.height = Math.round(BASE_H * scale) + 'px';
+    box.style.transform = 'scale(' + scale.toFixed(4) + ')';
+  }
 
   function pad(n) { return n < 9 ? '0' + (n + 1) : String(n + 1); }
 
@@ -897,6 +936,11 @@ export function buildPresentationPreviewHtml(
     if (e.key === 'ArrowRight' || e.key === 'PageDown') go(active + 1);
     if (e.key === 'ArrowLeft' || e.key === 'PageUp') go(active - 1);
   });
+  if (typeof ResizeObserver !== 'undefined' && viewport) {
+    new ResizeObserver(fitStage).observe(viewport);
+  }
+  window.addEventListener('resize', fitStage);
+  fitStage();
   go(0);
 })();
 </script>

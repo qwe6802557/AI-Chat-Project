@@ -5,6 +5,7 @@ import type {
   PresentationSlideSpec,
   PresentationSpec,
   PresentationThemeId,
+  SlideChartType,
   SlideLayoutType,
 } from '../types/presentation.types';
 import { buildPresentationPreviewHtml } from './presentation-html.builder';
@@ -26,6 +27,61 @@ const VALID_LAYOUTS = new Set<SlideLayoutType>([
   'summary',
 ]);
 
+const VALID_CHART_TYPES = new Set<SlideChartType>([
+  'bar',
+  'bar_horizontal',
+  'line',
+  'pie',
+]);
+
+const VALID_KPI_TRENDS = new Set(['up', 'down', 'neutral']);
+
+/**
+ * 兼容解析带千分位或百分号的数值单元格
+ */
+function parseNumericMetric(raw: unknown): number {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) ? raw : 0;
+  }
+  if (typeof raw === 'string') {
+    const cleaned = raw.replace(/[,，%\s]/g, '').trim();
+    if (!cleaned) return 0;
+    const parsed = Number(cleaned);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  return 0;
+}
+
+/**
+ * 从增减描述文本推断 KPI 趋势方向
+ */
+function inferKpiTrend(text: string): 'up' | 'down' | 'neutral' {
+  if (/^[+＋]|超额|增长|提升|上升|高于/.test(text)) return 'up';
+  if (/^[-－−]|缺口|下降|下滑|低于|减少/.test(text)) return 'down';
+  return 'neutral';
+}
+
+/**
+ * 将字符串数组字段（兼容对象数组取文本）安全转为裁剪后的要点列表
+ */
+function extractTextList(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((item) => {
+      if (typeof item === 'string' || typeof item === 'number') {
+        return String(item);
+      }
+      if (item && typeof item === 'object') {
+        const obj = item as Record<string, unknown>;
+        return String(
+          obj.text ?? obj.detail ?? obj.description ?? obj.title ?? obj.content ?? '',
+        );
+      }
+      return '';
+    })
+    .filter(Boolean);
+}
+
 /**
  * 双轨演示文稿渲染服务
  * - 确定性几何栅格将结构化 Slide DSL 同源渲染为可编辑原生 .pptx 与 16:9 交互放映 HTML
@@ -44,6 +100,7 @@ export class PresentationRendererService {
   }
 
   private normalizeSlide(raw: Partial<PresentationSlideSpec>): PresentationSlideSpec {
+    const rawRec = raw as Record<string, unknown>;
     const layout: SlideLayoutType = VALID_LAYOUTS.has(raw.layout as SlideLayoutType)
       ? (raw.layout as SlideLayoutType)
       : 'summary';
@@ -58,94 +115,179 @@ export class PresentationRendererService {
       ...(raw.sourceNote ? { sourceNote: this.clipText(raw.sourceNote, 80) } : {}),
     };
 
-    if (Array.isArray(raw.bullets)) {
-      normalized.bullets = raw.bullets
+    const rawBullets = raw.bullets ?? rawRec.points ?? rawRec.items;
+    if (Array.isArray(rawBullets)) {
+      normalized.bullets = extractTextList(rawBullets)
         .map((b) => this.clipText(b, 140))
         .filter(Boolean)
         .slice(0, 6);
     }
 
     if (Array.isArray(raw.kpis)) {
-      normalized.kpis = raw.kpis.slice(0, 4).map((k) => ({
-        label: this.clipText(k.label || '指标', 28),
-        value: this.clipText(k.value ?? '-', 24),
-        ...(k.delta ? { delta: this.clipText(k.delta, 24) } : {}),
-        ...(k.trend ? { trend: k.trend } : {}),
-        ...(k.hint ? { hint: this.clipText(k.hint, 48) } : {}),
-      }));
+      normalized.kpis = raw.kpis.slice(0, 4).map((item) => {
+        const k = item as unknown as Record<string, unknown>;
+        const rawValue = this.clipText(k.value ?? '-', 24);
+        const unit = typeof k.unit === 'string' ? k.unit.trim() : '';
+        const formattedValue =
+          unit && !rawValue.includes(unit)
+            ? this.clipText(
+                unit === '%' ? `${rawValue}%` : `${rawValue} ${unit}`,
+                24,
+              )
+            : rawValue;
+
+        const rawTrend = typeof k.trend === 'string' ? k.trend.trim() : '';
+        const explicitDelta =
+          typeof k.delta === 'string' && k.delta.trim() ? k.delta.trim() : '';
+        let delta = explicitDelta;
+        let trend: 'up' | 'down' | 'neutral' | undefined;
+        if (VALID_KPI_TRENDS.has(rawTrend)) {
+          trend = rawTrend as 'up' | 'down' | 'neutral';
+        } else if (rawTrend) {
+          if (!delta) delta = rawTrend;
+          trend = inferKpiTrend(rawTrend);
+        }
+
+        const rawHint = k.hint ?? k.note ?? k.subtext;
+        const hint = rawHint ? this.clipText(rawHint, 48) : '';
+
+        return {
+          label: this.clipText(k.label || '指标', 28),
+          value: formattedValue,
+          ...(delta ? { delta: this.clipText(delta, 24) } : {}),
+          ...(trend ? { trend } : {}),
+          ...(hint ? { hint } : {}),
+        };
+      });
     }
 
-    if (raw.chart && Array.isArray(raw.chart.categories) && Array.isArray(raw.chart.series)) {
-      const categories = raw.chart.categories
-        .slice(0, 10)
-        .map((c) => this.clipText(c, 22));
-      const series = raw.chart.series.slice(0, 3).map((s) => ({
-        name: this.clipText(s.name || '系列', 24),
-        values: categories.map((_, idx) => {
-          const val = Number(s.values?.[idx] ?? 0);
-          return Number.isFinite(val) ? val : 0;
-        }),
-      }));
-      if (categories.length > 0 && series.length > 0) {
-        normalized.chart = {
-          chartType: raw.chart.chartType || 'bar',
-          title: raw.chart.title ? this.clipText(raw.chart.title, 40) : undefined,
-          unit: raw.chart.unit ? this.clipText(raw.chart.unit, 16) : undefined,
-          categories,
-          series,
-        };
+    if (raw.chart && typeof raw.chart === 'object') {
+      const chartRec = raw.chart as unknown as Record<string, unknown>;
+      const rawCategories =
+        chartRec.categories ?? chartRec.xLabels ?? chartRec.labels;
+      const rawSeries = chartRec.series;
+      if (Array.isArray(rawCategories) && Array.isArray(rawSeries)) {
+        const categories = rawCategories
+          .slice(0, 10)
+          .map((c) => this.clipText(c, 22));
+        const series = rawSeries.slice(0, 3).map((item) => {
+          const s = (item ?? {}) as Record<string, unknown>;
+          const rawValues = Array.isArray(s.values)
+            ? s.values
+            : Array.isArray(s.data)
+              ? s.data
+              : [];
+          return {
+            name: this.clipText(s.name || s.label || '系列', 24),
+            values: categories.map((_, idx) =>
+              parseNumericMetric(rawValues[idx]),
+            ),
+          };
+        });
+        const candidateChartType = String(
+          chartRec.chartType ?? chartRec.type ?? 'bar',
+        ) as SlideChartType;
+        if (categories.length > 0 && series.length > 0) {
+          normalized.chart = {
+            chartType: VALID_CHART_TYPES.has(candidateChartType)
+              ? candidateChartType
+              : 'bar',
+            title: chartRec.title
+              ? this.clipText(chartRec.title, 40)
+              : undefined,
+            unit: chartRec.unit ? this.clipText(chartRec.unit, 16) : undefined,
+            categories,
+            series,
+          };
+        }
       }
     }
 
-    if (raw.table && Array.isArray(raw.table.headers) && Array.isArray(raw.table.rows)) {
-      const headers = raw.table.headers
-        .slice(0, 8)
-        .map((h) => this.clipText(h, 24));
-      const rows = raw.table.rows.slice(0, 10).map((row) =>
-        headers.map((_, idx) => this.clipText(row?.[idx] ?? '', 36)),
-      );
-      if (headers.length > 0) {
-        normalized.table = {
-          headers,
-          rows,
-          ...(typeof raw.table.highlightColumn === 'number'
-            ? { highlightColumn: raw.table.highlightColumn }
-            : {}),
-        };
+    if (raw.table && typeof raw.table === 'object') {
+      const tableRec = raw.table as unknown as Record<string, unknown>;
+      const rawHeaders = Array.isArray(tableRec.headers)
+        ? tableRec.headers
+        : Array.isArray(tableRec.columns)
+          ? tableRec.columns
+          : null;
+      const rawRows = Array.isArray(tableRec.rows) ? tableRec.rows : null;
+      if (rawHeaders && rawRows) {
+        const headers = rawHeaders
+          .slice(0, 8)
+          .map((h) => this.clipText(h, 24));
+        const rows = rawRows.slice(0, 10).map((row) => {
+          if (Array.isArray(row)) {
+            return headers.map((_, idx) => this.clipText(row[idx] ?? '', 36));
+          }
+          if (row && typeof row === 'object') {
+            const rowObj = row as Record<string, unknown>;
+            return headers.map((h) => this.clipText(rowObj[h] ?? '', 36));
+          }
+          return headers.map(() => '');
+        });
+        if (headers.length > 0) {
+          normalized.table = {
+            headers,
+            rows,
+            ...(typeof tableRec.highlightColumn === 'number'
+              ? { highlightColumn: tableRec.highlightColumn }
+              : {}),
+          };
+        }
       }
     }
 
     if (Array.isArray(raw.columns) && raw.columns.length >= 2) {
+      const normalizeCol = (item: unknown, fallbackHeading: string) => {
+        const col = (item ?? {}) as Record<string, unknown>;
+        const rawPoints = col.points ?? col.bullets ?? col.items ?? [];
+        const accentTag = col.accentTag ?? col.tag;
+        return {
+          heading: this.clipText(col.heading || col.title || fallbackHeading, 32),
+          points: extractTextList(rawPoints)
+            .map((p) => this.clipText(p, 110))
+            .filter(Boolean)
+            .slice(0, 5),
+          ...(accentTag ? { accentTag: this.clipText(accentTag, 20) } : {}),
+        };
+      };
       normalized.columns = [
-        {
-          heading: this.clipText(raw.columns[0]!.heading || '维度 A', 32),
-          points: (raw.columns[0]!.points || [])
-            .map((p) => this.clipText(p, 110))
-            .filter(Boolean)
-            .slice(0, 5),
-          ...(raw.columns[0]!.accentTag
-            ? { accentTag: this.clipText(raw.columns[0]!.accentTag, 20) }
-            : {}),
-        },
-        {
-          heading: this.clipText(raw.columns[1]!.heading || '维度 B', 32),
-          points: (raw.columns[1]!.points || [])
-            .map((p) => this.clipText(p, 110))
-            .filter(Boolean)
-            .slice(0, 5),
-          ...(raw.columns[1]!.accentTag
-            ? { accentTag: this.clipText(raw.columns[1]!.accentTag, 20) }
-            : {}),
-        },
+        normalizeCol(raw.columns[0], '维度 A'),
+        normalizeCol(raw.columns[1], '维度 B'),
       ];
     }
 
     if (Array.isArray(raw.steps)) {
-      normalized.steps = raw.steps.slice(0, 5).map((st, idx) => ({
-        phase: this.clipText(st.phase || `STAGE 0${idx + 1}`, 20),
-        title: this.clipText(st.title || `阶段 ${idx + 1}`, 30),
-        detail: this.clipText(st.detail || '', 120),
-      }));
+      normalized.steps = raw.steps.slice(0, 5).map((item, idx) => {
+        const st = (item ?? {}) as unknown as Record<string, unknown>;
+        const phase =
+          st.phase ?? st.period ?? st.stage ?? st.time ?? `STAGE 0${idx + 1}`;
+        const stepTitle = st.title ?? st.heading ?? `阶段 ${idx + 1}`;
+        const detail =
+          st.detail ?? st.description ?? st.desc ?? st.content ?? '';
+        return {
+          phase: this.clipText(phase, 20),
+          title: this.clipText(stepTitle, 30),
+          detail: this.clipText(detail, 120),
+        };
+      });
+    }
+
+    // 兼容模型在 summary 版式误将要点写入 steps 的情况，避免正文列表留空
+    if (
+      layout === 'summary' &&
+      (!normalized.bullets || normalized.bullets.length === 0) &&
+      normalized.steps?.length
+    ) {
+      normalized.bullets = normalized.steps
+        .map((st) =>
+          this.clipText(
+            st.detail ? `${st.title}：${st.detail}` : st.title,
+            140,
+          ),
+        )
+        .filter(Boolean)
+        .slice(0, 6);
     }
 
     return normalized;
@@ -845,13 +987,15 @@ export class PresentationRendererService {
       }
 
       if (slideSpec.layout === 'two_column' && slideSpec.columns) {
+        const colH = slideSpec.takeaway ? 4.18 : 5.05;
+        const textH = slideSpec.takeaway ? 3.08 : 3.9;
         slideSpec.columns.forEach((col, cIdx) => {
           const x = 0.65 + cIdx * 6.14;
           slide.addShape(pptx.ShapeType.roundRect, {
             x,
             y: 1.6,
             w: 5.88,
-            h: 5.05,
+            h: colH,
             fill: { color: surface },
             line: { color: border, pt: 1 },
             rectRadius: 0.08,
@@ -904,7 +1048,7 @@ export class PresentationRendererService {
               x: x + 0.28,
               y: 2.52,
               w: 5.32,
-              h: 3.9,
+              h: textH,
               valign: 'top',
               fontFace: this.FONT_SANS,
               fontSize: 12.5,
@@ -912,6 +1056,27 @@ export class PresentationRendererService {
             },
           );
         });
+        if (slideSpec.takeaway) {
+          slide.addShape(pptx.ShapeType.roundRect, {
+            x: 0.65,
+            y: 5.95,
+            w: 12.03,
+            h: 0.75,
+            fill: { color: accentSoft },
+            line: { color: accent, pt: 0.5 },
+            rectRadius: 0.06,
+          });
+          slide.addText(`核心结论：${slideSpec.takeaway}`, {
+            x: 0.9,
+            y: 6.04,
+            w: 11.53,
+            h: 0.56,
+            valign: 'middle',
+            fontFace: this.FONT_SANS,
+            fontSize: 11.5,
+            color: ink,
+          });
+        }
         return;
       }
 
@@ -920,6 +1085,8 @@ export class PresentationRendererService {
         const count = Math.max(1, steps.length);
         const gap = 0.2;
         const cardW = (12.03 - gap * (count - 1)) / count;
+        const cardH = slideSpec.takeaway ? 4.02 : 4.8;
+        const detailH = slideSpec.takeaway ? 2.15 : 2.9;
 
         steps.forEach((step, sIdx) => {
           const x = 0.65 + sIdx * (cardW + gap);
@@ -927,7 +1094,7 @@ export class PresentationRendererService {
             x,
             y: 1.75,
             w: cardW,
-            h: 4.8,
+            h: cardH,
             fill: { color: surface },
             line: { color: border, pt: 1 },
             rectRadius: 0.08,
@@ -967,13 +1134,34 @@ export class PresentationRendererService {
             x: x + 0.2,
             y: 3.35,
             w: cardW - 0.4,
-            h: 2.9,
+            h: detailH,
             valign: 'top',
             fontFace: this.FONT_SANS,
             fontSize: 11.5,
             color: ink2,
           });
         });
+        if (slideSpec.takeaway) {
+          slide.addShape(pptx.ShapeType.roundRect, {
+            x: 0.65,
+            y: 5.95,
+            w: 12.03,
+            h: 0.75,
+            fill: { color: accentSoft },
+            line: { color: accent, pt: 0.5 },
+            rectRadius: 0.06,
+          });
+          slide.addText(`核心结论：${slideSpec.takeaway}`, {
+            x: 0.9,
+            y: 6.04,
+            w: 11.53,
+            h: 0.56,
+            valign: 'middle',
+            fontFace: this.FONT_SANS,
+            fontSize: 11.5,
+            color: ink,
+          });
+        }
         return;
       }
 

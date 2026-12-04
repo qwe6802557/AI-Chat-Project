@@ -133,6 +133,7 @@ const handlePreview = async (item: PresentationDeliveryItem) => {
 
 <style scoped lang="scss">
 .ppt-delivery-stack {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -243,6 +244,8 @@ const handlePreview = async (item: PresentationDeliveryItem) => {
 .mono-item {
   font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .theme-chip {
@@ -250,6 +253,8 @@ const handlePreview = async (item: PresentationDeliveryItem) => {
   align-items: center;
   gap: 5px;
   color: var(--erj-ink-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .theme-dot {
@@ -257,6 +262,7 @@ const handlePreview = async (item: PresentationDeliveryItem) => {
   height: 7px;
   border-radius: 2px;
   display: inline-block;
+  flex-shrink: 0;
 }
 
 .credit-chip {
@@ -267,6 +273,8 @@ const handlePreview = async (item: PresentationDeliveryItem) => {
   background: var(--erj-surface-subtle);
   border: 1px solid var(--erj-border);
   color: var(--erj-ink-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .error-row {
@@ -338,6 +346,18 @@ const handlePreview = async (item: PresentationDeliveryItem) => {
       border-color: var(--erj-border-strong);
       transform: translateY(-1px);
     }
+  }
+}
+
+@container (max-width: 480px) {
+  .ppt-delivery-card {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .card-actions {
+    width: 100%;
+    justify-content: flex-end;
   }
 }
 

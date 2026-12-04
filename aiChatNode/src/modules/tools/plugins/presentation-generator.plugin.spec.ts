@@ -175,4 +175,23 @@ describe('PresentationGeneratorPlugin', () => {
     expect(result.output.presentation.version).toBe(2);
     expect(result.output.presentation.themeLabel).toBe('深炭精密商务');
   });
+
+  it('exposes explicit nested JSON schema properties for slides in create and patch modes', () => {
+    const schema = plugin.metadata.parametersSchema as Record<string, any>;
+    const slideProps = schema.properties.spec.properties.slides.items.properties;
+    expect(slideProps.chart.properties.categories).toBeDefined();
+    expect(slideProps.chart.properties.series.items.properties.values).toBeDefined();
+    expect(slideProps.table.properties.headers).toBeDefined();
+    expect(slideProps.columns.items.properties.points).toBeDefined();
+    expect(slideProps.steps.items.properties.phase).toBeDefined();
+    expect(slideProps.steps.items.properties.detail).toBeDefined();
+    expect(
+      schema.properties.patch.properties.appendSlides.items.properties.steps
+        .properties,
+    ).toBeUndefined();
+    expect(
+      schema.properties.patch.properties.appendSlides.items.properties.steps
+        .items.properties.detail,
+    ).toBeDefined();
+  });
 });

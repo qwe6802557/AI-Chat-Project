@@ -20,6 +20,111 @@ import type {
 } from '../types/tools.types';
 
 /**
+ * 单页 Slide DSL 共享参数 Schema（供 create 与 patch 共用，明确子字段避免模型猜测别名）
+ */
+const SLIDE_ITEM_SCHEMA = {
+  type: 'object',
+  properties: {
+    layout: {
+      type: 'string',
+      enum: [
+        'cover',
+        'agenda',
+        'kpi_grid',
+        'chart_split',
+        'comparison_table',
+        'two_column',
+        'timeline',
+        'summary',
+      ],
+    },
+    kicker: { type: 'string' },
+    title: { type: 'string' },
+    subtitle: { type: 'string' },
+    bullets: { type: 'array', items: { type: 'string' } },
+    kpis: {
+      type: 'array',
+      description: 'kpi_grid 版式专用，最多 4 张核心 KPI 卡片',
+      items: {
+        type: 'object',
+        properties: {
+          label: { type: 'string' },
+          value: { type: 'string', description: '含单位的展示值，如 "2,850 万元" 或 "106.7%"' },
+          delta: { type: 'string', description: '同比/较预算变化，如 "+6.7% vs 预算"' },
+          trend: { type: 'string', enum: ['up', 'down', 'neutral'] },
+          hint: { type: 'string', description: '补充说明' },
+        },
+        required: ['label', 'value'],
+      },
+    },
+    chart: {
+      type: 'object',
+      description: 'chart_split 版式专用原生图表配置',
+      properties: {
+        chartType: { type: 'string', enum: ['bar', 'bar_horizontal', 'line', 'pie'] },
+        title: { type: 'string' },
+        unit: { type: 'string' },
+        categories: { type: 'array', items: { type: 'string' }, description: 'X 轴类目名称数组' },
+        series: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+              values: { type: 'array', items: { type: 'number' }, description: '与 categories 等长的数值数组' },
+            },
+            required: ['name', 'values'],
+          },
+        },
+      },
+      required: ['chartType', 'categories', 'series'],
+    },
+    table: {
+      type: 'object',
+      description: 'comparison_table 版式专用二维数据表',
+      properties: {
+        headers: { type: 'array', items: { type: 'string' } },
+        rows: {
+          type: 'array',
+          items: { type: 'array', items: { type: 'string' } },
+        },
+        highlightColumn: { type: 'number', description: '需要高亮的列下标（从 0 开始）' },
+      },
+      required: ['headers', 'rows'],
+    },
+    columns: {
+      type: 'array',
+      description: 'two_column 版式专用左右两栏对比',
+      items: {
+        type: 'object',
+        properties: {
+          heading: { type: 'string' },
+          points: { type: 'array', items: { type: 'string' } },
+          accentTag: { type: 'string' },
+        },
+        required: ['heading', 'points'],
+      },
+    },
+    steps: {
+      type: 'array',
+      description: 'timeline 版式专用阶段路线图（3~5 步）',
+      items: {
+        type: 'object',
+        properties: {
+          phase: { type: 'string', description: '阶段/时间标识，如 "10月" 或 "阶段一"' },
+          title: { type: 'string' },
+          detail: { type: 'string', description: '该阶段具体举措与量化目标' },
+        },
+        required: ['phase', 'title', 'detail'],
+      },
+    },
+    takeaway: { type: 'string' },
+    sourceNote: { type: 'string' },
+  },
+  required: ['layout', 'title'],
+};
+
+/**
  * 原生 PPT 与在线 16:9 演示稿双轨生成插件
  * - 内置 30 积分预扣与异常全额自动退还事务闭环
  * - 支持 create 新建与 patch 多轮增量改页
@@ -70,36 +175,7 @@ export class PresentationGeneratorPlugin implements IToolPlugin {
             },
             slides: {
               type: 'array',
-              items: {
-                type: 'object',
-                properties: {
-                  layout: {
-                    type: 'string',
-                    enum: [
-                      'cover',
-                      'agenda',
-                      'kpi_grid',
-                      'chart_split',
-                      'comparison_table',
-                      'two_column',
-                      'timeline',
-                      'summary',
-                    ],
-                  },
-                  kicker: { type: 'string' },
-                  title: { type: 'string' },
-                  subtitle: { type: 'string' },
-                  bullets: { type: 'array', items: { type: 'string' } },
-                  kpis: { type: 'array', items: { type: 'object' } },
-                  chart: { type: 'object' },
-                  table: { type: 'object' },
-                  columns: { type: 'array', items: { type: 'object' } },
-                  steps: { type: 'array', items: { type: 'object' } },
-                  takeaway: { type: 'string' },
-                  sourceNote: { type: 'string' },
-                },
-                required: ['layout', 'title'],
-              },
+              items: SLIDE_ITEM_SCHEMA,
             },
           },
           required: ['title', 'slides'],
@@ -119,8 +195,18 @@ export class PresentationGeneratorPlugin implements IToolPlugin {
                 'warm_sand',
               ],
             },
-            replaceSlides: { type: 'array', items: { type: 'object' } },
-            appendSlides: { type: 'array', items: { type: 'object' } },
+            replaceSlides: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  slideIndex: { type: 'number', description: '要替换的页下标（从 0 开始）' },
+                  slide: SLIDE_ITEM_SCHEMA,
+                },
+                required: ['slideIndex', 'slide'],
+              },
+            },
+            appendSlides: { type: 'array', items: SLIDE_ITEM_SCHEMA },
             removeSlideIndices: { type: 'array', items: { type: 'number' } },
           },
         },
