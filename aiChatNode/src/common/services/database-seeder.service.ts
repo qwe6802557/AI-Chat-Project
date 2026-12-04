@@ -243,6 +243,8 @@ export class DatabaseSeederService implements OnModuleInit {
       'grok-composer-2.5-fast',
       'grok-imagine-image-lite',
       'grok-imagine-image-2.0',
+      'gemini-2.5-flash-image',
+      'gemini-3.0-pro-image-preview',
       'moonshotai/Kimi-K3',
       'spark-x2.5',
     ];
@@ -540,25 +542,25 @@ export class DatabaseSeederService implements OnModuleInit {
       summary[result === 'created' ? 'createdModels' : 'skippedModels'] += 1;
     }
 
-    // ===== Qiniu (七牛云) 已有动态供应商生图模型种子（仅在 Qiniu 供应商存在时挂接，不覆盖其密钥） =====
+    // ===== Qiniu (七牛云) 生图模型已下架停用（走账户现金计费，不走 Token 配额包） =====
     const qiniuProvider = await this.aiProviderService.findByName('Qiniu');
     if (qiniuProvider) {
       const QINIU_IMAGE_MODELS = [
         {
           modelId: 'gemini-2.5-flash-image',
           modelName: 'Gemini 2.5 Flash Image (七牛)',
-          description: '七牛云接入 Google Nano Banana 文生图模型，语义遵循精准、细节表现出色，单张 100 积分',
-          sortOrder: 3,
-          isActive: true,
+          description: '七牛云 Google Nano Banana 文生图模型（直接扣除账户余额非配额包，已下架停用）',
+          sortOrder: 96,
+          isActive: false,
           category: 'image' as const,
           creditCost: 100,
         },
         {
           modelId: 'gemini-3.0-pro-image-preview',
           modelName: 'Gemini 3.0 Pro Image (七牛)',
-          description: '七牛云接入 Google Nano Banana Pro 旗舰文生图模型，极致画面质感，单张 100 积分',
-          sortOrder: 4,
-          isActive: true,
+          description: '七牛云 Google Nano Banana Pro 文生图模型（直接扣除账户余额非配额包，已下架停用）',
+          sortOrder: 97,
+          isActive: false,
           category: 'image' as const,
           creditCost: 100,
         },
