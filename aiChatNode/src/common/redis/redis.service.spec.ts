@@ -14,7 +14,7 @@ interface MockRedisClient {
 }
 
 const mockRedisClient: MockRedisClient = {
-  on: jest.fn(() => undefined),
+  on: jest.fn<void, [string, (error: unknown) => void]>(),
   connect: jest.fn(() => Promise.resolve()),
   ping: jest.fn(() => Promise.resolve('PONG')),
   quit: jest.fn(() => Promise.resolve()),
@@ -26,7 +26,9 @@ const mockRedisClient: MockRedisClient = {
   isOpen: false,
 };
 
-const createClientMock = jest.fn(() => mockRedisClient);
+const createClientMock = jest.fn<MockRedisClient, unknown[]>(
+  () => mockRedisClient,
+);
 
 jest.mock('redis', () => ({
   createClient: (...args: unknown[]) => createClientMock(...args),

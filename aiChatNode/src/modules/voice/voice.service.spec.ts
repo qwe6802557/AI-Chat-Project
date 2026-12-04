@@ -194,6 +194,7 @@ describe('VoiceService', () => {
       await expect(
         service.createTts('user-1', {
           text: 'Edge-TTS 失败测试',
+          voiceId: 'zh-CN-XiaoxiaoNeural',
           model: 'edge-tts',
         }),
       ).rejects.toThrow(BadRequestException);

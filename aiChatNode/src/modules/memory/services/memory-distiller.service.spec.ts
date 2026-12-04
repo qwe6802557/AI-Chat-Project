@@ -23,7 +23,11 @@ describe('MemoryDistillerService', () => {
 
     coreProfileRepoMock = {
       findOne: jest.fn().mockResolvedValue(profileObj),
-      save: jest.fn((entity: AgentCoreProfile) => Promise.resolve(entity)),
+      save: jest
+        .fn()
+        .mockImplementation((entity: AgentCoreProfile) =>
+          Promise.resolve(entity),
+        ),
     };
 
     executeMock = jest.fn().mockResolvedValue(undefined);

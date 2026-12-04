@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import OpenAI from 'openai';
 import type { AiProvider } from '../../ai-provider/entities/ai-provider.entity';
+import type { CompletionChunk } from '../types/completion.types';
 import {
   DynamicOpenAIAdapterRegistry,
   OpenAICompatibleAdapter,
@@ -38,7 +39,7 @@ describe('OpenAICompatibleAdapter & DynamicOpenAIAdapterRegistry', () => {
       [{ role: 'user', content: 'hi' }],
       'GLM-5.4',
     );
-    const events = [];
+    const events: CompletionChunk[] = [];
     for await (const chunk of stream) {
       events.push(chunk);
     }
