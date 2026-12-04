@@ -10,9 +10,63 @@ import {
   Max,
   MaxLength,
   IsBoolean,
+  IsIn,
+  Matches,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { PRESENTATION_THEME_IDS } from '../../tools/dto/retheme-presentation.dto';
+import type {
+  PresentationDensity,
+  PresentationThemeId,
+} from '../../tools/types/presentation.types';
+
+/**
+ * PPT 视觉风格与排版偏好 DTO（随聊天请求透传给演示文稿生成指令）
+ */
+export class PptStylePreferenceDto {
+  @ApiProperty({
+    description: '首选演示文稿主题 ID',
+    enum: PRESENTATION_THEME_IDS,
+    required: false,
+  })
+  @IsOptional()
+  @IsIn(PRESENTATION_THEME_IDS, { message: 'pptStyle.theme 必须是合法的主题 ID' })
+  theme?: PresentationThemeId;
+
+  @ApiProperty({
+    description: '可选自定义品牌主色（#RRGGBB）',
+    example: '#0EA5E9',
+    required: false,
+  })
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null && value !== '')
+  @IsString({ message: 'pptStyle.customAccentHex 必须是字符串' })
+  @Matches(/^#?[0-9a-fA-F]{6}$/, {
+    message: 'pptStyle.customAccentHex 必须是 6 位十六进制色值',
+  })
+  customAccentHex?: string;
+
+  @ApiProperty({
+    description: '信息密度（executive 高管精简 / detailed 深度研报）',
+    enum: ['executive', 'detailed'],
+    required: false,
+  })
+  @IsOptional()
+  @IsIn(['executive', 'detailed'], {
+    message: 'pptStyle.density 必须是 executive 或 detailed',
+  })
+  density?: PresentationDensity;
+
+  @ApiProperty({
+    description: '是否为每页生成演讲者备注',
+    required: false,
+  })
+  @IsOptional()
+  @IsBoolean({ message: 'pptStyle.includeSpeakerNotes 必须是布尔值' })
+  includeSpeakerNotes?: boolean;
+}
 
 /**
  * 文件数据 DTO（用于多模态输入）
@@ -288,5 +342,18 @@ export class CreateChatDto {
   @IsOptional()
   @IsUUID('4', { message: 'workflowId 必须是合法 UUID' })
   workflowId?: string;
+
+  /**
+   * PPT 视觉风格偏好（可选，前端快捷定制器选择后随消息透传，用户自然语言指令优先级更高）
+   */
+  @ApiProperty({
+    description: 'PPT 视觉风格偏好（主题、自定义品牌色、信息密度、演讲者备注开关）',
+    required: false,
+    type: PptStylePreferenceDto,
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => PptStylePreferenceDto)
+  pptStyle?: PptStylePreferenceDto;
 }
 

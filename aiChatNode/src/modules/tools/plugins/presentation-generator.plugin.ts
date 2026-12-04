@@ -19,6 +19,17 @@ import type {
   ToolMetadata,
 } from '../types/tools.types';
 
+const THEME_IDS_ENUM = [
+  'editorial_cobalt',
+  'obsidian_slate',
+  'emerald_finance',
+  'warm_sand',
+  'obsidian_gold',
+  'midnight_ocean',
+  'crimson_research',
+  'terracotta_atelier',
+];
+
 /**
  * 单页 Slide DSL 共享参数 Schema（供 create 与 patch 共用，明确子字段避免模型猜测别名）
  */
@@ -29,12 +40,16 @@ const SLIDE_ITEM_SCHEMA = {
       type: 'string',
       enum: [
         'cover',
+        'section_divider',
         'agenda',
         'kpi_grid',
+        'hero_metric',
+        'bento_grid',
         'chart_split',
         'comparison_table',
         'two_column',
         'timeline',
+        'quote_spotlight',
         'summary',
       ],
     },
@@ -44,7 +59,7 @@ const SLIDE_ITEM_SCHEMA = {
     bullets: { type: 'array', items: { type: 'string' } },
     kpis: {
       type: 'array',
-      description: 'kpi_grid 版式专用，最多 4 张核心 KPI 卡片',
+      description: 'kpi_grid（最多 4 张）或 hero_metric（第 1 张为焦点大卡，其余 1~2 张为辅助卡）专用 KPI 列表',
       items: {
         type: 'object',
         properties: {
@@ -53,6 +68,7 @@ const SLIDE_ITEM_SCHEMA = {
           delta: { type: 'string', description: '同比/较预算变化，如 "+6.7% vs 预算"' },
           trend: { type: 'string', enum: ['up', 'down', 'neutral'] },
           hint: { type: 'string', description: '补充说明' },
+          progress: { type: 'number', description: '可选 0~100 达成率进度条百分比' },
         },
         required: ['label', 'value'],
       },
@@ -75,6 +91,15 @@ const SLIDE_ITEM_SCHEMA = {
             },
             required: ['name', 'values'],
           },
+        },
+        targetLine: {
+          type: 'object',
+          description: '可选目标基准参考虚线（如预算达标线、利润率红线）',
+          properties: {
+            value: { type: 'number' },
+            label: { type: 'string' },
+          },
+          required: ['value'],
         },
       },
       required: ['chartType', 'categories', 'series'],
@@ -117,6 +142,29 @@ const SLIDE_ITEM_SCHEMA = {
         },
         required: ['phase', 'title', 'detail'],
       },
+    },
+    bentoItems: {
+      type: 'array',
+      description: 'bento_grid 版式专用非对称视觉卡片（3~5 张，可设 highlight=true 突出主卡）',
+      items: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          metric: { type: 'string' },
+          detail: { type: 'string' },
+          tag: { type: 'string' },
+          highlight: { type: 'boolean' },
+        },
+        required: ['title', 'detail'],
+      },
+    },
+    quoteAuthor: {
+      type: 'string',
+      description: 'quote_spotlight 版式专用引语出处或署名',
+    },
+    speakerNotes: {
+      type: 'string',
+      description: '本页演讲者备注（写入 .pptx 原生 Notes 并在 HTML 放映器提词器展示）',
     },
     takeaway: { type: 'string' },
     sourceNote: { type: 'string' },
@@ -166,12 +214,16 @@ export class PresentationGeneratorPlugin implements IToolPlugin {
             dateLabel: { type: 'string' },
             theme: {
               type: 'string',
-              enum: [
-                'editorial_cobalt',
-                'obsidian_slate',
-                'emerald_finance',
-                'warm_sand',
-              ],
+              enum: THEME_IDS_ENUM,
+            },
+            customAccentHex: {
+              type: 'string',
+              description: '可选自定义品牌主色（#RRGGBB）',
+            },
+            density: {
+              type: 'string',
+              enum: ['executive', 'detailed'],
+              description: '信息密度：executive 高管精简 / detailed 深度研报',
             },
             slides: {
               type: 'array',
@@ -188,12 +240,11 @@ export class PresentationGeneratorPlugin implements IToolPlugin {
             updateSubtitle: { type: 'string' },
             updateTheme: {
               type: 'string',
-              enum: [
-                'editorial_cobalt',
-                'obsidian_slate',
-                'emerald_finance',
-                'warm_sand',
-              ],
+              enum: THEME_IDS_ENUM,
+            },
+            updateCustomAccentHex: {
+              type: 'string',
+              description: '可选新品牌主色（#RRGGBB）；传空字符串可清除自定义品牌色',
             },
             replaceSlides: {
               type: 'array',
@@ -323,7 +374,10 @@ export class PresentationGeneratorPlugin implements IToolPlugin {
         version,
       });
 
-      const theme = resolveThemePalette(targetSpec.theme);
+      const theme = resolveThemePalette(
+        targetSpec.theme,
+        targetSpec.customAccentHex,
+      );
       const presentation = {
         presentationId: saved.meta.presentationId,
         artifactId: saved.meta.artifactId,
@@ -333,6 +387,9 @@ export class PresentationGeneratorPlugin implements IToolPlugin {
         theme: saved.meta.theme,
         themeLabel: theme.label,
         accentColor: theme.accent,
+        ...(targetSpec.customAccentHex
+          ? { customAccentHex: targetSpec.customAccentHex }
+          : {}),
         slideCount: saved.meta.slideCount,
         sizeBytes: saved.meta.sizeBytes,
         fileName: saved.meta.fileName,

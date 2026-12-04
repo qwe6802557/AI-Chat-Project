@@ -1,0 +1,532 @@
+import type PptxGenJS from 'pptxgenjs';
+import type {
+  PresentationSlideSpec,
+  PresentationSpec,
+} from '../../../types/presentation.types';
+import {
+  toPptHex,
+  type PresentationThemePalette,
+} from '../../presentation-themes';
+
+export const PPTX_FONT_SANS = 'Microsoft YaHei';
+export const PPTX_FONT_MONO = 'Consolas';
+
+export interface PptxHexTokens {
+  canvas: string;
+  surface: string;
+  subtle: string;
+  border: string;
+  ink: string;
+  ink2: string;
+  muted: string;
+  accent: string;
+  accentSoft: string;
+  accentInk: string;
+  coverBg: string;
+  coverSurface: string;
+  coverInk: string;
+  coverInkMuted: string;
+  coverAccent: string;
+  coverDecorA: string;
+  coverDecorB: string;
+}
+
+export function buildPptxHexTokens(
+  theme: PresentationThemePalette,
+): PptxHexTokens {
+  return {
+    canvas: toPptHex(theme.canvasBg),
+    surface: toPptHex(theme.surfaceBg),
+    subtle: toPptHex(theme.surfaceSubtle),
+    border: toPptHex(theme.border),
+    ink: toPptHex(theme.inkPrimary),
+    ink2: toPptHex(theme.inkSecondary),
+    muted: toPptHex(theme.inkMuted),
+    accent: toPptHex(theme.accent),
+    accentSoft: toPptHex(theme.accentSoft),
+    accentInk: toPptHex(theme.accentInk),
+    coverBg: toPptHex(theme.coverBg),
+    coverSurface: toPptHex(theme.coverSurface),
+    coverInk: toPptHex(theme.coverInk),
+    coverInkMuted: toPptHex(theme.coverInkMuted),
+    coverAccent: toPptHex(theme.coverAccent),
+    coverDecorA: toPptHex(theme.coverDecorA),
+    coverDecorB: toPptHex(theme.coverDecorB),
+  };
+}
+
+/**
+ * 将逐页演讲者备注写入 .pptx 原生 Notes 轨道
+ */
+export function attachSpeakerNotes(
+  slide: PptxGenJS.Slide,
+  speakerNotes?: string,
+): void {
+  const notes = speakerNotes?.trim();
+  if (notes) {
+    slide.addNotes(notes);
+  }
+}
+
+/**
+ * 渲染底部结论提示横幅（通用复用组件）
+ */
+export function renderTakeawayBanner(
+  pptx: PptxGenJS,
+  slide: PptxGenJS.Slide,
+  text: string,
+  tokens: PptxHexTokens,
+  options?: { y?: number; h?: number; prefix?: string },
+): void {
+  const y = options?.y ?? 5.95;
+  const h = options?.h ?? 0.75;
+  const display = options?.prefix ? `${options.prefix}${text}` : text;
+
+  slide.addShape(pptx.ShapeType.roundRect, {
+    x: 0.65,
+    y,
+    w: 12.03,
+    h,
+    fill: { color: tokens.accentSoft },
+    line: { color: tokens.accent, pt: 0.6 },
+    rectRadius: 0.06,
+  });
+  slide.addShape(pptx.ShapeType.rect, {
+    x: 0.65,
+    y,
+    w: 0.08,
+    h,
+    fill: { color: tokens.accent },
+    line: { color: tokens.accent, pt: 0 },
+  });
+  slide.addText(display, {
+    x: 0.9,
+    y: y + 0.08,
+    w: 11.55,
+    h: h - 0.16,
+    valign: 'middle',
+    fontFace: PPTX_FONT_SANS,
+    fontSize: 11.5,
+    bold: true,
+    color: tokens.ink,
+  });
+}
+
+/**
+ * 渲染高对比深色建筑感封面页（覆盖深浅全部 8 套主题）
+ */
+export function renderCoverSlide(
+  pptx: PptxGenJS,
+  slide: PptxGenJS.Slide,
+  spec: PresentationSlideSpec,
+  deckSpec: PresentationSpec,
+  theme: PresentationThemePalette,
+  tokens: PptxHexTokens,
+): void {
+  slide.background = { color: tokens.coverBg };
+
+  // 左侧顶部细装饰条
+  slide.addShape(pptx.ShapeType.rect, {
+    x: 0.75,
+    y: 1.05,
+    w: 0.9,
+    h: 0.07,
+    fill: { color: tokens.coverAccent },
+    line: { color: tokens.coverAccent, pt: 0 },
+  });
+
+  // Kicker 胶囊
+  slide.addShape(pptx.ShapeType.roundRect, {
+    x: 0.75,
+    y: 1.42,
+    w: 3.1,
+    h: 0.36,
+    fill: { color: tokens.coverSurface },
+    line: { color: tokens.coverAccent, pt: 0.75 },
+    rectRadius: 0.06,
+  });
+  slide.addText((spec.kicker || 'DATA INTELLIGENCE REPORT').toUpperCase(), {
+    x: 0.88,
+    y: 1.46,
+    w: 2.86,
+    h: 0.28,
+    fontFace: PPTX_FONT_MONO,
+    fontSize: 9.5,
+    bold: true,
+    color: tokens.coverAccent,
+  });
+
+  // 主标题
+  slide.addText(spec.title, {
+    x: 0.75,
+    y: 2.02,
+    w: 7.45,
+    h: 1.9,
+    valign: 'top',
+    fontFace: PPTX_FONT_SANS,
+    fontSize: 33,
+    bold: true,
+    color: tokens.coverInk,
+  });
+
+  // 副标题
+  if (spec.subtitle) {
+    slide.addText(spec.subtitle, {
+      x: 0.75,
+      y: 4.02,
+      w: 7.3,
+      h: 1.05,
+      valign: 'top',
+      fontFace: PPTX_FONT_SANS,
+      fontSize: 15,
+      color: tokens.coverInkMuted,
+    });
+  }
+
+  // 底部元数据分隔线与署名
+  slide.addShape(pptx.ShapeType.line, {
+    x: 0.75,
+    y: 5.75,
+    w: 7.2,
+    h: 0,
+    line: { color: tokens.coverSurface, pt: 1.2 },
+  });
+  slide.addText(
+    `${deckSpec.author || 'ERJ Chat 智能体'}   ·   ${deckSpec.dateLabel}   ·   ${deckSpec.slides.length} 页演示文稿`,
+    {
+      x: 0.75,
+      y: 5.95,
+      w: 7.3,
+      h: 0.36,
+      fontFace: PPTX_FONT_MONO,
+      fontSize: 11,
+      color: tokens.coverInkMuted,
+    },
+  );
+
+  // 右侧多层建筑几何色块与主题徽标
+  slide.addShape(pptx.ShapeType.roundRect, {
+    x: 8.85,
+    y: 0.78,
+    w: 3.72,
+    h: 1.5,
+    fill: { color: tokens.coverDecorA },
+    line: { color: tokens.coverAccent, pt: 0.75 },
+    rectRadius: 0.12,
+  });
+  slide.addText(theme.label, {
+    x: 9.15,
+    y: 1.15,
+    w: 3.12,
+    h: 0.36,
+    fontFace: PPTX_FONT_SANS,
+    fontSize: 13.5,
+    bold: true,
+    color: tokens.coverInk,
+  });
+  slide.addText(
+    `${String(deckSpec.slides.length).padStart(2, '0')} SLIDES DECK`,
+    {
+      x: 9.15,
+      y: 1.56,
+      w: 3.12,
+      h: 0.28,
+      fontFace: PPTX_FONT_MONO,
+      fontSize: 10,
+      color: tokens.coverAccent,
+    },
+  );
+
+  slide.addShape(pptx.ShapeType.roundRect, {
+    x: 8.85,
+    y: 2.5,
+    w: 3.72,
+    h: 2.75,
+    fill: { color: tokens.coverDecorB },
+    line: { color: tokens.coverDecorB, pt: 0 },
+    rectRadius: 0.12,
+  });
+  slide.addShape(pptx.ShapeType.roundRect, {
+    x: 9.25,
+    y: 2.95,
+    w: 2.92,
+    h: 1.85,
+    fill: { color: tokens.coverSurface },
+    line: { color: tokens.coverAccent, pt: 0.6 },
+    rectRadius: 0.1,
+  });
+  slide.addText('01', {
+    x: 9.45,
+    y: 3.2,
+    w: 2.5,
+    h: 0.9,
+    fontFace: PPTX_FONT_MONO,
+    fontSize: 38,
+    bold: true,
+    color: tokens.coverAccent,
+  });
+  slide.addText('EXECUTIVE PRESENTATION', {
+    x: 9.45,
+    y: 4.18,
+    w: 2.5,
+    h: 0.3,
+    fontFace: PPTX_FONT_MONO,
+    fontSize: 9,
+    color: tokens.coverInkMuted,
+  });
+
+  slide.addShape(pptx.ShapeType.roundRect, {
+    x: 8.85,
+    y: 5.46,
+    w: 3.72,
+    h: 1.24,
+    fill: { color: tokens.coverSurface },
+    line: { color: tokens.coverDecorA, pt: 1 },
+    rectRadius: 0.12,
+  });
+  slide.addText(deckSpec.dateLabel || '', {
+    x: 9.15,
+    y: 5.88,
+    w: 3.12,
+    h: 0.38,
+    fontFace: PPTX_FONT_MONO,
+    fontSize: 12,
+    color: tokens.coverInkMuted,
+  });
+}
+
+/**
+ * 渲染全幅深色章节过渡页（section_divider）
+ */
+export function renderSectionDividerSlide(
+  pptx: PptxGenJS,
+  slide: PptxGenJS.Slide,
+  spec: PresentationSlideSpec,
+  deckSpec: PresentationSpec,
+  theme: PresentationThemePalette,
+  tokens: PptxHexTokens,
+  index: number,
+  total: number,
+): void {
+  slide.background = { color: tokens.coverBg };
+  const numStr = String(index + 1).padStart(2, '0');
+  const totalStr = String(total).padStart(2, '0');
+
+  // 右侧垂直建筑装饰条
+  slide.addShape(pptx.ShapeType.rect, {
+    x: 11.4,
+    y: 0,
+    w: 1.93,
+    h: 7.5,
+    fill: { color: tokens.coverSurface },
+    line: { color: tokens.coverSurface, pt: 0 },
+  });
+  slide.addShape(pptx.ShapeType.rect, {
+    x: 11.24,
+    y: 0,
+    w: 0.16,
+    h: 7.5,
+    fill: { color: tokens.coverDecorB },
+    line: { color: tokens.coverDecorB, pt: 0 },
+  });
+
+  // 超大章节序号水印
+  slide.addText(numStr, {
+    x: 0.85,
+    y: 1.15,
+    w: 3.6,
+    h: 1.35,
+    fontFace: PPTX_FONT_MONO,
+    fontSize: 72,
+    bold: true,
+    color: tokens.coverDecorA,
+  });
+
+  // 强调横条
+  slide.addShape(pptx.ShapeType.rect, {
+    x: 0.85,
+    y: 2.68,
+    w: 1.35,
+    h: 0.08,
+    fill: { color: tokens.coverAccent },
+    line: { color: tokens.coverAccent, pt: 0 },
+  });
+
+  // 章节 Kicker
+  slide.addText((spec.kicker || `PART ${numStr}`).toUpperCase(), {
+    x: 0.85,
+    y: 2.95,
+    w: 9.2,
+    h: 0.34,
+    fontFace: PPTX_FONT_MONO,
+    fontSize: 11.5,
+    bold: true,
+    color: tokens.coverAccent,
+  });
+
+  // 章节主标题
+  slide.addText(spec.title, {
+    x: 0.85,
+    y: 3.38,
+    w: 9.6,
+    h: 1.5,
+    valign: 'top',
+    fontFace: PPTX_FONT_SANS,
+    fontSize: 34,
+    bold: true,
+    color: tokens.coverInk,
+  });
+
+  if (spec.subtitle) {
+    slide.addText(spec.subtitle, {
+      x: 0.85,
+      y: 4.95,
+      w: 9.4,
+      h: 0.9,
+      valign: 'top',
+      fontFace: PPTX_FONT_SANS,
+      fontSize: 15,
+      color: tokens.coverInkMuted,
+    });
+  }
+
+  // 右侧页码竖向标识与底部页脚
+  slide.addText(`${numStr} / ${totalStr}`, {
+    x: 11.55,
+    y: 6.72,
+    w: 1.5,
+    h: 0.35,
+    align: 'center',
+    fontFace: PPTX_FONT_MONO,
+    fontSize: 11,
+    bold: true,
+    color: tokens.coverAccent,
+  });
+  slide.addText(`${deckSpec.title}   ·   ${theme.label}`, {
+    x: 0.85,
+    y: 6.78,
+    w: 9.4,
+    h: 0.3,
+    fontFace: PPTX_FONT_MONO,
+    fontSize: 10,
+    color: tokens.coverInkMuted,
+  });
+}
+
+/**
+ * 渲染标准内页眉脚装饰框架（标题、副标题、页码胶囊与页脚来源）
+ */
+export function addSlideChrome(
+  pptx: PptxGenJS,
+  slide: PptxGenJS.Slide,
+  spec: PresentationSlideSpec,
+  deckSpec: PresentationSpec,
+  theme: PresentationThemePalette,
+  tokens: PptxHexTokens,
+  index: number,
+  total: number,
+): void {
+  const numStr = String(index + 1).padStart(2, '0');
+  const totalStr = String(total).padStart(2, '0');
+
+  // 左侧标题色条点缀
+  slide.addShape(pptx.ShapeType.rect, {
+    x: 0.65,
+    y: 0.38,
+    w: 0.08,
+    h: spec.subtitle ? 0.82 : 0.6,
+    fill: { color: tokens.accent },
+    line: { color: tokens.accent, pt: 0 },
+  });
+
+  slide.addText((spec.kicker || `SECTION ${numStr}`).toUpperCase(), {
+    x: 0.85,
+    y: 0.34,
+    w: 9.2,
+    h: 0.22,
+    fontFace: PPTX_FONT_MONO,
+    fontSize: 9.5,
+    bold: true,
+    color: tokens.accent,
+  });
+
+  slide.addText(spec.title, {
+    x: 0.85,
+    y: 0.56,
+    w: 10.4,
+    h: 0.44,
+    fontFace: PPTX_FONT_SANS,
+    fontSize: 21,
+    bold: true,
+    color: tokens.ink,
+  });
+
+  if (spec.subtitle) {
+    slide.addText(spec.subtitle, {
+      x: 0.85,
+      y: 0.98,
+      w: 10.4,
+      h: 0.28,
+      fontFace: PPTX_FONT_SANS,
+      fontSize: 11.5,
+      color: tokens.ink2,
+    });
+  }
+
+  slide.addShape(pptx.ShapeType.roundRect, {
+    x: 11.75,
+    y: 0.45,
+    w: 0.93,
+    h: 0.34,
+    fill: { color: tokens.subtle },
+    line: { color: tokens.border, pt: 0.75 },
+    rectRadius: 0.06,
+  });
+  slide.addText(`${numStr} / ${totalStr}`, {
+    x: 11.75,
+    y: 0.48,
+    w: 0.93,
+    h: 0.28,
+    align: 'center',
+    fontFace: PPTX_FONT_MONO,
+    fontSize: 10,
+    color: tokens.muted,
+  });
+
+  slide.addShape(pptx.ShapeType.line, {
+    x: 0.65,
+    y: 1.32,
+    w: 12.03,
+    h: 0,
+    line: { color: tokens.border, pt: 1 },
+  });
+
+  slide.addShape(pptx.ShapeType.line, {
+    x: 0.65,
+    y: 6.95,
+    w: 12.03,
+    h: 0,
+    line: { color: tokens.border, pt: 0.75 },
+  });
+
+  slide.addText(spec.sourceNote || deckSpec.title, {
+    x: 0.65,
+    y: 7.02,
+    w: 8.2,
+    h: 0.26,
+    fontFace: PPTX_FONT_SANS,
+    fontSize: 9.5,
+    color: tokens.muted,
+  });
+
+  slide.addText(`ERJ Chat · ${theme.label}`, {
+    x: 9.2,
+    y: 7.02,
+    w: 3.48,
+    h: 0.26,
+    align: 'right',
+    fontFace: PPTX_FONT_MONO,
+    fontSize: 9.5,
+    color: tokens.muted,
+  });
+}

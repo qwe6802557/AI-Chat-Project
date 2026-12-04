@@ -34,6 +34,11 @@ import {
   MultimodalContent,
 } from './types/completion.types';
 import { FilesService } from '../files/files.service';
+import {
+  normalizeHexColor,
+  PRESENTATION_THEMES,
+} from '../tools/services/presentation-themes';
+import type { PptStylePreference } from '../tools/types/presentation.types';
 import { AiModelService } from '../ai-provider/ai-model.service';
 import { CreditsService } from '../credits/credits.service';
 import { ChatCreditCharge } from '../credits/entities/chat-credit-charge.entity';
@@ -565,9 +570,47 @@ export class ChatService {
   private readonly DATA_PPT_SYSTEM_INSTRUCTION = [
     '【数据分析与演示文稿生成规范】',
     '- 遇到 Excel/CSV 表格数据分析需求时，严禁凭肉眼猜测或心算汇总数字：先一次调用 inspect_spreadsheets 探查全部表格结构，再用 1~3 次 query_spreadsheets 通过 join + groupBy + derivedMetrics（支持 pct 达成率/费用率、multiply+scale 计算毛利额、pct_of_total 计算占比）一次性算齐跨表指标，避免将零散四则运算拆成大量 calculator 调用。',
-    '- 指标核实完毕后立即调用 generate_presentation 输出结构化 Slide DSL，合理搭配封面、目录、KPI 看板（kpi_grid）、原生图表洞察（chart_split）、对比表（comparison_table）、双栏对比（two_column）、路线图（timeline）与总结页（summary），确保每页核心数字均来自真实查询结果。',
-    '- 当用户对已有 PPT 进行局部修改（如调整某页图表、改文案或切换主题）时，优先使用 mode="patch" 并传入上一版返回的 basePresentationId 进行增量重渲染。',
+    '- 指标核实完毕后立即调用 generate_presentation 输出结构化 Slide DSL。积极组合 12 种高级商业版式制造视觉节奏：深色封面（cover）、章节过渡页（section_divider）、目录（agenda）、KPI 达成进度看板（kpi_grid，推荐传入 0~100 的 progress）、焦点指标大卡（hero_metric）、非对称 Bento 视觉网格（bento_grid，3~5 张 bentoItems）、原生图表洞察（chart_split，有预算/红线时可配 targetLine 基准虚线）、对比明细表（comparison_table）、双栏对比（two_column）、连接轨道路线图（timeline）、观点金句聚焦（quote_spotlight）与总结建议（summary），确保每页核心数字均来自真实查询结果且不重复“核心结论：”前缀。',
+    '- 可根据汇报气质挑选 8 套商业主题：editorial_cobalt（建筑画廊蓝）、obsidian_slate（深炭精密商务）、emerald_finance（翡翠财务研报）、warm_sand（暖砂编辑极简）、obsidian_gold（鎏金黑炭年报）、midnight_ocean（午夜深海科技）、crimson_research（绯红投研研报）、terracotta_atelier（暖陶艺术建筑）。',
+    '- 当用户对已有 PPT 进行局部修改（如调整某页图表、改文案或改结构）时，优先使用 mode="patch" 并传入上一版返回的 basePresentationId 进行增量重渲染。',
   ].join('\n');
+
+  /**
+   * 将前端工具栏勾选的 PPT 视觉偏好拼装为附加系统指引（不覆盖用户自然语言显式要求）
+   */
+  private buildPptStyleInstruction(pptStyle?: PptStylePreference): string {
+    if (!pptStyle) return '';
+    const lines: string[] = [];
+    if (pptStyle.theme && pptStyle.theme in PRESENTATION_THEMES) {
+      const palette = PRESENTATION_THEMES[pptStyle.theme];
+      lines.push(
+        `- 用户在风格定制器中预设了默认主题 theme="${palette.id}"（${palette.label}），请优先使用该主题（若用户本轮消息中明确指定了其他风格，则以用户消息为准）。`,
+      );
+    }
+    const accentHex = normalizeHexColor(pptStyle.customAccentHex);
+    if (accentHex) {
+      lines.push(
+        `- 用户指定了品牌主色 customAccentHex="${accentHex}"，请在 generate_presentation 的 spec.customAccentHex 中原样传入。`,
+      );
+    }
+    if (pptStyle.density === 'executive') {
+      lines.push(
+        '- 信息密度偏好：高管精简（spec.density="executive"），控制在 8~10 页，每页要点精炼至 3 条以内，强化 hero_metric / bento_grid / section_divider 视觉冲击力。',
+      );
+    } else if (pptStyle.density === 'detailed') {
+      lines.push(
+        '- 信息密度偏好：深度研报（spec.density="detailed"），展开 10~14 页，充分呈现分区域/分产品线明细表、图表目标基准线与路线图细节。',
+      );
+    }
+    if (pptStyle.includeSpeakerNotes) {
+      lines.push(
+        '- 演讲词开关已开启：请为每一页（含封面与章节页）编写 1~2 句自然口语化、可直接上台讲述的演讲者备注，写入每页的 speakerNotes 字段。',
+      );
+    }
+    return lines.length > 0
+      ? `\n\n【用户预设 PPT 风格偏好】\n${lines.join('\n')}`
+      : '';
+  }
 
   private isSpreadsheetFilename(name?: string): boolean {
     const lower = (name || '').toLowerCase();
@@ -594,6 +637,7 @@ export class ChatService {
     fileDataForAI: FileDataDto[];
     enabledTools?: string[] | null;
     roleTools?: string[] | null;
+    pptStyle?: PptStylePreference;
     messages: ChatMessage[];
   }): Promise<{
     openAiTools: Array<{ type: 'function'; function: { name: string; description: string; parameters: any } }>;
@@ -634,16 +678,17 @@ export class ChatService {
       for (const toolName of this.DATA_PPT_TOOL_NAMES) {
         baseTools.add(toolName);
       }
+      const pptInstruction = `${this.DATA_PPT_SYSTEM_INSTRUCTION}${this.buildPptStyleInstruction(params.pptStyle)}`;
       const sysIdx = params.messages.findIndex((m) => m.role === 'system');
       if (sysIdx >= 0) {
         params.messages[sysIdx] = {
           ...params.messages[sysIdx],
-          content: `${params.messages[sysIdx].content}\n\n${this.DATA_PPT_SYSTEM_INSTRUCTION}`,
+          content: `${params.messages[sysIdx].content}\n\n${pptInstruction}`,
         };
       } else {
         params.messages.unshift({
           role: 'system',
-          content: this.DATA_PPT_SYSTEM_INSTRUCTION,
+          content: pptInstruction,
         });
       }
     }
@@ -767,6 +812,7 @@ export class ChatService {
           fileDataForAI,
           enabledTools: createChatDto.enabledTools,
           roleTools: selectedRole?.enabledTools,
+          pptStyle: createChatDto.pptStyle,
           messages,
         });
 
@@ -1323,6 +1369,7 @@ export class ChatService {
         fileDataForAI,
         enabledTools: createChatDto.enabledTools,
         roleTools: selectedRole?.enabledTools,
+        pptStyle: createChatDto.pptStyle,
         messages,
       });
 

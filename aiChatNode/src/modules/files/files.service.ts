@@ -58,6 +58,7 @@ export interface GeneratedPresentationMeta {
   title: string;
   subtitle?: string;
   theme: string;
+  customAccentHex?: string;
   slideCount: number;
   sizeBytes: number;
   fileName: string;
@@ -1155,6 +1156,9 @@ export class FilesService {
       title: params.spec.title,
       subtitle: params.spec.subtitle,
       theme: params.spec.theme,
+      ...(params.spec.customAccentHex
+        ? { customAccentHex: params.spec.customAccentHex }
+        : {}),
       slideCount: params.spec.slides.length,
       sizeBytes: params.pptxBuffer.length,
       fileName,

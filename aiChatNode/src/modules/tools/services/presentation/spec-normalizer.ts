@@ -1,0 +1,472 @@
+import { BadRequestException } from '@nestjs/common';
+import type {
+  PresentationDensity,
+  PresentationPatchInput,
+  PresentationSlideSpec,
+  PresentationSpec,
+  PresentationThemeId,
+  SlideBentoItem,
+  SlideChartType,
+  SlideLayoutType,
+} from '../../types/presentation.types';
+import {
+  normalizeHexColor,
+  PRESENTATION_THEMES,
+} from '../presentation-themes';
+
+export const VALID_LAYOUTS = new Set<SlideLayoutType>([
+  'cover',
+  'section_divider',
+  'agenda',
+  'kpi_grid',
+  'hero_metric',
+  'bento_grid',
+  'chart_split',
+  'comparison_table',
+  'two_column',
+  'timeline',
+  'quote_spotlight',
+  'summary',
+]);
+
+const VALID_CHART_TYPES = new Set<SlideChartType>([
+  'bar',
+  'bar_horizontal',
+  'line',
+  'pie',
+]);
+
+const VALID_KPI_TRENDS = new Set(['up', 'down', 'neutral']);
+const VALID_DENSITIES = new Set<PresentationDensity>(['executive', 'detailed']);
+
+const TAKEAWAY_PREFIX_PATTERN = /^(?:(?:核心结论|核心行动建议|关键结论)\s*[:：]\s*)+/;
+
+/**
+ * 去除模型在 takeaway 字段中自带的重复前缀，避免与模板固定标签叠加
+ */
+export function stripTakeawayPrefix(text: string): string {
+  return text.replace(TAKEAWAY_PREFIX_PATTERN, '').trim();
+}
+
+/**
+ * 裁剪并清洗控制字符，防止异常超长文本撑爆版面
+ */
+export function clipText(raw: unknown, maxLen: number): string {
+  const str = String(raw ?? '')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+    .trim();
+  if (str.length <= maxLen) return str;
+  return `${str.slice(0, Math.max(1, maxLen - 1))}…`;
+}
+
+/**
+ * 兼容解析带千分位或百分号的数值单元格
+ */
+export function parseNumericMetric(raw: unknown): number {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) ? raw : 0;
+  }
+  if (typeof raw === 'string') {
+    const cleaned = raw.replace(/[,，%\s]/g, '').trim();
+    if (!cleaned) return 0;
+    const parsed = Number(cleaned);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  return 0;
+}
+
+/**
+ * 从增减描述文本推断 KPI 趋势方向
+ */
+function inferKpiTrend(text: string): 'up' | 'down' | 'neutral' {
+  if (/^[+＋]|超额|增长|提升|上升|高于/.test(text)) return 'up';
+  if (/^[-－−]|缺口|下降|下滑|低于|减少/.test(text)) return 'down';
+  return 'neutral';
+}
+
+/**
+ * 将字符串数组字段（兼容对象数组取文本）安全转为裁剪后的要点列表
+ */
+function extractTextList(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((item) => {
+      if (typeof item === 'string' || typeof item === 'number') {
+        return String(item);
+      }
+      if (item && typeof item === 'object') {
+        const obj = item as Record<string, unknown>;
+        return String(
+          obj.text ??
+            obj.detail ??
+            obj.description ??
+            obj.title ??
+            obj.content ??
+            '',
+        );
+      }
+      return '';
+    })
+    .filter(Boolean);
+}
+
+/**
+ * 规范化单页 Slide DSL，兼容大模型常见字段别名与新增版式字段
+ */
+export function normalizeSlide(
+  raw: Partial<PresentationSlideSpec>,
+): PresentationSlideSpec {
+  const rawRec = raw as Record<string, unknown>;
+  const layout: SlideLayoutType = VALID_LAYOUTS.has(
+    raw.layout as SlideLayoutType,
+  )
+    ? (raw.layout as SlideLayoutType)
+    : 'summary';
+  const titleMaxLen = layout === 'quote_spotlight' ? 120 : 64;
+  const title = clipText(raw.title || '数据洞察', titleMaxLen);
+
+  const cleanedTakeaway = raw.takeaway
+    ? stripTakeawayPrefix(clipText(raw.takeaway, 160))
+    : '';
+  const rawAuthor = raw.quoteAuthor ?? rawRec.author ?? rawRec.attribution;
+  const rawNotes = raw.speakerNotes ?? rawRec.notes;
+
+  const normalized: PresentationSlideSpec = {
+    layout,
+    title,
+    ...(raw.kicker ? { kicker: clipText(raw.kicker, 32) } : {}),
+    ...(raw.subtitle ? { subtitle: clipText(raw.subtitle, 120) } : {}),
+    ...(cleanedTakeaway ? { takeaway: cleanedTakeaway } : {}),
+    ...(raw.sourceNote ? { sourceNote: clipText(raw.sourceNote, 80) } : {}),
+    ...(rawAuthor ? { quoteAuthor: clipText(rawAuthor, 64) } : {}),
+    ...(rawNotes ? { speakerNotes: clipText(rawNotes, 420) } : {}),
+  };
+
+  const rawBullets = raw.bullets ?? rawRec.points ?? rawRec.items;
+  if (Array.isArray(rawBullets)) {
+    normalized.bullets = extractTextList(rawBullets)
+      .map((b) => clipText(b, 140))
+      .filter(Boolean)
+      .slice(0, 6);
+  }
+
+  if (Array.isArray(raw.kpis)) {
+    normalized.kpis = raw.kpis.slice(0, 4).map((item) => {
+      const k = item as unknown as Record<string, unknown>;
+      const rawValue = clipText(k.value ?? '-', 24);
+      const unit = typeof k.unit === 'string' ? k.unit.trim() : '';
+      const formattedValue =
+        unit && !rawValue.includes(unit)
+          ? clipText(
+              unit === '%' ? `${rawValue}%` : `${rawValue} ${unit}`,
+              24,
+            )
+          : rawValue;
+
+      const rawTrend = typeof k.trend === 'string' ? k.trend.trim() : '';
+      const explicitDelta =
+        typeof k.delta === 'string' && k.delta.trim() ? k.delta.trim() : '';
+      let delta = explicitDelta;
+      let trend: 'up' | 'down' | 'neutral' | undefined;
+      if (VALID_KPI_TRENDS.has(rawTrend)) {
+        trend = rawTrend as 'up' | 'down' | 'neutral';
+      } else if (rawTrend) {
+        if (!delta) delta = rawTrend;
+        trend = inferKpiTrend(rawTrend);
+      }
+
+      const rawHint = k.hint ?? k.note ?? k.subtext;
+      const hint = rawHint ? clipText(rawHint, 56) : '';
+
+      let progress: number | undefined;
+      if (
+        k.progress !== undefined &&
+        k.progress !== null &&
+        String(k.progress).trim() !== ''
+      ) {
+        const parsed = parseNumericMetric(k.progress);
+        progress = Math.max(0, Math.min(100, Math.round(parsed)));
+      }
+
+      return {
+        label: clipText(k.label || '指标', 28),
+        value: formattedValue,
+        ...(delta ? { delta: clipText(delta, 24) } : {}),
+        ...(trend ? { trend } : {}),
+        ...(hint ? { hint } : {}),
+        ...(progress !== undefined ? { progress } : {}),
+      };
+    });
+  }
+
+  if (raw.chart && typeof raw.chart === 'object') {
+    const chartRec = raw.chart as unknown as Record<string, unknown>;
+    const rawCategories =
+      chartRec.categories ?? chartRec.xLabels ?? chartRec.labels;
+    const rawSeries = chartRec.series;
+    if (Array.isArray(rawCategories) && Array.isArray(rawSeries)) {
+      const categories = rawCategories
+        .slice(0, 10)
+        .map((c) => clipText(c, 22));
+      const series = rawSeries.slice(0, 3).map((item) => {
+        const s = (item ?? {}) as Record<string, unknown>;
+        const rawValues = Array.isArray(s.values)
+          ? s.values
+          : Array.isArray(s.data)
+            ? s.data
+            : [];
+        return {
+          name: clipText(s.name || s.label || '系列', 24),
+          values: categories.map((_, idx) => parseNumericMetric(rawValues[idx])),
+        };
+      });
+      const candidateChartType = String(
+        chartRec.chartType ?? chartRec.type ?? 'bar',
+      ) as SlideChartType;
+
+      let targetLine: { value: number; label?: string } | undefined;
+      const rawTarget = chartRec.targetLine;
+      if (typeof rawTarget === 'number' && Number.isFinite(rawTarget)) {
+        targetLine = { value: rawTarget };
+      } else if (rawTarget && typeof rawTarget === 'object') {
+        const tObj = rawTarget as Record<string, unknown>;
+        const rawVal = tObj.value ?? tObj.target ?? tObj.threshold;
+        if (rawVal !== undefined && rawVal !== null && String(rawVal).trim() !== '') {
+          const parsedVal = parseNumericMetric(rawVal);
+          const tLabel = tObj.label ? clipText(tObj.label, 24) : undefined;
+          targetLine = {
+            value: parsedVal,
+            ...(tLabel ? { label: tLabel } : {}),
+          };
+        }
+      }
+
+      if (categories.length > 0 && series.length > 0) {
+        normalized.chart = {
+          chartType: VALID_CHART_TYPES.has(candidateChartType)
+            ? candidateChartType
+            : 'bar',
+          title: chartRec.title ? clipText(chartRec.title, 40) : undefined,
+          unit: chartRec.unit ? clipText(chartRec.unit, 16) : undefined,
+          categories,
+          series,
+          ...(targetLine ? { targetLine } : {}),
+        };
+      }
+    }
+  }
+
+  if (raw.table && typeof raw.table === 'object') {
+    const tableRec = raw.table as unknown as Record<string, unknown>;
+    const rawHeaders = Array.isArray(tableRec.headers)
+      ? tableRec.headers
+      : Array.isArray(tableRec.columns)
+        ? tableRec.columns
+        : null;
+    const rawRows = Array.isArray(tableRec.rows) ? tableRec.rows : null;
+    if (rawHeaders && rawRows) {
+      const headers = rawHeaders.slice(0, 8).map((h) => clipText(h, 24));
+      const rows = rawRows.slice(0, 10).map((row) => {
+        if (Array.isArray(row)) {
+          return headers.map((_, idx) => clipText(row[idx] ?? '', 36));
+        }
+        if (row && typeof row === 'object') {
+          const rowObj = row as Record<string, unknown>;
+          return headers.map((h) => clipText(rowObj[h] ?? '', 36));
+        }
+        return headers.map(() => '');
+      });
+      if (headers.length > 0) {
+        normalized.table = {
+          headers,
+          rows,
+          ...(typeof tableRec.highlightColumn === 'number'
+            ? { highlightColumn: tableRec.highlightColumn }
+            : {}),
+        };
+      }
+    }
+  }
+
+  if (Array.isArray(raw.columns) && raw.columns.length >= 2) {
+    const normalizeCol = (item: unknown, fallbackHeading: string) => {
+      const col = (item ?? {}) as Record<string, unknown>;
+      const rawPoints = col.points ?? col.bullets ?? col.items ?? [];
+      const accentTag = col.accentTag ?? col.tag;
+      return {
+        heading: clipText(col.heading || col.title || fallbackHeading, 32),
+        points: extractTextList(rawPoints)
+          .map((p) => clipText(p, 110))
+          .filter(Boolean)
+          .slice(0, 5),
+        ...(accentTag ? { accentTag: clipText(accentTag, 20) } : {}),
+      };
+    };
+    normalized.columns = [
+      normalizeCol(raw.columns[0], '维度 A'),
+      normalizeCol(raw.columns[1], '维度 B'),
+    ];
+  }
+
+  if (Array.isArray(raw.steps)) {
+    normalized.steps = raw.steps.slice(0, 5).map((item, idx) => {
+      const st = (item ?? {}) as unknown as Record<string, unknown>;
+      const phase =
+        st.phase ?? st.period ?? st.stage ?? st.time ?? `STAGE 0${idx + 1}`;
+      const stepTitle = st.title ?? st.heading ?? `阶段 ${idx + 1}`;
+      const detail =
+        st.detail ?? st.description ?? st.desc ?? st.content ?? '';
+      return {
+        phase: clipText(phase, 20),
+        title: clipText(stepTitle, 30),
+        detail: clipText(detail, 120),
+      };
+    });
+  }
+
+  const rawBento = raw.bentoItems ?? rawRec.cards ?? rawRec.gridItems;
+  if (Array.isArray(rawBento)) {
+    const bentoItems: SlideBentoItem[] = rawBento
+      .slice(0, 5)
+      .map((item, idx) => {
+        const b = (item ?? {}) as Record<string, unknown>;
+        const metricVal = b.metric ?? b.value;
+        const tagVal = b.tag ?? b.accentTag ?? b.label;
+        const detailVal = b.detail ?? b.description ?? b.desc ?? b.text ?? '';
+        return {
+          title: clipText(b.title ?? b.heading ?? `洞察模块 ${idx + 1}`, 32),
+          ...(metricVal ? { metric: clipText(metricVal, 24) } : {}),
+          detail: clipText(detailVal, 110),
+          ...(tagVal ? { tag: clipText(tagVal, 18) } : {}),
+          ...(Boolean(b.highlight) ? { highlight: true } : {}),
+        };
+      })
+      .filter((b) => b.title || b.detail);
+    if (bentoItems.length > 0) {
+      normalized.bentoItems = bentoItems;
+    }
+  }
+
+  // 兼容模型在 bento_grid 版式未传 bentoItems 但传了 kpis/bullets 时的兜底合成
+  if (
+    layout === 'bento_grid' &&
+    (!normalized.bentoItems || normalized.bentoItems.length === 0)
+  ) {
+    if (normalized.kpis?.length) {
+      normalized.bentoItems = normalized.kpis.slice(0, 4).map((k, idx) => ({
+        title: k.label,
+        metric: k.value,
+        detail: k.hint || k.delta || '核心经营指标',
+        ...(k.delta ? { tag: k.delta } : {}),
+        ...(idx === 0 ? { highlight: true } : {}),
+      }));
+    } else if (normalized.bullets?.length) {
+      normalized.bentoItems = normalized.bullets.slice(0, 5).map((b, idx) => ({
+        title: `核心视角 0${idx + 1}`,
+        detail: b,
+        ...(idx === 0 ? { highlight: true } : {}),
+      }));
+    }
+  }
+
+  // 兼容模型在 summary 版式误将要点写入 steps 的情况，避免正文列表留空
+  if (
+    layout === 'summary' &&
+    (!normalized.bullets || normalized.bullets.length === 0) &&
+    normalized.steps?.length
+  ) {
+    normalized.bullets = normalized.steps
+      .map((st) =>
+        clipText(st.detail ? `${st.title}：${st.detail}` : st.title, 140),
+      )
+      .filter(Boolean)
+      .slice(0, 6);
+  }
+
+  return normalized;
+}
+
+/**
+ * 校验并规范化大模型输出的完整 PresentationSpec
+ */
+export function normalizeAndValidateSpec(
+  raw: Partial<PresentationSpec>,
+): PresentationSpec {
+  const title = clipText(raw?.title || '', 80);
+  if (!title) {
+    throw new BadRequestException('PPT 标题 (title) 不能为空');
+  }
+
+  if (!Array.isArray(raw?.slides) || raw.slides.length === 0) {
+    throw new BadRequestException('PPT 页面数组 (slides) 至少需要包含 1 页');
+  }
+
+  const themeId: PresentationThemeId =
+    raw.theme && raw.theme in PRESENTATION_THEMES
+      ? raw.theme
+      : 'editorial_cobalt';
+
+  const customAccentHex = normalizeHexColor(raw.customAccentHex);
+  const density: PresentationDensity | undefined =
+    raw.density && VALID_DENSITIES.has(raw.density) ? raw.density : undefined;
+
+  return {
+    title,
+    ...(raw.subtitle ? { subtitle: clipText(raw.subtitle, 120) } : {}),
+    author: clipText(raw.author || 'ERJ Chat 智能体', 40),
+    dateLabel: clipText(
+      raw.dateLabel || new Date().toISOString().slice(0, 10),
+      24,
+    ),
+    theme: themeId,
+    ...(customAccentHex ? { customAccentHex } : {}),
+    ...(density ? { density } : {}),
+    slides: raw.slides.slice(0, 20).map((s) => normalizeSlide(s)),
+  };
+}
+
+/**
+ * 对已有 PresentationSpec 应用局部修改（改主题、改品牌主色、替换/删除/追加单页）
+ */
+export function applyPresentationPatch(
+  baseSpec: PresentationSpec,
+  patch: PresentationPatchInput,
+): PresentationSpec {
+  let nextSlides = baseSpec.slides.map((s) => ({ ...s }));
+
+  if (patch.removeSlideIndices?.length) {
+    const removeSet = new Set(patch.removeSlideIndices);
+    nextSlides = nextSlides.filter((_, idx) => !removeSet.has(idx));
+  }
+
+  if (patch.replaceSlides?.length) {
+    for (const item of patch.replaceSlides) {
+      if (item.slideIndex >= 0 && item.slideIndex < nextSlides.length) {
+        nextSlides[item.slideIndex] = normalizeSlide(item.slide);
+      }
+    }
+  }
+
+  if (patch.appendSlides?.length) {
+    for (const extra of patch.appendSlides) {
+      nextSlides.push(normalizeSlide(extra));
+    }
+  }
+
+  let nextCustomAccent = baseSpec.customAccentHex;
+  if (patch.updateCustomAccentHex === null || patch.updateCustomAccentHex === '') {
+    nextCustomAccent = undefined;
+  } else if (typeof patch.updateCustomAccentHex === 'string') {
+    nextCustomAccent =
+      normalizeHexColor(patch.updateCustomAccentHex) ?? baseSpec.customAccentHex;
+  }
+
+  return normalizeAndValidateSpec({
+    ...baseSpec,
+    title: patch.updateTitle ?? baseSpec.title,
+    subtitle: patch.updateSubtitle ?? baseSpec.subtitle,
+    theme: patch.updateTheme ?? baseSpec.theme,
+    customAccentHex: nextCustomAccent,
+    slides: nextSlides,
+  });
+}

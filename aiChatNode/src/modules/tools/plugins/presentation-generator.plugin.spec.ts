@@ -193,5 +193,14 @@ describe('PresentationGeneratorPlugin', () => {
       schema.properties.patch.properties.appendSlides.items.properties.steps
         .items.properties.detail,
     ).toBeDefined();
+    expect(schema.properties.spec.properties.theme.enum).toHaveLength(8);
+    expect(slideProps.layout.enum).toHaveLength(12);
+    expect(slideProps.kpis.items.properties.progress).toBeDefined();
+    expect(slideProps.chart.properties.targetLine).toBeDefined();
+    expect(slideProps.bentoItems.items.properties.metric).toBeDefined();
+    expect(slideProps.quoteAuthor).toBeDefined();
+    expect(slideProps.speakerNotes).toBeDefined();
+    expect(schema.properties.spec.properties.customAccentHex).toBeDefined();
+    expect(schema.properties.patch.properties.updateCustomAccentHex).toBeDefined();
   });
 });

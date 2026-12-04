@@ -217,7 +217,7 @@ describe('PresentationRendererService', () => {
             { heading: '亮点', bullets: ['华东达成率 116.7%'] },
             { heading: '短板', bullets: ['华北缺口 70 万'] },
           ],
-          takeaway: '聚焦华北补位。',
+          takeaway: '核心结论：聚焦华北补位。',
         },
         {
           layout: 'timeline' as const,
@@ -226,7 +226,7 @@ describe('PresentationRendererService', () => {
             { period: '10月', title: '华北订单量攻坚', description: '大客户专项突破至 30 单' },
             { period: '11月', title: 'AI协同套件提毛利', description: '上线高阶套餐提升至 71%' },
           ],
-          takeaway: '支撑 Q4 营收突破 3,000 万元。',
+          takeaway: '核心结论：核心行动建议：支撑 Q4 营收突破 3,000 万元。',
         },
         {
           layout: 'summary' as const,
@@ -266,11 +266,171 @@ describe('PresentationRendererService', () => {
     const html = service.renderPreviewHtml(normalized);
     expect(html).toContain('1,400');
     expect(html).toContain('大客户专项突破至 30 单');
-    expect(html).toContain('支撑 Q4 营收突破 3,000 万元。');
+    expect(html).toContain('<strong>核心结论：</strong>支撑 Q4 营收突破 3,000 万元。');
+    expect(html).not.toContain('核心结论：核心结论：');
+    expect(html).not.toContain('核心结论：核心行动建议：');
+    expect(normalized.slides[3]?.takeaway).toBe('聚焦华北补位。');
     expect(html).toContain('slide-scale-shell');
     expect(html).toContain('ResizeObserver');
 
     const pptxBuf = await service.renderPptxBuffer(normalized);
     expect(pptxBuf.subarray(0, 2).toString('utf8')).toBe('PK');
+  });
+
+  it('supports all 12 layouts, customAccentHex, kpi progress, targetLine, overview grid and speakerNotes', async () => {
+    const richSpec: PresentationSpec = {
+      title: '年度战略增长复盘（Phase 2A 全特性）',
+      theme: 'obsidian_gold',
+      customAccentHex: '#0EA5E9',
+      density: 'executive',
+      slides: [
+        {
+          layout: 'cover',
+          kicker: 'ANNUAL BOARD DECK',
+          title: '年度战略增长复盘',
+          subtitle: '深浅撞色封面与品牌定制主色测试',
+          speakerNotes: '各位董事大家好，今天我们用 8 分钟复盘本季度核心增长亮点。',
+        },
+        {
+          layout: 'section_divider',
+          kicker: 'PART 01',
+          title: '核心业绩与区域增长态势',
+          subtitle: '从总盘营收拆解至三大区域执行表现',
+          speakerNotes: '首先进入第一章节，聚焦总盘业绩和华东华南增长动力。',
+        },
+        {
+          layout: 'kpi_grid',
+          title: '核心 KPI 达成进度',
+          kpis: [
+            {
+              label: '总营收',
+              value: '2,850 万',
+              delta: '+6.74%',
+              trend: 'up',
+              progress: 100,
+              hint: '超额完成预算 180 万',
+            },
+            {
+              label: '综合毛利率',
+              value: '72.06%',
+              delta: '+1.8pt',
+              trend: 'up',
+              progress: 72,
+            },
+          ],
+          takeaway: '营收与利润率实现双达标。',
+        },
+        {
+          layout: 'hero_metric',
+          title: '华东大区领跑全国',
+          kpis: [
+            {
+              label: '华东预算达成率',
+              value: '116.67%',
+              delta: '+200 万超额',
+              trend: 'up',
+              progress: 100,
+              hint: '云服务大客续费率高达 94%',
+            },
+            { label: '实际营收', value: '1,400 万', delta: '占比 49.1%' },
+            { label: '订单规模', value: '68 单', delta: '客单价 20.6 万' },
+          ],
+          bullets: [
+            '华东金融与制造行业标杆客户复购提速',
+            '云服务与 AI 套件捆绑销售拉高单客价值',
+          ],
+          takeaway: '华东标杆打法可向华南与华北复制。',
+        },
+        {
+          layout: 'bento_grid',
+          title: '四大业务增长支柱',
+          bentoItems: [
+            {
+              tag: 'CORE ENGINE',
+              metric: '1,930 万',
+              title: '云服务主航道',
+              detail: '贡献 67.7% 营收与 74% 高毛利，是公司现金牛底座。',
+              highlight: true,
+            },
+            {
+              tag: 'FASTEST',
+              metric: '920 万',
+              title: 'AI 协同套件',
+              detail: '交叉销售渗透率持续走高，毛利率稳定在 68%。',
+            },
+            {
+              tag: 'REGION',
+              metric: '105.3%',
+              title: '华南稳健超额',
+              detail: '1,000 万营收稳超 950 万预算目标。',
+            },
+            {
+              tag: 'RECOVERY',
+              metric: '-70 万',
+              title: '华北专项攻坚',
+              detail: 'Q4 通过缩短交付周期补齐缺口。',
+            },
+          ],
+        },
+        {
+          layout: 'chart_split',
+          title: '区域营收与预算基准线对比',
+          chart: {
+            chartType: 'bar',
+            title: '各区实际营收 vs 预算（万元）',
+            unit: '万元',
+            categories: ['华东', '华南', '华北'],
+            series: [{ name: '实际营收', values: [1400, 1000, 450] }],
+            targetLine: { value: 900, label: '单区达标线' },
+          },
+          bullets: ['华东与华南均突破 900 万达标线'],
+        },
+        {
+          layout: 'quote_spotlight',
+          kicker: 'EXECUTIVE INSIGHT',
+          title: '高质量增长的核心不是摊大饼，而是将高毛利云服务与 AI 套件深度绑定头部行业客户。',
+          quoteAuthor: 'Q3 经营复盘委员会共识',
+          speakerNotes: '这一页建议停顿 15 秒，强调战略聚焦的重要性。',
+        },
+      ],
+    };
+
+    const validated = service.normalizeAndValidateSpec(richSpec);
+    expect(validated.customAccentHex).toBe('#0EA5E9');
+    expect(validated.slides[2]?.kpis?.[0]?.progress).toBe(100);
+    expect(validated.slides[5]?.chart?.targetLine).toEqual({
+      value: 900,
+      label: '单区达标线',
+    });
+
+    const html = service.renderPreviewHtml(validated);
+    expect(html).toContain('layout-section');
+    expect(html).toContain('hero-focal-card');
+    expect(html).toContain('bento-spotlight');
+    expect(html).toContain('quote-box');
+    expect(html).toContain('kpi-progress-fill');
+    expect(html).toContain('chart-target-line');
+    expect(html).toContain('单区达标线');
+    expect(html).toContain('overviewOverlay');
+    expect(html).toContain('notesDrawer');
+    expect(html).toContain('各位董事大家好');
+    expect(html).toContain('prefers-reduced-motion');
+    expect(html).not.toContain('https://');
+    expect(html).not.toContain('http://');
+    expect(html).not.toContain('#000000');
+    expect(html).not.toMatch(/font-family[^;]*\bInter\b/);
+
+    const pptxBuf = await service.renderPptxBuffer(validated);
+    expect(pptxBuf.subarray(0, 2).toString('utf8')).toBe('PK');
+    // 验证 .pptx ZIP 中包含原生演讲者备注文件 notesSlide
+    expect(pptxBuf.toString('latin1')).toContain('ppt/notesSlides/notesSlide');
+
+    // 验证 patch 清除自定义品牌色
+    const cleared = service.applyPatch(validated, {
+      updateTheme: 'terracotta_atelier',
+      updateCustomAccentHex: null,
+    });
+    expect(cleared.theme).toBe('terracotta_atelier');
+    expect(cleared.customAccentHex).toBeUndefined();
   });
 });
