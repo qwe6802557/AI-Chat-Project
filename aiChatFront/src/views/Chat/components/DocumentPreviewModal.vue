@@ -11,9 +11,7 @@
   >
     <div v-if="document" class="doc-modal-body">
       <div class="doc-modal-header">
-        <div class="doc-badge" :class="badgeClass">
-          {{ badgeLabel }}
-        </div>
+        <AttachmentFileBadge :name="document.name" :type="document.type" size="lg" />
         <div class="doc-header-info">
           <div class="doc-title" :title="document.name">{{ document.name }}</div>
           <div class="doc-meta">
@@ -53,7 +51,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { message } from 'ant-design-vue'
-import { formatFileSize, getAttachmentBadgeLabel } from '@/hooks/useFileUpload'
+import { formatFileSize } from '@/hooks/useFileUpload'
+import AttachmentFileBadge from './AttachmentFileBadge.vue'
 
 export interface PreviewableDocument {
   name: string
@@ -74,19 +73,6 @@ const props = defineProps<Props>()
 const emit = defineEmits<{
   close: []
 }>()
-
-const badgeLabel = computed(() => {
-  if (!props.document) return 'DOC'
-  return getAttachmentBadgeLabel(props.document.name, props.document.type)
-})
-
-const badgeClass = computed(() => {
-  const label = badgeLabel.value.toLowerCase()
-  if (label === 'pdf') return 'is-pdf'
-  if (label === 'docx' || label === 'doc') return 'is-word'
-  if (label === 'csv' || label === 'json') return 'is-data'
-  return 'is-code'
-})
 
 const formattedSize = computed(() => {
   if (!props.document?.sizeBytes || props.document.sizeBytes <= 0) return ''
@@ -145,43 +131,6 @@ const handleDownload = () => {
   align-items: center;
   gap: 12px;
   padding-right: 28px;
-}
-
-.doc-badge {
-  width: 42px;
-  height: 42px;
-  border-radius: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-family: var(--erj-font-mono);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  flex-shrink: 0;
-  background: var(--erj-accent-soft);
-  color: var(--erj-accent);
-
-  &.is-pdf {
-    background: var(--erj-coral-soft);
-    color: var(--erj-coral);
-  }
-
-  &.is-word {
-    background: var(--erj-accent-soft);
-    color: #1d4ed8;
-  }
-
-  &.is-data {
-    background: var(--erj-mint-soft);
-    color: var(--erj-mint-ink);
-  }
-
-  &.is-code {
-    background: var(--erj-surface-subtle);
-    color: var(--erj-ink-primary);
-    border: 1px solid var(--erj-border);
-  }
 }
 
 .doc-header-info {

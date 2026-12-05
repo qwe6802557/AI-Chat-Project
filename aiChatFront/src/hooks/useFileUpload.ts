@@ -106,8 +106,10 @@ export function resolveAttachmentType(
   return 'document'
 }
 
+export type AttachmentBadgeVariant = 'pdf' | 'word' | 'data' | 'code'
+
 /**
- * 获取附件角标简称（如 PDF / DOCX / MD / TS）
+ * 获取附件角标简称（如 PDF / DOCX / XLSX / MD / TS）
  */
 export function getAttachmentBadgeLabel(name: string, type?: string): string {
   const ext = getFileExtension(name).replace(/^\./, '').toUpperCase()
@@ -119,6 +121,17 @@ export function getAttachmentBadgeLabel(name: string, type?: string): string {
     return 'PDF'
   }
   return 'DOC'
+}
+
+/**
+ * 统一解析附件角标的 Stitch 语义色系（彻底消除禁用紫色与各组件重复判断）
+ */
+export function getAttachmentBadgeVariant(name: string, type?: string): AttachmentBadgeVariant {
+  const label = getAttachmentBadgeLabel(name, type).toLowerCase()
+  if (label === 'pdf') return 'pdf'
+  if (label === 'docx' || label === 'doc') return 'word'
+  if (label === 'csv' || label === 'json' || label === 'xlsx' || label === 'xls') return 'data'
+  return 'code'
 }
 
 /**

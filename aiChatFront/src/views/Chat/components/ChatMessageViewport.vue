@@ -292,9 +292,7 @@
                         @click="openDocumentPreview(att)"
                         @keydown.enter="openDocumentPreview(att)"
                       >
-                        <div class="doc-badge" :class="getAttachmentBadgeClass(att)">
-                          {{ getAttachmentBadge(att) }}
-                        </div>
+                        <AttachmentFileBadge :name="att.name" :type="att.type" size="sm" />
                         <div class="doc-info">
                           <span class="file-name" :title="att.name">{{ att.name }}</span>
                           <div v-if="formatAttachmentMeta(att)" class="file-submeta">
@@ -378,8 +376,9 @@ import BrandLogoMark from '@/components/BrandLogoMark.vue'
 import { generateTtsApi } from '@/api/voice'
 import { useScrollManager } from '@/hooks/useScrollManager'
 import { useInfiniteScroll } from '@/hooks/useInfiniteScroll'
-import { formatFileSize, getAttachmentBadgeLabel } from '@/hooks/useFileUpload'
+import { formatFileSize } from '@/hooks/useFileUpload'
 import { useMessageListWatcher } from '../hooks/useMessageListWatcher'
+import AttachmentFileBadge from './AttachmentFileBadge.vue'
 import MarkdownMessage from './MarkdownMessage.vue'
 import ChatReasoningPanel from './ChatReasoningPanel.vue'
 import SearchSourceGallery from './SearchSourceGallery.vue'
@@ -607,18 +606,6 @@ watch(() => props.scrollSignal, (nextSignal, previousSignal) => {
 })
 
 const activePreviewDoc = ref<PreviewableDocument | null>(null)
-
-const getAttachmentBadge = (att: MessageAttachment): string => {
-  return getAttachmentBadgeLabel(att.name, att.type)
-}
-
-const getAttachmentBadgeClass = (att: MessageAttachment): string => {
-  const label = getAttachmentBadge(att).toLowerCase()
-  if (label === 'pdf') return 'is-pdf'
-  if (label === 'docx' || label === 'doc') return 'is-word'
-  if (label === 'csv' || label === 'json') return 'is-data'
-  return 'is-code'
-}
 
 const formatAttachmentMeta = (att: MessageAttachment): string => {
   const parts: string[] = []
@@ -1125,42 +1112,6 @@ $avatar-size: 32px;
                 box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
               }
 
-              .doc-badge {
-                width: 34px;
-                height: 34px;
-                border-radius: 8px;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                font-size: 10px;
-                font-weight: 700;
-                letter-spacing: 0.03em;
-                flex-shrink: 0;
-                background: #eff6ff;
-                color: #2563eb;
-
-                &.is-pdf {
-                  background: #fef2f2;
-                  color: #dc2626;
-                }
-
-                &.is-word {
-                  background: #eff6ff;
-                  color: #1d4ed8;
-                }
-
-                &.is-data {
-                  background: #ecfdf5;
-                  color: #059669;
-                }
-
-                &.is-code {
-                  background: var(--erj-surface-subtle, #f1f5f9);
-                  color: var(--erj-ink-primary, #0f172a);
-                  border: 1px solid var(--erj-border, #e2e8f0);
-                }
-              }
-
               .doc-info {
                 min-width: 0;
                 flex: 1;
@@ -1362,12 +1313,12 @@ $avatar-size: 32px;
         }
 
         :deep(blockquote) {
-          border-left: 3px solid #ddd;
+          border-left: 3px solid var(--erj-border-strong, #cbd5e1);
           margin: 12px 0;
-          padding: 8px 0 8px 12px;
-          color: rgba(0, 0, 0, 0.6);
-          background: rgba(0, 0, 0, 0.02);
-          border-radius: 0 4px 4px 0;
+          padding: 8px 12px;
+          color: var(--erj-ink-muted, #64748b);
+          background: var(--erj-canvas, #f8fafc);
+          border-radius: 0 6px 6px 0;
 
           p {
             margin: 4px 0;
@@ -1377,21 +1328,23 @@ $avatar-size: 32px;
         :deep(.table-wrapper) {
           overflow-x: auto;
           margin: 12px 0;
+          scrollbar-width: thin;
+          scrollbar-color: #cbd5e1 transparent;
 
           &::-webkit-scrollbar {
-            height: 6px;
+            height: 4px;
           }
 
           &::-webkit-scrollbar-track {
-            background: rgba(0, 0, 0, 0.05);
+            background: transparent;
           }
 
           &::-webkit-scrollbar-thumb {
-            background: rgba(0, 0, 0, 0.2);
-            border-radius: 3px;
+            background: #cbd5e1;
+            border-radius: 999px;
 
             &:hover {
-              background: rgba(0, 0, 0, 0.3);
+              background: #94a3b8;
             }
           }
         }
@@ -1404,26 +1357,26 @@ $avatar-size: 32px;
 
           th,
           td {
-            border: 1px solid #ddd;
+            border: 1px solid var(--erj-border, #e2e8f0);
             padding: 8px 12px;
             text-align: left;
           }
 
           th {
-            background: rgba(0, 0, 0, 0.04);
+            background: var(--erj-surface-subtle, #f1f5f9);
             font-weight: 600;
             color: $color-text-primary;
           }
 
           tr:nth-child(even) {
-            background: rgba(0, 0, 0, 0.02);
+            background: var(--erj-canvas, #f8fafc);
           }
         }
 
         :deep(hr) {
           border: none;
           height: 1px;
-          background: #ddd;
+          background: var(--erj-border, #e2e8f0);
           margin: 16px 0;
         }
 
