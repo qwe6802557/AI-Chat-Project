@@ -32,6 +32,58 @@ export interface BrandLogoInfo {
   previewDataUri: string
 }
 
+export type BrandLogoUploadScope = 'current' | 'preset'
+
+/** 单套企业品牌预设方案（含内联 Logo 预览） */
+export interface BrandPresetItem {
+  id: string
+  name: string
+  theme: PresentationThemeId
+  customAccentHex?: string
+  brandName?: string
+  logoId?: string
+  logo: BrandLogoInfo | null
+  isDefault: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface BrandPresetsResponse {
+  presets: BrandPresetItem[]
+  maxPresets: number
+  currentLogo: BrandLogoInfo | null
+}
+
+export interface CreateBrandPresetPayload {
+  name: string
+  theme: PresentationThemeId
+  customAccentHex?: string | null
+  brandName?: string | null
+  logoId?: string | null
+  isDefault?: boolean
+}
+
+export interface UpdateBrandPresetPayload {
+  name?: string
+  theme?: PresentationThemeId
+  customAccentHex?: string | null
+  brandName?: string | null
+  logoId?: string | null
+  isDefault?: boolean
+}
+
+export interface BrandPresetMutationResponse {
+  preset: BrandPresetItem
+  presets: BrandPresetItem[]
+  message: string
+}
+
+export interface DeleteBrandPresetResponse {
+  deleted: boolean
+  presets: BrandPresetItem[]
+  message: string
+}
+
 export interface PptStylePreference {
   theme?: PresentationThemeId
   customAccentHex?: string

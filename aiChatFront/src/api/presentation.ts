@@ -4,6 +4,11 @@
 import request, { type ResponseData } from '@/utils/request'
 import type {
   BrandLogoInfo,
+  BrandLogoUploadScope,
+  BrandPresetMutationResponse,
+  BrandPresetsResponse,
+  CreateBrandPresetPayload,
+  DeleteBrandPresetResponse,
   EditPresentationSlidesPayload,
   EditPresentationSlidesResponse,
   PresentationEditorDataResponse,
@@ -12,6 +17,7 @@ import type {
   RethemePresentationResponse,
   RevisualPresentationPayload,
   RevisualPresentationResponse,
+  UpdateBrandPresetPayload,
 } from '@/interface/presentation'
 
 /**
@@ -103,12 +109,15 @@ export function fetchBrandLogo() {
 
 /**
  * 上传并清洗企业品牌 Logo（PNG/JPG/WebP/SVG，≤2MB）
+ * - scope='current'（默认）：更新当前快捷槽位 Logo
+ * - scope='preset'：独立上传供某套企业品牌方案绑定，不覆盖快捷槽位
  */
-export function uploadBrandLogo(file: File) {
+export function uploadBrandLogo(file: File, scope: BrandLogoUploadScope = 'current') {
   const formData = new FormData()
   formData.append('file', file)
+  const query = scope === 'preset' ? '?scope=preset' : ''
   return request.post<never, ResponseData<{ brandLogo: BrandLogoInfo; message: string }>>(
-    '/tools/presentations/brand-logo',
+    `/tools/presentations/brand-logo${query}`,
     formData,
     {
       headers: { 'Content-Type': 'multipart/form-data' },
@@ -117,10 +126,48 @@ export function uploadBrandLogo(file: File) {
 }
 
 /**
- * 删除当前用户已上传的企业品牌 Logo
+ * 删除当前用户快捷槽位的企业品牌 Logo（保留已保存的多套品牌方案）
  */
 export function deleteBrandLogo() {
   return request.delete<never, ResponseData<{ deleted: boolean }>>(
     '/tools/presentations/brand-logo',
+  )
+}
+
+/**
+ * 获取当前用户全部企业品牌预设方案（含专属 Logo 预览与当前快捷 Logo）
+ */
+export function fetchBrandPresets() {
+  return request.get<never, ResponseData<BrandPresetsResponse>>(
+    '/tools/presentations/brand-presets',
+  )
+}
+
+/**
+ * 新建企业品牌预设方案（单用户最多 8 套）
+ */
+export function createBrandPreset(payload: CreateBrandPresetPayload) {
+  return request.post<never, ResponseData<BrandPresetMutationResponse>>(
+    '/tools/presentations/brand-presets',
+    payload,
+  )
+}
+
+/**
+ * 更新指定企业品牌预设方案
+ */
+export function updateBrandPreset(presetId: string, payload: UpdateBrandPresetPayload) {
+  return request.patch<never, ResponseData<BrandPresetMutationResponse>>(
+    `/tools/presentations/brand-presets/${encodeURIComponent(presetId)}`,
+    payload,
+  )
+}
+
+/**
+ * 删除指定企业品牌预设方案
+ */
+export function deleteBrandPreset(presetId: string) {
+  return request.delete<never, ResponseData<DeleteBrandPresetResponse>>(
+    `/tools/presentations/brand-presets/${encodeURIComponent(presetId)}`,
   )
 }

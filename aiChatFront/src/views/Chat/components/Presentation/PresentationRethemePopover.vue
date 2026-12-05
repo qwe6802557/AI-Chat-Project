@@ -16,6 +16,17 @@
           <span class="free-badge">0 积分 · 毫秒重渲染</span>
         </div>
 
+        <BrandPresetBar
+          :presets="styleStore.brandPresets"
+          :max-presets="styleStore.maxBrandPresets"
+          :active-preset-id="matchedDraftPresetId"
+          :loading="styleStore.brandPresetsLoading"
+          :disabled="submitting"
+          @select="handleSelectPreset"
+          @save-current="openPresetModal('create')"
+          @manage="openPresetModal('manage')"
+        />
+
         <ThemeSwatchGrid
           v-model="draftTheme"
           v-model:custom-accent-hex="draftAccent"
@@ -23,7 +34,7 @@
         />
 
         <BrandKitPanel
-          :logo="styleStore.brandLogo"
+          :logo="effectiveDraftLogo"
           :brand-name="draftBrandName"
           :logo-enabled="draftBrandLogoEnabled"
           :loading="styleStore.brandLogoLoading"
@@ -60,19 +71,36 @@
       <span>换肤</span>
     </button>
   </a-popover>
+
+  <BrandPresetManagerModal
+    v-model:open="presetModalOpen"
+    :initial-mode="presetModalMode"
+    :initial-draft="presetModalDraft"
+    :active-preset-id="matchedDraftPresetId"
+    apply-label="保存并带入换肤"
+    @applied="handleModalPresetApplied"
+  />
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { BgColorsOutlined, LoadingOutlined } from '@ant-design/icons-vue'
 import { message } from 'ant-design-vue'
 import { getActivePinia } from 'pinia'
 import { rethemePresentation } from '@/api/presentation'
 import { normalizeAccentHex } from '@/constants/presentationThemes'
-import type { PresentationThemeId } from '@/interface/presentation'
+import type {
+  BrandLogoInfo,
+  BrandPresetItem,
+  PresentationThemeId,
+} from '@/interface/presentation'
 import { usePresentationStyleStore } from '@/stores/presentationStyle'
 import type { PresentationDeliveryItem } from '../../utils/presentationPayload'
 import BrandKitPanel from './BrandKitPanel.vue'
+import BrandPresetBar from './BrandPresetBar.vue'
+import BrandPresetManagerModal, {
+  type BrandPresetInitialDraft,
+} from './BrandPresetManagerModal.vue'
 import ThemeSwatchGrid from './ThemeSwatchGrid.vue'
 
 defineOptions({
@@ -92,32 +120,121 @@ const styleStore = getActivePinia()
   ? usePresentationStyleStore()
   : ({
       brandLogo: null,
+      currentBrandLogo: null,
       brandLogoLoading: false,
+      brandPresets: [],
+      maxBrandPresets: 8,
+      brandPresetsLoading: false,
       ensureBrandLogoLoaded: async () => {},
+      ensureBrandPresetsLoaded: async () => {},
       uploadUserLogo: async () => null,
       removeUserLogo: async () => {},
     } as any)
 
 const isOpen = ref(false)
 const submitting = ref(false)
+const presetModalOpen = ref(false)
+const presetModalMode = ref<'manage' | 'create'>('manage')
+const presetModalDraft = ref<BrandPresetInitialDraft | null>(null)
 const draftTheme = ref<PresentationThemeId>(props.item.theme || 'editorial_cobalt')
 const draftAccent = ref<string>(normalizeAccentHex(props.item.customAccentHex))
 const draftBrandName = ref<string>(props.item.brandName || '')
 const draftBrandLogoEnabled = ref<boolean>(Boolean(props.item.hasBrandLogo))
+const draftBrandLogo = ref<BrandLogoInfo | null>(null)
+const hasPickedPreset = ref<boolean>(false)
 
-watch(isOpen, (open) => {
+const effectiveDraftLogo = computed<BrandLogoInfo | null>(() => {
+  if (draftBrandLogo.value) return draftBrandLogo.value
+  if (hasPickedPreset.value) return null
+  return styleStore.currentBrandLogo || styleStore.brandLogo || null
+})
+
+/** 根据草稿当前视觉字段实时反推命中的企业品牌方案高亮 */
+const matchedDraftPresetId = computed<string | null>(() => {
+  const presets = (styleStore.brandPresets || []) as BrandPresetItem[]
+  const currentAccent = normalizeAccentHex(draftAccent.value)
+  const currentBrand = draftBrandName.value.trim()
+  const currentLogoId = draftBrandLogoEnabled.value
+    ? effectiveDraftLogo.value?.logoId || props.item.brandLogoId || ''
+    : ''
+  const matched = presets.find(
+    (preset) =>
+      preset.theme === draftTheme.value &&
+      normalizeAccentHex(preset.customAccentHex) === currentAccent &&
+      (preset.brandName || '').trim() === currentBrand &&
+      (preset.logo?.logoId || '') === currentLogoId,
+  )
+  return matched ? matched.id : null
+})
+
+const resolveLogoForCurrentDeck = (): BrandLogoInfo | null => {
+  const presets = (styleStore.brandPresets || []) as BrandPresetItem[]
+  if (props.item.brandLogoId) {
+    const fromPreset = presets.find((p) => p.logo?.logoId === props.item.brandLogoId)?.logo
+    if (fromPreset) return fromPreset
+    if (styleStore.currentBrandLogo?.logoId === props.item.brandLogoId) {
+      return styleStore.currentBrandLogo
+    }
+    if (styleStore.brandLogo?.logoId === props.item.brandLogoId) {
+      return styleStore.brandLogo
+    }
+  }
+  return styleStore.currentBrandLogo || styleStore.brandLogo || null
+}
+
+watch(isOpen, async (open) => {
   if (open) {
     draftTheme.value = props.item.theme || 'editorial_cobalt'
     draftAccent.value = normalizeAccentHex(props.item.customAccentHex)
     draftBrandName.value = props.item.brandName || ''
     draftBrandLogoEnabled.value = Boolean(props.item.hasBrandLogo)
-    void styleStore.ensureBrandLogoLoaded()
+    hasPickedPreset.value = false
+    draftBrandLogo.value = resolveLogoForCurrentDeck()
+    await styleStore.ensureBrandPresetsLoaded()
+    if (!hasPickedPreset.value) {
+      draftBrandLogo.value = resolveLogoForCurrentDeck()
+    }
   }
 })
 
+const applyPresetToDraft = (preset: BrandPresetItem) => {
+  hasPickedPreset.value = true
+  draftTheme.value = preset.theme
+  draftAccent.value = normalizeAccentHex(preset.customAccentHex)
+  draftBrandName.value = preset.brandName || ''
+  draftBrandLogo.value = preset.logo || null
+  draftBrandLogoEnabled.value = Boolean(preset.logo)
+}
+
+const handleSelectPreset = (preset: BrandPresetItem) => {
+  applyPresetToDraft(preset)
+  message.info(`已带入「${preset.name}」品牌方案，点击「立即应用换肤」0 积分重渲染`)
+}
+
+const openPresetModal = (mode: 'manage' | 'create') => {
+  presetModalMode.value = mode
+  presetModalDraft.value = {
+    theme: draftTheme.value,
+    customAccentHex: draftAccent.value,
+    brandName: draftBrandName.value,
+    logo: draftBrandLogoEnabled.value ? effectiveDraftLogo.value : null,
+  }
+  isOpen.value = false
+  presetModalOpen.value = true
+}
+
+const handleModalPresetApplied = (preset: BrandPresetItem) => {
+  applyPresetToDraft(preset)
+  isOpen.value = true
+}
+
 const handleUploadLogo = async (file: File) => {
   try {
-    await styleStore.uploadUserLogo(file)
+    const uploaded = await styleStore.uploadUserLogo(file)
+    if (uploaded) {
+      draftBrandLogo.value = uploaded
+      hasPickedPreset.value = true
+    }
     draftBrandLogoEnabled.value = true
     message.success('企业品牌 Logo 已上传，点击应用换肤即可 0 积分加印')
   } catch (err: unknown) {
@@ -128,6 +245,7 @@ const handleUploadLogo = async (file: File) => {
 const handleDeleteLogo = async () => {
   try {
     await styleStore.removeUserLogo()
+    draftBrandLogo.value = null
     draftBrandLogoEnabled.value = false
     message.success('已删除企业品牌 Logo')
   } catch (err: unknown) {
@@ -141,12 +259,10 @@ const handleApplyRetheme = async () => {
 
   try {
     const normalizedHex = normalizeAccentHex(draftAccent.value)
-    const activeLogoId =
-      draftBrandLogoEnabled.value && styleStore.brandLogo?.logoId
-        ? styleStore.brandLogo.logoId
-        : draftBrandLogoEnabled.value && props.item.brandLogoId
-          ? props.item.brandLogoId
-          : null
+    const activeLogoId = draftBrandLogoEnabled.value
+      ? effectiveDraftLogo.value?.logoId ||
+        (!hasPickedPreset.value ? props.item.brandLogoId || null : null)
+      : null
     const trimmedBrandName = draftBrandName.value.trim()
     const brandChanged =
       Boolean(props.item.hasBrandLogo) !== Boolean(activeLogoId) ||

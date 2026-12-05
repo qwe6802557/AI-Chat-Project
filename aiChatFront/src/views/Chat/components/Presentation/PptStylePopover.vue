@@ -19,6 +19,19 @@
             </button>
           </div>
 
+          <BrandPresetBar
+            :presets="styleStore.brandPresets"
+            :max-presets="styleStore.maxBrandPresets"
+            :active-preset-id="styleStore.activePresetId"
+            :dirty="styleStore.isActivePresetDirty"
+            :loading="styleStore.brandPresetsLoading"
+            :disabled="disabled"
+            @select="handleSelectPreset"
+            @save-current="openPresetModal('create')"
+            @update-active="handleUpdateActivePreset"
+            @manage="openPresetModal('manage')"
+          />
+
           <ThemeSwatchGrid
             :model-value="styleStore.theme"
             :custom-accent-hex="styleStore.customAccentHex"
@@ -89,7 +102,7 @@
       </template>
 
       <a-tooltip
-        :title="`当前 PPT 风格：${styleStore.activeThemeOption.label} · ${styleStore.visualModeLabel}${styleStore.includeSpeakerNotes ? ' · 含演讲词' : ''}`"
+        :title="triggerTooltipTitle"
         placement="top"
         :open="isOpen ? false : undefined"
       >
@@ -104,22 +117,37 @@
             :style="{ backgroundColor: styleStore.effectiveAccentColor }"
           />
           <span class="trigger-label">PPT 风格</span>
-          <span class="trigger-theme-badge">{{ styleStore.activeThemeOption.shortLabel }}</span>
+          <span class="trigger-theme-badge">{{ triggerBadgeLabel }}</span>
           <DownOutlined :class="['arrow-down', { rotated: isOpen }]" />
         </button>
       </a-tooltip>
     </a-popover>
+
+    <BrandPresetManagerModal
+      v-model:open="presetModalOpen"
+      :initial-mode="presetModalMode"
+      :initial-draft="presetModalDraft"
+      :active-preset-id="styleStore.activePresetId"
+      apply-label="保存并应用"
+      @applied="handlePresetApplied"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { BgColorsOutlined, DownOutlined } from '@ant-design/icons-vue'
 import { message } from 'ant-design-vue'
 import { getActivePinia } from 'pinia'
 import { PRESENTATION_THEME_OPTIONS } from '@/constants/presentationThemes'
+import type { BrandPresetItem } from '@/interface/presentation'
+import { useAuthStore } from '@/stores'
 import { usePresentationStyleStore } from '@/stores/presentationStyle'
 import BrandKitPanel from './BrandKitPanel.vue'
+import BrandPresetBar from './BrandPresetBar.vue'
+import BrandPresetManagerModal, {
+  type BrandPresetInitialDraft,
+} from './BrandPresetManagerModal.vue'
 import ThemeSwatchGrid from './ThemeSwatchGrid.vue'
 import VisualModeSelector from './VisualModeSelector.vue'
 
@@ -132,6 +160,9 @@ defineProps<{
 }>()
 
 const isOpen = ref(false)
+const presetModalOpen = ref(false)
+const presetModalMode = ref<'manage' | 'create'>('manage')
+const presetModalDraft = ref<BrandPresetInitialDraft | null>(null)
 
 const styleStore = getActivePinia()
   ? usePresentationStyleStore()
@@ -146,9 +177,18 @@ const styleStore = getActivePinia()
       brandLogoEnabled: true,
       brandLogo: null,
       brandLogoLoading: false,
+      brandPresets: [],
+      maxBrandPresets: 8,
+      brandPresetsLoading: false,
+      activePresetId: null,
+      activePreset: null,
+      isActivePresetDirty: false,
       activeThemeOption: PRESENTATION_THEME_OPTIONS[0]!,
       effectiveAccentColor: '#2563EB',
       ensureBrandLogoLoaded: async () => {},
+      ensureBrandPresetsLoaded: async () => {},
+      applyBrandPreset: () => null,
+      updateBrandPresetItem: async () => null,
       uploadUserLogo: async () => {},
       removeUserLogo: async () => {},
       setTheme: () => {},
@@ -161,11 +201,80 @@ const styleStore = getActivePinia()
       reset: () => {},
     } as any)
 
+const triggerBadgeLabel = computed(() => {
+  if (styleStore.activePreset?.name) {
+    return styleStore.activePreset.name
+  }
+  return styleStore.activeThemeOption.shortLabel
+})
+
+const triggerTooltipTitle = computed(() => {
+  const parts: string[] = []
+  if (styleStore.activePreset?.name) {
+    parts.push(`方案：${styleStore.activePreset.name}`)
+  }
+  parts.push(styleStore.activeThemeOption.label)
+  parts.push(styleStore.visualModeLabel)
+  if (styleStore.includeSpeakerNotes) {
+    parts.push('含演讲词')
+  }
+  return `当前 PPT 风格：${parts.join(' · ')}`
+})
+
 watch(isOpen, (open) => {
   if (open) {
-    void styleStore.ensureBrandLogoLoaded()
+    void styleStore.ensureBrandPresetsLoaded()
   }
 })
+
+onMounted(() => {
+  const authStore = getActivePinia() ? useAuthStore() : null
+  if (authStore?.token) {
+    void styleStore.ensureBrandPresetsLoaded()
+  }
+})
+
+const openPresetModal = (mode: 'manage' | 'create') => {
+  presetModalMode.value = mode
+  presetModalDraft.value = {
+    theme: styleStore.theme,
+    customAccentHex: styleStore.customAccentHex,
+    brandName: styleStore.brandName,
+    logo: styleStore.brandLogoEnabled ? styleStore.brandLogo : null,
+  }
+  isOpen.value = false
+  presetModalOpen.value = true
+}
+
+const handleSelectPreset = (preset: BrandPresetItem) => {
+  styleStore.applyBrandPreset(preset.id)
+  message.success(`已切换品牌方案「${preset.name}」`)
+}
+
+const handlePresetApplied = (preset: BrandPresetItem) => {
+  styleStore.applyBrandPreset(preset.id)
+}
+
+const handleUpdateActivePreset = async (preset: BrandPresetItem) => {
+  try {
+    await styleStore.updateBrandPresetItem(
+      preset.id,
+      {
+        theme: styleStore.theme,
+        customAccentHex: styleStore.customAccentHex || null,
+        brandName: styleStore.brandName.trim() || null,
+        logoId:
+          styleStore.brandLogoEnabled && styleStore.brandLogo?.logoId
+            ? styleStore.brandLogo.logoId
+            : null,
+      },
+      { applyImmediately: true },
+    )
+    message.success(`已将当前微调同步更新至方案「${preset.name}」`)
+  } catch (err: unknown) {
+    message.error(err instanceof Error ? err.message : '更新品牌方案失败')
+  }
+}
 
 const handleNotesToggle = (checked: boolean | string | number) => {
   styleStore.setIncludeSpeakerNotes(Boolean(checked))
@@ -243,6 +352,10 @@ const handleReset = () => {
   padding: 0 5px;
   border-radius: 999px;
   background: var(--erj-accent-soft, #eff6ff);
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .arrow-down {
