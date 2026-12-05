@@ -7,7 +7,9 @@ import {
   Logger,
   Optional,
   Param,
+  Patch,
   Post,
+  Query,
   UnauthorizedException,
   UploadedFile,
   UseGuards,
@@ -29,6 +31,10 @@ import {
   DEFAULT_PPT_REVISUAL_CREDIT_COST,
 } from '../credits/types/credits.types';
 import { FilesService } from '../files/files.service';
+import {
+  CreateBrandPresetDto,
+  UpdateBrandPresetDto,
+} from './dto/brand-preset.dto';
 import { EditPresentationSlidesDto } from './dto/edit-presentation-slides.dto';
 import { RethemePresentationDto } from './dto/retheme-presentation.dto';
 import { RevisualPresentationDto } from './dto/revisual-presentation.dto';
@@ -126,6 +132,7 @@ export class ToolsController {
   @ApiOperation({ summary: '上传企业品牌 Logo（支持 PNG/JPG/WebP/SVG，≤2MB）' })
   async uploadBrandLogo(
     @UploadedFile() file: Express.Multer.File,
+    @Query('scope') scope?: string,
     @CurrentUser('id') userId?: string,
   ) {
     if (!userId) {
@@ -140,6 +147,7 @@ export class ToolsController {
     const brandLogo = await this.presentationBrandService.uploadUserBrandLogo(
       userId,
       file,
+      { setAsCurrent: scope !== 'preset' },
     );
     return {
       brandLogo,
@@ -148,7 +156,7 @@ export class ToolsController {
   }
 
   /**
-   * 删除当前用户已上传的企业品牌 Logo
+   * 删除当前用户快捷槽位的企业品牌 Logo（不影响已保存的多套品牌方案）
    */
   @Delete('presentations/brand-logo')
   @UseGuards(JwtAuthGuard)
@@ -162,6 +170,106 @@ export class ToolsController {
       return { deleted: false };
     }
     return this.presentationBrandService.deleteUserBrandLogo(userId);
+  }
+
+  /**
+   * 获取当前用户全部企业品牌预设方案（含专属 Logo 预览与配额上限）
+   */
+  @Get('presentations/brand-presets')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: '获取当前用户的 PPT 多套企业品牌方案' })
+  async listBrandPresets(@CurrentUser('id') userId?: string) {
+    if (!userId) {
+      throw new UnauthorizedException('缺少用户身份信息');
+    }
+    if (!this.presentationBrandService) {
+      return { presets: [], maxPresets: 8, currentLogo: null };
+    }
+    return this.presentationBrandService.listUserBrandPresets(userId);
+  }
+
+  /**
+   * 新建企业品牌预设方案（单用户最多 8 套）
+   */
+  @Post('presentations/brand-presets')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: '新建 PPT 企业品牌方案' })
+  async createBrandPreset(
+    @Body() dto: CreateBrandPresetDto,
+    @CurrentUser('id') userId?: string,
+  ) {
+    if (!userId) {
+      throw new UnauthorizedException('缺少用户身份信息');
+    }
+    if (!this.presentationBrandService) {
+      throw new BadRequestException('品牌资产服务尚未就绪');
+    }
+    const result = await this.presentationBrandService.createUserBrandPreset(
+      userId,
+      dto,
+    );
+    return {
+      ...result,
+      message: `已保存品牌方案「${result.preset.name}」`,
+    };
+  }
+
+  /**
+   * 更新企业品牌预设方案（重命名、更换主题/主色/署名、绑定或解绑 Logo、设为默认）
+   */
+  @Patch('presentations/brand-presets/:presetId')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: '更新 PPT 企业品牌方案' })
+  async updateBrandPreset(
+    @Param('presetId') presetId: string,
+    @Body() dto: UpdateBrandPresetDto,
+    @CurrentUser('id') userId?: string,
+  ) {
+    if (!userId) {
+      throw new UnauthorizedException('缺少用户身份信息');
+    }
+    if (!this.presentationBrandService) {
+      throw new BadRequestException('品牌资产服务尚未就绪');
+    }
+    const result = await this.presentationBrandService.updateUserBrandPreset(
+      userId,
+      presetId,
+      dto,
+    );
+    return {
+      ...result,
+      message: `已更新品牌方案「${result.preset.name}」`,
+    };
+  }
+
+  /**
+   * 删除指定企业品牌预设方案并安全回收孤儿 Logo
+   */
+  @Delete('presentations/brand-presets/:presetId')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: '删除 PPT 企业品牌方案' })
+  async deleteBrandPreset(
+    @Param('presetId') presetId: string,
+    @CurrentUser('id') userId?: string,
+  ) {
+    if (!userId) {
+      throw new UnauthorizedException('缺少用户身份信息');
+    }
+    if (!this.presentationBrandService) {
+      return { deleted: false, presets: [] };
+    }
+    const result = await this.presentationBrandService.deleteUserBrandPreset(
+      userId,
+      presetId,
+    );
+    return {
+      ...result,
+      message: '已删除企业品牌方案',
+    };
   }
 
   /**

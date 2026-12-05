@@ -406,4 +406,97 @@ describe('ToolsController (rethemePresentation)', () => {
       ),
     ).rejects.toThrow('无效的源页码');
   });
+
+  it('delegates multi-brand preset CRUD and scoped logo uploads to PresentationBrandService', async () => {
+    const uploadLogoMock = jest.fn().mockResolvedValue({
+      logoId: 'logo_abcdef123456',
+      assetPath: 'presentations/brands/user-1/logo_abcdef123456.png',
+      tone: 'dark',
+      width: 240,
+      height: 80,
+      updatedAt: '2026-12-05T08:00:00.000Z',
+      previewDataUri: 'data:image/png;base64,abc',
+    });
+    const listPresetsMock = jest.fn().mockResolvedValue({
+      presets: [],
+      maxPresets: 8,
+      currentLogo: null,
+    });
+    const createPresetMock = jest.fn().mockResolvedValue({
+      preset: {
+        id: 'preset_aabbccddeeff',
+        name: '星澜蓝',
+        theme: 'editorial_cobalt',
+        isDefault: true,
+        logo: null,
+        createdAt: '2026-12-05T08:00:00.000Z',
+        updatedAt: '2026-12-05T08:00:00.000Z',
+      },
+      presets: [],
+    });
+    const updatePresetMock = jest.fn().mockResolvedValue({
+      preset: {
+        id: 'preset_aabbccddeeff',
+        name: '星澜鎏金',
+        theme: 'obsidian_gold',
+        isDefault: true,
+        logo: null,
+        createdAt: '2026-12-05T08:00:00.000Z',
+        updatedAt: '2026-12-05T08:01:00.000Z',
+      },
+      presets: [],
+    });
+    const deletePresetMock = jest.fn().mockResolvedValue({
+      deleted: true,
+      presets: [],
+    });
+
+    const brandController = new ToolsController(
+      mockRegistry,
+      mockFiles,
+      mockRenderer,
+      undefined,
+      undefined,
+      {
+        uploadUserBrandLogo: uploadLogoMock,
+        listUserBrandPresets: listPresetsMock,
+        createUserBrandPreset: createPresetMock,
+        updateUserBrandPreset: updatePresetMock,
+        deleteUserBrandPreset: deletePresetMock,
+      } as unknown as PresentationBrandService,
+    );
+
+    await brandController.uploadBrandLogo(
+      { buffer: Buffer.from('png') } as Express.Multer.File,
+      'preset',
+      'user-1',
+    );
+    expect(uploadLogoMock).toHaveBeenCalledWith(
+      'user-1',
+      expect.any(Object),
+      { setAsCurrent: false },
+    );
+
+    const listed = await brandController.listBrandPresets('user-1');
+    expect(listed.maxPresets).toBe(8);
+
+    const created = await brandController.createBrandPreset(
+      { name: '星澜蓝', theme: 'editorial_cobalt', isDefault: true },
+      'user-1',
+    );
+    expect(created.message).toContain('星澜蓝');
+
+    const updated = await brandController.updateBrandPreset(
+      'preset_aabbccddeeff',
+      { name: '星澜鎏金', theme: 'obsidian_gold' },
+      'user-1',
+    );
+    expect(updated.message).toContain('星澜鎏金');
+
+    const deleted = await brandController.deleteBrandPreset(
+      'preset_aabbccddeeff',
+      'user-1',
+    );
+    expect(deleted.deleted).toBe(true);
+  });
 });

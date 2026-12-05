@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -6,6 +6,7 @@ import sharp from 'sharp';
 import {
   computeLogoLuminanceTone,
   loadBrandLogoDataUriSync,
+  MAX_USER_BRAND_PRESETS,
   PresentationBrandService,
   resolveBrandLogoAbsolutePath,
 } from './presentation-brand.service';
@@ -138,6 +139,120 @@ describe('PresentationBrandService', () => {
         buffer: Buffer.alloc(2 * 1024 * 1024 + 10),
         mimetype: 'image/png',
         originalname: 'huge.png',
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('supports multi-brand presets CRUD, exclusive default, scoped logo uploads, cross-preset BrandKit resolution, and safe orphan logo GC', async () => {
+    const userId = 'user-multi-brand';
+
+    // 1. 先上传快捷槽位 Logo（暗蓝）
+    const quickLogo = await service.uploadUserBrandLogo(userId, {
+      buffer: await makeSolidPng(15, 23, 42, 240, 80),
+      mimetype: 'image/png',
+      originalname: 'quick.png',
+    });
+
+    // 2. 为独立品牌方案上传专属 Logo（不覆盖 current.json）
+    const presetLogo = await service.uploadUserBrandLogo(
+      userId,
+      {
+        buffer: await makeSolidPng(240, 180, 70, 260, 90),
+        mimetype: 'image/png',
+        originalname: 'gold-client.png',
+      },
+      { setAsCurrent: false },
+    );
+    expect(presetLogo.logoId).not.toBe(quickLogo.logoId);
+    expect((await service.getUserBrandLogo(userId))?.logoId).toBe(quickLogo.logoId);
+
+    // 3. 新建 2 套品牌方案（第 2 套设为默认，应自动取消第 1 套默认）
+    const p1 = await service.createUserBrandPreset(userId, {
+      name: '星澜蓝路演',
+      theme: 'editorial_cobalt',
+      customAccentHex: '#2563eb',
+      brandName: '星澜科技',
+      logoId: quickLogo.logoId,
+      isDefault: true,
+    });
+    expect(p1.preset.customAccentHex).toBe('#2563EB');
+    expect(p1.preset.isDefault).toBe(true);
+    expect(p1.preset.logo?.logoId).toBe(quickLogo.logoId);
+
+    const p2 = await service.createUserBrandPreset(userId, {
+      name: '鎏金董事会',
+      theme: 'obsidian_gold',
+      customAccentHex: '#E2B45C',
+      brandName: '星澜董事会',
+      logoId: presetLogo.logoId,
+      isDefault: true,
+    });
+    expect(p2.presets).toHaveLength(2);
+    expect(p2.presets[0].id).toBe(p2.preset.id);
+    expect(p2.presets[0].isDefault).toBe(true);
+    expect(p2.presets[1].isDefault).toBe(false);
+
+    // 4. 清除快捷槽位 Logo 不得破坏已保存方案引用的 Logo（包括 quickLogo 与 presetLogo）
+    const delQuick = await service.deleteUserBrandLogo(userId);
+    expect(delQuick.deleted).toBe(true);
+    expect(await service.getUserBrandLogo(userId)).toBeNull();
+
+    const kitFromPreset1 = await service.resolveBrandKitForUser(userId, {
+      brandLogoId: quickLogo.logoId,
+      brandName: '星澜科技',
+    });
+    expect(kitFromPreset1?.logoId).toBe(quickLogo.logoId);
+    expect(loadBrandLogoDataUriSync(kitFromPreset1)).toMatch(/^data:image\/png;base64,/);
+
+    const kitFromPreset2 = await service.resolveBrandKitForUser(userId, {
+      brandLogoId: presetLogo.logoId,
+      brandName: '星澜董事会',
+    });
+    expect(kitFromPreset2?.logoId).toBe(presetLogo.logoId);
+
+    // 5. 更新方案：重命名并解绑 presetLogo -> presetLogo 不再被引用，应被安全回收
+    const updated = await service.updateUserBrandPreset(userId, p2.preset.id, {
+      name: '鎏金纯文字版',
+      customAccentHex: null,
+      logoId: null,
+    });
+    expect(updated.preset.name).toBe('鎏金纯文字版');
+    expect(updated.preset.customAccentHex).toBeUndefined();
+    expect(updated.preset.logo).toBeNull();
+    expect(
+      await service.resolveBrandKitForUser(userId, { brandLogoId: presetLogo.logoId }),
+    ).toBeUndefined();
+
+    // 6. 删除方案 p1 后，其专属 quickLogo 也应被回收，且剩余列表仅剩 p2
+    const delRes = await service.deleteUserBrandPreset(userId, p1.preset.id);
+    expect(delRes.deleted).toBe(true);
+    expect(delRes.presets).toHaveLength(1);
+    expect(
+      await service.resolveBrandKitForUser(userId, { brandLogoId: quickLogo.logoId }),
+    ).toBeUndefined();
+
+    // 7. 删除不存在的方案抛出 NotFoundException
+    await expect(
+      service.deleteUserBrandPreset(userId, 'preset_notexist12'),
+    ).rejects.toThrow(NotFoundException);
+  });
+
+  it('enforces max 8 presets limit per user', async () => {
+    const userId = 'user-limit-check';
+    for (let i = 1; i <= MAX_USER_BRAND_PRESETS; i += 1) {
+      await service.createUserBrandPreset(userId, {
+        name: `品牌方案 ${i}`,
+        theme: 'editorial_cobalt',
+      });
+    }
+    const list = await service.listUserBrandPresets(userId);
+    expect(list.presets).toHaveLength(MAX_USER_BRAND_PRESETS);
+    expect(list.maxPresets).toBe(MAX_USER_BRAND_PRESETS);
+
+    await expect(
+      service.createUserBrandPreset(userId, {
+        name: '超限方案 9',
+        theme: 'warm_sand',
       }),
     ).rejects.toThrow(BadRequestException);
   });
