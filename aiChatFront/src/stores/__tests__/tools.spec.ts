@@ -49,4 +49,32 @@ describe('useToolsStore', () => {
     store.closePluginCenter()
     expect(store.isPluginCenterOpen).toBe(false)
   })
+
+  it('支持快捷场景套件切换、恢复默认推荐与批量启停', () => {
+    const store = useToolsStore()
+    store.disableAllTools()
+    expect(store.enabledTools).toEqual([])
+
+    const mounted = store.toggleToolSuite([
+      'inspect_spreadsheets',
+      'query_spreadsheets',
+      'generate_presentation',
+    ])
+    expect(mounted).toBe(true)
+    expect(store.isDataPresentationSuiteEnabled()).toBe(true)
+
+    const unmounted = store.toggleToolSuite([
+      'inspect_spreadsheets',
+      'query_spreadsheets',
+      'generate_presentation',
+    ])
+    expect(unmounted).toBe(false)
+    expect(store.isDataPresentationSuiteEnabled()).toBe(false)
+
+    store.enableAllTools()
+    expect(store.enabledTools).toHaveLength(9)
+
+    store.resetToDefaultTools()
+    expect(store.enabledTools).toEqual(['web_search_v2', 'code_interpreter', 'calculator'])
+  })
 })

@@ -101,6 +101,18 @@ export const DATA_PPT_SUITE_TOOLS = [
   'generate_presentation',
 ] as const
 
+export const DEV_WEB_SUITE_TOOLS = [
+  'code_interpreter',
+  'web_search_v2',
+  'url_fetcher',
+] as const
+
+export const DEFAULT_RECOMMENDED_TOOLS = [
+  'web_search_v2',
+  'code_interpreter',
+  'calculator',
+] as const
+
 const STORAGE_KEY = 'aichat_enabled_tools'
 
 export const useToolsStore = defineStore('tools', () => {
@@ -117,7 +129,7 @@ export const useToolsStore = defineStore('tools', () => {
     } catch {
       // 容错使用默认
     }
-    return ['web_search_v2', 'code_interpreter', 'calculator']
+    return [...DEFAULT_RECOMMENDED_TOOLS]
   }
 
   const enabledTools = ref<string[]>(loadSavedEnabledTools())
@@ -180,6 +192,48 @@ export const useToolsStore = defineStore('tools', () => {
     saveEnabledTools()
   }
 
+  /** 判断指定工具套件是否已全部挂载 */
+  const isToolSuiteEnabled = (toolIds: readonly string[]): boolean => {
+    return toolIds.length > 0 && toolIds.every((id) => enabledTools.value.includes(id))
+  }
+
+  /**
+   * 快捷切换场景套件：未全启时一键合并挂载全部工具，已全启时一键卸载该套件
+   */
+  const toggleToolSuite = (toolIds: readonly string[]): boolean => {
+    if (isToolSuiteEnabled(toolIds)) {
+      const removeSet = new Set(toolIds)
+      enabledTools.value = enabledTools.value.filter((id) => !removeSet.has(id))
+      saveEnabledTools()
+      return false
+    }
+    for (const id of toolIds) {
+      if (!enabledTools.value.includes(id)) {
+        enabledTools.value.push(id)
+      }
+    }
+    saveEnabledTools()
+    return true
+  }
+
+  /** 一键恢复默认推荐工具组合 */
+  const resetToDefaultTools = () => {
+    enabledTools.value = [...DEFAULT_RECOMMENDED_TOOLS]
+    saveEnabledTools()
+  }
+
+  /** 批量启用全部内置工具 */
+  const enableAllTools = () => {
+    enabledTools.value = availableTools.value.map((t) => t.id)
+    saveEnabledTools()
+  }
+
+  /** 批量清空禁用全部工具 */
+  const disableAllTools = () => {
+    enabledTools.value = []
+    saveEnabledTools()
+  }
+
   return {
     availableTools,
     enabledTools,
@@ -190,6 +244,11 @@ export const useToolsStore = defineStore('tools', () => {
     disableTool,
     isDataPresentationSuiteEnabled,
     enableDataPresentationSuite,
+    isToolSuiteEnabled,
+    toggleToolSuite,
+    resetToDefaultTools,
+    enableAllTools,
+    disableAllTools,
     openPluginCenter,
     closePluginCenter,
   }
