@@ -64,6 +64,7 @@ export interface RethemePresentationResult {
   customAccentHex?: string
   visualMode?: PresentationVisualMode
   visualCount?: number
+  infographicCount?: number
   hasBrandLogo?: boolean
   brandLogoId?: string
   brandName?: string

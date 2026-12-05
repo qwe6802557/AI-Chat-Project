@@ -401,6 +401,10 @@ const applyRevisualSuccess = (
     visualMode: pres.visualMode ?? props.item.visualMode,
     visualCount:
       typeof pres.visualCount === 'number' ? pres.visualCount : props.item.visualCount,
+    infographicCount:
+      typeof pres.infographicCount === 'number'
+        ? pres.infographicCount
+        : props.item.infographicCount,
     hasBrandLogo:
       typeof pres.hasBrandLogo === 'boolean'
         ? pres.hasBrandLogo

@@ -19,6 +19,7 @@ export interface PresentationDeliveryItem {
   customAccentHex?: string
   visualMode?: PresentationVisualMode
   visualCount?: number
+  infographicCount?: number
   hasBrandLogo?: boolean
   brandLogoId?: string
   brandName?: string
@@ -82,6 +83,10 @@ export function extractPresentationDeliveries(
             : undefined,
         visualCount:
           typeof presentation.visualCount === 'number' ? presentation.visualCount : undefined,
+        infographicCount:
+          typeof presentation.infographicCount === 'number'
+            ? presentation.infographicCount
+            : undefined,
         hasBrandLogo: Boolean(presentation.hasBrandLogo),
         brandLogoId:
           typeof presentation.brandLogoId === 'string' ? presentation.brandLogoId : undefined,

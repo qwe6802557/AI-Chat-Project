@@ -33,6 +33,7 @@ describe('PresentationDeliveryCard', () => {
             title: 'Q3 经营复盘报告',
             themeLabel: '建筑画廊蓝',
             accentColor: '#2563EB',
+            infographicCount: 2,
             slideCount: 8,
             sizeBytes: 184320,
             fileName: 'Q3 经营复盘报告.pptx',
@@ -60,6 +61,7 @@ describe('PresentationDeliveryCard', () => {
     expect(wrapper.find('.version-chip').text()).toBe('v2')
     expect(wrapper.text()).toContain('8 页')
     expect(wrapper.text()).toContain('建筑画廊蓝')
+    expect(wrapper.text()).toContain('含 2 页矢量信息图')
     expect(wrapper.text()).toContain('消耗 30 积分')
 
     const downloadLink = wrapper.find('a.is-secondary')
@@ -169,6 +171,7 @@ describe('PresentationDeliveryCard', () => {
         themeLabel: '暖陶艺术建筑',
         accentColor: '#0EA5E9',
         customAccentHex: '#0EA5E9',
+        infographicCount: 3,
         slideCount: 8,
         sizeBytes: 185000,
         fileName: 'Q3 复盘.pptx',
@@ -182,6 +185,7 @@ describe('PresentationDeliveryCard', () => {
 
     expect(wrapper.find('.version-chip').text()).toBe('v2')
     expect(wrapper.text()).toContain('暖陶艺术建筑')
+    expect(wrapper.text()).toContain('含 3 页矢量信息图')
     expect(wrapper.text()).toContain('免费换肤 · 0 积分')
     expect(fetchSpy).toHaveBeenCalledTimes(1)
     const artifactStore = useArtifactStore()
