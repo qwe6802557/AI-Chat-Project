@@ -83,6 +83,7 @@
             <ToolExecutionCard
               v-if="message.role === 'assistant' && message.toolCalls && message.toolCalls.length > 0"
               :tool-calls="message.toolCalls"
+              :only-pending-approvals="hasVisibleReasoning(message)"
             />
             <PresentationDeliveryCard
               v-if="message.role === 'assistant' && message.toolCalls && message.toolCalls.length > 0"
@@ -98,9 +99,10 @@
               :memory-recall="message.memoryRecall"
             />
             <ChatReasoningPanel
-              v-if="message.role === 'assistant' && message.reasoning && message.reasoning.mode !== 'omitted'"
+              v-if="hasVisibleReasoning(message)"
               :message-id="message.id"
-              :reasoning="message.reasoning"
+              :reasoning="message.reasoning!"
+              :tool-calls="message.toolCalls"
             />
             <ArtifactCapsuleCard
               v-for="art in getMessageArtifacts(message)"
@@ -509,6 +511,18 @@ const hasStreamingAssistantMessage = computed(() =>
 
 const hasVisibleContent = (msg: Message): boolean => {
   return Boolean(msg.content && msg.content.trim().length > 0)
+}
+
+/**
+ * 判定助手消息是否存在可见的深度思考面板（用于统一收纳常规工具调用，避免独立卡片叠层冗杂）
+ */
+const hasVisibleReasoning = (msg: Message): boolean => {
+  return Boolean(
+    msg.role === 'assistant' &&
+    msg.reasoning &&
+    msg.reasoning.mode !== 'omitted' &&
+    (Boolean(msg.reasoning.content?.trim()) || msg.reasoning.status === 'streaming'),
+  )
 }
 
 /**

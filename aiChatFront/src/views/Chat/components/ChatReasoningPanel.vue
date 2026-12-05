@@ -1,7 +1,14 @@
 <template>
   <div
-    v-if="reasoning.content || isStreaming"
-    :class="['reasoning-panel', { expanded, streaming: isStreaming }]"
+    v-if="shouldRender"
+    :class="[
+      'reasoning-panel',
+      {
+        expanded,
+        streaming: isWorking,
+        'has-issue': panelHasIssue,
+      },
+    ]"
   >
     <button
       type="button"
@@ -10,37 +17,76 @@
       @click="handleToggle"
     >
       <div class="reasoning-heading">
-        <span class="reasoning-badge" :class="{ 'is-thinking': isStreaming }">
-          <BulbOutlined />
+        <span
+          class="reasoning-badge"
+          :class="{ 'is-thinking': isWorking, 'is-issue': panelHasIssue }"
+        >
+          <LoadingOutlined v-if="toolSummary.isRunning" spin />
+          <ExclamationCircleFilled v-else-if="panelHasIssue" />
+          <BulbOutlined v-else />
         </span>
-        <span :class="['reasoning-label', { 'is-shimmer': isStreaming }]">
-          {{ isStreaming ? '深度思考中' : '已深度思考' }}
+        <span :class="['reasoning-label', { 'is-shimmer': isWorking }]">
+          {{ isWorking ? '深度思考中' : '已深度思考' }}
         </span>
         <span v-if="durationLabel" class="reasoning-duration">{{ durationLabel }}</span>
+
+        <!-- 常规工具调用统一收纳摘要标签 -->
+        <span
+          v-if="hasRegularTools"
+          :class="[
+            'reasoning-tool-chip',
+            {
+              'is-running': toolSummary.isRunning,
+              'is-issue': panelHasIssue,
+            },
+          ]"
+          :title="toolSummary.label"
+        >
+          <span class="reasoning-tool-chip-text">{{ toolSummary.label }}</span>
+        </span>
       </div>
-      <RightOutlined :class="['reasoning-chevron', { rotated: expanded }]" />
+
+      <div class="reasoning-trailing">
+        <span v-if="toolTrailingMeta" class="reasoning-tool-meta">{{ toolTrailingMeta }}</span>
+        <RightOutlined :class="['reasoning-chevron', { rotated: expanded }]" />
+      </div>
     </button>
 
     <div :class="['reasoning-collapse', { open: expanded }]">
       <div class="reasoning-collapse-inner">
-        <div
-          v-if="hasMountedBody"
-          ref="reasoningScrollRef"
-          :class="['reasoning-body', { 'is-streaming-scroll': isStreaming }]"
-          @scroll="handleBodyScroll"
-        >
-          <div v-if="!reasoning.content && isStreaming" class="reasoning-empty-loading">
-            <span class="thinking-dot"></span>
-            <span class="thinking-dot"></span>
-            <span class="thinking-dot"></span>
-            <span class="thinking-text">思考中，正在分析问题与构建推论...</span>
+        <div v-if="hasMountedBody" class="reasoning-expanded-content">
+          <div v-if="hasRegularTools" class="reasoning-tools-section">
+            <div class="reasoning-section-header">
+              <span class="reasoning-section-title">工具调用 · {{ toolSummary.count }} 项</span>
+              <span v-if="toolSummary.durationText" class="reasoning-section-meta">
+                耗时 {{ toolSummary.durationText }}
+              </span>
+            </div>
+            <ToolExecutionCard :tool-calls="regularTools" embedded />
           </div>
-          <MarkdownMessage
-            v-else
-            :message-id="`${messageId}-reasoning`"
-            :content="reasoning.content"
-            :streaming="isStreaming"
-          />
+
+          <div
+            v-if="reasoning.content || isStreaming"
+            ref="reasoningScrollRef"
+            :class="['reasoning-body', { 'is-streaming-scroll': isStreaming }]"
+            @scroll="handleBodyScroll"
+          >
+            <div v-if="hasRegularTools" class="reasoning-section-header reasoning-thought-header">
+              <span class="reasoning-section-title">思考过程</span>
+            </div>
+            <div v-if="!reasoning.content && isStreaming" class="reasoning-empty-loading">
+              <span class="thinking-dot"></span>
+              <span class="thinking-dot"></span>
+              <span class="thinking-dot"></span>
+              <span class="thinking-text">思考中，正在分析问题与构建推论...</span>
+            </div>
+            <MarkdownMessage
+              v-else
+              :message-id="`${messageId}-reasoning`"
+              :content="reasoning.content"
+              :streaming="isStreaming"
+            />
+          </div>
         </div>
       </div>
     </div>
@@ -49,9 +95,17 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { BulbOutlined, RightOutlined } from '@ant-design/icons-vue'
+import {
+  BulbOutlined,
+  ExclamationCircleFilled,
+  LoadingOutlined,
+  RightOutlined,
+} from '@ant-design/icons-vue'
+import type { ToolCallItem } from '@/interface/chat'
 import type { MessageReasoning } from '@/interface/conversation'
+import { partitionToolCalls, summarizeRegularToolCalls } from '../utils/toolCallSummary'
 import MarkdownMessage from './MarkdownMessage.vue'
+import ToolExecutionCard from './ToolExecutionCard.vue'
 
 defineOptions({
   name: 'ChatReasoningPanel',
@@ -60,11 +114,26 @@ defineOptions({
 const props = defineProps<{
   messageId: string
   reasoning: MessageReasoning
+  toolCalls?: ToolCallItem[] | null
 }>()
 
+const regularTools = computed(() => partitionToolCalls(props.toolCalls).regularTools)
+const toolSummary = computed(() => summarizeRegularToolCalls(regularTools.value))
+const hasRegularTools = computed(() => toolSummary.value.count > 0)
+
 const isStreaming = computed(() => props.reasoning.status === 'streaming')
+const isWorking = computed(() => isStreaming.value || toolSummary.value.isRunning)
+const panelHasIssue = computed(() => !isWorking.value && toolSummary.value.hasIssue)
+const shouldRender = computed(
+  () => Boolean(props.reasoning.content) || isStreaming.value || hasRegularTools.value,
+)
+const toolTrailingMeta = computed(() => {
+  if (!hasRegularTools.value) return ''
+  return toolSummary.value.progressText || toolSummary.value.durationText
+})
+
 const userToggled = ref(false)
-const expanded = ref(props.reasoning.status === 'streaming')
+const expanded = ref(isWorking.value)
 const hasMountedBody = ref(expanded.value)
 const reasoningScrollRef = ref<HTMLElement | null>(null)
 const isUserScrolledUp = ref(false)
@@ -105,17 +174,24 @@ watch(expanded, (val) => {
 watch(isStreaming, (streaming, prevStreaming) => {
   if (streaming) {
     startTimer()
+    return
+  }
+
+  if (prevStreaming) {
+    stopTimer(true)
+  }
+})
+
+watch(isWorking, (working, prevWorking) => {
+  if (working) {
     if (!userToggled.value) {
       expanded.value = true
     }
     return
   }
 
-  if (prevStreaming) {
-    stopTimer(true)
-    if (!userToggled.value) {
-      expanded.value = false
-    }
+  if (prevWorking && !userToggled.value) {
+    expanded.value = false
   }
 })
 
@@ -157,8 +233,9 @@ onBeforeUnmount(() => {
 
 <style scoped lang="scss">
 .reasoning-panel {
-  width: fit-content;
+  width: 100%;
   max-width: 100%;
+  box-sizing: border-box;
   margin-bottom: 8px;
   border-radius: 10px;
   background: var(--erj-surface-subtle);
@@ -176,7 +253,6 @@ onBeforeUnmount(() => {
   }
 
   &.expanded {
-    width: 100%;
     border-radius: var(--erj-radius-md);
     background: var(--erj-surface);
     box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
@@ -185,17 +261,30 @@ onBeforeUnmount(() => {
   &.streaming {
     border-color: var(--erj-accent-border);
     background: rgba(239, 246, 255, 0.55);
+
+    .reasoning-expanded-content {
+      border-top-color: var(--erj-accent-border);
+    }
+  }
+
+  &.has-issue {
+    border-color: #fecaca;
+    background: rgba(254, 242, 242, 0.6);
+
+    &.expanded {
+      background: var(--erj-surface);
+    }
   }
 }
 
 .reasoning-toggle {
   width: 100%;
-  height: 32px;
+  min-height: 36px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 0 10px 0 8px;
+  padding: 5px 12px 5px 10px;
   border: none;
   background: transparent;
   cursor: pointer;
@@ -203,10 +292,11 @@ onBeforeUnmount(() => {
 }
 
 .reasoning-heading {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   min-width: 0;
+  flex: 1;
 }
 
 .reasoning-badge {
@@ -229,6 +319,11 @@ onBeforeUnmount(() => {
     background: var(--erj-accent-soft);
     color: var(--erj-accent);
     animation: thinking-glow 2s ease-in-out infinite;
+  }
+
+  &.is-issue {
+    background: var(--erj-coral-soft);
+    color: var(--erj-error);
   }
 }
 
@@ -274,6 +369,57 @@ onBeforeUnmount(() => {
   color: var(--erj-ink-muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.reasoning-tool-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  color: var(--erj-ink-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 20px;
+
+  &.is-running {
+    background: var(--erj-accent-soft);
+    border-color: var(--erj-accent-border);
+    color: var(--erj-accent-hover);
+  }
+
+  &.is-issue {
+    background: var(--erj-coral-soft);
+    border-color: #fecaca;
+    color: var(--erj-error);
+  }
+}
+
+.reasoning-tool-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.reasoning-trailing {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.reasoning-tool-meta {
+  font-family: var(--erj-font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--erj-ink-muted);
+  white-space: nowrap;
 }
 
 .reasoning-chevron {
@@ -306,13 +452,51 @@ onBeforeUnmount(() => {
   min-height: 0;
 }
 
-.reasoning-body {
+.reasoning-expanded-content {
   margin: 0 12px 12px;
-  padding: 8px 2px 0;
+  padding-top: 10px;
   border-top: 1px solid var(--erj-border);
+}
+
+.reasoning-tools-section {
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px dashed var(--erj-border);
+
+  &:last-child {
+    padding-bottom: 0;
+    margin-bottom: 0;
+    border-bottom: none;
+  }
+}
+
+.reasoning-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  padding: 0 2px;
+}
+
+.reasoning-section-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--erj-ink-muted);
+}
+
+.reasoning-section-meta {
+  font-family: var(--erj-font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--erj-ink-subtle);
+}
+
+.reasoning-body {
+  padding: 0 2px;
 
   &.is-streaming-scroll {
-    border-top-color: var(--erj-accent-border);
     max-height: 240px;
     overflow-y: auto;
     overscroll-behavior: contain;

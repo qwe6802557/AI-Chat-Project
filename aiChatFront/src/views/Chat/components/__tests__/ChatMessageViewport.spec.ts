@@ -414,4 +414,114 @@ describe('ChatMessageViewport', () => {
     expect(wrapper.find('.assistant-status-bar').exists()).toBe(false)
     expect(wrapper.find('.stopped-inline-chip').text()).toContain('已停止生成')
   })
+
+  it('unifies regular tool calls into ChatReasoningPanel when assistant message has visible reasoning', () => {
+    const toolCalls = [
+      {
+        id: 'call_calc_1',
+        name: 'calculator',
+        status: 'completed' as const,
+        arguments: { expression: '6*7' },
+        result: { result: 42 },
+        durationMs: 1,
+      },
+    ]
+
+    const wrapper = mount(ChatMessageViewport, {
+      props: {
+        messages: [
+          {
+            id: 'assistant-unified-1',
+            role: 'assistant',
+            content: '6 * 7 = 42',
+            timestamp: Date.now(),
+            streaming: false,
+            toolCalls,
+            reasoning: {
+              mode: 'raw',
+              title: '思考过程',
+              content: '调用计算器核对 6 * 7',
+              status: 'done',
+            },
+          },
+        ],
+        loading: false,
+      },
+      shallow: true,
+      global: {
+        stubs: [
+          'a-avatar',
+          'a-image',
+          'a-image-preview-group',
+          'MarkdownMessage',
+          'ChatReasoningPanel',
+          'ToolExecutionCard',
+          'PresentationDeliveryCard',
+          'DocumentPreviewModal',
+          'KnowledgeSourceDrawer',
+        ],
+      },
+    })
+
+    const toolCard = wrapper.findComponent({ name: 'ToolExecutionCard' })
+    const reasoningPanel = wrapper.findComponent({ name: 'ChatReasoningPanel' })
+    expect(toolCard.exists()).toBe(true)
+    expect(toolCard.props('onlyPendingApprovals')).toBe(true)
+    expect(reasoningPanel.exists()).toBe(true)
+    expect(reasoningPanel.props('toolCalls')).toEqual(toolCalls)
+  })
+
+  it('keeps standalone ToolExecutionCard active when assistant message has no visible reasoning', () => {
+    const toolCalls = [
+      {
+        id: 'call_calc_2',
+        name: 'calculator',
+        status: 'completed' as const,
+        arguments: { expression: '6*7' },
+        durationMs: 1,
+      },
+    ]
+
+    const wrapper = mount(ChatMessageViewport, {
+      props: {
+        messages: [
+          {
+            id: 'assistant-no-reasoning-1',
+            role: 'assistant',
+            content: '42',
+            timestamp: Date.now(),
+            streaming: false,
+            toolCalls,
+            reasoning: {
+              mode: 'raw',
+              title: '思考过程',
+              content: '',
+              status: 'done',
+            },
+          },
+        ],
+        loading: false,
+      },
+      shallow: true,
+      global: {
+        stubs: [
+          'a-avatar',
+          'a-image',
+          'a-image-preview-group',
+          'MarkdownMessage',
+          'ChatReasoningPanel',
+          'ToolExecutionCard',
+          'PresentationDeliveryCard',
+          'DocumentPreviewModal',
+          'KnowledgeSourceDrawer',
+        ],
+      },
+    })
+
+    const toolCard = wrapper.findComponent({ name: 'ToolExecutionCard' })
+    const reasoningPanel = wrapper.findComponent({ name: 'ChatReasoningPanel' })
+    expect(toolCard.exists()).toBe(true)
+    expect(toolCard.props('onlyPendingApprovals')).toBe(false)
+    expect(reasoningPanel.exists()).toBe(false)
+  })
 })

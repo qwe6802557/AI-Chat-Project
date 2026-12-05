@@ -1,24 +1,43 @@
 <template>
-  <div v-if="hasTools" class="tool-execution-container">
+  <div
+    v-if="shouldRender"
+    :class="['tool-execution-container', { 'is-embedded': embedded }]"
+  >
     <!-- 高危审批工具独立置顶展开，绝不折叠进聚合胶囊（由独立浅色建筑风组件承载） -->
-    <ToolApprovalCard
-      v-for="tool in pendingApprovalTools"
-      :key="tool.id"
-      :tool="tool"
-      :tool-title="getToolTitle(tool)"
-      :tool-icon="getToolIcon(tool.name)"
-      :code-arg-preview="getCodeArgPreview(tool)"
-      :raw-args="getArgs(tool)"
-      :has-args="hasArgs(tool)"
-      :copied="copiedToolId === tool.id"
-      :deciding-action="tool.approvalId ? decidingMap[tool.approvalId] || null : null"
-      @decide="(decision) => handleDecision(tool, decision)"
-      @copy-code="(code) => handleCopyCode(tool.id, code)"
+    <template v-if="!embedded">
+      <ToolApprovalCard
+        v-for="tool in pendingApprovalTools"
+        :key="tool.id"
+        :tool="tool"
+        :tool-title="getToolTitle(tool)"
+        :tool-icon="getToolIcon(tool.name)"
+        :code-arg-preview="getCodeArgPreview(tool)"
+        :raw-args="getArgs(tool)"
+        :has-args="hasArgs(tool)"
+        :copied="copiedToolId === tool.id"
+        :deciding-action="tool.approvalId ? decidingMap[tool.approvalId] || null : null"
+        @decide="(decision) => handleDecision(tool, decision)"
+        @copy-code="(code) => handleCopyCode(tool.id, code)"
+      />
+    </template>
+
+    <!-- 嵌入模式：直接渲染极简步骤时间轴，由 ChatReasoningPanel 统一收纳承载 -->
+    <ToolStepTimeline
+      v-if="embedded && regularTools.length > 0"
+      :tools="regularTools"
+      :expanded-map="stepExpandedMap"
+      :copied-tool-id="copiedToolId"
+      :get-tool-icon="getToolIcon"
+      :get-code-arg-preview="getCodeArgPreview"
+      :has-args="hasArgs"
+      embedded
+      @toggle-step="toggleStepExpand"
+      @copy-code="handleCopyCode"
     />
 
-    <!-- 常规工具调用 N 合 1 聚合胶囊（与深度思考胶囊同视觉权重） -->
+    <!-- 常规工具调用 N 合 1 聚合胶囊（无深度思考时独立展示，始终全宽对齐正文气泡） -->
     <div
-      v-if="regularTools.length > 0"
+      v-else-if="!onlyPendingApprovals && regularTools.length > 0"
       :class="[
         'tool-group-panel',
         {
@@ -57,98 +76,17 @@
 
       <div :class="['tool-group-collapse', { open: groupExpanded }]">
         <div class="tool-group-collapse-inner">
-          <div v-if="hasMountedTimeline" class="tool-timeline">
-            <div
-              v-for="tool in regularTools"
-              :key="tool.id"
-              :class="[
-                'tool-step',
-                `status-${getStatus(tool)}`,
-                { 'is-step-expanded': isStepExpanded(tool.id) },
-              ]"
-            >
-              <button
-                type="button"
-                class="tool-step-row"
-                :aria-expanded="isStepExpanded(tool.id)"
-                @click="toggleStepExpand(tool.id)"
-              >
-                <span class="step-left">
-                  <span class="step-dot">
-                    <LoadingOutlined v-if="isRunning(tool)" spin />
-                    <CloseCircleFilled v-else-if="isFailed(tool) || isRejected(tool)" />
-                    <component :is="getToolIcon(tool.name)" v-else />
-                  </span>
-                  <span class="step-action">{{ getStepActionVerb(tool) }}</span>
-                  <span
-                    v-if="getToolArgSummary(tool)"
-                    class="step-summary"
-                    :title="getToolArgSummary(tool) || undefined"
-                  >
-                    {{ getToolArgSummary(tool) }}
-                  </span>
-                </span>
-
-                <span class="step-right">
-                  <span
-                    v-if="showStepStatusText(tool)"
-                    :class="['step-status-text', `is-${getStatus(tool)}`]"
-                  >
-                    {{ getStatusLabel(tool) }}
-                  </span>
-                  <span v-if="getDuration(tool) !== null" class="step-duration">
-                    {{ formatDuration(getDuration(tool)!) }}
-                  </span>
-                  <DownOutlined :class="['step-chevron', { rotated: isStepExpanded(tool.id) }]" />
-                </span>
-              </button>
-
-              <!-- 三级渐进披露：点击具体步骤展开参数与输出 -->
-              <div v-if="isStepExpanded(tool.id)" class="tool-step-detail">
-                <div v-if="hasArgs(tool)" class="section-block">
-                  <div class="section-title">调用参数</div>
-                  <template v-if="getCodeArgPreview(tool)">
-                    <div class="code-arg-card">
-                      <div class="code-arg-header">
-                        <span class="code-arg-lang">{{ getCodeArgPreview(tool)!.language }}</span>
-                        <button
-                          type="button"
-                          class="code-copy-btn"
-                          @click.stop="handleCopyCode(tool.id, getCodeArgPreview(tool)!.code)"
-                        >
-                          <CheckOutlined v-if="copiedToolId === tool.id" />
-                          <CopyOutlined v-else />
-                          <span>{{ copiedToolId === tool.id ? '已复制' : '复制代码' }}</span>
-                        </button>
-                      </div>
-                      <pre class="code-block code-arg-pre"><code>{{ getCodeArgPreview(tool)!.code }}</code></pre>
-                    </div>
-                    <pre
-                      v-if="getCodeArgPreview(tool)!.extraArgs"
-                      class="code-block extra-args-block"
-                    ><code>{{ formatJson(getCodeArgPreview(tool)!.extraArgs) }}</code></pre>
-                  </template>
-                  <pre v-else class="code-block"><code>{{ formatJson(getArgs(tool)) }}</code></pre>
-                </div>
-
-                <div class="section-block">
-                  <div class="section-title">执行输出</div>
-                  <div v-if="isRunning(tool)" class="running-indicator">
-                    <LoadingOutlined spin />
-                    <span>正在等待外部工具执行返回...</span>
-                  </div>
-                  <div v-else-if="getErrorMessage(tool)" class="error-text">
-                    {{ getErrorMessage(tool) }}
-                  </div>
-                  <pre
-                    v-else-if="hasOutput(tool)"
-                    class="code-block output-block"
-                  ><code>{{ formatOutput(tool) }}</code></pre>
-                  <div v-else class="empty-output">(无返回值)</div>
-                </div>
-              </div>
-            </div>
-          </div>
+          <ToolStepTimeline
+            v-if="hasMountedTimeline"
+            :tools="regularTools"
+            :expanded-map="stepExpandedMap"
+            :copied-tool-id="copiedToolId"
+            :get-tool-icon="getToolIcon"
+            :get-code-arg-preview="getCodeArgPreview"
+            :has-args="hasArgs"
+            @toggle-step="toggleStepExpand"
+            @copy-code="handleCopyCode"
+          />
         </div>
       </div>
     </div>
@@ -167,29 +105,40 @@ import {
   TableOutlined,
   BarChartOutlined,
   FilePptOutlined,
-  DownOutlined,
   RightOutlined,
   AppstoreOutlined,
   LoadingOutlined,
-  CloseCircleFilled,
   ExclamationCircleFilled,
-  CheckOutlined,
-  CopyOutlined,
 } from '@ant-design/icons-vue'
 import { message } from 'ant-design-vue'
 import { decideApproval } from '@/api/chat'
 import type { ToolCallItem } from '@/interface/chat'
+import {
+  getToolArgs,
+  getToolTitle,
+  partitionToolCalls,
+  summarizeRegularToolCalls,
+} from '../utils/toolCallSummary'
 import ToolApprovalCard, { type ApprovalCodeArgPreview } from './Tools/ToolApprovalCard.vue'
+import ToolStepTimeline from './Tools/ToolStepTimeline.vue'
 
 defineOptions({
   name: 'ToolExecutionCard',
 })
 
-const props = defineProps<{
-  toolCalls?: ToolCallItem[] | null
-}>()
-
-type ToolStatus = 'calling' | 'executing' | 'completed' | 'failed' | 'pending_approval' | 'rejected'
+const props = withDefaults(
+  defineProps<{
+    toolCalls?: ToolCallItem[] | null
+    /** 仅渲染置顶高危审批卡（常规工具交由 ChatReasoningPanel 统一收纳） */
+    onlyPendingApprovals?: boolean
+    /** 嵌入模式：去掉外层胶囊容器，仅渲染极简步骤时间轴 */
+    embedded?: boolean
+  }>(),
+  {
+    onlyPendingApprovals: false,
+    embedded: false,
+  },
+)
 
 const groupExpanded = ref(false)
 const hasMountedTimeline = ref(false)
@@ -198,221 +147,24 @@ const decidingMap = ref<Record<string, 'approved' | 'rejected'>>({})
 const copiedToolId = ref<string | null>(null)
 let copyResetTimer: ReturnType<typeof setTimeout> | null = null
 
-const normalizedTools = computed(() => props.toolCalls ?? [])
-const hasTools = computed(() => normalizedTools.value.length > 0)
+const partitionedTools = computed(() => partitionToolCalls(props.toolCalls))
+const pendingApprovalTools = computed(() => partitionedTools.value.pendingApprovalTools)
+const regularTools = computed(() => partitionedTools.value.regularTools)
 
-const getStatus = (tool: ToolCallItem): ToolStatus => {
-  if (tool.status === 'pending_approval') return 'pending_approval'
-  if (tool.status === 'rejected') return 'rejected'
-  if (tool.status === 'calling') return 'calling'
-  if (tool.status === 'executing') return 'executing'
-  if (tool.status === 'completed' || tool.status === 'success') return 'completed'
-  if (tool.status === 'failed' || tool.status === 'error') return 'failed'
-
-  if (tool.result) {
-    if (typeof tool.result === 'object' && tool.result.status === 'error') {
-      return 'failed'
-    }
-    return 'completed'
-  }
-
-  return 'calling'
-}
-
-const isPendingApproval = (tool: ToolCallItem): boolean => getStatus(tool) === 'pending_approval'
-const isRejected = (tool: ToolCallItem): boolean => getStatus(tool) === 'rejected'
-const isCalling = (tool: ToolCallItem): boolean => getStatus(tool) === 'calling'
-const isExecuting = (tool: ToolCallItem): boolean => getStatus(tool) === 'executing'
-const isRunning = (tool: ToolCallItem): boolean => isCalling(tool) || isExecuting(tool)
-const isFailed = (tool: ToolCallItem): boolean => getStatus(tool) === 'failed'
-
-const pendingApprovalTools = computed(() =>
-  normalizedTools.value.filter((tool) => isPendingApproval(tool)),
-)
-
-const regularTools = computed(() =>
-  normalizedTools.value.filter((tool) => !isPendingApproval(tool)),
-)
-
-const activeRunningTool = computed(() => {
-  const list = regularTools.value
-  for (let i = list.length - 1; i >= 0; i -= 1) {
-    if (isRunning(list[i]!)) {
-      return list[i]!
-    }
-  }
-  return null
+const shouldRender = computed(() => {
+  if (props.embedded) return regularTools.value.length > 0
+  if (props.onlyPendingApprovals) return pendingApprovalTools.value.length > 0
+  return pendingApprovalTools.value.length > 0 || regularTools.value.length > 0
 })
 
-const isGroupRunning = computed(() => activeRunningTool.value !== null)
+const groupSummary = computed(() => summarizeRegularToolCalls(regularTools.value))
+const isGroupRunning = computed(() => groupSummary.value.isRunning)
+const hasGroupIssue = computed(() => groupSummary.value.hasIssue)
+const groupDurationText = computed(() => groupSummary.value.durationText)
+const groupProgressText = computed(() => groupSummary.value.progressText)
+const groupSummaryLabel = computed(() => groupSummary.value.label)
 
-const issueCount = computed(
-  () => regularTools.value.filter((tool) => isFailed(tool) || isRejected(tool)).length,
-)
-
-const hasGroupIssue = computed(() => issueCount.value > 0)
-
-const totalDurationMs = computed(() => {
-  let sum = 0
-  let hasValue = false
-  for (const tool of regularTools.value) {
-    const duration = getDuration(tool)
-    if (duration !== null) {
-      sum += duration
-      hasValue = true
-    }
-  }
-  return hasValue ? sum : null
-})
-
-const formatDuration = (ms: number): string => {
-  if (ms >= 1000) {
-    return `${(ms / 1000).toFixed(ms >= 10000 ? 1 : 2)}s`
-  }
-  return `${Math.round(ms)}ms`
-}
-
-const groupDurationText = computed(() => {
-  if (totalDurationMs.value === null) return ''
-  return formatDuration(totalDurationMs.value)
-})
-
-const groupProgressText = computed(() => {
-  if (!isGroupRunning.value || regularTools.value.length <= 1) return ''
-  const completedCount = regularTools.value.filter((tool) => !isRunning(tool)).length
-  const currentStep = Math.min(regularTools.value.length, completedCount + 1)
-  return `${currentStep}/${regularTools.value.length}`
-})
-
-const truncateText = (text: string, maxLen = 28): string => {
-  const clean = text.replace(/\s+/g, ' ').trim()
-  if (clean.length <= maxLen) return clean
-  return `${clean.slice(0, maxLen)}…`
-}
-
-const getArgs = (tool: ToolCallItem) => {
-  return tool.arguments ?? tool.args ?? null
-}
-
-/**
- * 按真实插件入参契约提取人类可读的核心摘要（如搜索词、域名、表达式、城市或代码行数）
- */
-const getToolArgSummary = (tool: ToolCallItem): string | null => {
-  const args = getArgs(tool)
-  if (!args || typeof args !== 'object' || Array.isArray(args)) {
-    return typeof args === 'string' && args.trim() ? truncateText(args, 40) : null
-  }
-
-  const record = args as Record<string, unknown>
-
-  if (tool.name === 'web_search_v2' || tool.name === 'web_search') {
-    if (typeof record.query === 'string' && record.query.trim()) {
-      return record.query.trim()
-    }
-  }
-
-  if (tool.name === 'url_fetcher' && typeof record.url === 'string' && record.url.trim()) {
-    try {
-      const parsed = new URL(record.url.trim())
-      const pathPart = parsed.pathname && parsed.pathname !== '/' ? parsed.pathname : ''
-      return `${parsed.hostname.replace(/^www\./, '')}${pathPart}`
-    } catch {
-      return record.url.trim()
-    }
-  }
-
-  if (tool.name === 'code_interpreter') {
-    const lang =
-      typeof record.language === 'string' && record.language.trim()
-        ? record.language.trim().toUpperCase()
-        : 'CODE'
-    if (typeof record.code === 'string' && record.code.trim()) {
-      const lineCount = record.code.trim().split(/\r?\n/).length
-      return `${lang} · ${lineCount} 行`
-    }
-    return lang
-  }
-
-  if (tool.name === 'calculator' && typeof record.expression === 'string' && record.expression.trim()) {
-    return record.expression.trim()
-  }
-
-  if (tool.name === 'weather') {
-    const city = typeof record.city === 'string' ? record.city : typeof record.location === 'string' ? record.location : ''
-    if (city.trim()) return city.trim()
-  }
-
-  if (tool.name === 'clock_calendar' && typeof record.timezone === 'string' && record.timezone.trim()) {
-    return record.timezone.trim()
-  }
-
-  if (tool.name === 'inspect_spreadsheets') {
-    return typeof record.fileName === 'string' && record.fileName.trim()
-      ? record.fileName.trim()
-      : '全部上传表格'
-  }
-
-  if (tool.name === 'query_spreadsheets') {
-    const src = record.source as Record<string, unknown> | undefined
-    const join = record.join as Record<string, unknown> | undefined
-    if (src && typeof src.fileName === 'string' && src.fileName.trim()) {
-      return join && typeof join.fileName === 'string' && join.fileName.trim()
-        ? `${src.fileName.trim()} ⋈ ${join.fileName.trim()}`
-        : src.fileName.trim()
-    }
-  }
-
-  if (tool.name === 'generate_presentation') {
-    const spec = record.spec as Record<string, unknown> | undefined
-    if (record.mode === 'patch') {
-      const patch = record.patch as Record<string, unknown> | undefined
-      if (patch && typeof patch.updateTitle === 'string' && patch.updateTitle.trim()) {
-        return patch.updateTitle.trim()
-      }
-      return '局部增量更新'
-    }
-    if (spec && typeof spec.title === 'string' && spec.title.trim()) {
-      const count = Array.isArray(spec.slides) ? spec.slides.length : 0
-      return count > 0 ? `${spec.title.trim()} · ${count} 页` : spec.title.trim()
-    }
-  }
-
-  // 兜底提取任意未知工具的首个短字符串入参
-  for (const val of Object.values(record)) {
-    if (typeof val === 'string' && val.trim()) {
-      return val.trim()
-    }
-  }
-  return null
-}
-
-const getToolTitle = (tool: ToolCallItem): string => {
-  if (tool.title && tool.title.trim()) return tool.title.trim()
-
-  switch (tool.name) {
-    case 'calculator':
-      return '计算器'
-    case 'clock_calendar':
-      return '时钟与日历'
-    case 'code_interpreter':
-      return '代码沙箱'
-    case 'url_fetcher':
-      return '网页读取'
-    case 'weather':
-      return '天气查询'
-    case 'web_search':
-    case 'web_search_v2':
-      return '网络搜索'
-    case 'inspect_spreadsheets':
-      return '表格结构探查'
-    case 'query_spreadsheets':
-      return '多表聚合分析'
-    case 'generate_presentation':
-      return 'PPT 生成引擎'
-    default:
-      return tool.name
-  }
-}
+const getArgs = getToolArgs
 
 const getToolIcon = (name: string) => {
   switch (name) {
@@ -440,98 +192,9 @@ const getToolIcon = (name: string) => {
   }
 }
 
-const getStepActionVerb = (tool: ToolCallItem): string => {
-  switch (tool.name) {
-    case 'web_search':
-    case 'web_search_v2':
-      return '搜索'
-    case 'url_fetcher':
-      return '读取网页'
-    case 'code_interpreter':
-      return '运行代码'
-    case 'calculator':
-      return '计算'
-    case 'weather':
-      return '查询天气'
-    case 'clock_calendar':
-      return '获取时间'
-    case 'inspect_spreadsheets':
-      return '探查表格'
-    case 'query_spreadsheets':
-      return '聚合分析'
-    case 'generate_presentation':
-      return '生成演示稿'
-    default:
-      return getToolTitle(tool)
-  }
-}
-
-const getSingleToolRunningLabel = (tool: ToolCallItem): string => {
-  const prefix = isCalling(tool) ? '准备' : '正在'
-  const verb = getStepActionVerb(tool)
-  const summary = getToolArgSummary(tool)
-  if (summary) {
-    return `${prefix}${verb}「${truncateText(summary, 24)}」`
-  }
-  return `${prefix}调用 ${getToolTitle(tool)}`
-}
-
-const getSingleToolFinishedLabel = (tool: ToolCallItem): string => {
-  const summary = getToolArgSummary(tool)
-  const title = getToolTitle(tool)
-  if (isRejected(tool)) {
-    return `已终止 ${title}`
-  }
-  if (isFailed(tool)) {
-    return summary ? `${title}失败「${truncateText(summary, 20)}」` : `${title}执行失败`
-  }
-  const verb = getStepActionVerb(tool)
-  return summary ? `已${verb}「${truncateText(summary, 24)}」` : `已完成 ${title}`
-}
-
 const groupPrimaryIcon = computed(() => {
-  const list = regularTools.value
-  if (list.length === 0) return AppstoreOutlined
-  const firstName = list[0]!.name
-  const allSame = list.every((item) => item.name === firstName)
-  return allSame ? getToolIcon(firstName) : AppstoreOutlined
-})
-
-const groupSummaryLabel = computed(() => {
-  const list = regularTools.value
-  if (list.length === 0) return ''
-
-  if (activeRunningTool.value) {
-    return getSingleToolRunningLabel(activeRunningTool.value)
-  }
-
-  if (list.length === 1) {
-    return getSingleToolFinishedLabel(list[0]!)
-  }
-
-  const counts = new Map<string, number>()
-  for (const item of list) {
-    const label = getToolTitle(item)
-    counts.set(label, (counts.get(label) ?? 0) + 1)
-  }
-
-  const issueSuffix = issueCount.value > 0 ? `（${issueCount.value} 项异常）` : ''
-
-  if (counts.size === 1) {
-    const [onlyTitle] = counts.keys()
-    return `已完成 ${list.length} 次${onlyTitle}${issueSuffix}`
-  }
-
-  const breakdown = Array.from(counts.entries())
-    .slice(0, 2)
-    .map(([title, count]) => (count > 1 ? `${title} ×${count}` : title))
-    .join('、')
-  const moreSuffix = counts.size > 2 ? ' 等' : ''
-
-  if (issueCount.value > 0) {
-    return `已调用 ${list.length} 项工具（${issueCount.value} 项异常）`
-  }
-  return `已调用 ${list.length} 项工具（${breakdown}${moreSuffix}）`
+  const primary = groupSummary.value.primaryToolName
+  return primary ? getToolIcon(primary) : AppstoreOutlined
 })
 
 const toggleGroup = () => {
@@ -546,33 +209,8 @@ const toggleGroup = () => {
   }
 }
 
-const isStepExpanded = (id: string): boolean => {
-  return Boolean(stepExpandedMap.value[id])
-}
-
 const toggleStepExpand = (id: string) => {
   stepExpandedMap.value[id] = !stepExpandedMap.value[id]
-}
-
-const showStepStatusText = (tool: ToolCallItem): boolean => {
-  return getStatus(tool) !== 'completed'
-}
-
-const getStatusLabel = (tool: ToolCallItem): string => {
-  switch (getStatus(tool)) {
-    case 'pending_approval':
-      return '待审批确认'
-    case 'rejected':
-      return '已终止'
-    case 'calling':
-      return '准备中'
-    case 'executing':
-      return '执行中'
-    case 'completed':
-      return '完成'
-    case 'failed':
-      return '失败'
-  }
 }
 
 /**
@@ -651,16 +289,6 @@ const handleDecision = async (tool: ToolCallItem, decision: 'approved' | 'reject
   }
 }
 
-const getDuration = (tool: ToolCallItem): number | null => {
-  if (typeof tool.durationMs === 'number') {
-    return tool.durationMs
-  }
-  if (tool.result && typeof tool.result === 'object' && typeof tool.result.durationMs === 'number') {
-    return tool.result.durationMs
-  }
-  return null
-}
-
 const hasArgs = (tool: ToolCallItem): boolean => {
   const args = getArgs(tool)
   if (!args) return false
@@ -668,42 +296,6 @@ const hasArgs = (tool: ToolCallItem): boolean => {
     return Object.keys(args).length > 0
   }
   return true
-}
-
-const getErrorMessage = (tool: ToolCallItem): string | null => {
-  if (tool.result && typeof tool.result === 'object') {
-    if (tool.result.error) return String(tool.result.error)
-    if (tool.result.status === 'error' && tool.result.message) return String(tool.result.message)
-  }
-  if (isRejected(tool)) {
-    return '该操作未通过操作者安全核准，已被就地终止'
-  }
-  if (isFailed(tool)) {
-    return '工具执行未成功返回结果'
-  }
-  return null
-}
-
-const hasOutput = (tool: ToolCallItem): boolean => {
-  return tool.result !== undefined && tool.result !== null
-}
-
-const formatOutput = (tool: ToolCallItem): string => {
-  const res = tool.result
-  if (res && typeof res === 'object') {
-    if (res.rawOutput) return String(res.rawOutput)
-    if (res.output !== undefined) return formatJson(res.output)
-  }
-  return formatJson(res)
-}
-
-const formatJson = (val: unknown): string => {
-  if (typeof val === 'string') return val
-  try {
-    return JSON.stringify(val, null, 2)
-  } catch {
-    return String(val)
-  }
 }
 </script>
 
@@ -714,12 +306,18 @@ const formatJson = (val: unknown): string => {
   gap: 8px;
   margin-bottom: 8px;
   width: 100%;
+
+  &.is-embedded {
+    margin-bottom: 0;
+    gap: 0;
+  }
 }
 
-/* 常规工具 N 合 1 聚合胶囊（对齐 ChatReasoningPanel 视觉体系） */
+/* 常规工具 N 合 1 聚合胶囊（对齐 ChatReasoningPanel 视觉体系，始终全宽对齐正文气泡） */
 .tool-group-panel {
-  width: fit-content;
+  width: 100%;
   max-width: 100%;
+  box-sizing: border-box;
   border-radius: 10px;
   background: var(--erj-surface-subtle);
   border: 1px solid var(--erj-border);
@@ -736,7 +334,6 @@ const formatJson = (val: unknown): string => {
   }
 
   &.expanded {
-    width: 100%;
     border-radius: var(--erj-radius-md);
     background: var(--erj-surface);
     box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
@@ -880,288 +477,6 @@ const formatJson = (val: unknown): string => {
 }
 
 .tool-group-collapse-inner {
-  overflow: hidden;
-}
-
-/* 二级极简无边框时间轴 */
-.tool-timeline {
-  border-top: 1px solid var(--erj-border);
-  padding: 6px 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.tool-step {
-  position: relative;
-  border-radius: 7px;
-  transition: background-color 0.15s ease;
-
-  &.is-step-expanded {
-    background: var(--erj-surface-subtle);
-  }
-}
-
-.tool-step-row {
-  width: 100%;
-  min-height: 30px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 4px 8px;
-  border: none;
-  border-radius: 7px;
-  background: transparent;
-  cursor: pointer;
-  text-align: left;
-  transition: background-color 0.15s ease;
-
-  &:hover {
-    background: #f1f5f9;
-  }
-}
-
-.step-left {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-  flex: 1;
-}
-
-.step-dot {
-  width: 16px;
-  height: 16px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  font-size: 12px;
-  color: var(--erj-ink-muted);
-
-  .status-calling &,
-  .status-executing & {
-    color: var(--erj-accent);
-  }
-
-  .status-failed & {
-    color: var(--erj-error);
-  }
-
-  .status-rejected & {
-    color: var(--erj-ink-subtle);
-  }
-}
-
-.step-action {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--erj-ink-primary);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.step-summary {
-  font-size: 12px;
-  color: var(--erj-ink-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-
-.step-right {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-.step-status-text {
-  font-size: 11px;
-  font-weight: 500;
-  white-space: nowrap;
-
-  &.is-calling,
-  &.is-executing {
-    color: var(--erj-accent);
-  }
-
-  &.is-failed {
-    color: var(--erj-error);
-  }
-
-  &.is-rejected {
-    color: var(--erj-ink-muted);
-  }
-}
-
-.step-duration {
-  font-family: var(--erj-font-mono);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  color: var(--erj-ink-muted);
-  white-space: nowrap;
-}
-
-.step-chevron {
-  font-size: 9px;
-  color: var(--erj-ink-subtle);
-  transition: transform 0.18s ease;
-
-  &.rotated {
-    transform: rotate(180deg);
-  }
-}
-
-/* 三级单步详情 */
-.tool-step-detail {
-  padding: 6px 10px 10px 30px;
-}
-
-/* 共用参数与输出区块样式（浅色建筑画廊 #F8FAFC 代码井） */
-.section-block {
-  margin-bottom: 8px;
-
-  &:last-child {
-    margin-bottom: 0;
-  }
-
-  .section-title {
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--erj-ink-muted);
-    margin-bottom: 4px;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-  }
-
-  .code-arg-card {
-    border-radius: var(--erj-radius-md, 8px);
-    overflow: hidden;
-    border: 1px solid var(--erj-border, #e2e8f0);
-    background: var(--erj-canvas, #f8fafc);
-
-    .code-arg-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 5px 10px;
-      background: var(--erj-surface-subtle, #f1f5f9);
-      border-bottom: 1px solid var(--erj-border, #e2e8f0);
-
-      .code-arg-lang {
-        font-family: var(--erj-font-mono);
-        font-size: 10.5px;
-        font-weight: 700;
-        letter-spacing: 0.04em;
-        color: var(--erj-ink-secondary, #334155);
-      }
-
-      .code-copy-btn {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        padding: 2px 8px;
-        border-radius: 4px;
-        border: 1px solid var(--erj-border, #e2e8f0);
-        background: var(--erj-surface, #ffffff);
-        color: var(--erj-ink-secondary, #334155);
-        font-size: 11px;
-        cursor: pointer;
-        transition: all 0.15s ease;
-
-        &:hover {
-          border-color: var(--erj-accent-border, #bfdbfe);
-          background: var(--erj-accent-soft, #eff6ff);
-          color: var(--erj-accent, #2563eb);
-        }
-      }
-    }
-
-    .code-arg-pre {
-      border: none;
-      border-radius: 0;
-      white-space: pre;
-      word-break: normal;
-      overflow-x: auto;
-    }
-  }
-
-  .extra-args-block {
-    margin-top: 6px;
-  }
-
-  .code-block {
-    margin: 0;
-    padding: 8px 10px;
-    background: var(--erj-canvas, #f8fafc);
-    color: var(--erj-ink-primary, #0f172a);
-    border: 1px solid var(--erj-border, #e2e8f0);
-    border-radius: var(--erj-radius-md, 8px);
-    font-family: var(--erj-font-mono);
-    font-size: 11.5px;
-    line-height: 1.5;
-    overflow: auto;
-    white-space: pre-wrap;
-    word-break: break-word;
-    max-height: 240px;
-    scrollbar-width: thin;
-    scrollbar-color: #cbd5e1 transparent;
-
-    &::-webkit-scrollbar {
-      width: 4px;
-      height: 4px;
-    }
-
-    &::-webkit-scrollbar-thumb {
-      background: #cbd5e1;
-      border-radius: 999px;
-    }
-  }
-
-  .running-indicator {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 10px;
-    background: var(--erj-accent-soft);
-    color: var(--erj-accent);
-    border-radius: 6px;
-    font-size: 12px;
-  }
-
-  .error-text {
-    padding: 8px 10px;
-    background: var(--erj-coral-soft);
-    color: var(--erj-error);
-    border-radius: 6px;
-    font-size: 12px;
-  }
-
-  .empty-output {
-    font-size: 11px;
-    color: var(--erj-ink-subtle);
-    font-style: italic;
-    padding: 4px 0;
-  }
-}
-
-.expand-enter-active,
-.expand-leave-active {
-  transition: all 0.2s ease-out;
-  max-height: 600px;
-  opacity: 1;
-  overflow: hidden;
-}
-
-.expand-enter-from,
-.expand-leave-to {
-  max-height: 0;
-  opacity: 0;
-  padding-top: 0;
-  padding-bottom: 0;
   overflow: hidden;
 }
 </style>

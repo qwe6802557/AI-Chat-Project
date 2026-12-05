@@ -345,4 +345,80 @@ describe('ToolExecutionCard', () => {
     expect(steps[2]!.text()).toContain('生成演示稿')
     expect(steps[2]!.text()).toContain('Q3 经营复盘 · 3 页')
   })
+
+  it('renders nothing in onlyPendingApprovals mode when all tools are regular', () => {
+    const wrapper = mount(ToolExecutionCard, {
+      props: {
+        onlyPendingApprovals: true,
+        toolCalls: [
+          {
+            id: 'call_calc_only',
+            name: 'calculator',
+            status: 'completed',
+            arguments: { expression: '6*7' },
+            result: { result: 42 },
+            durationMs: 1,
+          },
+        ],
+      },
+    })
+
+    expect(wrapper.find('.tool-execution-container').exists()).toBe(false)
+    expect(wrapper.find('.tool-group-panel').exists()).toBe(false)
+  })
+
+  it('keeps pending_approval card visible in onlyPendingApprovals mode while hiding regular capsule', () => {
+    const wrapper = mount(ToolExecutionCard, {
+      props: {
+        onlyPendingApprovals: true,
+        toolCalls: [
+          {
+            id: 'call_regular',
+            name: 'calculator',
+            status: 'completed',
+            arguments: { expression: '6*7' },
+            durationMs: 1,
+          },
+          {
+            id: 'call_approval',
+            name: 'code_interpreter',
+            status: 'pending_approval',
+            approvalId: 'app_only_1',
+            arguments: { language: 'python', code: 'print(1)' },
+            riskLevel: 'high',
+          },
+        ],
+      },
+    })
+
+    expect(wrapper.find('.tool-card.is-pending-approval').exists()).toBe(true)
+    expect(wrapper.find('.tool-group-panel').exists()).toBe(false)
+  })
+
+  it('renders embedded timeline without outer capsule when embedded is true', async () => {
+    const wrapper = mount(ToolExecutionCard, {
+      props: {
+        embedded: true,
+        toolCalls: [
+          {
+            id: 'call_emb_1',
+            name: 'calculator',
+            status: 'completed',
+            arguments: { expression: '6*7' },
+            result: { result: 42 },
+            durationMs: 1,
+          },
+        ],
+      },
+    })
+
+    expect(wrapper.find('.tool-execution-container.is-embedded').exists()).toBe(true)
+    expect(wrapper.find('.tool-group-panel').exists()).toBe(false)
+    expect(wrapper.find('.tool-timeline.is-embedded').exists()).toBe(true)
+    expect(wrapper.find('.tool-step-row').text()).toContain('6*7')
+
+    await wrapper.find('.tool-step-row').trigger('click')
+    expect(wrapper.find('.tool-step-detail').exists()).toBe(true)
+    expect(wrapper.text()).toContain('42')
+  })
 })
