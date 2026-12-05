@@ -653,15 +653,15 @@ const handleExportPng = async () => {
 }
 
 :deep(.export-dropdown-menu) {
-  background: var(--erj-ink-primary);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: var(--erj-radius-sm);
+  background: var(--erj-surface, #ffffff);
+  border: 1px solid var(--erj-border, #e2e8f0);
+  border-radius: var(--erj-radius-md, 10px);
   padding: 4px;
-  box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.25);
+  box-shadow: 0 12px 28px -8px rgba(15, 23, 42, 0.14);
 }
 
 :deep(.export-dropdown-menu .ant-dropdown-menu-item) {
-  color: var(--erj-border-strong);
+  color: var(--erj-ink-primary, #0f172a);
   font-size: 12px;
   display: flex;
   align-items: center;
@@ -672,7 +672,7 @@ const handleExportPng = async () => {
 }
 
 :deep(.export-dropdown-menu .ant-dropdown-menu-item:hover) {
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--erj-surface);
+  background: var(--erj-canvas, #f8fafc);
+  color: var(--erj-accent, #2563eb);
 }
 </style>

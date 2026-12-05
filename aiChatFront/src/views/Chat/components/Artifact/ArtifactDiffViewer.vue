@@ -12,7 +12,7 @@
           :bordered="false"
         />
 
-        <span class="picker-arrow">➔</span>
+        <ArrowRightOutlined class="picker-arrow" />
 
         <span class="picker-label">对比:</span>
         <a-select
@@ -74,7 +74,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
-import { CheckCircleOutlined } from '@ant-design/icons-vue'
+import { ArrowRightOutlined, CheckCircleOutlined } from '@ant-design/icons-vue'
 import { computeLineDiff } from '../../utils/lineDiff'
 import type { ArtifactItem } from '../../types/artifact'
 
@@ -155,8 +155,8 @@ const hasDifferences = computed(() => {
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: #090d16;
-  color: var(--erj-border);
+  background: var(--erj-canvas, #f8fafc);
+  color: var(--erj-ink-primary, #0f172a);
   overflow: hidden;
   font-family: var(--erj-font-mono);
 }
@@ -166,8 +166,8 @@ const hasDifferences = computed(() => {
   align-items: center;
   justify-content: space-between;
   padding: 8px 16px;
-  background: var(--erj-ink-primary);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--erj-surface, #ffffff);
+  border-bottom: 1px solid var(--erj-border, #e2e8f0);
   font-size: 12px;
   flex-shrink: 0;
   gap: 12px;
@@ -180,24 +180,25 @@ const hasDifferences = computed(() => {
 }
 
 .picker-label {
-  color: var(--erj-ink-subtle);
+  color: var(--erj-ink-muted, #64748b);
   font-size: 12px;
 }
 
 .picker-arrow {
-  color: var(--erj-ink-muted);
+  color: var(--erj-ink-subtle, #94a3b8);
   font-size: 11px;
 }
 
 .version-dropdown {
   min-width: 96px;
-  background: rgba(30, 41, 59, 0.8);
+  background: var(--erj-canvas, #f8fafc);
+  border: 1px solid var(--erj-border, #e2e8f0);
   border-radius: 6px;
-  color: var(--erj-border);
+  color: var(--erj-ink-primary, #0f172a);
 }
 
 :deep(.version-dropdown .ant-select-selector) {
-  color: var(--erj-border) !important;
+  color: var(--erj-ink-primary, #0f172a) !important;
   font-size: 12px !important;
 }
 
@@ -211,7 +212,7 @@ const hasDifferences = computed(() => {
   display: inline-flex;
   align-items: center;
   padding: 2px 8px;
-  border-radius: var(--erj-radius-full);
+  border-radius: var(--erj-radius-full, 999px);
   font-size: 11px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -219,21 +220,22 @@ const hasDifferences = computed(() => {
 }
 
 .diff-pill.added {
-  color: var(--erj-mint);
-  background: rgba(16, 185, 129, 0.15);
-  border: 1px solid rgba(16, 185, 129, 0.3);
+  color: var(--erj-mint-ink, #047857);
+  background: var(--erj-mint-soft, #ecfdf5);
+  border: 1px solid #a7f3d0;
 }
 
 .diff-pill.removed {
-  color: var(--erj-error);
-  background: rgba(239, 68, 68, 0.15);
-  border: 1px solid rgba(239, 68, 68, 0.3);
+  color: #b91c1c;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
 }
 
 .diff-pill.unchanged {
-  color: var(--erj-ink-subtle);
-  background: rgba(255, 255, 255, 0.05);
-  font-weight: 400;
+  color: var(--erj-ink-muted, #64748b);
+  background: var(--erj-surface-subtle, #f1f5f9);
+  border: 1px solid var(--erj-border, #e2e8f0);
+  font-weight: 500;
 }
 
 .diff-scroll-container {
@@ -242,6 +244,18 @@ const hasDifferences = computed(() => {
   padding: 8px 0;
   font-size: 12px;
   line-height: 1.6;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+
+.diff-scroll-container::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.diff-scroll-container::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 999px;
 }
 
 .diff-line-row {
@@ -252,15 +266,15 @@ const hasDifferences = computed(() => {
 }
 
 .diff-line-row:hover {
-  filter: brightness(1.15);
+  background: rgba(15, 23, 42, 0.03);
 }
 
 .diff-line-row.is-added {
-  background: rgba(16, 185, 129, 0.12);
+  background: #ecfdf5;
 }
 
 .diff-line-row.is-removed {
-  background: rgba(239, 68, 68, 0.12);
+  background: #fef2f2;
 }
 
 .diff-line-row.is-unchanged {
@@ -272,7 +286,7 @@ const hasDifferences = computed(() => {
   width: 44px;
   text-align: right;
   padding-right: 8px;
-  color: var(--erj-ink-muted);
+  color: var(--erj-ink-subtle, #94a3b8);
   user-select: none;
   flex-shrink: 0;
   font-size: 11px;
@@ -280,11 +294,11 @@ const hasDifferences = computed(() => {
 }
 
 .diff-line-row.is-added .line-num.new-num {
-  color: var(--erj-mint);
+  color: #047857;
 }
 
 .diff-line-row.is-removed .line-num.old-num {
-  color: var(--erj-error);
+  color: #dc2626;
 }
 
 .diff-marker {
@@ -297,11 +311,11 @@ const hasDifferences = computed(() => {
 }
 
 .diff-line-row.is-added .diff-marker {
-  color: var(--erj-mint);
+  color: #059669;
 }
 
 .diff-line-row.is-removed .diff-marker {
-  color: var(--erj-error);
+  color: #dc2626;
 }
 
 .diff-line-row.is-unchanged .diff-marker {
@@ -317,15 +331,15 @@ const hasDifferences = computed(() => {
   overflow-x: visible;
   font-family: inherit;
   font-size: inherit;
-  color: var(--erj-border);
+  color: var(--erj-ink-primary, #0f172a);
 }
 
 .diff-line-row.is-added .diff-code-text {
-  color: #a7f3d0;
+  color: #065f46;
 }
 
 .diff-line-row.is-removed .diff-code-text {
-  color: #fca5a5;
+  color: #991b1b;
 }
 
 .diff-empty-state {
@@ -335,22 +349,22 @@ const hasDifferences = computed(() => {
   justify-content: center;
   flex: 1;
   gap: 8px;
-  color: var(--erj-ink-subtle);
+  color: var(--erj-ink-muted, #64748b);
 }
 
 .empty-icon {
   font-size: 32px;
-  color: var(--erj-mint);
+  color: var(--erj-mint, #10b981);
 }
 
 .empty-title {
   font-size: 14px;
   font-weight: 600;
-  color: var(--erj-border);
+  color: var(--erj-ink-primary, #0f172a);
 }
 
 .empty-desc {
   font-size: 12px;
-  color: var(--erj-ink-muted);
+  color: var(--erj-ink-muted, #64748b);
 }
 </style>

@@ -159,13 +159,13 @@ const handleRemove = (id: string) => {
 </script>
 
 <style scoped lang="scss">
-$color-bg-primary: #FFFFFF;
-$color-bg-hover: rgba(0, 0, 0, 0.04);
-$color-border: rgba(0, 0, 0, 0.12);
-$color-border-light: rgba(0, 0, 0, 0.07);
-$color-text-primary: #18181b;
-$color-text-secondary: #71717a;
-$color-error: #ff4d4f;
+$color-bg-primary: #ffffff;
+$color-bg-hover: rgba(15, 23, 42, 0.04);
+$color-border: #cbd5e1;
+$color-border-light: #e2e8f0;
+$color-text-primary: #0f172a;
+$color-text-secondary: #64748b;
+$color-error: #ef4444;
 
 $spacing-xs: 4px;
 $spacing-sm: 8px;
@@ -279,8 +279,9 @@ $radius-md: 12px;
       }
 
       &.is-code {
-        background: #f5f3ff;
-        color: #6d28d9;
+        background: #f1f5f9;
+        color: #0f172a;
+        border: 1px solid #e2e8f0;
       }
     }
 

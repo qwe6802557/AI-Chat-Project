@@ -1,93 +1,20 @@
 <template>
   <div v-if="hasTools" class="tool-execution-container">
-    <!-- 高危审批工具独立置顶展开，绝不折叠进聚合胶囊 -->
-    <div
+    <!-- 高危审批工具独立置顶展开，绝不折叠进聚合胶囊（由独立浅色建筑风组件承载） -->
+    <ToolApprovalCard
       v-for="tool in pendingApprovalTools"
       :key="tool.id"
-      class="tool-card is-pending-approval is-expanded"
-    >
-      <div class="tool-card-header" @click="toggleApprovalExpand(tool.id)">
-        <div class="header-left">
-          <component :is="getToolIcon(tool.name)" class="tool-icon" />
-          <span class="tool-name">{{ getToolTitle(tool) }}</span>
-          <span class="status-badge badge-approval">
-            <SafetyCertificateOutlined class="status-icon" />
-            <span>待审批确认</span>
-          </span>
-        </div>
-        <div class="header-right">
-          <DownOutlined :class="['expand-icon', { rotated: isApprovalExpanded(tool.id) }]" />
-        </div>
-      </div>
-
-      <transition name="expand">
-        <div v-if="isApprovalExpanded(tool.id)" class="tool-card-body">
-          <div class="approval-panel">
-            <div class="approval-info">
-              <div class="approval-meta">
-                <SafetyCertificateOutlined class="approval-icon" />
-                <span class="approval-title">高危操作授权确认</span>
-                <span :class="['risk-level-tag', `risk-${tool.riskLevel || 'high'}`]">
-                  {{ (tool.riskLevel || 'high').toUpperCase() }} RISK
-                </span>
-              </div>
-              <div class="approval-desc">
-                {{ tool.riskReason || '检测到该工具调用可能涉及底层命令执行或系统资源访问，需操作者核准后方可执行。' }}
-              </div>
-            </div>
-
-            <div v-if="hasArgs(tool)" class="section-block approval-args-block">
-              <div class="section-title">待执行参数审查</div>
-              <template v-if="getCodeArgPreview(tool)">
-                <div class="code-arg-card">
-                  <div class="code-arg-header">
-                    <span class="code-arg-lang">{{ getCodeArgPreview(tool)!.language }}</span>
-                    <button
-                      type="button"
-                      class="code-copy-btn"
-                      @click.stop="handleCopyCode(tool.id, getCodeArgPreview(tool)!.code)"
-                    >
-                      <CheckOutlined v-if="copiedToolId === tool.id" />
-                      <CopyOutlined v-else />
-                      <span>{{ copiedToolId === tool.id ? '已复制' : '复制代码' }}</span>
-                    </button>
-                  </div>
-                  <pre class="code-block code-arg-pre"><code>{{ getCodeArgPreview(tool)!.code }}</code></pre>
-                </div>
-                <pre
-                  v-if="getCodeArgPreview(tool)!.extraArgs"
-                  class="code-block extra-args-block"
-                ><code>{{ formatJson(getCodeArgPreview(tool)!.extraArgs) }}</code></pre>
-              </template>
-              <pre v-else class="code-block"><code>{{ formatJson(getArgs(tool)) }}</code></pre>
-            </div>
-
-            <div class="approval-actions">
-              <button
-                type="button"
-                class="stitch-btn stitch-btn-approve"
-                :disabled="isDeciding(tool.approvalId)"
-                @click.stop="handleDecision(tool, 'approved')"
-              >
-                <LoadingOutlined v-if="isDeciding(tool.approvalId, 'approved')" spin />
-                <CheckOutlined v-else />
-                <span>放行执行</span>
-              </button>
-              <button
-                type="button"
-                class="stitch-btn stitch-btn-reject"
-                :disabled="isDeciding(tool.approvalId)"
-                @click.stop="handleDecision(tool, 'rejected')"
-              >
-                <LoadingOutlined v-if="isDeciding(tool.approvalId, 'rejected')" spin />
-                <CloseOutlined v-else />
-                <span>终止调用</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </transition>
-    </div>
+      :tool="tool"
+      :tool-title="getToolTitle(tool)"
+      :tool-icon="getToolIcon(tool.name)"
+      :code-arg-preview="getCodeArgPreview(tool)"
+      :raw-args="getArgs(tool)"
+      :has-args="hasArgs(tool)"
+      :copied="copiedToolId === tool.id"
+      :deciding-action="tool.approvalId ? decidingMap[tool.approvalId] || null : null"
+      @decide="(decision) => handleDecision(tool, decision)"
+      @copy-code="(code) => handleCopyCode(tool.id, code)"
+    />
 
     <!-- 常规工具调用 N 合 1 聚合胶囊（与深度思考胶囊同视觉权重） -->
     <div
@@ -246,14 +173,13 @@ import {
   LoadingOutlined,
   CloseCircleFilled,
   ExclamationCircleFilled,
-  SafetyCertificateOutlined,
   CheckOutlined,
-  CloseOutlined,
   CopyOutlined,
 } from '@ant-design/icons-vue'
 import { message } from 'ant-design-vue'
 import { decideApproval } from '@/api/chat'
 import type { ToolCallItem } from '@/interface/chat'
+import ToolApprovalCard, { type ApprovalCodeArgPreview } from './Tools/ToolApprovalCard.vue'
 
 defineOptions({
   name: 'ToolExecutionCard',
@@ -265,16 +191,9 @@ const props = defineProps<{
 
 type ToolStatus = 'calling' | 'executing' | 'completed' | 'failed' | 'pending_approval' | 'rejected'
 
-interface CodeArgPreview {
-  language: string
-  code: string
-  extraArgs: Record<string, unknown> | null
-}
-
 const groupExpanded = ref(false)
 const hasMountedTimeline = ref(false)
 const stepExpandedMap = ref<Record<string, boolean>>({})
-const approvalExpandedMap = ref<Record<string, boolean>>({})
 const decidingMap = ref<Record<string, 'approved' | 'rejected'>>({})
 const copiedToolId = ref<string | null>(null)
 let copyResetTimer: ReturnType<typeof setTimeout> | null = null
@@ -635,17 +554,6 @@ const toggleStepExpand = (id: string) => {
   stepExpandedMap.value[id] = !stepExpandedMap.value[id]
 }
 
-const isApprovalExpanded = (id: string): boolean => {
-  if (approvalExpandedMap.value[id] !== undefined) {
-    return Boolean(approvalExpandedMap.value[id])
-  }
-  return true
-}
-
-const toggleApprovalExpand = (id: string) => {
-  approvalExpandedMap.value[id] = !isApprovalExpanded(id)
-}
-
 const showStepStatusText = (tool: ToolCallItem): boolean => {
   return getStatus(tool) !== 'completed'
 }
@@ -670,7 +578,7 @@ const getStatusLabel = (tool: ToolCallItem): string => {
 /**
  * 提取代码执行类工具的多行源码入参，避免 JSON.stringify 将换行符转义为字面量 \n 导致不可读
  */
-const getCodeArgPreview = (tool: ToolCallItem): CodeArgPreview | null => {
+const getCodeArgPreview = (tool: ToolCallItem): ApprovalCodeArgPreview | null => {
   const args = getArgs(tool)
   if (!args || typeof args !== 'object' || Array.isArray(args)) return null
   const record = args as Record<string, unknown>
@@ -1112,230 +1020,7 @@ const formatJson = (val: unknown): string => {
   padding: 6px 10px 10px 30px;
 }
 
-/* 高危审批独立卡片样式 */
-.tool-card {
-  border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-md);
-  background: var(--erj-surface-subtle);
-  overflow: hidden;
-  transition: all 0.2s ease;
-
-  &.is-pending-approval {
-    border-color: var(--erj-amber);
-    background: var(--erj-amber-soft);
-    box-shadow: 0 0 0 1px rgba(217, 119, 6, 0.2);
-
-    .tool-card-header {
-      background: #fef3c7;
-
-      .tool-icon {
-        color: var(--erj-amber);
-      }
-
-      .tool-name {
-        color: #78350f;
-      }
-    }
-  }
-
-  .tool-card-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 8px 12px;
-    cursor: pointer;
-    user-select: none;
-    transition: background-color 0.15s ease;
-
-    .header-left {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-
-      .tool-icon {
-        font-size: 14px;
-      }
-
-      .tool-name {
-        font-family: var(--erj-font-mono);
-        font-size: 12.5px;
-        font-weight: 600;
-      }
-
-      .status-badge {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        font-size: 11px;
-        padding: 2px 8px;
-        border-radius: 6px;
-        font-weight: 600;
-
-        .status-icon {
-          font-size: 11px;
-        }
-
-        &.badge-approval {
-          color: #92400e;
-          background: #fde68a;
-          border: 1px solid rgba(217, 119, 6, 0.35);
-        }
-      }
-    }
-
-    .header-right {
-      .expand-icon {
-        font-size: 10px;
-        color: var(--erj-ink-subtle);
-        transition: transform 0.2s ease;
-
-        &.rotated {
-          transform: rotate(180deg);
-        }
-      }
-    }
-  }
-
-  .tool-card-body {
-    padding: 10px 12px;
-    border-top: 1px solid var(--erj-border);
-    background: var(--erj-surface);
-  }
-}
-
-.approval-panel {
-  padding: 12px;
-  border-radius: 6px;
-  background: #0f172a;
-  border: 1px solid #334155;
-  color: #f8fafc;
-
-  .approval-info {
-    margin-bottom: 12px;
-
-    .approval-meta {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      margin-bottom: 6px;
-
-      .approval-icon {
-        font-size: 15px;
-        color: #fbbf24;
-      }
-
-      .approval-title {
-        font-size: 13px;
-        font-weight: 600;
-        color: #f8fafc;
-        letter-spacing: 0.3px;
-      }
-
-      .risk-level-tag {
-        font-size: 10px;
-        font-family: var(--erj-font-mono);
-        font-weight: 700;
-        padding: 1px 6px;
-        border-radius: 4px;
-        letter-spacing: 0.5px;
-
-        &.risk-high {
-          background: rgba(239, 68, 68, 0.2);
-          color: #f87171;
-          border: 1px solid rgba(239, 68, 68, 0.4);
-        }
-
-        &.risk-medium {
-          background: rgba(245, 158, 11, 0.2);
-          color: #fbbf24;
-          border: 1px solid rgba(245, 158, 11, 0.4);
-        }
-
-        &.risk-low {
-          background: rgba(37, 99, 235, 0.2);
-          color: #60a5fa;
-          border: 1px solid rgba(37, 99, 235, 0.4);
-        }
-      }
-    }
-
-    .approval-desc {
-      font-size: 12px;
-      line-height: 1.5;
-      color: var(--erj-ink-subtle);
-    }
-  }
-
-  .approval-args-block {
-    margin-bottom: 12px;
-
-    .section-title {
-      color: var(--erj-ink-subtle);
-    }
-  }
-
-  .approval-actions {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding-top: 10px;
-    border-top: 1px solid #1e293b;
-
-    .stitch-btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 12px;
-      font-weight: 600;
-      padding: 6px 16px;
-      border-radius: 6px;
-      cursor: pointer;
-      transition: all 0.15s ease-in-out;
-      border: 1px solid transparent;
-      user-select: none;
-
-      &:disabled {
-        opacity: 0.5;
-        cursor: not-allowed;
-      }
-
-      &.stitch-btn-approve {
-        background: var(--erj-surface);
-        color: var(--erj-ink-primary);
-        border-color: var(--erj-border);
-
-        &:hover:not(:disabled) {
-          background: #f1f5f9;
-          transform: translateY(-1px);
-          box-shadow: 0 2px 6px rgba(15, 23, 42, 0.2);
-        }
-
-        &:active:not(:disabled) {
-          transform: translateY(0);
-        }
-      }
-
-      &.stitch-btn-reject {
-        background: transparent;
-        color: var(--erj-ink-subtle);
-        border-color: #334155;
-
-        &:hover:not(:disabled) {
-          background: rgba(239, 68, 68, 0.12);
-          color: #f87171;
-          border-color: rgba(239, 68, 68, 0.35);
-        }
-
-        &:active:not(:disabled) {
-          transform: translateY(0);
-        }
-      }
-    }
-  }
-}
-
-/* 共用参数与输出区块样式 */
+/* 共用参数与输出区块样式（浅色建筑画廊 #F8FAFC 代码井） */
 .section-block {
   margin-bottom: 8px;
 
@@ -1353,48 +1038,50 @@ const formatJson = (val: unknown): string => {
   }
 
   .code-arg-card {
-    border-radius: var(--erj-radius-sm);
+    border-radius: var(--erj-radius-md, 8px);
     overflow: hidden;
-    border: 1px solid #1e293b;
-    background: var(--erj-ink-primary);
+    border: 1px solid var(--erj-border, #e2e8f0);
+    background: var(--erj-canvas, #f8fafc);
 
     .code-arg-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
       padding: 5px 10px;
-      background: #1e293b;
-      border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+      background: var(--erj-surface-subtle, #f1f5f9);
+      border-bottom: 1px solid var(--erj-border, #e2e8f0);
 
       .code-arg-lang {
         font-family: var(--erj-font-mono);
         font-size: 10.5px;
-        font-weight: 600;
+        font-weight: 700;
         letter-spacing: 0.04em;
-        color: #cbd5e1;
+        color: var(--erj-ink-secondary, #334155);
       }
 
       .code-copy-btn {
         display: inline-flex;
         align-items: center;
         gap: 4px;
-        padding: 2px 7px;
+        padding: 2px 8px;
         border-radius: 4px;
-        border: 1px solid rgba(148, 163, 184, 0.25);
-        background: rgba(255, 255, 255, 0.06);
-        color: #cbd5e1;
+        border: 1px solid var(--erj-border, #e2e8f0);
+        background: var(--erj-surface, #ffffff);
+        color: var(--erj-ink-secondary, #334155);
         font-size: 11px;
         cursor: pointer;
-        transition: background-color 0.15s ease, color 0.15s ease;
+        transition: all 0.15s ease;
 
         &:hover {
-          background: rgba(255, 255, 255, 0.14);
-          color: #ffffff;
+          border-color: var(--erj-accent-border, #bfdbfe);
+          background: var(--erj-accent-soft, #eff6ff);
+          color: var(--erj-accent, #2563eb);
         }
       }
     }
 
     .code-arg-pre {
+      border: none;
       border-radius: 0;
       white-space: pre;
       word-break: normal;
@@ -1409,16 +1096,29 @@ const formatJson = (val: unknown): string => {
   .code-block {
     margin: 0;
     padding: 8px 10px;
-    background: var(--erj-ink-primary);
-    color: var(--erj-border);
-    border-radius: 6px;
+    background: var(--erj-canvas, #f8fafc);
+    color: var(--erj-ink-primary, #0f172a);
+    border: 1px solid var(--erj-border, #e2e8f0);
+    border-radius: var(--erj-radius-md, 8px);
     font-family: var(--erj-font-mono);
-    font-size: 11px;
-    line-height: 1.45;
-    overflow-x: auto;
+    font-size: 11.5px;
+    line-height: 1.5;
+    overflow: auto;
     white-space: pre-wrap;
-    word-break: break-all;
+    word-break: break-word;
     max-height: 240px;
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+
+    &::-webkit-scrollbar {
+      width: 4px;
+      height: 4px;
+    }
+
+    &::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 999px;
+    }
   }
 
   .running-indicator {

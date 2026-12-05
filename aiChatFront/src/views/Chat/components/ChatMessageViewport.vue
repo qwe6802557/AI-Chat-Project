@@ -1155,8 +1155,9 @@ $avatar-size: 32px;
                 }
 
                 &.is-code {
-                  background: #f5f3ff;
-                  color: #6d28d9;
+                  background: var(--erj-surface-subtle, #f1f5f9);
+                  color: var(--erj-ink-primary, #0f172a);
+                  border: 1px solid var(--erj-border, #e2e8f0);
                 }
               }
 
@@ -1171,7 +1172,7 @@ $avatar-size: 32px;
               .file-name {
                 font-size: 13px;
                 font-weight: 500;
-                color: #18181b;
+                color: var(--erj-ink-primary, #0f172a);
                 overflow: hidden;
                 text-overflow: ellipsis;
                 white-space: nowrap;
