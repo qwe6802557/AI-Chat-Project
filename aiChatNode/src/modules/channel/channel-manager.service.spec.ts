@@ -33,6 +33,7 @@ describe('ChannelManagerService (Multi-tenant & Credits)', () => {
       findOne: jest.fn(),
       save: jest.fn().mockImplementation((val) => Promise.resolve(val)),
       create: jest.fn().mockImplementation((val) => val),
+      update: jest.fn().mockResolvedValue({ affected: 1 } as any),
       query: jest.fn().mockResolvedValue([]),
     };
 
@@ -41,6 +42,7 @@ describe('ChannelManagerService (Multi-tenant & Credits)', () => {
       findOne: jest.fn().mockResolvedValue(null),
       save: jest.fn().mockImplementation((val) => Promise.resolve(val)),
       create: jest.fn().mockImplementation((val) => val),
+      delete: jest.fn().mockResolvedValue({ affected: 1 } as any),
     };
 
     mockMessageRepo = {
@@ -247,6 +249,74 @@ describe('ChannelManagerService (Multi-tenant & Credits)', () => {
       expect(status.workflowId).toBe('wf-uuid-999');
       expect(status.credentialsMasked?.botId).toContain('***');
       expect(status.credentialsMasked?.secret).toBe('********');
+    });
+  });
+
+  describe('cleanupDuplicateMigratedRoles & idempotent migration', () => {
+    it('should safely delete duplicate migrated roles, rebind channels to keeper, and preserve custom/default/team roles', async () => {
+      const roles = [
+        {
+          id: 'role-custom',
+          userId: mockUserId,
+          name: '首席架构师',
+          description: '自定义角色',
+          boundModelId: 'z-ai/glm-5.4',
+          systemPrompt: '架构审查',
+          isDefault: false,
+          isTeam: false,
+        },
+        {
+          id: 'role-mig-newest',
+          userId: mockUserId,
+          name: '微信专属角色',
+          description: '从旧通道[微信]自动迁移的角色设定',
+          boundModelId: 'kilo-auto/free',
+          systemPrompt: '历史迁移人设',
+          isDefault: false,
+          isTeam: false,
+        },
+        {
+          id: 'role-mig-bound',
+          userId: mockUserId,
+          name: '微信专属角色',
+          description: '从旧通道[微信]自动迁移的角色设定',
+          boundModelId: 'kilo-auto/free',
+          systemPrompt: '历史迁移人设',
+          isDefault: false,
+          isTeam: false,
+        },
+        {
+          id: 'role-mig-oldest',
+          userId: mockUserId,
+          name: '微信专属角色',
+          description: '从旧通道[微信]自动迁移的角色设定',
+          boundModelId: 'kilo-auto/free',
+          systemPrompt: '历史迁移人设',
+          isDefault: false,
+          isTeam: false,
+        },
+      ] as AgentRole[];
+
+      (mockRoleRepo.find as jest.Mock).mockResolvedValue(roles);
+      (mockChannelRepo.find as jest.Mock).mockResolvedValue([
+        { id: 'ch-1', roleId: 'role-mig-bound' },
+      ]);
+
+      const result = await service.cleanupDuplicateMigratedRoles(mockUserId);
+
+      expect(result).toEqual({
+        removedCount: 2,
+        keptCount: 1,
+        remainingTotal: 2,
+      });
+      // 被绑定的 role-mig-bound 应作为 keeper 保留，仅删除其余两条重复项
+      expect(mockChannelRepo.update).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: mockUserId }),
+        { roleId: 'role-mig-bound' },
+      );
+      expect(mockRoleRepo.delete).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: mockUserId }),
+      );
     });
   });
 });

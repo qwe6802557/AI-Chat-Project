@@ -3,12 +3,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentRole } from '@/api/channel'
 
 const mockRoles = vi.hoisted(() => ({ list: [] as AgentRole[] }))
+const mockCleanupDuplicates = vi.hoisted(() =>
+  vi.fn(async () => ({ data: { removedCount: 11, keptCount: 1, remainingTotal: 3 } })),
+)
 
 vi.mock('@/api/channel', () => ({
   getRoleList: vi.fn(async () => ({ data: mockRoles.list })),
   createRole: vi.fn(async () => ({ data: {} })),
   updateRole: vi.fn(async () => ({ data: {} })),
   deleteRole: vi.fn(async () => ({ data: {} })),
+  cleanupDuplicateMigratedRoles: mockCleanupDuplicates,
 }))
 
 vi.mock('@/api/knowledge', () => ({
@@ -64,7 +68,8 @@ const MANAGER_STUBS = {
     template: '<span :data-tooltip="title"><slot /></span>',
   },
   'a-popconfirm': {
-    template: '<span><slot /></span>',
+    emits: ['confirm'],
+    template: '<span class="a-popconfirm-stub" @click="$emit(\'confirm\')"><slot /></span>',
   },
 }
 
@@ -160,5 +165,24 @@ describe('AgentRoleManager', () => {
         'generate_presentation',
       ]),
     )
+  })
+
+  it('存在重复迁移角色时展示一键清理按钮并触发后端清理接口与 roles-updated 事件', async () => {
+    mockCleanupDuplicates.mockClear()
+    const wrapper = mount(AgentRoleManager, {
+      props: { modelList: [] },
+      global: { stubs: MANAGER_STUBS },
+    })
+    await flushPromises()
+
+    const cleanupBtn = wrapper.find('[data-cleanup-duplicates-btn]')
+    expect(cleanupBtn.exists()).toBe(true)
+    expect(cleanupBtn.text()).toContain('清理 11 项重复')
+
+    await cleanupBtn.trigger('click')
+    await flushPromises()
+
+    expect(mockCleanupDuplicates).toHaveBeenCalledTimes(1)
+    expect(wrapper.emitted('roles-updated')).toHaveLength(1)
   })
 })

@@ -78,6 +78,12 @@ export class ChannelController {
     return this.channelManager.updateRole(req.user.id, id, body);
   }
 
+  @Post('roles/cleanup-duplicates')
+  @ApiOperation({ summary: '安全清理历史重复自动迁移产生的冗余智能体角色' })
+  async cleanupDuplicateMigratedRoles(@Request() req: any) {
+    return this.channelManager.cleanupDuplicateMigratedRoles(req.user.id);
+  }
+
   @Delete('roles/:id')
   @ApiOperation({ summary: '删除指定的智能体角色' })
   async deleteRole(@Request() req: any, @Param('id') id: string) {

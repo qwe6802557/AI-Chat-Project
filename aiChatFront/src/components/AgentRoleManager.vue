@@ -13,10 +13,30 @@
           角色人设、知识库与 ReAct 工具白名单解耦配置，可挂载至聊天编排与所有 IM 通道
         </span>
       </div>
-      <a-button type="primary" size="small" @click="openCreateModal">
-        <template #icon><PlusOutlined /></template>
-        新建角色
-      </a-button>
+      <div class="role-header-actions">
+        <a-popconfirm
+          v-if="dedupResult.collapsedCount > 0"
+          :title="`确认清理 ${dedupResult.collapsedCount} 条历史重复迁移角色？自定义、默认与 Swarm 角色绝不受影响，已绑定通道将自动保底重绑。`"
+          ok-text="确认清理"
+          cancel-text="取消"
+          @confirm="handleCleanupDuplicates"
+        >
+          <button
+            type="button"
+            class="cleanup-dup-btn"
+            data-cleanup-duplicates-btn
+            :disabled="cleaningDuplicates"
+          >
+            <ClearOutlined v-if="!cleaningDuplicates" />
+            <LoadingOutlined v-else spin />
+            <span>{{ cleaningDuplicates ? '清理中...' : `清理 ${dedupResult.collapsedCount} 项重复` }}</span>
+          </button>
+        </a-popconfirm>
+        <a-button type="primary" size="small" @click="openCreateModal">
+          <template #icon><PlusOutlined /></template>
+          新建角色
+        </a-button>
+      </div>
     </div>
 
     <!-- 分段筛选与实时检索工具带 -->
@@ -276,8 +296,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
-import { PlusOutlined } from '@ant-design/icons-vue'
+import { ClearOutlined, LoadingOutlined, PlusOutlined } from '@ant-design/icons-vue'
 import {
+  cleanupDuplicateMigratedRoles,
   createRole,
   deleteRole,
   getRoleList,
@@ -320,6 +341,7 @@ const editModalVisible = ref(false)
 const isEditing = ref(false)
 const editingId = ref<string | null>(null)
 const submitting = ref(false)
+const cleaningDuplicates = ref(false)
 
 const viewMode = ref<RoleViewMode>('dedup')
 const searchQuery = ref('')
@@ -543,6 +565,26 @@ const handleDelete = async (id: string) => {
   }
 }
 
+const handleCleanupDuplicates = async () => {
+  if (cleaningDuplicates.value) return
+  try {
+    cleaningDuplicates.value = true
+    const res = await cleanupDuplicateMigratedRoles()
+    const removed = res.data?.removedCount ?? 0
+    if (removed > 0) {
+      message.success(`已安全清理 ${removed} 项历史重复迁移角色，当前剩余 ${res.data?.remainingTotal ?? 0} 个唯一角色`)
+    } else {
+      message.info('当前角色库无冗余重复项')
+    }
+    await fetchRoles()
+    emit('roles-updated')
+  } catch (err: any) {
+    message.error(err.message || '清理重复角色失败')
+  } finally {
+    cleaningDuplicates.value = false
+  }
+}
+
 onMounted(() => {
   void fetchRoles()
   void fetchKnowledgeBases()
@@ -574,6 +616,40 @@ defineExpose({
   flex-direction: column;
   gap: 3px;
   min-width: 0;
+}
+
+.role-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.cleanup-dup-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: var(--erj-radius-sm, 6px);
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #dc2626;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+
+  &:hover:not(:disabled) {
+    background: #fee2e2;
+    border-color: #f87171;
+    color: #b91c1c;
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
 }
 
 .role-summary-line {

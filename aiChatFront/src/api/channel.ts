@@ -80,6 +80,13 @@ export function deleteRole(id: string) {
   return request.delete<never, ResponseData<{ success: boolean; message: string }>>(`/channels/roles/${id}`)
 }
 
+export function cleanupDuplicateMigratedRoles() {
+  return request.post<
+    never,
+    ResponseData<{ removedCount: number; keptCount: number; remainingTotal: number }>
+  >('/channels/roles/cleanup-duplicates')
+}
+
 // ================= 通道多实例管理 API =================
 
 export function getInstanceList() {

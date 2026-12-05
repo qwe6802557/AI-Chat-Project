@@ -105,11 +105,20 @@
           <a-select
             v-model:value="newInstanceData.roleId"
             placeholder="请选择预设角色人设 (可选)"
+            show-search
+            option-filter-prop="label"
             allow-clear
             style="width: 100%"
           >
-            <a-select-option v-for="r in roleList" :key="r.id" :value="r.id">
-              {{ r.name }} {{ r.isDefault ? '(默认)' : '' }}
+            <a-select-option
+              v-for="entry in dedupRoleOptions"
+              :key="entry.role.id"
+              :value="entry.role.id"
+              :label="entry.role.name"
+            >
+              {{ entry.role.name }}
+              {{ entry.role.isDefault ? '(默认)' : '' }}
+              {{ entry.collapsedDuplicates > 0 ? `(×${entry.collapsedDuplicates + 1})` : '' }}
             </a-select-option>
           </a-select>
         </div>
@@ -119,11 +128,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import { ReloadOutlined, PlusOutlined } from '@ant-design/icons-vue'
 import ChannelCardItem from './ChannelCardItem.vue'
 import AgentRoleManager from './AgentRoleManager.vue'
+import { deduplicateMigratedRoles } from '@/utils/agentRoleFilter'
 import {
   getInstanceList,
   getRoleList,
@@ -146,6 +156,9 @@ const activeTab = ref<'channels' | 'roles'>('channels')
 const loading = ref(false)
 const channels = ref<ChannelInfo[]>([])
 const roleList = ref<AgentRole[]>([])
+const dedupRoleOptions = computed(() =>
+  deduplicateMigratedRoles(roleList.value, newInstanceData.value.roleId || null).items,
+)
 const workflowList = ref<WorkflowItem[]>([])
 const modelList = ref<BackendAiModel[]>([])
 const roleManagerRef = ref<any>(null)

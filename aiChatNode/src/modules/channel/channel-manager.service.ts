@@ -9,7 +9,7 @@ import {
   forwardRef,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { In, IsNull, Repository } from 'typeorm';
 import { ChannelConfig, ChannelType } from './entities/channel-config.entity';
 import { AgentRole, AgentTeamConfig } from './entities/agent-role.entity';
 import { ChannelMessage, type ChannelRagSourceItem } from './entities/channel-message.entity';
@@ -427,6 +427,88 @@ export class ChannelManagerService implements OnModuleInit {
     // 将绑定到该角色的通道实例解除关联
     await this.channelRepo.update({ roleId }, { roleId: null });
     await this.roleRepo.delete(roleId);
+  }
+
+  /**
+   * 判定角色是否为旧通道自动迁移生成的历史记录
+   */
+  private isMigratedLegacyRole(role: Pick<AgentRole, 'description'>): boolean {
+    const desc = (role.description || '').trim();
+    return desc.includes('从旧通道[') || desc.includes('自动迁移的角色设定');
+  }
+
+  /**
+   * 安全清理当前用户历史重复自动迁移产生的冗余角色：
+   * - 绝不删除自定义角色、默认助理或 Swarm 协同团队
+   * - 同签名重复迁移角色仅保留 1 条代表项（优先保留已被通道实例绑定的记录）
+   * - 自动将指向被清理重复项的通道实例重绑至保留项，零断链
+   */
+  async cleanupDuplicateMigratedRoles(userId: string): Promise<{
+    removedCount: number;
+    keptCount: number;
+    remainingTotal: number;
+  }> {
+    const [roles, channels] = await Promise.all([
+      this.roleRepo.find({
+        where: { userId },
+        order: { createdAt: 'DESC' },
+      }),
+      this.channelRepo.find({
+        where: { userId },
+        select: ['id', 'roleId'],
+      }),
+    ]);
+
+    const boundRoleIds = new Set(
+      channels.map((ch) => ch.roleId).filter((id): id is string => Boolean(id)),
+    );
+
+    const groups = new Map<string, AgentRole[]>();
+    for (const role of roles) {
+      if (role.isDefault || role.isTeam || !this.isMigratedLegacyRole(role)) {
+        continue;
+      }
+      const signature = [
+        (role.name || '').trim(),
+        (role.boundModelId || '').trim(),
+        (role.systemPrompt || '').trim().slice(0, 120),
+      ].join('::');
+      const list = groups.get(signature) || [];
+      list.push(role);
+      groups.set(signature, list);
+    }
+
+    const allDuplicateIds: string[] = [];
+    let keptCount = 0;
+
+    for (const group of groups.values()) {
+      keptCount += 1;
+      if (group.length <= 1) continue;
+
+      // 优先保留当前已被通道实例绑定的角色，其次保留最新一条
+      const keeper = group.find((r) => boundRoleIds.has(r.id)) || group[0]!;
+      const duplicateIds = group.filter((r) => r.id !== keeper.id).map((r) => r.id);
+      if (duplicateIds.length === 0) continue;
+
+      await this.channelRepo.update(
+        { userId, roleId: In(duplicateIds) },
+        { roleId: keeper.id },
+      );
+      allDuplicateIds.push(...duplicateIds);
+    }
+
+    if (allDuplicateIds.length > 0) {
+      await this.roleRepo.delete({ userId, id: In(allDuplicateIds) });
+      this.logger.log(
+        `[AgentRole] 用户 ${userId} 安全清理 ${allDuplicateIds.length} 条重复迁移角色，保留 ${keptCount} 条唯一迁移配置`,
+      );
+    }
+
+    return {
+      removedCount: allDuplicateIds.length,
+      keptCount,
+      remainingTotal: Math.max(0, roles.length - allDuplicateIds.length),
+    };
   }
 
   /**
@@ -1193,28 +1275,42 @@ ${docChunks}
         CREATE INDEX IF NOT EXISTS "idx_channel_msg_created_at" ON channel_messages ("createdAt");
       `);
 
-      // 3. 数据平滑自动聚合：扫描存量通道配置，自动创建对应角色并关联
+      // 3. 数据平滑自动聚合：仅扫描真正未绑定角色的存量通道配置（必须使用 IsNull() 避免 TypeORM 0.3 全表误查）
       const unlinkedConfigs = await this.channelRepo.find({
-        where: { roleId: null as any },
+        where: { roleId: IsNull() },
       });
 
       for (const conf of unlinkedConfigs) {
+        if (conf.roleId) {
+          continue;
+        }
         if (!conf.instanceName) {
           conf.instanceName = conf.name;
         }
 
         if (conf.systemPrompt || conf.boundModelId) {
-          // 创建专属角色
-          const role = this.roleRepo.create({
-            userId: conf.userId,
-            name: `${conf.name}专属角色`,
-            description: `从旧通道[${conf.name}]自动迁移的角色设定`,
-            boundModelId: conf.boundModelId || null,
-            systemPrompt: conf.systemPrompt || null,
-            isDefault: false,
+          const migratedName = `${conf.name}专属角色`;
+          const migratedDesc = `从旧通道[${conf.name}]自动迁移的角色设定`;
+          // 幂等复用：若已存在同配置迁移角色则直接关联，杜绝重复生成
+          let targetRole = await this.roleRepo.findOne({
+            where: {
+              userId: conf.userId,
+              name: migratedName,
+              description: migratedDesc,
+            },
           });
-          const savedRole = await this.roleRepo.save(role);
-          conf.roleId = savedRole.id;
+          if (!targetRole) {
+            const role = this.roleRepo.create({
+              userId: conf.userId,
+              name: migratedName,
+              description: migratedDesc,
+              boundModelId: conf.boundModelId || null,
+              systemPrompt: conf.systemPrompt || null,
+              isDefault: false,
+            });
+            targetRole = await this.roleRepo.save(role);
+          }
+          conf.roleId = targetRole.id;
         } else {
           // 关联到该用户的默认角色
           const defaultRole = await this.initUserDefaultRoleIfNeeded(conf.userId);

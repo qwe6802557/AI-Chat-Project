@@ -128,11 +128,20 @@
               v-model:value="selectedRoleId"
               placeholder="选择挂载的角色人设"
               size="small"
+              show-search
+              option-filter-prop="label"
               style="width: 100%"
               allow-clear
             >
-              <a-select-option v-for="r in roleList" :key="r.id" :value="r.id">
-                {{ r.name }} {{ r.isDefault ? '(默认)' : '' }}
+              <a-select-option
+                v-for="entry in dedupRoleOptions"
+                :key="entry.role.id"
+                :value="entry.role.id"
+                :label="entry.role.name"
+              >
+                {{ entry.role.name }}
+                {{ entry.role.isDefault ? '(默认)' : '' }}
+                {{ entry.collapsedDuplicates > 0 ? `(×${entry.collapsedDuplicates + 1})` : '' }}
               </a-select-option>
             </a-select>
           </div>
@@ -271,6 +280,7 @@ import {
 } from '@/api/channel'
 import type { BackendAiModel } from '@/api/model'
 import type { WorkflowItem } from '@/api/workflow'
+import { deduplicateMigratedRoles } from '@/utils/agentRoleFilter'
 
 const props = withDefaults(
   defineProps<{
@@ -302,6 +312,10 @@ const savingConfig = ref(false)
 const instanceName = ref(props.channel.instanceName || props.channel.name)
 const selectedRoleId = ref<string | undefined>(props.channel.roleId || undefined)
 const selectedWorkflowId = ref<string | undefined>(props.channel.workflowId || undefined)
+
+const dedupRoleOptions = computed(() =>
+  deduplicateMigratedRoles(props.roleList || [], selectedRoleId.value || null).items,
+)
 
 const boundWorkflowName = computed(() => {
   if (!props.channel.workflowId) return ''
