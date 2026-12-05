@@ -128,3 +128,57 @@ export interface RevisualPresentationResponse {
   updatedSlide: PresentationSlideVisualSummary
   message: string
 }
+
+/** 0 积分多页在线微调单页编辑模型 */
+export interface PresentationEditorSlide {
+  slideIndex: number
+  layout: string
+  layoutLabel: string
+  kicker: string
+  title: string
+  subtitle: string
+  bullets: string[]
+  takeaway: string
+  sourceNote: string
+  quoteAuthor: string
+  visualCaption: string
+  speakerNotes: string
+  hasVisual: boolean
+  hasStructuredData: boolean
+}
+
+export interface PresentationEditorDataResponse {
+  presentationId: string
+  artifactId: string
+  version: number
+  title: string
+  subtitle: string
+  theme: PresentationThemeId
+  themeLabel: string
+  totalSlides: number
+  slides: PresentationEditorSlide[]
+}
+
+export interface EditPresentationSlideItem {
+  sourceIndex: number
+  kicker?: string
+  title: string
+  subtitle?: string
+  bullets?: string[]
+  takeaway?: string
+  sourceNote?: string
+  quoteAuthor?: string
+  visualCaption?: string
+  speakerNotes?: string
+}
+
+export interface EditPresentationSlidesPayload {
+  title?: string
+  subtitle?: string
+  slides: EditPresentationSlideItem[]
+}
+
+export interface EditPresentationSlidesResponse {
+  presentation: RethemePresentationResult
+  message: string
+}

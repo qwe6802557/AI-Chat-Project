@@ -30,6 +30,7 @@
           :viewport-mode="viewportMode"
           :target-slide-jump="pendingSlideJump"
           @revisual-slide="handleRevisualSlide"
+          @edit-slide="handleEditSlide"
         />
         <ArtifactCodeViewer
           v-else-if="activeTab === 'code'"
@@ -73,6 +74,10 @@ const {
 
 const handleRevisualSlide = (slideIndex: number) => {
   artifactStore.requestPresentationRevisual(slideIndex)
+}
+
+const handleEditSlide = (slideIndex: number) => {
+  artifactStore.requestPresentationEdit(slideIndex)
 }
 
 let isDragging = false

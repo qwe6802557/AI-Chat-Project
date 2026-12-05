@@ -41,6 +41,18 @@
           type="button"
           class="action-btn is-secondary"
           :disabled="loadingPreviewKey === item.key"
+          title="0 积分在线微调标题、要点、演讲词与页面排序"
+          data-testid="open-content-editor"
+          @click="openContentEditor(item)"
+        >
+          <EditOutlined />
+          <span>微调文案</span>
+        </button>
+
+        <button
+          type="button"
+          class="action-btn is-secondary"
+          :disabled="loadingPreviewKey === item.key"
           title="单页配图精修（改词重绘 / 本地上传替换 / 移除配图）"
           data-testid="open-revisual-studio"
           @click="openVisualStudio(item)"
@@ -79,6 +91,13 @@
       :initial-slide-index="studioInitialSlide"
       @updated="handleRevisualUpdated"
     />
+
+    <SlideContentEditorDrawer
+      v-model:open="editorOpen"
+      :item="editorTargetItem"
+      :initial-slide-index="editorInitialSlide"
+      @updated="handleContentEdited"
+    />
   </div>
 </template>
 
@@ -86,6 +105,7 @@
 import { computed, ref, watch } from 'vue'
 import {
   DownloadOutlined,
+  EditOutlined,
   ExclamationCircleOutlined,
   FilePptOutlined,
   LoadingOutlined,
@@ -99,6 +119,7 @@ import type { ToolCallItem } from '@/interface/chat'
 import { useArtifactStore } from '../stores/useArtifactStore'
 import PresentationRethemePopover from './Presentation/PresentationRethemePopover.vue'
 import PresentationTelemetryBadges from './Presentation/PresentationTelemetryBadges.vue'
+import SlideContentEditorDrawer from './Presentation/SlideContentEditorDrawer.vue'
 import SlideVisualStudioDrawer from './Presentation/SlideVisualStudioDrawer.vue'
 import {
   extractPresentationDeliveries,
@@ -120,6 +141,9 @@ const rethemedOverrides = ref<Record<string, PresentationDeliveryItem>>({})
 const studioOpen = ref(false)
 const studioTargetKey = ref<string | null>(null)
 const studioInitialSlide = ref<number | undefined>(undefined)
+const editorOpen = ref(false)
+const editorTargetKey = ref<string | null>(null)
+const editorInitialSlide = ref<number | undefined>(undefined)
 
 const deliveries = computed(() =>
   extractPresentationDeliveries(props.toolCalls).map(
@@ -132,13 +156,24 @@ const studioTargetItem = computed(() => {
   return deliveries.value.find((item) => item.key === studioTargetKey.value) || null
 })
 
+const editorTargetItem = computed(() => {
+  if (!editorTargetKey.value) return null
+  return deliveries.value.find((item) => item.key === editorTargetKey.value) || null
+})
+
 const openVisualStudio = (item: PresentationDeliveryItem, slideIndex?: number) => {
   studioTargetKey.value = item.key
   studioInitialSlide.value = slideIndex
   studioOpen.value = true
 }
 
-// 监听 16:9 放映器 iframe 底部“精修此页配图”按钮发出的联动请求
+const openContentEditor = (item: PresentationDeliveryItem, slideIndex?: number) => {
+  editorTargetKey.value = item.key
+  editorInitialSlide.value = slideIndex
+  editorOpen.value = true
+}
+
+// 监听 16:9 放映器 iframe 底部“精修配图”与“微调此页”按钮发出的联动请求
 const artifactStoreRef = getActivePinia() ? useArtifactStore() : null
 if (artifactStoreRef) {
   watch(
@@ -154,6 +189,22 @@ if (artifactStoreRef) {
       if (!matched) return
       artifactStoreRef.consumePresentationRevisual()
       openVisualStudio(matched, req.slideIndex)
+    },
+  )
+
+  watch(
+    () => artifactStoreRef.pendingEditRequest,
+    (req) => {
+      if (!req) return
+      const matched = deliveries.value.find(
+        (d) =>
+          d.status === 'success' &&
+          (d.presentationId === req.presentationId ||
+            (d.artifactId && d.artifactId === req.artifactId)),
+      )
+      if (!matched) return
+      artifactStoreRef.consumePresentationEdit()
+      openContentEditor(matched, req.slideIndex)
     },
   )
 }
@@ -177,6 +228,19 @@ const handleRevisualUpdated = async (
     [updated.key]: updated,
   }
   message.success(msg || '单页配图精修已完成')
+  await handlePreview(updated, slideIndex)
+}
+
+const handleContentEdited = async (
+  updated: PresentationDeliveryItem,
+  msg: string,
+  slideIndex: number,
+) => {
+  rethemedOverrides.value = {
+    ...rethemedOverrides.value,
+    [updated.key]: updated,
+  }
+  message.success(msg || '已免费保存页面文案与讲稿微调')
   await handlePreview(updated, slideIndex)
 }
 
@@ -335,7 +399,9 @@ const handlePreview = async (item: PresentationDeliveryItem, jumpToSlide?: numbe
 .card-actions {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
   flex-shrink: 0;
 }
 
@@ -383,22 +449,29 @@ const handlePreview = async (item: PresentationDeliveryItem, jumpToSlide?: numbe
   }
 }
 
-@container (max-width: 480px) {
+@container (max-width: 720px) {
   .ppt-delivery-card {
     flex-direction: column;
-    align-items: flex-start;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .card-left {
+    width: 100%;
   }
 
   .card-actions {
     width: 100%;
     justify-content: flex-end;
+    padding-top: 8px;
+    border-top: 1px solid var(--erj-border);
   }
 }
 
 @media (max-width: 640px) {
   .ppt-delivery-card {
     flex-direction: column;
-    align-items: flex-start;
+    align-items: stretch;
   }
 
   .card-actions {

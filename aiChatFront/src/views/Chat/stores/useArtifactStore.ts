@@ -6,6 +6,7 @@ import type {
   ArtifactType,
   ViewportMode,
   ArtifactWorkspaceTab,
+  PresentationEditRequest,
   PresentationRevisualRequest,
 } from '../types/artifact'
 
@@ -40,7 +41,10 @@ export const useArtifactStore = defineStore('chatArtifact', () => {
   /** 来自 16:9 放映器 iframe 内部“精修此页配图”按钮的桥接请求 */
   const pendingRevisualRequest = ref<PresentationRevisualRequest | null>(null)
 
-  /** 精修完成后通知放映器 iframe 定位回目标页码 */
+  /** 来自 16:9 放映器 iframe 内部“微调此页”按钮的桥接请求 */
+  const pendingEditRequest = ref<PresentationEditRequest | null>(null)
+
+  /** 精修或微调完成后通知放映器 iframe 定位回目标页码 */
   const pendingSlideJump = ref<{ slideIndex: number; token: number } | null>(null)
 
   /**
@@ -291,6 +295,26 @@ export const useArtifactStore = defineStore('chatArtifact', () => {
     return req
   }
 
+  /**
+   * 由放映器 iframe 发起单页文案与讲稿微调请求
+   */
+  function requestPresentationEdit(slideIndex: number) {
+    const art = activeArtifact.value
+    if (!art) return
+    pendingEditRequest.value = {
+      artifactId: art.identifier,
+      presentationId: art.presentationId,
+      slideIndex,
+      requestedAt: Date.now(),
+    }
+  }
+
+  function consumePresentationEdit(): PresentationEditRequest | null {
+    const req = pendingEditRequest.value
+    pendingEditRequest.value = null
+    return req
+  }
+
   function requestPresentationSlideJump(slideIndex: number) {
     pendingSlideJump.value = {
       slideIndex,
@@ -310,6 +334,7 @@ export const useArtifactStore = defineStore('chatArtifact', () => {
     activeTab.value = 'preview'
     pendingPrompt.value = null
     pendingRevisualRequest.value = null
+    pendingEditRequest.value = null
     pendingSlideJump.value = null
   }
 
@@ -324,6 +349,7 @@ export const useArtifactStore = defineStore('chatArtifact', () => {
     activeTab,
     pendingPrompt,
     pendingRevisualRequest,
+    pendingEditRequest,
     pendingSlideJump,
     artifactList,
     activeArtifact,
@@ -341,6 +367,8 @@ export const useArtifactStore = defineStore('chatArtifact', () => {
     consumePendingPrompt,
     requestPresentationRevisual,
     consumePresentationRevisual,
+    requestPresentationEdit,
+    consumePresentationEdit,
     requestPresentationSlideJump,
     clearArtifacts,
   }

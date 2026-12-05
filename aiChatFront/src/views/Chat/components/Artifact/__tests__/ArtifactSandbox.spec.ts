@@ -43,4 +43,23 @@ describe('ArtifactSandbox', () => {
     const stage = wrapper.find('.viewport-stage')
     expect(stage.attributes('style')).toContain('375px')
   })
+
+  it('forwards presentation-edit-request postMessage to editSlide emit', () => {
+    const wrapper = mount(ArtifactSandbox, {
+      props: {
+        type: 'text/html',
+        content: '<!DOCTYPE html><html><body>Deck</body></html>',
+        viewportMode: 'responsive',
+      },
+    })
+
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        data: { type: 'presentation-edit-request', slideIndex: 2 },
+      }),
+    )
+
+    expect(wrapper.emitted('editSlide')?.[0]).toEqual([2])
+    wrapper.unmount()
+  })
 })

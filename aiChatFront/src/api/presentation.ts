@@ -4,6 +4,9 @@
 import request, { type ResponseData } from '@/utils/request'
 import type {
   BrandLogoInfo,
+  EditPresentationSlidesPayload,
+  EditPresentationSlidesResponse,
+  PresentationEditorDataResponse,
   PresentationSlidesSummaryResponse,
   RethemePresentationPayload,
   RethemePresentationResponse,
@@ -20,6 +23,28 @@ export function rethemePresentation(
 ) {
   return request.post<never, ResponseData<RethemePresentationResponse>>(
     `/tools/presentations/${encodeURIComponent(presentationId)}/retheme`,
+    payload,
+  )
+}
+
+/**
+ * 拉取整套 PPT 全片文案与演讲词编辑数据（供 0 积分微调工作室使用）
+ */
+export function fetchPresentationEditorData(presentationId: string) {
+  return request.get<never, ResponseData<PresentationEditorDataResponse>>(
+    `/tools/presentations/${encodeURIComponent(presentationId)}/editor-data`,
+  )
+}
+
+/**
+ * 0 积分保存多页文案、演讲词与排序/删页并毫秒重渲染 .pptx 与 .html
+ */
+export function editPresentationSlides(
+  presentationId: string,
+  payload: EditPresentationSlidesPayload,
+) {
+  return request.post<never, ResponseData<EditPresentationSlidesResponse>>(
+    `/tools/presentations/${encodeURIComponent(presentationId)}/edit-slides`,
     payload,
   )
 }

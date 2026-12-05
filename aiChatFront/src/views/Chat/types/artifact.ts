@@ -50,6 +50,13 @@ export interface PresentationRevisualRequest {
   requestedAt: number
 }
 
+export interface PresentationEditRequest {
+  artifactId: string
+  presentationId?: string
+  slideIndex: number
+  requestedAt: number
+}
+
 /** 视口模拟模式 */
 export type ViewportMode = 'responsive' | 'desktop' | 'tablet' | 'mobile'
 

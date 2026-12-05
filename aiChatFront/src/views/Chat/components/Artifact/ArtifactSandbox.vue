@@ -55,6 +55,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'revisualSlide', slideIndex: number): void
+  (e: 'editSlide', slideIndex: number): void
 }>()
 
 const isDarkCanvas = ref(false)
@@ -186,6 +187,35 @@ const handleIframeLoad = () => {
   postPendingSlideJump()
 }
 
+/**
+ * 触发 16:9 矢量 PDF 打印（优先在当前沙箱 iframe 内拉起打印，受限时降级为 Blob 独立打印页）
+ */
+const triggerPresentationPrint = () => {
+  try {
+    const win = iframeRef.value?.contentWindow
+    if (win && typeof win.print === 'function') {
+      win.focus()
+      win.print()
+      return
+    }
+  } catch {
+    // 沙箱隔离策略受限时降级打开 Blob 打印视图
+  }
+
+  if (typeof window === 'undefined' || !props.content) return
+  const blob = new Blob([props.content], { type: 'text/html;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const popup = window.open(url, '_blank')
+  if (popup) {
+    popup.addEventListener('load', () => {
+      popup.print()
+      setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    })
+  } else {
+    URL.revokeObjectURL(url)
+  }
+}
+
 const handleWindowMessage = (e: MessageEvent) => {
   if (!e.data || typeof e.data !== 'object') return
   if (e.data.type === 'artifact-console-log') {
@@ -203,6 +233,17 @@ const handleWindowMessage = (e: MessageEvent) => {
     typeof e.data.slideIndex === 'number'
   ) {
     emit('revisualSlide', e.data.slideIndex)
+    return
+  }
+  if (
+    e.data.type === 'presentation-edit-request' &&
+    typeof e.data.slideIndex === 'number'
+  ) {
+    emit('editSlide', e.data.slideIndex)
+    return
+  }
+  if (e.data.type === 'presentation-print-request') {
+    triggerPresentationPrint()
   }
 }
 
