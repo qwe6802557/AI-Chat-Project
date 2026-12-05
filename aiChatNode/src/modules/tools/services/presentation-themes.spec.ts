@@ -1,7 +1,9 @@
 import {
+  buildTonalAccentSteps,
   computeContrastRatio,
   normalizeHexColor,
   PRESENTATION_THEMES,
+  resolveInkOnColor,
   resolveThemePalette,
 } from './presentation-themes';
 
@@ -59,5 +61,30 @@ describe('presentation-themes', () => {
     const fallback = resolveThemePalette('emerald_finance', 'invalid');
     expect(fallback.accent).toBe(PRESENTATION_THEMES.emerald_finance.accent);
     expect(fallback.customAccentHex).toBeUndefined();
+  });
+
+  it('builds WCAG AA compliant tonal accent steps and dynamic ink across all 8 themes and custom brand colors', () => {
+    const palettes = [
+      ...Object.values(PRESENTATION_THEMES),
+      resolveThemePalette('editorial_cobalt', '#FFF000'),
+      resolveThemePalette('obsidian_gold', '#38BDF8'),
+    ];
+
+    for (const palette of palettes) {
+      const steps = buildTonalAccentSteps(palette, 5);
+      expect(steps).toHaveLength(5);
+      for (const sw of steps) {
+        expect(JSON.stringify(sw)).not.toContain('#000000');
+        expect(computeContrastRatio(sw.text, sw.bg)).toBeGreaterThanOrEqual(4.5);
+        expect(computeContrastRatio(sw.muted, sw.bg)).toBeGreaterThanOrEqual(4.5);
+        expect(
+          computeContrastRatio(sw.badgeText, sw.badgeBg),
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+      const inkOnAccent = resolveInkOnColor(palette.accent);
+      expect(
+        computeContrastRatio(inkOnAccent.text, palette.accent),
+      ).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });

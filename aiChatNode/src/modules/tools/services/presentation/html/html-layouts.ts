@@ -6,6 +6,11 @@ import type {
 import type { PresentationThemePalette } from '../../presentation-themes';
 import { stripTakeawayPrefix } from '../spec-normalizer';
 import { escapeHtml, renderSvgChart } from './html-chart-svg';
+import {
+  renderFunnelFlowHtml,
+  renderLayeredArchitectureHtml,
+  renderQuadrantMatrixHtml,
+} from './html-infographics';
 
 export function isDarkFrameLayout(layout: PresentationSlideSpec['layout']): boolean {
   return layout === 'cover' || layout === 'section_divider';
@@ -40,7 +45,7 @@ function renderHtmlBrandLogoBadge(
 }
 
 /**
- * 渲染单页 16:9 幻灯片内部 HTML（与 .pptx 13 种版式、定制配图及企业品牌 Logo 1:1 同源）
+ * 渲染单页 16:9 幻灯片内部 HTML（与 .pptx 16 种版式、定制配图及企业品牌 Logo 1:1 同源）
  */
 export function renderSlideBodyHtml(
   slide: PresentationSlideSpec,
@@ -415,6 +420,16 @@ export function renderSlideBodyHtml(
           ${mediaHtml}
         </div>
       </div>`;
+  } else if (slide.layout === 'funnel_flow' && slide.funnel && slide.funnel.stages.length >= 2) {
+    bodyHtml = renderFunnelFlowHtml(slide, theme);
+  } else if (
+    slide.layout === 'layered_architecture' &&
+    slide.architecture &&
+    slide.architecture.layers.length >= 2
+  ) {
+    bodyHtml = renderLayeredArchitectureHtml(slide, theme);
+  } else if (slide.layout === 'quadrant_matrix' && slide.quadrant) {
+    bodyHtml = renderQuadrantMatrixHtml(slide);
   } else {
     const bullets = (slide.bullets || []).slice(0, 6);
     bodyHtml = `

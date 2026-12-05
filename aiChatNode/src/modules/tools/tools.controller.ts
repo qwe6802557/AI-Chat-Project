@@ -43,6 +43,7 @@ import {
   PresentationVisualService,
   resolveSingleSlideSlotSpec,
 } from './services/presentation/presentation-visual.service';
+import { countInfographicSlides } from './services/presentation/spec-normalizer';
 import { ToolRegistryService } from './tools.registry.service';
 import type { PresentationBrandKit } from './types/presentation.types';
 import type { ToolExecutionRecord, ToolMetadata } from './types/tools.types';
@@ -354,6 +355,7 @@ export class ToolsController {
       const visualCount = updatedSpec.slides.filter((s) =>
         Boolean(s.visualAsset?.assetPath),
       ).length;
+      const infographicCount = countInfographicSlides(updatedSpec.slides);
       const updatedSlideSpec = updatedSpec.slides[dto.slideIndex];
 
       const presentation = {
@@ -372,6 +374,7 @@ export class ToolsController {
           ? { visualMode: updatedSpec.visualMode }
           : {}),
         visualCount,
+        infographicCount,
         hasBrandLogo: Boolean(updatedSpec.brandKit?.logoAssetPath),
         ...(updatedSpec.brandKit?.logoId
           ? { brandLogoId: updatedSpec.brandKit.logoId }
@@ -519,6 +522,7 @@ export class ToolsController {
     const visualCount = updatedSpec.slides.filter((s) =>
       Boolean(s.visualAsset?.assetPath),
     ).length;
+    const infographicCount = countInfographicSlides(updatedSpec.slides);
     const presentation = {
       presentationId: saved.meta.presentationId,
       artifactId: saved.meta.artifactId,
@@ -533,6 +537,7 @@ export class ToolsController {
         : {}),
       ...(updatedSpec.visualMode ? { visualMode: updatedSpec.visualMode } : {}),
       visualCount,
+      infographicCount,
       hasBrandLogo: Boolean(updatedSpec.brandKit?.logoAssetPath),
       ...(updatedSpec.brandKit?.logoId
         ? { brandLogoId: updatedSpec.brandKit.logoId }

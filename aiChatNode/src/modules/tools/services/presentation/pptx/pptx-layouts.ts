@@ -12,6 +12,11 @@ import {
   type PptxHexTokens,
 } from './pptx-chrome';
 import { renderImageTextSplitLayout } from './pptx-visuals';
+import {
+  renderFunnelFlowLayout,
+  renderLayeredArchitectureLayout,
+  renderQuadrantMatrixLayout,
+} from './pptx-infographics';
 
 function renderAgendaLayout(
   pptx: PptxGenJS,
@@ -1140,7 +1145,7 @@ function renderSummaryLayout(
 }
 
 /**
- * 分发渲染 11 种内页正文版式（cover 与 section_divider 由 pptx-chrome 处理）
+ * 分发渲染 14 种内页正文版式（cover 与 section_divider 由 pptx-chrome 处理）
  */
 export function renderPptxContentLayout(
   pptx: PptxGenJS,
@@ -1187,6 +1192,24 @@ export function renderPptxContentLayout(
     case 'image_text_split':
       renderImageTextSplitLayout(pptx, slide, spec, tokens, visualPath);
       return;
+    case 'funnel_flow':
+      if (spec.funnel && spec.funnel.stages.length >= 2) {
+        renderFunnelFlowLayout(pptx, slide, spec, theme, tokens);
+        return;
+      }
+      break;
+    case 'layered_architecture':
+      if (spec.architecture && spec.architecture.layers.length >= 2) {
+        renderLayeredArchitectureLayout(pptx, slide, spec, theme, tokens);
+        return;
+      }
+      break;
+    case 'quadrant_matrix':
+      if (spec.quadrant) {
+        renderQuadrantMatrixLayout(pptx, slide, spec, theme, tokens);
+        return;
+      }
+      break;
     default:
       break;
   }

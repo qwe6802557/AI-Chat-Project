@@ -411,3 +411,113 @@ export function resolveThemePalette(
 export function toPptHex(hexWithHash: string): string {
   return hexWithHash.replace(/^#/, '').toUpperCase();
 }
+
+/**
+ * 为任意背景色自动选择更高 WCAG 对比度的正向前景与次级前景色（解决深色主题亮强调底白字对比度不足问题）
+ */
+export function resolveInkOnColor(bgHex: string): { text: string; muted: string } {
+  const lightRatio = computeContrastRatio('#FFFFFF', bgHex);
+  const darkRatio = computeContrastRatio('#0F172A', bgHex);
+  if (lightRatio >= darkRatio) {
+    return {
+      text: ensureContrastColor('#FFFFFF', bgHex, 4.5),
+      muted: ensureContrastColor('#E2E8F0', bgHex, 4.5),
+    };
+  }
+  return {
+    text: ensureContrastColor('#0F172A', bgHex, 4.5),
+    muted: ensureContrastColor('#334155', bgHex, 4.5),
+  };
+}
+
+/** 信息图单主色阶梯配色单元（遵循 stitch-design-taste 单主色克制与 WCAG AA 对比度约束） */
+export interface TonalStepSwatch {
+  bg: string;
+  border: string;
+  text: string;
+  muted: string;
+  badgeBg: string;
+  badgeText: string;
+}
+
+function mixHexColors(hexA: string, hexB: string, weightA: number): string {
+  const w = Math.max(0, Math.min(1, weightA));
+  const [r1, g1, b1] = hexToRgb(hexA);
+  const [r2, g2, b2] = hexToRgb(hexB);
+  return rgbToHex(
+    r1 * w + r2 * (1 - w),
+    g1 * w + g2 * (1 - w),
+    b1 * w + b2 * (1 - w),
+  );
+}
+
+/**
+ * 基于当前主题单一主强调色派生 N 级建筑画廊明度阶梯
+ * - 浅色主题：首档采用深校准主色锚点，其余阶梯以极克制的柔雾混色递减，杜绝廉价多色 SmartArt
+ * - 深色主题：以深岩表层叠主色微光与渐弱边框层次呈现，全部文本强制通过 WCAG AA (>=4.5) 校验
+ */
+export function buildTonalAccentSteps(
+  theme: PresentationThemePalette,
+  count: number,
+): TonalStepSwatch[] {
+  const safeCount = Math.max(1, Math.min(6, Math.round(count)));
+  const swatches: TonalStepSwatch[] = [];
+
+  for (let i = 0; i < safeCount; i++) {
+    const ratio = safeCount === 1 ? 0 : i / (safeCount - 1);
+    let bg: string;
+    let border: string;
+    let preferredText: string;
+    let preferredMuted: string;
+    let badgeBg: string;
+    let badgeText: string;
+
+    if (!theme.isDark) {
+      if (i === 0) {
+        bg = ensureContrastColor(theme.accent, '#FFFFFF', 4.6);
+        border = bg;
+        preferredText = '#FFFFFF';
+        preferredMuted = '#E2E8F0';
+        badgeBg = mixHexColors('#0F172A', bg, 0.2);
+        badgeText = '#FFFFFF';
+      } else {
+        const tintWeight = 0.22 - ratio * 0.16;
+        const borderWeight = 0.48 - ratio * 0.28;
+        bg = mixHexColors(theme.accent, theme.surfaceBg, tintWeight);
+        border = mixHexColors(theme.accent, theme.border, borderWeight);
+        preferredText = theme.inkPrimary;
+        preferredMuted = theme.inkSecondary;
+        badgeBg = theme.surfaceBg;
+        badgeText = theme.accentInk;
+      }
+    } else {
+      const tintWeight = 0.34 - ratio * 0.24;
+      const borderWeight = 0.72 - ratio * 0.48;
+      bg = mixHexColors(theme.accent, theme.surfaceBg, tintWeight);
+      border = mixHexColors(theme.accent, theme.border, borderWeight);
+      preferredText = theme.inkPrimary;
+      preferredMuted = theme.inkSecondary;
+      badgeBg = mixHexColors(theme.accent, theme.canvasBg, 0.22);
+      badgeText = theme.accentInk;
+    }
+
+    const text = ensureContrastColor(preferredText, bg, 4.5);
+    const muted = ensureContrastColor(preferredMuted, bg, 4.5);
+    const candidateBadgeText = ensureContrastColor(badgeText, badgeBg, 4.5);
+    const safeBadgeText =
+      computeContrastRatio(candidateBadgeText, badgeBg) >= 4.5
+        ? candidateBadgeText
+        : resolveInkOnColor(badgeBg).text;
+
+    swatches.push({
+      bg,
+      border,
+      text,
+      muted,
+      badgeBg,
+      badgeText: safeBadgeText,
+    });
+  }
+
+  return swatches;
+}

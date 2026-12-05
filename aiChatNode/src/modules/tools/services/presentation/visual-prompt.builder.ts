@@ -39,6 +39,9 @@ export const DATA_VISUAL_BANNED_LAYOUTS = new Set<SlideLayoutType>([
   'chart_split',
   'comparison_table',
   'timeline',
+  'funnel_flow',
+  'layered_architecture',
+  'quadrant_matrix',
 ]);
 
 /**

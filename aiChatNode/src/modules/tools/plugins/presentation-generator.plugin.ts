@@ -9,6 +9,7 @@ import { FilesService } from '../../files/files.service';
 import { PresentationRendererService } from '../services/presentation-renderer.service';
 import { PresentationVisualService } from '../services/presentation/presentation-visual.service';
 import { PresentationBrandService } from '../services/presentation/presentation-brand.service';
+import { countInfographicSlides } from '../services/presentation/spec-normalizer';
 import { resolveThemePalette } from '../services/presentation-themes';
 import type {
   PresentationPatchInput,
@@ -54,6 +55,9 @@ const SLIDE_ITEM_SCHEMA = {
         'timeline',
         'quote_spotlight',
         'image_text_split',
+        'funnel_flow',
+        'layered_architecture',
+        'quadrant_matrix',
         'summary',
       ],
     },
@@ -161,6 +165,169 @@ const SLIDE_ITEM_SCHEMA = {
         },
         required: ['title', 'detail'],
       },
+    },
+    funnel: {
+      type: 'object',
+      description: 'funnel_flow 版式专用转化漏斗配置（3~6 个递进阶段，严禁捏造数值或转化率）',
+      properties: {
+        stages: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              label: { type: 'string', description: '阶段名称，如 "曝光触达" / "注册激活"' },
+              value: { type: 'string', description: '含单位的展示数值，如 "12.5 万"' },
+              numericValue: { type: 'number', description: '可选真实正数值，用于确定性计算相邻转化率' },
+              conversionRate: { type: 'string', description: '可选显式阶段转化率，如 "32.4%"' },
+              note: { type: 'string', description: '可选简短阶段备注' },
+            },
+            required: ['label'],
+          },
+        },
+        summaryLabel: { type: 'string', description: '可选总体转化率指标标题' },
+        summaryValue: { type: 'string', description: '可选总体转化率数值' },
+      },
+      required: ['stages'],
+    },
+    architecture: {
+      type: 'object',
+      description: 'layered_architecture 版式专用分层架构配置（3~5 层积木栈 + 可选 1~2 条横切治理柱）',
+      properties: {
+        layers: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string', description: '层级名称，如 "体验交互层" / "模型编排层"' },
+              subtitle: { type: 'string', description: '可选层级一句话职责' },
+              highlight: { type: 'boolean', description: '是否高亮为核心能力层（整页最多 1 层）' },
+              modules: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    name: { type: 'string' },
+                    detail: { type: 'string' },
+                    tag: { type: 'string' },
+                  },
+                  required: ['name'],
+                },
+              },
+            },
+            required: ['name', 'modules'],
+          },
+        },
+        crossCuttingPillars: {
+          type: 'array',
+          description: '可选 1~2 条纵贯各层的横切治理柱（如安全合规、可观测性）',
+          items: {
+            type: 'object',
+            properties: {
+              title: { type: 'string' },
+              items: { type: 'array', items: { type: 'string' } },
+            },
+            required: ['title'],
+          },
+        },
+      },
+      required: ['layers'],
+    },
+    quadrant: {
+      type: 'object',
+      description: 'quadrant_matrix 版式专用结构化 2x2 四象限战略矩阵（严禁标签重叠）',
+      properties: {
+        xAxisLabel: { type: 'string', description: '横向 X 轴维度名称，如 "实施可行性"' },
+        yAxisLabel: { type: 'string', description: '纵向 Y 轴维度名称，如 "商业价值"' },
+        xLowLabel: { type: 'string' },
+        xHighLabel: { type: 'string' },
+        yLowLabel: { type: 'string' },
+        yHighLabel: { type: 'string' },
+        topLeft: {
+          type: 'object',
+          properties: {
+            title: { type: 'string' },
+            badge: { type: 'string' },
+            highlight: { type: 'boolean' },
+            items: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  title: { type: 'string' },
+                  detail: { type: 'string' },
+                  tag: { type: 'string' },
+                },
+                required: ['title'],
+              },
+            },
+          },
+          required: ['title', 'items'],
+        },
+        topRight: {
+          type: 'object',
+          properties: {
+            title: { type: 'string' },
+            badge: { type: 'string' },
+            highlight: { type: 'boolean' },
+            items: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  title: { type: 'string' },
+                  detail: { type: 'string' },
+                  tag: { type: 'string' },
+                },
+                required: ['title'],
+              },
+            },
+          },
+          required: ['title', 'items'],
+        },
+        bottomLeft: {
+          type: 'object',
+          properties: {
+            title: { type: 'string' },
+            badge: { type: 'string' },
+            highlight: { type: 'boolean' },
+            items: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  title: { type: 'string' },
+                  detail: { type: 'string' },
+                  tag: { type: 'string' },
+                },
+                required: ['title'],
+              },
+            },
+          },
+          required: ['title', 'items'],
+        },
+        bottomRight: {
+          type: 'object',
+          properties: {
+            title: { type: 'string' },
+            badge: { type: 'string' },
+            highlight: { type: 'boolean' },
+            items: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  title: { type: 'string' },
+                  detail: { type: 'string' },
+                  tag: { type: 'string' },
+                },
+                required: ['title'],
+              },
+            },
+          },
+          required: ['title', 'items'],
+        },
+      },
+      required: ['xAxisLabel', 'yAxisLabel', 'topLeft', 'topRight', 'bottomLeft', 'bottomRight'],
     },
     quoteAuthor: {
       type: 'string',
@@ -450,6 +617,7 @@ export class PresentationGeneratorPlugin implements IToolPlugin {
         targetSpec.theme,
         targetSpec.customAccentHex,
       );
+      const infographicCount = countInfographicSlides(targetSpec.slides);
       const presentation = {
         presentationId: saved.meta.presentationId,
         artifactId: saved.meta.artifactId,
@@ -464,6 +632,7 @@ export class PresentationGeneratorPlugin implements IToolPlugin {
           : {}),
         visualMode: targetSpec.visualMode ?? 'editorial',
         visualCount,
+        infographicCount,
         hasBrandLogo: Boolean(targetSpec.brandKit?.logoAssetPath),
         ...(targetSpec.brandKit?.logoId
           ? { brandLogoId: targetSpec.brandKit.logoId }
@@ -482,11 +651,13 @@ export class PresentationGeneratorPlugin implements IToolPlugin {
 
       const visualNote =
         visualCount > 0 ? `，含 ${visualCount} 张定制配图` : '';
+      const infographicNote =
+        infographicCount > 0 ? `，含 ${infographicCount} 页矢量信息图` : '';
       return {
         status: 'success',
         output: {
           presentation,
-          message: `已生成「${presentation.title}」（共 ${presentation.slideCount} 页${visualNote}，主题：${theme.label}，消耗 ${DEFAULT_PPT_CREDIT_COST} 积分）。如需修改特定页，请以 mode="patch" 传入 basePresentationId="${presentation.presentationId}"。`,
+          message: `已生成「${presentation.title}」（共 ${presentation.slideCount} 页${visualNote}${infographicNote}，主题：${theme.label}，消耗 ${DEFAULT_PPT_CREDIT_COST} 积分）。如需修改特定页，请以 mode="patch" 传入 basePresentationId="${presentation.presentationId}"。`,
         },
         durationMs: Date.now() - startTime,
       };

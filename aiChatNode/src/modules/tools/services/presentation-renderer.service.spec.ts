@@ -581,4 +581,149 @@ describe('PresentationRendererService', () => {
       await fs.rm(tempDir, { recursive: true, force: true });
     }
   });
+
+  it('normalizes and dual-renders Phase 2B-3 vector infographic layouts (funnel_flow, layered_architecture, quadrant_matrix) across light and dark themes', async () => {
+    const infographicDeck = service.normalizeAndValidateSpec({
+      title: 'AI 商业化增长与技术蓝图',
+      theme: 'editorial_cobalt',
+      slides: [
+        {
+          layout: 'funnel_flow',
+          title: '年度增长转化漏斗拆解',
+          // 信息图页强制屏蔽 AI 配图提示词
+          visualPrompt: 'should be stripped',
+          funnel: {
+            stages: [
+              { label: '官网访问', value: '10 万', note: '自然搜索与内容引流' },
+              { label: '注册激活', value: '3.2 万', note: '一键登录体验优化' },
+              { label: '深度活跃', value: '1.28 万' },
+              { label: '企业签约', value: '2,560' },
+            ],
+          },
+          bullets: [
+            '注册至激活环节转化率 32.0%，核心流失在首次引导',
+            '深度活跃至签约率达 20.0%，企业版留存稳健',
+          ],
+          takeaway: '聚焦首日引导与模板预置，可将整体转化再抬升 1.5 倍。',
+        },
+        {
+          layout: 'layered_architecture',
+          title: '智能体全栈分层架构',
+          visualPrompt: 'should also be stripped',
+          architecture: {
+            layers: [
+              {
+                name: '交互体验层',
+                subtitle: '多端协同工作台',
+                modules: [
+                  { name: 'Web / Electron', detail: 'Vue 3 + 16:9 放映器' },
+                  { name: 'Flutter 移动端', detail: 'Riverpod + 热更新' },
+                  { name: 'IM 渠道矩阵', detail: '飞书 / 钉钉 / 企微' },
+                ],
+              },
+              {
+                name: '智能编排层',
+                subtitle: '核心 Agent 引擎',
+                highlight: true,
+                modules: [
+                  { name: 'ReAct 流式执行', tag: 'CORE' },
+                  { name: 'Swarm 蜂群协同' },
+                  { name: '双轨 PPT 引擎' },
+                ],
+              },
+              {
+                name: '数据与模型层',
+                modules: [
+                  { name: '9 供应商 AI 路由' },
+                  { name: 'Hybrid RAG + pgvector' },
+                ],
+              },
+            ],
+            crossCuttingPillars: [
+              { title: '可观测治理', items: ['Trace 瀑布', '积分账本', '权限审计'] },
+            ],
+          },
+          takeaway: '通过统一适配网关与横切观测柱，保障高并发下零单点瓶颈。',
+        },
+        {
+          layout: 'quadrant_matrix',
+          title: '2026 核心能力战略优先级矩阵',
+          quadrant: {
+            xAxisLabel: '落地可行性',
+            yAxisLabel: '长期商业价值',
+            xLowLabel: '高投入',
+            xHighLabel: '敏捷落地',
+            yLowLabel: '基础支撑',
+            yHighLabel: '高壁垒',
+            topLeft: {
+              title: '战略攻坚区',
+              badge: 'LONG-TERM',
+              items: [{ title: '企业私有化大模型集群', detail: '满足金融政务合规' }],
+            },
+            topRight: {
+              title: '核心领跑区',
+              badge: 'P0 优先',
+              highlight: true,
+              items: [
+                { title: '高阶矢量信息图引擎', detail: '直击咨询级汇报刚需', tag: 'Q1' },
+                { title: '企业品牌套件与换肤', detail: '零积分多主题联动' },
+              ],
+            },
+            bottomLeft: {
+              title: '审慎观察区',
+              items: [{ title: '重度 3D 动效渲染' }],
+            },
+            bottomRight: {
+              title: '速赢提效区',
+              items: [{ title: '演讲词快捷导出', detail: '单周可闭环上线' }],
+            },
+          },
+          takeaway: '集中 70% 研发资源优先攻克右上核心领跑区。',
+        },
+        // 缺失信息图子结构时自动优雅降级为 summary 列表而不报错
+        {
+          layout: 'funnel_flow',
+          title: '定性降级兜底测试页',
+          bullets: ['缺失 stages 时自动降级展示要点列表'],
+        },
+      ],
+    });
+
+    // 验证禁图白名单生效（全部 3 套信息图页均剔除 visualPrompt）
+    expect(infographicDeck.slides[0].visualPrompt).toBeUndefined();
+    expect(infographicDeck.slides[1].visualPrompt).toBeUndefined();
+    // 验证从 "10 万" / "3.2 万" 自动提取真实数量级
+    expect(infographicDeck.slides[0].funnel?.stages[0].numericValue).toBe(100000);
+    expect(infographicDeck.slides[0].funnel?.stages[1].numericValue).toBe(32000);
+
+    // 浅色主题双轨渲染校验
+    const lightHtml = service.renderPreviewHtml(infographicDeck);
+    expect(lightHtml).toContain('funnel-svg');
+    expect(lightHtml).toContain('转化 32.0%');
+    expect(lightHtml).toContain('2.56%');
+    expect(lightHtml).toContain('arch-blueprint has-pillars');
+    expect(lightHtml).toContain('CROSS-CUT');
+    expect(lightHtml).toContain('quadrant-grid');
+    expect(lightHtml).toContain('转化漏斗');
+    expect(lightHtml).toContain('分层架构');
+    expect(lightHtml).toContain('战略矩阵');
+    expect(lightHtml).toContain('缺失 stages 时自动降级展示要点列表');
+    expect(lightHtml).not.toContain('#000000');
+    expect(lightHtml).not.toContain('https://');
+
+    const lightPptx = await service.renderPptxBuffer(infographicDeck);
+    expect(lightPptx.subarray(0, 2).toString('utf8')).toBe('PK');
+    expect(lightPptx.length).toBeGreaterThan(20_000);
+
+    // 深色主题一键换肤双轨渲染校验
+    const darkDeck = service.applyPatch(infographicDeck, {
+      updateTheme: 'obsidian_gold',
+    });
+    const darkHtml = service.renderPreviewHtml(darkDeck);
+    expect(darkHtml).toContain('--accent-on: #0F172A');
+    expect(darkHtml).not.toContain('#000000');
+
+    const darkPptx = await service.renderPptxBuffer(darkDeck);
+    expect(darkPptx.subarray(0, 2).toString('utf8')).toBe('PK');
+  });
 });

@@ -21,6 +21,9 @@ const LAYOUT_BADGE_LABELS: Record<SlideLayoutType, string> = {
   timeline: '行动路线图',
   quote_spotlight: '观点聚焦',
   image_text_split: '图文聚焦',
+  funnel_flow: '转化漏斗',
+  layered_architecture: '分层架构',
+  quadrant_matrix: '战略矩阵',
   summary: '总结建议',
 };
 

@@ -25,6 +25,9 @@ export type SlideLayoutType =
   | 'timeline'
   | 'quote_spotlight'
   | 'image_text_split'
+  | 'funnel_flow'
+  | 'layered_architecture'
+  | 'quadrant_matrix'
   | 'summary';
 
 export type SlideChartType = 'bar' | 'bar_horizontal' | 'line' | 'pie';
@@ -134,6 +137,75 @@ export interface SlideBentoItem {
   highlight?: boolean;
 }
 
+/** 转化漏斗单个阶段定义（funnel_flow 专用） */
+export interface SlideFunnelStage {
+  label: string;
+  /** 阶段展示值（含单位），如 "120,000 次曝光" */
+  value?: string;
+  /** 可选真实正数值，用于精准阶梯比例与相邻转化率计算 */
+  numericValue?: number;
+  /** 可选显式转化率标签，如 "32.4%" */
+  conversionRate?: string;
+  note?: string;
+}
+
+export interface SlideFunnelSpec {
+  stages: SlideFunnelStage[];
+  summaryLabel?: string;
+  summaryValue?: string;
+}
+
+/** 分层架构单模块定义（layered_architecture 专用） */
+export interface SlideArchitectureModule {
+  name: string;
+  detail?: string;
+  tag?: string;
+}
+
+export interface SlideArchitectureLayer {
+  name: string;
+  subtitle?: string;
+  modules: SlideArchitectureModule[];
+  highlight?: boolean;
+}
+
+export interface SlideArchitecturePillar {
+  title: string;
+  items?: string[];
+}
+
+export interface SlideArchitectureSpec {
+  layers: SlideArchitectureLayer[];
+  crossCuttingPillars?: SlideArchitecturePillar[];
+}
+
+/** 四象限战略矩阵单项与单元格定义（quadrant_matrix 专用） */
+export interface SlideQuadrantItem {
+  title: string;
+  detail?: string;
+  tag?: string;
+}
+
+export interface SlideQuadrantCell {
+  title: string;
+  badge?: string;
+  highlight?: boolean;
+  items: SlideQuadrantItem[];
+}
+
+export interface SlideQuadrantSpec {
+  xAxisLabel: string;
+  yAxisLabel: string;
+  xLowLabel?: string;
+  xHighLabel?: string;
+  yLowLabel?: string;
+  yHighLabel?: string;
+  topLeft: SlideQuadrantCell;
+  topRight: SlideQuadrantCell;
+  bottomLeft: SlideQuadrantCell;
+  bottomRight: SlideQuadrantCell;
+}
+
 export interface PresentationSlideSpec {
   layout: SlideLayoutType;
   kicker?: string;
@@ -147,6 +219,12 @@ export interface PresentationSlideSpec {
   steps?: SlideTimelineStep[];
   /** bento_grid 版式专用非对称卡片项（3~5 张） */
   bentoItems?: SlideBentoItem[];
+  /** funnel_flow 版式专用转化漏斗配置 */
+  funnel?: SlideFunnelSpec;
+  /** layered_architecture 版式专用分层架构配置 */
+  architecture?: SlideArchitectureSpec;
+  /** quadrant_matrix 版式专用结构化 2x2 四象限矩阵配置 */
+  quadrant?: SlideQuadrantSpec;
   /** quote_spotlight 版式专用引语出处/署名 */
   quoteAuthor?: string;
   /** 逐页演讲者备注（写入 .pptx 原生 Notes 并在 HTML 放映器提词器展示） */

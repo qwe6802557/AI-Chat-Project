@@ -195,8 +195,20 @@ describe('PresentationGeneratorPlugin', () => {
         .items.properties.detail,
     ).toBeDefined();
     expect(schema.properties.spec.properties.theme.enum).toHaveLength(8);
-    expect(slideProps.layout.enum).toHaveLength(13);
-    expect(slideProps.layout.enum).toContain('image_text_split');
+    expect(slideProps.layout.enum).toHaveLength(16);
+    expect(slideProps.layout.enum).toEqual(
+      expect.arrayContaining([
+        'image_text_split',
+        'funnel_flow',
+        'layered_architecture',
+        'quadrant_matrix',
+      ]),
+    );
+    expect(slideProps.funnel.properties.stages.items.properties.label).toBeDefined();
+    expect(
+      slideProps.architecture.properties.layers.items.properties.modules,
+    ).toBeDefined();
+    expect(slideProps.quadrant.properties.topRight.properties.items).toBeDefined();
     expect(slideProps.visualPrompt).toBeDefined();
     expect(slideProps.visualCaption).toBeDefined();
     expect(schema.properties.spec.properties.visualMode.enum).toEqual([
@@ -285,6 +297,66 @@ describe('PresentationGeneratorPlugin', () => {
     expect(hydrateMock).toHaveBeenCalledTimes(1);
     expect(res.output.presentation.visualMode).toBe('showcase');
     expect(res.output.presentation.visualCount).toBe(1);
+    expect(res.output.presentation.infographicCount).toBe(0);
     expect(res.output.message).toContain('含 1 张定制配图');
+  });
+
+  it('reports infographicCount in presentation metadata and summary message', async () => {
+    normalizeMock.mockImplementation((raw) => raw);
+    deductMock.mockResolvedValue({ remaining: 1970 });
+    renderPptxMock.mockResolvedValue(Buffer.from('PK-info'));
+    renderHtmlMock.mockReturnValue('<html>info</html>');
+    saveMock.mockImplementation(async (payload) => ({
+      meta: {
+        presentationId: payload.presentationId,
+        artifactId: payload.artifactId,
+        version: payload.version,
+        title: payload.spec.title,
+        theme: payload.spec.theme,
+        slideCount: payload.spec.slides.length,
+        sizeBytes: payload.pptxBuffer.length,
+        fileName: '战略蓝图.pptx',
+        createdAt: '2026-12-05T08:00:00.000Z',
+      },
+      downloadUrl: '/files/generated/info/download',
+      previewUrl: '/files/generated/info/preview',
+    }));
+
+    const res = await plugin.execute(
+      {
+        mode: 'create',
+        spec: {
+          title: '战略蓝图',
+          theme: 'editorial_cobalt',
+          slides: [
+            { layout: 'cover', title: '战略蓝图' },
+            {
+              layout: 'funnel_flow',
+              title: '转化漏斗',
+              funnel: { stages: [{ label: '曝光' }, { label: '签约' }] },
+            },
+            {
+              layout: 'layered_architecture',
+              title: '平台架构',
+              architecture: {
+                layers: [
+                  { name: '应用层', modules: [{ name: '工作台' }] },
+                  { name: '底座层', modules: [{ name: '模型网关' }] },
+                ],
+              },
+            },
+          ],
+        },
+      },
+      {
+        userId: 'user-1',
+        sessionId: 'sess-1',
+        toolCallId: 'call_info_1',
+      },
+    );
+
+    expect(res.status).toBe('success');
+    expect(res.output.presentation.infographicCount).toBe(2);
+    expect(res.output.message).toContain('含 2 页矢量信息图');
   });
 });
