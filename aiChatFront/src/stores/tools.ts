@@ -192,6 +192,13 @@ export const useToolsStore = defineStore('tools', () => {
     saveEnabledTools()
   }
 
+  /** 退出数据分析与 PPT 专属套件（保留其余手动勾选的扩展工具） */
+  const disableDataPresentationSuite = () => {
+    const removeSet = new Set<string>(DATA_PPT_SUITE_TOOLS)
+    enabledTools.value = enabledTools.value.filter((id) => !removeSet.has(id))
+    saveEnabledTools()
+  }
+
   /** 判断指定工具套件是否已全部挂载 */
   const isToolSuiteEnabled = (toolIds: readonly string[]): boolean => {
     return toolIds.length > 0 && toolIds.every((id) => enabledTools.value.includes(id))
@@ -244,6 +251,7 @@ export const useToolsStore = defineStore('tools', () => {
     disableTool,
     isDataPresentationSuiteEnabled,
     enableDataPresentationSuite,
+    disableDataPresentationSuite,
     isToolSuiteEnabled,
     toggleToolSuite,
     resetToDefaultTools,

@@ -303,9 +303,9 @@ const handleOpenCenter = () => {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 30px;
-  padding: 0 10px;
-  border-radius: 999px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: var(--erj-radius-sm, 6px);
   font-size: 12px;
   font-weight: 500;
   color: var(--erj-ink-secondary, #1e293b);

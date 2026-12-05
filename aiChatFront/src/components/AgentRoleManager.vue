@@ -1,10 +1,17 @@
 <template>
   <div class="role-manager-container">
-    <!-- 头部工具栏 -->
+    <!-- 头部统计与新建入口 -->
     <div class="role-header-bar">
       <div class="role-header-left">
-        <span class="role-count-text">共 {{ roles.length }} 个独立智能体角色</span>
-        <span class="role-tip-text">角色人设与驱动大模型已彻底解耦，可任意挂载至各个通道</span>
+        <div class="role-summary-line">
+          <span class="role-count-text">共 {{ roles.length }} 个智能体角色</span>
+          <span v-if="dedupResult.collapsedCount > 0" class="dedup-summary-pill">
+            精简视图已归并 {{ dedupResult.collapsedCount }} 项重复迁移
+          </span>
+        </div>
+        <span class="role-tip-text">
+          角色人设、知识库与 ReAct 工具白名单解耦配置，可挂载至聊天编排与所有 IM 通道
+        </span>
       </div>
       <a-button type="primary" size="small" @click="openCreateModal">
         <template #icon><PlusOutlined /></template>
@@ -12,7 +19,55 @@
       </a-button>
     </div>
 
-    <!-- 骨架屏 / 角色列表 -->
+    <!-- 分段筛选与实时检索工具带 -->
+    <div v-if="roles.length > 0" class="role-filter-toolbar">
+      <div class="role-segmented" role="tablist" aria-label="智能体角色视图切换">
+        <button
+          type="button"
+          role="tab"
+          data-role-view="dedup"
+          :aria-selected="viewMode === 'dedup'"
+          :class="['seg-tab', { 'is-active': viewMode === 'dedup' }]"
+          @click="switchViewMode('dedup')"
+        >
+          <span>精选视图</span>
+          <span class="seg-count">({{ dedupResult.items.length }})</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          data-role-view="all"
+          :aria-selected="viewMode === 'all'"
+          :class="['seg-tab', { 'is-active': viewMode === 'all' }]"
+          @click="switchViewMode('all')"
+        >
+          <span>全部角色</span>
+          <span class="seg-count">({{ roles.length }})</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          data-role-view="team"
+          :aria-selected="viewMode === 'team'"
+          :class="['seg-tab', { 'is-active': viewMode === 'team' }]"
+          @click="switchViewMode('team')"
+        >
+          <span>Swarm 团队</span>
+          <span class="seg-count">({{ teamCount }})</span>
+        </button>
+      </div>
+
+      <div class="role-search-box">
+        <CompactSearchInput
+          v-model="searchQuery"
+          size="md"
+          placeholder="搜索角色名、模型或 Prompt..."
+          aria-label="搜索智能体角色"
+        />
+      </div>
+    </div>
+
+    <!-- 骨架屏 / 空态 / 分页卡片列表 -->
     <div v-if="loading && roles.length === 0" class="loading-box">
       <a-skeleton active :paragraph="{ rows: 3 }" />
     </div>
@@ -21,85 +76,59 @@
       <a-empty description="暂无智能体角色，点击上方按钮创建" />
     </div>
 
-    <div v-else class="role-cards-stack">
-      <div
-        v-for="role in roles"
-        :key="role.id"
-        class="role-card-item"
-        :class="{ 'is-default': role.isDefault }"
-      >
-        <div class="role-card-main">
-          <div class="role-avatar-col">
-            <div class="role-icon-box">
-              <RobotOutlined class="role-svg-icon" />
-            </div>
-          </div>
+    <div v-else-if="filteredRoleItems.length === 0" class="empty-filter-box">
+      <p class="empty-filter-title">未找到匹配的智能体角色</p>
+      <button type="button" class="reset-filter-btn" @click="resetFilters">
+        清除筛选条件
+      </button>
+    </div>
 
-          <div class="role-content-col">
-            <div class="role-title-row">
-              <span class="role-name">{{ role.name }}</span>
-              <span v-if="role.isDefault" class="role-pill pill-accent">默认助理</span>
-              <span v-if="role.boundModelId" class="role-pill pill-slate mono-pill">
-                模型: {{ role.boundModelId }}
-              </span>
-              <span v-else class="role-pill pill-amber">跟随系统默认模型</span>
-              <a-tooltip
-                v-if="role.knowledgeBaseIds && role.knowledgeBaseIds.length > 0"
-                :title="getKnowledgeBaseNames(role.knowledgeBaseIds)"
-              >
-                <span class="role-pill pill-mint">
-                  <BookOutlined />
-                  <span>知识库 ({{ role.knowledgeBaseIds.length }})</span>
-                </span>
-              </a-tooltip>
-              <a-tooltip
-                v-if="role.enabledTools && role.enabledTools.length > 0"
-                :title="getToolTitles(role.enabledTools)"
-              >
-                <span class="role-pill pill-accent">
-                  <ToolOutlined />
-                  <span>工具 ({{ role.enabledTools.length }})</span>
-                </span>
-              </a-tooltip>
-            </div>
+    <template v-else>
+      <div class="role-cards-stack">
+        <AgentRoleCard
+          v-for="entry in paginatedRoleItems"
+          :key="entry.role.id"
+          :role="entry.role"
+          :is-migrated="entry.isMigrated"
+          :collapsed-duplicates="entry.collapsedDuplicates"
+          :knowledge-base-tooltip="getKnowledgeBaseNames(entry.role.knowledgeBaseIds)"
+          :tools-tooltip="formatRoleToolTitles(entry.role.enabledTools)"
+          @edit="openEditModal"
+          @delete="handleDelete"
+        />
+      </div>
 
-            <p class="role-desc">
-              {{ role.description || '暂无描述' }}
-            </p>
-
-            <div v-if="role.systemPrompt" class="prompt-preview-box">
-              <span class="prompt-label">人设 Prompt：</span>
-              <span class="prompt-text">{{ role.systemPrompt }}</span>
-            </div>
-          </div>
-
-          <div class="role-actions-col">
-            <a-button size="small" class="subtle-btn" @click="openEditModal(role)">
-              <template #icon><EditOutlined /></template>
-              编辑
-            </a-button>
-            <a-popconfirm
-              v-if="!role.isDefault"
-              title="确定删除此角色吗？关联的通道将重置为人设未绑定。"
-              ok-text="确认删除"
-              cancel-text="取消"
-              @confirm="handleDelete(role.id)"
-            >
-              <a-button size="small" class="role-delete-btn">
-                <template #icon><DeleteOutlined /></template>
-                删除
-              </a-button>
-            </a-popconfirm>
-          </div>
+      <!-- 极简分页条（彻底根治 26,220px 超长列表爆框） -->
+      <div v-if="totalPages > 1" class="role-pagination-bar">
+        <span class="pagination-info">
+          第 {{ currentPage }} / {{ totalPages }} 页 · 共 {{ filteredRoleItems.length }} 项
+        </span>
+        <div class="pagination-actions">
+          <button
+            type="button"
+            class="page-btn"
+            :disabled="currentPage <= 1"
+            @click="currentPage -= 1"
+          >
+            上一页
+          </button>
+          <button
+            type="button"
+            class="page-btn"
+            :disabled="currentPage >= totalPages"
+            @click="currentPage += 1"
+          >
+            下一页
+          </button>
         </div>
       </div>
-    </div>
+    </template>
 
     <!-- 新建/编辑角色弹窗 -->
     <a-modal
       :open="editModalVisible"
       :title="isEditing ? '编辑智能体角色' : '新建智能体角色'"
-      width="560px"
+      width="580px"
       :confirm-loading="submitting"
       @ok="handleSaveRole"
       @cancel="editModalVisible = false"
@@ -109,7 +138,7 @@
           <label class="form-label required">角色名称</label>
           <a-input
             v-model:value="formData.name"
-            placeholder="例如：技术支持专家、HR助手、通用助理..."
+            placeholder="例如：技术支持专家、数据分析师、通用助理..."
             :maxlength="50"
           />
         </div>
@@ -159,7 +188,7 @@
         <div class="form-item">
           <div class="form-label-row">
             <label class="form-label">启用扩展工具 (ReAct Tools)</label>
-            <span class="form-tip">智能体可在思考过程中自主调用此白名单中的工具</span>
+            <span class="form-tip">同步全部 9 款内置插件白名单（含多表分析与 PPT 引擎）</span>
           </div>
           <a-select
             v-model:value="formData.enabledTools"
@@ -169,7 +198,7 @@
             :max-tag-count="3"
             style="width: 100%"
           >
-            <a-select-option v-for="t in availableTools" :key="t.id" :value="t.id">
+            <a-select-option v-for="t in selectableTools" :key="t.id" :value="t.id">
               {{ t.title }} ({{ t.id }}) - {{ t.description }}
             </a-select-option>
           </a-select>
@@ -203,7 +232,7 @@
               style="width: 100%"
             >
               <a-select-option
-                v-for="r in roles.filter(item => !item.isTeam && item.id !== editingId)"
+                v-for="r in teamCandidateRoles"
                 :key="r.id"
                 :value="r.id"
               >
@@ -215,14 +244,23 @@
           <div class="form-item">
             <label class="form-label">协作路由策略</label>
             <a-select v-model:value="formData.teamRouterStrategy" style="width: 100%">
-              <a-select-option value="supervisor">主控自主动态分发与交接 (Supervisor Swarm)</a-select-option>
-              <a-select-option value="sequential">依序流水线执行 (Sequential Pipeline)</a-select-option>
+              <a-select-option value="supervisor">
+                主控自主动态分发与交接 (Supervisor Swarm)
+              </a-select-option>
+              <a-select-option value="sequential">
+                依序流水线执行 (Sequential Pipeline)
+              </a-select-option>
             </a-select>
           </div>
 
           <div class="form-item">
             <label class="form-label">最大交接跳数 (防止循环死锁)</label>
-            <a-input-number v-model:value="formData.teamMaxHandoffs" :min="1" :max="5" style="width: 100%" />
+            <a-input-number
+              v-model:value="formData.teamMaxHandoffs"
+              :min="1"
+              :max="5"
+              style="width: 100%"
+            />
           </div>
         </template>
 
@@ -236,27 +274,33 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
+import { PlusOutlined } from '@ant-design/icons-vue'
 import {
-  PlusOutlined,
-  EditOutlined,
-  DeleteOutlined,
-  RobotOutlined,
-  BookOutlined,
-  ToolOutlined,
-  BranchesOutlined,
-} from '@ant-design/icons-vue'
-import {
-  getRoleList,
   createRole,
-  updateRole,
   deleteRole,
+  getRoleList,
+  updateRole,
   type AgentRole,
 } from '@/api/channel'
 import { getKnowledgeBases } from '@/api/knowledge'
-import type { KnowledgeBaseItem } from '@/interface/knowledge'
 import type { BackendAiModel } from '@/api/model'
+import type { KnowledgeBaseItem } from '@/interface/knowledge'
+import {
+  deduplicateMigratedRoles,
+  formatRoleToolTitles,
+  getRoleSelectableTools,
+  isMigratedLegacyRole,
+  matchesRoleKeyword,
+  type RoleDisplayItem,
+} from '@/utils/agentRoleFilter'
+import AgentRoleCard from './AgentRoleCard.vue'
+import CompactSearchInput from './common/CompactSearchInput.vue'
+
+defineOptions({
+  name: 'AgentRoleManager',
+})
 
 defineProps<{
   modelList: BackendAiModel[]
@@ -266,6 +310,9 @@ const emit = defineEmits<{
   (e: 'roles-updated'): void
 }>()
 
+type RoleViewMode = 'dedup' | 'all' | 'team'
+const PAGE_SIZE = 8
+
 const loading = ref(false)
 const roles = ref<AgentRole[]>([])
 const knowledgeBases = ref<KnowledgeBaseItem[]>([])
@@ -274,14 +321,84 @@ const isEditing = ref(false)
 const editingId = ref<string | null>(null)
 const submitting = ref(false)
 
-const availableTools = [
-  { id: 'web_search', title: '联网搜索', description: '全网信息实时检索' },
-  { id: 'calculator', title: '数学计算器', description: '高精度数值计算' },
-  { id: 'code_interpreter', title: '代码沙箱', description: 'Python/JS 安全运算' },
-  { id: 'weather', title: '实时天气', description: '城市天气与气温查询' },
-  { id: 'url_fetcher', title: '网页抓取', description: '解析外部 URL 网页正文' },
-  { id: 'clock_calendar', title: '时钟日历', description: '精准时间与日历查询' },
-]
+const viewMode = ref<RoleViewMode>('dedup')
+const searchQuery = ref('')
+const currentPage = ref(1)
+
+const selectableTools = computed(() => {
+  const base = getRoleSelectableTools()
+  // 兼容编辑历史角色时保留旧 web_search 标识的可读展示
+  const currentSelected = formData.value.enabledTools || []
+  const extras = currentSelected
+    .filter((id) => !base.some((t) => t.id === id))
+    .map((id) => ({
+      id,
+      title: formatRoleToolTitles([id]),
+      description: '历史兼容工具标识',
+    }))
+  return [...base, ...extras]
+})
+
+const dedupResult = computed(() => deduplicateMigratedRoles(roles.value))
+const teamCount = computed(() => roles.value.filter((r) => Boolean(r.isTeam)).length)
+
+const baseViewItems = computed<RoleDisplayItem[]>(() => {
+  if (viewMode.value === 'dedup') {
+    return dedupResult.value.items
+  }
+  if (viewMode.value === 'team') {
+    return roles.value
+      .filter((r) => Boolean(r.isTeam))
+      .map((role) => ({ role, isMigrated: isMigratedLegacyRole(role), collapsedDuplicates: 0 }))
+  }
+  return roles.value.map((role) => ({
+    role,
+    isMigrated: isMigratedLegacyRole(role),
+    collapsedDuplicates: 0,
+  }))
+})
+
+const filteredRoleItems = computed<RoleDisplayItem[]>(() => {
+  const kw = searchQuery.value.trim()
+  if (!kw) return baseViewItems.value
+  return baseViewItems.value.filter((entry) => matchesRoleKeyword(entry.role, kw))
+})
+
+const totalPages = computed(() =>
+  Math.max(1, Math.ceil(filteredRoleItems.value.length / PAGE_SIZE)),
+)
+
+const paginatedRoleItems = computed<RoleDisplayItem[]>(() => {
+  const safePage = Math.min(currentPage.value, totalPages.value)
+  const start = (safePage - 1) * PAGE_SIZE
+  return filteredRoleItems.value.slice(start, start + PAGE_SIZE)
+})
+
+const teamCandidateRoles = computed(() =>
+  dedupResult.value.items
+    .map((e) => e.role)
+    .filter((item) => !item.isTeam && item.id !== editingId.value),
+)
+
+watch([viewMode, searchQuery], () => {
+  currentPage.value = 1
+})
+
+watch(totalPages, (pages) => {
+  if (currentPage.value > pages) {
+    currentPage.value = pages
+  }
+})
+
+const switchViewMode = (mode: RoleViewMode) => {
+  viewMode.value = mode
+}
+
+const resetFilters = () => {
+  searchQuery.value = ''
+  viewMode.value = 'dedup'
+  currentPage.value = 1
+}
 
 const formData = ref({
   name: '',
@@ -296,13 +413,6 @@ const formData = ref({
   teamRouterStrategy: 'supervisor' as 'supervisor' | 'sequential',
   teamMaxHandoffs: 3,
 })
-
-const getToolTitles = (toolIds?: string[] | null): string => {
-  if (!toolIds || toolIds.length === 0) return ''
-  return toolIds
-    .map((id) => availableTools.find((t) => t.id === id)?.title || id)
-    .join('、')
-}
 
 const fetchKnowledgeBases = async () => {
   try {
@@ -338,7 +448,7 @@ const fetchRoles = async () => {
 }
 
 const openCreateModal = () => {
-  fetchKnowledgeBases()
+  void fetchKnowledgeBases()
   isEditing.value = false
   editingId.value = null
   formData.value = {
@@ -358,7 +468,7 @@ const openCreateModal = () => {
 }
 
 const openEditModal = (role: AgentRole) => {
-  fetchKnowledgeBases()
+  void fetchKnowledgeBases()
   isEditing.value = true
   editingId.value = role.id
   formData.value = {
@@ -368,9 +478,11 @@ const openEditModal = (role: AgentRole) => {
     systemPrompt: role.systemPrompt || '',
     knowledgeBaseIds: Array.isArray(role.knowledgeBaseIds) ? [...role.knowledgeBaseIds] : [],
     enabledTools: Array.isArray(role.enabledTools) ? [...role.enabledTools] : [],
-    isDefault: !!role.isDefault,
-    isTeam: !!role.isTeam,
-    teamSubAgentRoleIds: Array.isArray(role.teamConfig?.subAgentRoleIds) ? [...role.teamConfig.subAgentRoleIds] : [],
+    isDefault: Boolean(role.isDefault),
+    isTeam: Boolean(role.isTeam),
+    teamSubAgentRoleIds: Array.isArray(role.teamConfig?.subAgentRoleIds)
+      ? [...role.teamConfig.subAgentRoleIds]
+      : [],
     teamRouterStrategy: role.teamConfig?.routerStrategy || 'supervisor',
     teamMaxHandoffs: role.teamConfig?.maxHandoffs || 3,
   }
@@ -432,8 +544,8 @@ const handleDelete = async (id: string) => {
 }
 
 onMounted(() => {
-  fetchRoles()
-  fetchKnowledgeBases()
+  void fetchRoles()
+  void fetchKnowledgeBases()
 })
 
 defineExpose({
@@ -441,7 +553,7 @@ defineExpose({
 })
 </script>
 
-<style scoped>
+<style scoped lang="scss">
 .role-manager-container {
   display: flex;
   flex-direction: column;
@@ -451,241 +563,217 @@ defineExpose({
 .role-header-bar {
   display: flex;
   justify-content: space-between;
-  align-items: center;
-  padding: 4px 4px 8px;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 2px 2px 6px;
   flex-shrink: 0;
 }
 
 .role-header-left {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-}
-
-.role-count-text {
-  font-size: 13px;
-  font-weight: 600;
-  color: #1e293b;
-}
-
-.role-tip-text {
-  font-size: 12px;
-  color: #64748b;
-}
-
-.role-cards-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  max-height: min(660px, calc(100vh - 270px));
-  overflow-y: auto;
-  overflow-x: hidden;
-  overscroll-behavior: contain;
-  padding-right: 6px;
-  padding-bottom: 4px;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
-  scroll-behavior: smooth;
-}
-
-.role-cards-stack::-webkit-scrollbar {
-  width: 6px;
-}
-
-.role-cards-stack::-webkit-scrollbar-track {
-  background: transparent;
-  border-radius: 9999px;
-}
-
-.role-cards-stack::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.35);
-  border-radius: 9999px;
-  transition: background-color 0.2s ease;
-}
-
-.role-cards-stack::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 0.65);
-}
-
-.role-card-item {
-  border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-lg);
-  background: var(--erj-surface);
-  transition: all 0.25s var(--erj-ease-spring);
-  overflow: hidden;
-  flex-shrink: 0;
-  font-family: var(--erj-font-body);
-}
-
-.role-card-item:hover {
-  border-color: var(--erj-border-strong);
-  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
-}
-
-.role-card-item.is-default {
-  border-color: var(--erj-accent-border);
-  background: var(--erj-canvas);
-}
-
-.role-card-main {
-  display: flex;
-  align-items: flex-start;
-  padding: 14px 18px;
-  gap: 14px;
-}
-
-.role-avatar-col {
-  flex-shrink: 0;
-  padding-top: 2px;
-}
-
-.role-icon-box {
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
-  background: var(--erj-mint-soft);
-  border: 1px solid #a7f3d0;
-  color: var(--erj-mint);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 18px;
-}
-
-.role-card-item.is-default .role-icon-box {
-  background: var(--erj-accent-soft);
-  border-color: var(--erj-accent-border);
-  color: var(--erj-accent);
-}
-
-.role-content-col {
-  flex: 1;
+  gap: 3px;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
 }
 
-.role-title-row {
+.role-summary-line {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
 
-.role-name {
-  font-family: var(--erj-font-display);
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--erj-ink-primary);
+.role-count-text {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--erj-ink-primary, #0f172a);
 }
 
-.role-pill {
+.dedup-summary-pill {
+  font-size: 11px;
+  font-weight: 500;
+  color: #1d4ed8;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  padding: 1px 8px;
+  border-radius: 999px;
+}
+
+.role-tip-text {
+  font-size: 12px;
+  color: var(--erj-ink-muted, #64748b);
+}
+
+.role-filter-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.role-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--erj-surface-subtle, #f1f5f9);
+  border: 1px solid var(--erj-border, #e2e8f0);
+}
+
+.seg-tab {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  margin: 0;
-  padding: 1px 8px;
-  font-size: 11px;
-  font-weight: 500;
-  border-radius: var(--erj-radius-full);
-  line-height: 18px;
-  border: 1px solid var(--erj-border);
-}
-
-.pill-accent {
-  background: var(--erj-accent-soft);
-  border-color: var(--erj-accent-border);
-  color: var(--erj-accent-hover);
-}
-
-.pill-mint {
-  background: var(--erj-mint-soft);
-  border-color: #a7f3d0;
-  color: var(--erj-mint-ink);
-}
-
-.pill-amber {
-  background: var(--erj-amber-soft);
-  border-color: #fde68a;
-  color: #92400e;
-}
-
-.pill-slate {
-  background: var(--erj-surface-subtle);
-  border-color: var(--erj-border);
-  color: var(--erj-ink-secondary);
-}
-
-.mono-pill {
-  font-family: var(--erj-font-mono);
-  font-variant-numeric: tabular-nums;
-}
-
-.role-desc {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--erj-ink-muted, #64748b);
   font-size: 12px;
-  color: var(--erj-ink-muted);
-  margin: 0;
-  line-height: 1.5;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+
+  &:hover:not(.is-active) {
+    color: var(--erj-ink-primary, #0f172a);
+  }
+
+  &.is-active {
+    background: var(--erj-surface, #ffffff);
+    color: var(--erj-ink-primary, #0f172a);
+    font-weight: 600;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+  }
 }
 
-.prompt-preview-box {
-  margin-top: 6px;
-  background: var(--erj-canvas);
-  border: 1px dashed var(--erj-border);
-  border-radius: var(--erj-radius-sm);
-  padding: 6px 10px;
+.seg-count {
   font-size: 11px;
-  color: var(--erj-ink-secondary);
-  line-height: 1.5;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  opacity: 0.78;
 }
 
-.prompt-label {
-  font-weight: 600;
-  color: var(--erj-ink-primary);
-}
-
-.role-actions-col {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
-.subtle-btn {
-  color: var(--erj-ink-secondary);
-}
-
-.role-actions-col :deep(.role-delete-btn),
-.role-delete-btn {
-  color: var(--erj-error) !important;
-  border-color: #fecaca !important;
-  background-color: var(--erj-coral-soft) !important;
-  transition: all 0.2s ease;
-}
-
-.role-actions-col :deep(.role-delete-btn:hover),
-.role-delete-btn:hover {
-  color: var(--erj-coral) !important;
-  border-color: #fca5a5 !important;
-  background-color: #fee2e2 !important;
+.role-search-box {
+  width: 248px;
+  max-width: 100%;
 }
 
 .loading-box,
 .empty-box {
-  padding: 30px;
-  text-align: center;
+  padding: 28px 16px;
+}
+
+.empty-filter-box {
+  padding: 36px 16px;
+  border-radius: 12px;
+  border: 1px dashed #cbd5e1;
+  background: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.empty-filter-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.reset-filter-btn {
+  height: 29px;
+  padding: 0 12px;
+  border-radius: 7px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #1e293b;
+  font-size: 12px;
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--erj-accent, #2563eb);
+    color: var(--erj-accent, #2563eb);
+  }
+}
+
+.role-cards-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: min(560px, calc(100vh - 320px));
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+
+  &::-webkit-scrollbar {
+    width: 4px;
+  }
+
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.45);
+    border-radius: 999px;
+  }
+}
+
+.role-pagination-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--erj-border, #e2e8f0);
+}
+
+.pagination-info {
+  font-family: var(--erj-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11.5px;
+  color: var(--erj-ink-muted, #64748b);
+}
+
+.pagination-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.page-btn {
+  height: 27px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--erj-border, #e2e8f0);
+  background: var(--erj-surface, #ffffff);
+  color: #334155;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    border-color: var(--erj-accent, #2563eb);
+    color: var(--erj-accent, #2563eb);
+    background: #eff6ff;
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
 }
 
 .role-form {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 8px 0;
+  padding-top: 6px;
 }
 
 .form-item {
@@ -698,29 +786,29 @@ defineExpose({
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+}
+
+.form-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--erj-ink-primary, #0f172a);
+
+  &.required::after {
+    content: ' *';
+    color: #dc2626;
+  }
 }
 
 .form-tip {
   font-size: 11px;
-  color: var(--erj-ink-subtle);
-  font-weight: normal;
+  color: var(--erj-ink-muted, #64748b);
 }
 
 .form-item-inline {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-top: 4px;
-}
-
-.form-label {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--erj-ink-secondary);
-}
-
-.form-label.required::after {
-  content: ' *';
-  color: var(--erj-coral);
+  padding: 4px 0;
 }
 </style>

@@ -310,9 +310,9 @@ const handleReset = () => {
 }
 
 .ppt-style-trigger {
-  height: 30px;
+  height: 28px;
   padding: 0 9px;
-  border-radius: 999px;
+  border-radius: var(--erj-radius-sm, 6px);
   border: 1px solid var(--erj-border, #e2e8f0);
   background: var(--erj-surface, #ffffff);
   color: var(--erj-ink-primary, #0f172a);

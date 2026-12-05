@@ -2,12 +2,19 @@
   <a-popover
     v-model:open="popoverOpen"
     trigger="click"
-    placement="top"
+    placement="topLeft"
     :arrow-point-at-center="false"
     overlay-class-name="model-selector-popover-overlay"
-    :overlay-inner-style="{ padding: '0', borderRadius: '14px', overflow: 'hidden' }"
+    :overlay-inner-style="{
+      padding: '0',
+      width: '384px',
+      borderRadius: '16px',
+      overflow: 'hidden',
+      border: '1px solid #e2e8f0',
+      boxShadow: '0 20px 44px -14px rgba(15, 23, 42, 0.14)',
+    }"
   >
-    <!-- 外部触发状态胶囊 (去AI味 · 极简微质感) -->
+    <!-- 外部触发状态胶囊 -->
     <div
       class="model-capsule-trigger"
       :class="{ active: popoverOpen, disabled }"
@@ -22,92 +29,119 @@
     <!-- Popover 浮层面板内容 -->
     <template #content>
       <div class="model-popover-panel">
+        <!-- 顶栏：标题与计数 -->
+        <div class="popover-header">
+          <div class="header-left">
+            <span class="header-title">选择对话模型</span>
+            <span class="model-count-pill">
+              {{ filteredModels.length }} / {{ categoryBaseModels.length }}
+            </span>
+          </div>
+          <span v-if="selectedModelOption" class="header-credit-hint">
+            {{ selectedModelOption.reserveCredits ?? 10 }} 积分/次
+          </span>
+        </div>
+
         <!-- 仅当后端存在已启用的 Gemini 模型时展示顶部分类切换 Tab -->
-        <div v-if="hasGeminiModels" class="category-segmented-container">
-          <div
-            class="segmented-pill"
-            :class="{ active: activeCategory === 'gemini' }"
-            @click="switchCategory('gemini')"
-          >
-            <span>Gemini 系列</span>
-          </div>
-          <div
-            class="segmented-pill"
-            :class="{ active: activeCategory === 'other' }"
-            @click="switchCategory('other')"
-          >
-            <span>其它模型</span>
+        <div v-if="hasGeminiModels" class="category-segmented-wrap">
+          <div class="category-segmented-container">
+            <button
+              type="button"
+              class="segmented-pill"
+              :class="{ active: activeCategory === 'gemini' }"
+              @click="switchCategory('gemini')"
+            >
+              <span>Gemini 系列</span>
+              <span class="seg-count">({{ geminiModelOptions.length }})</span>
+            </button>
+            <button
+              type="button"
+              class="segmented-pill"
+              :class="{ active: activeCategory === 'other' }"
+              @click="switchCategory('other')"
+            >
+              <span>其它模型</span>
+              <span class="seg-count">({{ otherModelOptions.length }})</span>
+            </button>
           </div>
         </div>
 
-        <!-- Gemini 分组面板（动态渲染后端已启用的 Gemini 系列模型） -->
-        <div v-if="hasGeminiModels && activeCategory === 'gemini'" class="panel-section gemini-section">
-          <div class="section-label">Gemini 可用模型</div>
-          <div class="other-models-list">
-            <div
-              v-for="model in geminiModelOptions"
-              :key="model.value"
-              class="other-model-item"
-              :class="{ selected: selectedModel === model.value }"
-              @click="selectModel(model.value)"
+        <!-- 搜索与能力筛选区（多模型时自动展示） -->
+        <div v-if="categoryBaseModels.length >= 5" class="model-filter-bar">
+          <CompactSearchInput
+            v-model="searchQuery"
+            placeholder="搜索模型名称或 ID..."
+            aria-label="搜索对话模型"
+          />
+          <div class="capability-pills" role="tablist" aria-label="按模型能力筛选">
+            <button
+              v-for="pill in capabilityTabs"
+              :key="pill.key"
+              type="button"
+              role="tab"
+              :aria-selected="capabilityFilter === pill.key"
+              :data-model-filter="pill.key"
+              :class="['cap-pill', { 'is-active': capabilityFilter === pill.key }]"
+              @click="capabilityFilter = pill.key"
             >
-              <div class="other-item-info">
-                <span class="other-item-name" :title="model.label">{{ model.label }}</span>
-                <span v-if="model.supportsVision" class="vision-item-tag">
-                  视觉
-                </span>
-                <span v-if="model.reasoningBadgeLabel" class="other-item-tag">
-                  {{ model.reasoningBadgeLabel }}
-                </span>
-              </div>
-              <div class="other-item-meta">
-                <span class="other-item-cost">{{ model.reserveCredits ?? 10 }} 积分</span>
-                <CheckOutlined v-if="selectedModel === model.value" class="other-check" />
-              </div>
-            </div>
+              <span>{{ pill.label }}</span>
+              <span class="cap-count">{{ pill.count }}</span>
+            </button>
           </div>
         </div>
 
-        <!-- 其它模型分组面板 -->
-        <div v-else class="panel-section other-section" :class="{ 'standalone-section': !hasGeminiModels }">
-          <div class="section-label">现有可用模型</div>
-          <div class="other-models-list">
-            <div
-              v-for="model in otherModelOptions"
+        <!-- 模型选项列表（4px 细滚动条，零横向溢出） -->
+        <div class="panel-section">
+          <div class="models-scroll-list">
+            <button
+              v-for="model in filteredModels"
               :key="model.value"
-              class="other-model-item"
+              type="button"
+              :data-model-id="model.value"
+              class="model-option-row"
               :class="{ selected: selectedModel === model.value }"
               @click="selectModel(model.value)"
             >
-              <div class="other-item-info">
-                <span class="other-item-name" :title="model.label">{{ model.label }}</span>
-                <span v-if="model.supportsVision" class="vision-item-tag">
-                  视觉
-                </span>
-                <span v-if="model.reasoningBadgeLabel" class="other-item-tag">
-                  {{ model.reasoningBadgeLabel }}
-                </span>
+              <div class="row-main">
+                <div class="row-title-line">
+                  <span class="model-name" :title="model.label">{{ model.label }}</span>
+                  <span v-if="model.supportsVision" class="capability-tag is-vision">视觉</span>
+                  <span v-if="model.reasoningBadgeLabel" class="capability-tag is-reasoning">
+                    {{ model.reasoningBadgeLabel }}
+                  </span>
+                </div>
+                <span class="model-id-sub">{{ model.value }}</span>
               </div>
-              <div class="other-item-meta">
-                <span class="other-item-cost">{{ model.reserveCredits ?? 10 }} 积分</span>
-                <CheckOutlined v-if="selectedModel === model.value" class="other-check" />
+              <div class="row-right">
+                <span
+                  :class="['model-cost-tag', { 'is-free': (model.reserveCredits ?? 10) === 0 }]"
+                >
+                  {{ model.reserveCredits ?? 10 }} 积分
+                </span>
+                <CheckOutlined v-if="selectedModel === model.value" class="selected-check" />
               </div>
-            </div>
+            </button>
 
-            <div v-if="otherModelOptions.length === 0" class="empty-hint">
-              暂无其它备用模型
+            <div v-if="filteredModels.length === 0" class="empty-filter-box">
+              <span class="empty-text">未找到匹配的模型</span>
+              <button
+                v-if="searchQuery || capabilityFilter !== 'all'"
+                type="button"
+                class="empty-reset-link"
+                @click="resetFilters"
+              >
+                重置筛选
+              </button>
             </div>
           </div>
         </div>
 
         <!-- 底部轻量信息栏 -->
         <div class="popover-footer">
-          <div class="footer-target">
-            <span class="footer-label">当前生效:</span>
-            <a-tooltip :title="selectedModel" placement="top">
-              <code class="footer-model-id">{{ selectedModel }}</code>
-            </a-tooltip>
-          </div>
+          <span class="footer-label">当前生效</span>
+          <a-tooltip :title="selectedModel" placement="top">
+            <code class="footer-model-id">{{ selectedModel }}</code>
+          </a-tooltip>
         </div>
       </div>
     </template>
@@ -115,12 +149,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
-  ThunderboltOutlined,
-  DownOutlined,
   CheckOutlined,
+  DownOutlined,
+  ThunderboltOutlined,
 } from '@ant-design/icons-vue'
+import CompactSearchInput from '@/components/common/CompactSearchInput.vue'
 
 export interface ModelOptionItem {
   label: string
@@ -133,12 +168,18 @@ export interface ModelOptionItem {
   supportsVision?: boolean
 }
 
+type ModelCapabilityFilter = 'all' | 'reasoning' | 'vision' | 'free'
+
 interface Props {
   selectedModel: string
   modelOptions: ModelOptionItem[]
   disabled?: boolean
   loading?: boolean
 }
+
+defineOptions({
+  name: 'ModelSelectorPopover',
+})
 
 const props = withDefaults(defineProps<Props>(), {
   disabled: false,
@@ -150,25 +191,27 @@ const emit = defineEmits<{
 }>()
 
 const popoverOpen = ref(false)
+const searchQuery = ref('')
+const capabilityFilter = ref<ModelCapabilityFilter>('all')
 
 /**
- * 判定模型 ID 是否归属通用 Gemini 系列（预留后续接入任意新 Gemini 模型）
+ * 判定模型 ID 是否归属通用 Gemini 系列
  */
 const isGeminiModelId = (modelId: string): boolean => {
   return modelId.toLowerCase().startsWith('gemini-')
 }
 
-// 从服务端返回的启用模型列表中动态提取 Gemini 系列模型
-const geminiModelOptions = computed(() => {
-  return props.modelOptions.filter((m) => isGeminiModelId(m.value))
-})
+const geminiModelOptions = computed(() =>
+  props.modelOptions.filter((m) => isGeminiModelId(m.value)),
+)
+
+const otherModelOptions = computed(() =>
+  props.modelOptions.filter((m) => !isGeminiModelId(m.value)),
+)
 
 const hasGeminiModels = computed(() => geminiModelOptions.value.length > 0)
-
-// 判定当前选中的是否为 Gemini 系列
 const isGeminiModel = computed(() => isGeminiModelId(props.selectedModel))
 
-// 分类切页状态：仅当存在可用 Gemini 模型且当前选中它时默认展示 Gemini Tab
 const activeCategory = ref<'gemini' | 'other'>(
   hasGeminiModels.value && isGeminiModel.value ? 'gemini' : 'other',
 )
@@ -177,42 +220,83 @@ watch([hasGeminiModels, isGeminiModel], ([hasGemini, isGemini]) => {
   activeCategory.value = hasGemini && isGemini ? 'gemini' : 'other'
 })
 
-// 其它模型列表
-const otherModelOptions = computed(() => {
-  return props.modelOptions.filter((m) => !isGeminiModelId(m.value))
+watch(popoverOpen, (opened) => {
+  if (opened) {
+    resetFilters()
+  }
 })
 
-// 触发按钮上呈现的文本
-const currentDisplayLabel = computed(() => {
-  const matched = props.modelOptions.find((m) => m.value === props.selectedModel)
-  return matched?.label || props.selectedModel
+const categoryBaseModels = computed<ModelOptionItem[]>(() => {
+  if (hasGeminiModels.value && activeCategory.value === 'gemini') {
+    return geminiModelOptions.value
+  }
+  return otherModelOptions.value
 })
+
+const capabilityTabs = computed(() => {
+  const base = categoryBaseModels.value
+  const reasoningCount = base.filter((m) => Boolean(m.reasoningBadgeLabel)).length
+  const visionCount = base.filter((m) => Boolean(m.supportsVision)).length
+  const freeCount = base.filter((m) => (m.reserveCredits ?? 10) === 0).length
+  const tabs: Array<{ key: ModelCapabilityFilter; label: string; count: number }> = [
+    { key: 'all', label: '全部', count: base.length },
+  ]
+  if (reasoningCount > 0) {
+    tabs.push({ key: 'reasoning', label: '深度思考', count: reasoningCount })
+  }
+  if (visionCount > 0) {
+    tabs.push({ key: 'vision', label: '视觉理解', count: visionCount })
+  }
+  if (freeCount > 0) {
+    tabs.push({ key: 'free', label: '0 积分', count: freeCount })
+  }
+  return tabs
+})
+
+const filteredModels = computed<ModelOptionItem[]>(() => {
+  const kw = searchQuery.value.trim().toLowerCase()
+  return categoryBaseModels.value.filter((model) => {
+    if (capabilityFilter.value === 'reasoning' && !model.reasoningBadgeLabel) return false
+    if (capabilityFilter.value === 'vision' && !model.supportsVision) return false
+    if (capabilityFilter.value === 'free' && (model.reserveCredits ?? 10) !== 0) return false
+    if (!kw) return true
+    return (
+      model.label.toLowerCase().includes(kw) ||
+      model.value.toLowerCase().includes(kw)
+    )
+  })
+})
+
+const selectedModelOption = computed(() =>
+  props.modelOptions.find((m) => m.value === props.selectedModel) || null,
+)
+
+const currentDisplayLabel = computed(() => {
+  return selectedModelOption.value?.label || props.selectedModel
+})
+
+const resetFilters = () => {
+  searchQuery.value = ''
+  capabilityFilter.value = 'all'
+}
 
 /**
  * 切换顶部模型分类 Tab，并自动对齐该分类下首个可用模型
  */
 const switchCategory = (category: 'gemini' | 'other') => {
-  if (category === 'gemini' && !hasGeminiModels.value) {
-    return
-  }
+  if (category === 'gemini' && !hasGeminiModels.value) return
   activeCategory.value = category
+  resetFilters()
   if (category === 'gemini') {
     if (!isGeminiModelId(props.selectedModel)) {
       const preferred = geminiModelOptions.value[0]?.value
-      if (preferred) {
-        emit('update:selectedModel', preferred)
-      }
+      if (preferred) emit('update:selectedModel', preferred)
     }
-  } else {
-    if (isGeminiModelId(props.selectedModel) && otherModelOptions.value.length > 0 && otherModelOptions.value[0]) {
-      emit('update:selectedModel', otherModelOptions.value[0].value)
-    }
+  } else if (isGeminiModelId(props.selectedModel) && otherModelOptions.value[0]) {
+    emit('update:selectedModel', otherModelOptions.value[0].value)
   }
 }
 
-/**
- * 选定具体模型并收起浮层
- */
 const selectModel = (modelId: string) => {
   emit('update:selectedModel', modelId)
   popoverOpen.value = false
@@ -226,49 +310,49 @@ const selectModel = (modelId: string) => {
   gap: 6px;
   height: 28px;
   padding: 0 10px;
-  background-color: var(--erj-surface);
-  border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-full);
+  background-color: var(--erj-surface, #ffffff);
+  border: 1px solid var(--erj-border, #e2e8f0);
+  border-radius: 999px;
   font-size: 12px;
   font-weight: 500;
-  color: var(--erj-ink-primary);
+  color: var(--erj-ink-primary, #0f172a);
   cursor: pointer;
   user-select: none;
-  transition: all 0.2s var(--erj-ease-spring);
+  transition: all 0.16s ease;
 
-  &:hover {
-    background-color: var(--erj-surface-subtle);
-    border-color: var(--erj-border-strong);
-    color: var(--erj-ink-primary);
+  &:hover:not(.disabled) {
+    background-color: var(--erj-canvas, #f8fafc);
+    border-color: #cbd5e1;
   }
 
   &.active {
-    background-color: var(--erj-accent-soft);
-    border-color: var(--erj-accent-border);
+    background-color: var(--erj-accent-soft, #eff6ff);
+    border-color: var(--erj-accent, #2563eb);
     color: #1d4ed8;
+    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
   }
 
   &.disabled {
-    opacity: 0.6;
+    opacity: 0.55;
     cursor: not-allowed;
   }
 
   .capsule-icon {
-    font-size: 11px;
-    color: var(--erj-accent);
+    font-size: 11.5px;
+    color: var(--erj-accent, #2563eb);
   }
 
   .capsule-title {
-    max-width: 220px;
+    max-width: 210px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
   .capsule-chevron {
-    font-size: 10px;
-    color: var(--erj-ink-muted);
-    transition: transform 0.2s ease;
+    font-size: 9.5px;
+    color: var(--erj-ink-muted, #64748b);
+    transition: transform 0.18s ease;
 
     &.rotate {
       transform: rotate(180deg);
@@ -277,191 +361,333 @@ const selectModel = (modelId: string) => {
 }
 
 .model-popover-panel {
-  width: 372px;
+  width: 384px;
   max-width: calc(100vw - 24px);
-  background-color: var(--erj-surface);
-  color: var(--erj-ink-primary);
-  font-family: var(--erj-font-body);
+  background: var(--erj-surface, #ffffff);
+  color: var(--erj-ink-primary, #0f172a);
+  display: flex;
+  flex-direction: column;
+}
 
-  .category-segmented-container {
-    display: flex;
-    padding: 3px;
-    margin: 10px 12px 6px;
-    background-color: var(--erj-surface-subtle);
-    border: 1px solid var(--erj-border);
-    border-radius: var(--erj-radius-sm);
-    user-select: none;
+.popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px 8px;
+}
 
-    .segmented-pill {
-      flex: 1;
-      text-align: center;
-      padding: 5px 0;
-      font-size: 12px;
-      font-weight: 500;
-      color: var(--erj-ink-muted);
-      border-radius: 6px;
-      cursor: pointer;
-      transition: all 0.15s ease;
+.header-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
 
-      &.active {
-        background-color: var(--erj-surface);
-        color: var(--erj-ink-primary);
-        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
-      }
-    }
+.header-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--erj-ink-primary, #0f172a);
+}
+
+.model-count-pill {
+  font-family: var(--erj-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--erj-accent, #2563eb);
+  background: var(--erj-accent-soft, #eff6ff);
+  border: 1px solid #dbeafe;
+  padding: 1px 7px;
+  border-radius: 999px;
+  line-height: 16px;
+}
+
+.header-credit-hint {
+  font-family: var(--erj-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+  color: var(--erj-ink-muted, #64748b);
+}
+
+.category-segmented-wrap {
+  padding: 0 12px 8px;
+}
+
+.category-segmented-container {
+  display: flex;
+  padding: 3px;
+  gap: 3px;
+  background: var(--erj-surface-subtle, #f1f5f9);
+  border: 1px solid var(--erj-border, #e2e8f0);
+  border-radius: 9px;
+}
+
+.segmented-pill {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  border: none;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--erj-ink-muted, #64748b);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.14s ease;
+
+  &.active {
+    background: var(--erj-surface, #ffffff);
+    color: var(--erj-ink-primary, #0f172a);
+    font-weight: 600;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+  }
+}
+
+.seg-count {
+  font-size: 11px;
+  opacity: 0.72;
+}
+
+.model-filter-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 0 12px 8px;
+}
+
+.capability-pills {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.cap-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 23px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--erj-border, #e2e8f0);
+  background: var(--erj-canvas, #f8fafc);
+  color: var(--erj-ink-muted, #64748b);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.14s ease;
+
+  &:hover:not(.is-active) {
+    border-color: #cbd5e1;
+    color: var(--erj-ink-primary, #0f172a);
   }
 
-  .panel-section {
-    padding: 6px 12px 10px;
+  &.is-active {
+    border-color: #93c5fd;
+    background: var(--erj-accent-soft, #eff6ff);
+    color: #1d4ed8;
+    font-weight: 600;
+  }
+}
 
-    &.standalone-section {
-      padding-top: 12px;
-    }
+.cap-count {
+  font-family: var(--erj-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 10px;
+  opacity: 0.78;
+}
 
-    .section-label {
-      font-size: 11px;
-      font-weight: 600;
-      color: var(--erj-ink-muted);
-      margin-bottom: 8px;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-    }
+.panel-section {
+  padding: 2px 8px 8px;
+}
+
+.models-scroll-list {
+  max-height: 292px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-right: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+
+  &::-webkit-scrollbar {
+    width: 4px;
   }
 
-  .other-models-list {
-    max-height: 190px;
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-
-    .other-model-item {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 7px 8px;
-      border-radius: 6px;
-      cursor: pointer;
-      transition: background-color 0.15s ease;
-
-      &:hover {
-        background-color: var(--erj-surface-subtle);
-      }
-
-      &.selected {
-        background-color: var(--erj-accent-soft);
-
-        .other-item-name {
-          color: #1d4ed8;
-          font-weight: 600;
-        }
-      }
-
-      .other-item-info {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        min-width: 0;
-        flex: 1;
-
-        .other-item-name {
-          font-size: 12px;
-          color: var(--erj-ink-primary);
-          overflow: hidden;
-          text-overflow: ellipsis;
-          white-space: nowrap;
-        }
-
-        .other-item-tag {
-          font-size: 10px;
-          color: var(--erj-accent);
-          background-color: var(--erj-accent-soft);
-          border: 1px solid var(--erj-accent-border);
-          padding: 0 4px;
-          border-radius: 4px;
-          flex-shrink: 0;
-          white-space: nowrap;
-        }
-
-        .vision-item-tag {
-          font-size: 10px;
-          color: var(--erj-accent);
-          background-color: var(--erj-accent-soft);
-          border: 1px solid var(--erj-accent-border);
-          padding: 0 4px;
-          border-radius: 4px;
-          flex-shrink: 0;
-          white-space: nowrap;
-        }
-      }
-
-      .other-item-meta {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        flex-shrink: 0;
-        white-space: nowrap;
-
-        .other-item-cost {
-          font-family: var(--erj-font-mono);
-          font-variant-numeric: tabular-nums;
-          font-size: 11px;
-          color: var(--erj-ink-muted);
-        }
-
-        .other-check {
-          font-size: 11px;
-          color: var(--erj-accent);
-        }
-      }
-    }
-
-    .empty-hint {
-      text-align: center;
-      padding: 16px 0;
-      font-size: 12px;
-      color: var(--erj-ink-subtle);
-    }
+  &::-webkit-scrollbar-track {
+    background: transparent;
   }
 
-  .popover-footer {
-    display: flex;
-    align-items: center;
-    padding: 7px 12px;
-    background-color: var(--erj-surface-subtle);
-    border-top: 1px solid var(--erj-border);
-    font-size: 11px;
-    color: var(--erj-ink-muted);
+  &::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.45);
+    border-radius: 999px;
+  }
+}
 
-    .footer-target {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      width: 100%;
-      min-width: 0;
-    }
+.model-option-row {
+  width: 100%;
+  border: 1px solid transparent;
+  background: transparent;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
 
-    .footer-label {
-      flex-shrink: 0;
-      white-space: nowrap;
-    }
+  &:hover {
+    background: #f8fafc;
+  }
 
-    .footer-model-id {
-      display: inline-block;
-      min-width: 0;
-      max-width: 100%;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      font-family: var(--erj-font-mono);
-      font-size: 10.5px;
-      color: var(--erj-ink-secondary);
-      background-color: var(--erj-surface);
-      border: 1px solid var(--erj-border);
-      padding: 1px 6px;
-      border-radius: 4px;
+  &.selected {
+    background: #eff6ff;
+    border-color: #bfdbfe;
+
+    .model-name {
+      color: #1d4ed8;
     }
   }
+}
+
+.row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.row-title-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.model-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--erj-ink-primary, #0f172a);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.capability-tag {
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 15px;
+  padding: 0 5px;
+  border-radius: 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
+
+  &.is-vision {
+    background: #ecfdf5;
+    color: #047857;
+    border: 1px solid #a7f3d0;
+  }
+
+  &.is-reasoning {
+    background: #eff6ff;
+    color: #1d4ed8;
+    border: 1px solid #bfdbfe;
+  }
+}
+
+.model-id-sub {
+  font-family: var(--erj-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 10.5px;
+  color: #94a3b8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.model-cost-tag {
+  font-family: var(--erj-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--erj-ink-muted, #64748b);
+  background: var(--erj-surface-subtle, #f1f5f9);
+  padding: 1px 6px;
+  border-radius: 5px;
+  white-space: nowrap;
+
+  &.is-free {
+    background: #ecfdf5;
+    color: #047857;
+    font-weight: 600;
+  }
+}
+
+.selected-check {
+  font-size: 12px;
+  color: var(--erj-accent, #2563eb);
+}
+
+.empty-filter-box {
+  padding: 20px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.empty-text {
+  font-size: 12px;
+  color: var(--erj-ink-muted, #64748b);
+}
+
+.empty-reset-link {
+  border: none;
+  background: transparent;
+  color: var(--erj-accent, #2563eb);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.popover-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--erj-border, #e2e8f0);
+  background: var(--erj-canvas, #f8fafc);
+}
+
+.footer-label {
+  font-size: 11px;
+  color: var(--erj-ink-muted, #64748b);
+  flex-shrink: 0;
+}
+
+.footer-model-id {
+  font-family: var(--erj-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+  color: var(--erj-ink-secondary, #1e293b);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

@@ -2,7 +2,7 @@
   <a-modal
     :open="open"
     title="智能助理接入平台"
-    width="880px"
+    width="920px"
     :footer="null"
     destroy-on-close
     style="top: 40px; margin-bottom: 24px;"
