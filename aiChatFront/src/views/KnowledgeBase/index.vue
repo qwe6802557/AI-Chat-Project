@@ -307,6 +307,8 @@
     <a-modal
       v-model:open="showCreateModal"
       title="新建 RAG 知识库"
+      width="480px"
+      centered
       :confirm-loading="creating"
       ok-text="确认创建"
       cancel-text="取消"

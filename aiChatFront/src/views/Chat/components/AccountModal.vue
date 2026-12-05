@@ -309,7 +309,7 @@ const activeTab = ref<AccountTabKey>('overview')
 const tabOptions = [
   { label: '用量与概览', value: 'overview' },
   { label: '积分流水', value: 'ledger' },
-  { label: '账号资料', value: 'profile' },
+  { label: '账号资料与安全', value: 'profile' },
 ]
 
 const authStore = useAuthStore()
@@ -334,7 +334,7 @@ const containerProps = computed(() => {
     closable: true,
     centered: true,
     destroyOnClose: true,
-    width: '1020px',
+    width: '920px',
   }
 })
 
@@ -538,7 +538,7 @@ watch(
 
 <style scoped lang="scss">
 .account-inline-surface {
-  max-width: 960px;
+  max-width: 920px;
   width: 100%;
   min-width: 0;
   box-sizing: border-box;

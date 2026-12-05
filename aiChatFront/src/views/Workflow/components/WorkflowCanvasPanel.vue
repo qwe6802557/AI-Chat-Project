@@ -95,6 +95,9 @@
             <span :class="['stage-badge', activeWorkflow.status]">
               {{ activeWorkflow.status === 'published' ? `线上快照 v${activeWorkflow.version}` : '草稿编辑态' }}
             </span>
+            <span class="stage-topology-pill">
+              {{ flowNodes.length }} 节点 · {{ flowEdges.length }} 连线
+            </span>
           </template>
           <span v-else class="toolbar-empty-hint">请选择或新建一条 DAG 工作流</span>
         </div>
@@ -208,8 +211,8 @@
       </div>
     </main>
 
-    <!-- 右侧：属性配置抽屉 / SSE 调试控制台 -->
-    <aside v-if="activeWorkflow && (selectedNode || drawerMode === 'debug')" class="canvas-right-drawer">
+    <!-- 右侧：属性配置抽屉 / 空态拓扑总览 / SSE 调试控制台 -->
+    <aside v-if="activeWorkflow" class="canvas-right-drawer">
       <div class="drawer-tab-strip">
         <button
           type="button"
@@ -238,9 +241,17 @@
           @update-node-data="handleUpdateNodeData"
           @delete-node="handleDeleteNode"
         />
-        <div v-else class="drawer-empty">
-          在画布中点击任意节点即可编辑参数或模板变量
-        </div>
+        <DagNodeEmptyInspector
+          v-else
+          :workflow-name="editableName || activeWorkflow.name"
+          :workflow-status="activeWorkflow.status"
+          :workflow-version="activeWorkflow.version"
+          :nodes="serializedNodes"
+          :edge-count="flowEdges.length"
+          @select-node="selectMobileNode"
+          @add-node="handleAddNode"
+          @open-debug="openDebugDrawer"
+        />
       </div>
 
       <div v-else class="drawer-body debug-console">
@@ -328,6 +339,7 @@ import {
   ArrowRightOutlined,
 } from '@ant-design/icons-vue'
 import DagNodeCard from './DagNodeCard.vue'
+import DagNodeEmptyInspector from './DagNodeEmptyInspector.vue'
 import DagNodeInspector from './DagNodeInspector.vue'
 import AgentCollaborationTimeline from '@/views/Chat/components/AgentCollaborationTimeline.vue'
 import {
@@ -532,7 +544,7 @@ const handleCreateWorkflow = async () => {
     const seq = workflows.value.length + 1
     const res = await createWorkflow({
       name: `智能编排流程 ${seq}`,
-      description: '由阶段 4 工作台创建的 DAG 工作流',
+      description: '可视化 DAG 多智能体协同编排工作流',
     })
     if (res.data) {
       workflows.value.unshift(res.data)
@@ -702,6 +714,7 @@ const handleEdgeClick = ({ edge }: { edge: Edge }) => {
 
 const handlePaneClick = () => {
   selectedEdgeId.value = null
+  selectedNodeId.value = null
 }
 
 const handleRemoveSelectedEdge = () => {
@@ -1122,6 +1135,17 @@ onBeforeUnmount(() => {
   border: 1px solid #a7f3d0;
 }
 
+.stage-topology-pill {
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: var(--erj-radius-full);
+  background: var(--erj-canvas);
+  border: 1px solid var(--erj-border);
+  color: var(--erj-ink-muted);
+}
+
 .toolbar-empty-hint {
   font-size: 13px;
   color: var(--erj-ink-muted);
@@ -1271,13 +1295,17 @@ onBeforeUnmount(() => {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
 }
 
-.drawer-empty {
-  padding: 28px 18px;
-  text-align: center;
-  font-size: 12px;
-  color: var(--erj-ink-subtle);
+.drawer-body::-webkit-scrollbar {
+  width: 4px;
+}
+
+.drawer-body::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 999px;
 }
 
 .debug-console {

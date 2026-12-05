@@ -73,8 +73,9 @@ describe('RetrievalPlayground', () => {
       },
     })
 
-    // 切换模式为「语义」
+    // 验证 Stitch 模式标签：混合 / 向量 / 关键词，并切换模式为「向量」
     const modeBtns = wrapper.findAll('.mode-seg-btn')
+    expect(modeBtns.map((btn) => btn.text().trim())).toEqual(['混合', '向量', '关键词'])
     await modeBtns[1]?.trigger('click')
 
     // 输入检索词并提交

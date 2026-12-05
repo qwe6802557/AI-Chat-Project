@@ -54,17 +54,31 @@
       <!-- 2. Agent 节点 -->
       <template v-if="node.type === 'agent'">
         <div class="field-block">
-          <label class="field-label">绑定智能体角色 / Swarm 团队 (可选)</label>
+          <div class="label-row">
+            <label class="field-label">绑定智能体角色 / Swarm 团队 (可选)</label>
+            <span v-if="dedupRoleResult.collapsedCount > 0" class="hint-text">
+              已归并 {{ dedupRoleResult.collapsedCount }} 项重复
+            </span>
+          </div>
           <a-select
             :value="node.data.roleId || undefined"
             size="small"
+            show-search
+            option-filter-prop="label"
             allow-clear
             placeholder="不绑定则直接使用下方模型与人设"
             style="width: 100%"
             @update:value="(val: string | undefined) => patchData({ roleId: val || null })"
           >
-            <a-select-option v-for="r in roleList" :key="r.id" :value="r.id">
-              {{ r.name }} {{ r.isTeam ? '[团队 Swarm]' : '' }}
+            <a-select-option
+              v-for="entry in dedupRoleResult.items"
+              :key="entry.role.id"
+              :value="entry.role.id"
+              :label="entry.role.name"
+            >
+              {{ entry.role.name }}
+              {{ entry.role.isTeam ? '[团队 Swarm]' : '' }}
+              {{ entry.collapsedDuplicates > 0 ? `(×${entry.collapsedDuplicates + 1})` : '' }}
             </a-select-option>
           </a-select>
         </div>
@@ -351,6 +365,7 @@ import type { AgentRole } from '@/api/channel'
 import type { BackendAiModel } from '@/api/model'
 import type { KnowledgeBaseItem } from '@/interface/knowledge'
 import { DEFAULT_TOOLS } from '@/stores/tools'
+import { deduplicateMigratedRoles } from '@/utils/agentRoleFilter'
 
 const TOOL_DEFAULT_ARGS: Record<string, Record<string, string>> = {
   calculator: { expression: '{{start.input}}' },
@@ -359,6 +374,9 @@ const TOOL_DEFAULT_ARGS: Record<string, Record<string, string>> = {
   url_fetcher: { url: '{{start.input}}' },
   web_search_v2: { query: '{{start.input}}' },
   code_interpreter: { language: 'python', code: 'print("ok")' },
+  inspect_spreadsheets: { includeSampleRows: 'true' },
+  query_spreadsheets: { intent: '{{start.input}}' },
+  generate_presentation: { title: '{{start.input}}', theme: 'editorial_cobalt' },
 }
 
 const props = defineProps<{
@@ -375,6 +393,10 @@ const emit = defineEmits<{
 }>()
 
 const availableTools = DEFAULT_TOOLS
+
+const dedupRoleResult = computed(() =>
+  deduplicateMigratedRoles(props.roleList, props.node?.data?.roleId || null),
+)
 
 const variableChips = computed(() => {
   if (!props.node) return []

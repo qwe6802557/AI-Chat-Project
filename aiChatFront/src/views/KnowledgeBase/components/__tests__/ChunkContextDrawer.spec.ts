@@ -58,7 +58,7 @@ const createDrawerWrapper = () =>
       stubs: {
         'a-drawer': {
           props: ['open', 'title', 'width'],
-          template: '<div v-if="open" class="a-drawer-stub"><slot /></div>',
+          template: '<div v-if="open" class="a-drawer-stub" :data-width="width"><slot /></div>',
         },
         'a-switch': {
           props: ['checked', 'loading'],
@@ -109,6 +109,9 @@ describe('ChunkContextDrawer', () => {
     await flushPromises()
 
     expect(mockGetContext).toHaveBeenNthCalledWith(1, 'chunk-2', 1)
+    expect(wrapper.find('.a-drawer-stub').attributes('data-width')).toBe('520')
+    expect(wrapper.find('.arch-mono-badge').text()).toBe('CHUNK CONTEXT')
+    expect(wrapper.find('.arch-title').text()).toBe('命中切片上下文预览')
     expect(wrapper.find('.target-hit .target-tag').text()).toBe('当前命中')
     expect(wrapper.find('.target-hit mark.chunk-highlight-mark').text()).toBe('BGE-Reranker')
     expect(wrapper.text()).toContain('上文 · 切片 #2')

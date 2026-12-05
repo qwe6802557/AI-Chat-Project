@@ -1,13 +1,26 @@
 <template>
   <a-drawer
     v-model:open="visible"
-    :title="activeMode === 'context' ? '命中切片上下文预览' : '文档语义切片审阅与治理'"
+    :title="null"
+    :closable="false"
     placement="right"
-    width="620"
+    width="520"
+    :body-style="{ padding: '0' }"
+    class="chunk-context-drawer"
     :destroy-on-close="true"
   >
-    <!-- 模式一：命中上下文邻接窗预览 -->
-    <template v-if="activeMode === 'context'">
+    <div class="chunk-drawer-shell">
+      <ArchitecturalDrawerHeader
+        :badge="activeMode === 'context' ? 'CHUNK CONTEXT' : 'CHUNK GOVERNANCE'"
+        :meta-tag="drawerHeaderMetaTag"
+        :title="activeMode === 'context' ? '命中切片上下文预览' : '文档语义切片审阅与治理'"
+        :subtitle="drawerHeaderSubtitle"
+        @close="visible = false"
+      />
+
+      <div class="chunk-drawer-scroll">
+        <!-- 模式一：命中上下文邻接窗预览 -->
+        <template v-if="activeMode === 'context'">
       <div v-if="loadingContext && !contextData" class="drawer-loading-skeleton">
         <div v-for="i in 3" :key="i" class="chunk-skeleton-item" />
       </div>
@@ -335,7 +348,9 @@
           @change="fetchDocChunks"
         />
       </div>
-    </template>
+        </template>
+      </div>
+    </div>
   </a-drawer>
 </template>
 
@@ -361,6 +376,7 @@ import type {
   KnowledgeChunkItem,
   KnowledgeDocumentItem,
 } from '@/interface/knowledge'
+import ArchitecturalDrawerHeader from '@/components/common/ArchitecturalDrawerHeader.vue'
 import ChunkHighlightText from './ChunkHighlightText.vue'
 import ChunkVisualPreview from './ChunkVisualPreview.vue'
 
@@ -397,6 +413,22 @@ const targetCardRef = ref<HTMLElement | null>(null)
 
 // 文档切片列表状态
 const docTarget = ref<{ id: string; title: string; chunkCount: number; charCount: number } | null>(null)
+
+const drawerHeaderMetaTag = computed(() => {
+  if (activeMode.value === 'context' && contextData.value) {
+    return `窗口 ±${contextData.value.window}`
+  }
+  if (docTarget.value) {
+    return `${docTarget.value.chunkCount} 切片`
+  }
+  return ''
+})
+
+const drawerHeaderSubtitle = computed(() =>
+  activeMode.value === 'context'
+    ? '邻接上下文窗口溯源 · 命中片段与就地修订'
+    : '全文语义切片检索 · 启停治理与向量重算',
+)
 const chunks = ref<KnowledgeChunkItem[]>([])
 const totalChunks = ref(0)
 const page = ref(1)
@@ -904,6 +936,31 @@ const saveEdit = async (chunk: KnowledgeChunkItem) => {
   margin-top: 16px;
   padding-top: 12px;
   border-top: 1px solid var(--erj-surface-subtle);
+}
+
+.chunk-drawer-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--erj-surface, #ffffff);
+}
+
+.chunk-drawer-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px 20px;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+
+  &::-webkit-scrollbar {
+    width: 4px;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 999px;
+  }
 }
 
 .font-mono {

@@ -135,8 +135,8 @@ const mountAccountModal = async (initialOpen = false) => {
         AvatarUploader: true,
         ChatStatsPanel: true,
         'a-modal': {
-          props: ['open', 'title'],
-          template: '<div class="modal-stub"><slot /></div>',
+          props: ['open', 'title', 'width'],
+          template: '<div class="modal-stub" :data-width="width"><slot /></div>',
         },
         'a-segmented': ASegmentedStub,
         'a-radio-group': ARadioGroupStub,
@@ -363,6 +363,9 @@ describe('AccountModal', () => {
     const wrapper = await mountAccountModal(false)
     await wrapper.setProps({ open: true })
     await flushPromises()
+
+    expect(wrapper.find('.modal-stub').attributes('data-width')).toBe('920px')
+    expect(wrapper.find('.seg-profile').text()).toBe('账号资料与安全')
 
     await wrapper.find('.seg-profile').trigger('click')
     expect(wrapper.find('.profile-tab-card').attributes('style') ?? '').not.toContain('display: none')

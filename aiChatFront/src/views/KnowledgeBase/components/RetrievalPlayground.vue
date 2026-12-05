@@ -6,7 +6,7 @@
         <input
           v-model="query"
           type="text"
-          placeholder="输入测试问题，检验语义稠密向量、稀疏关键词与 Rerank 精排效果..."
+          placeholder="输入测试问题，检验混合检索、向量召回、关键词与 Rerank 精排效果..."
           class="stitch-query-input"
           @keydown.enter="handleSearch"
         />
@@ -214,7 +214,7 @@ const emit = defineEmits<{
 
 const modeOptions: Array<{ value: RetrievalMode; label: string }> = [
   { value: 'hybrid', label: '混合' },
-  { value: 'dense', label: '语义' },
+  { value: 'dense', label: '向量' },
   { value: 'sparse', label: '关键词' },
 ]
 
@@ -275,7 +275,7 @@ const getHitSourceLabel = (source: RagHitSource): string => {
     case 'hybrid':
       return '双路共振'
     case 'dense':
-      return '语义召回'
+      return '向量召回'
     case 'sparse':
       return '字面匹配'
   }

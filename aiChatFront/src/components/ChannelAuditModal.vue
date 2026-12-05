@@ -3,7 +3,7 @@
     :open="open"
     :title="null"
     :footer="null"
-    width="980px"
+    width="920px"
     centered
     destroy-on-close
     :body-style="{ padding: '0', height: '640px', overflow: 'hidden' }"
@@ -726,7 +726,7 @@ watch(
 }
 
 .sessions-sidebar {
-  width: 310px;
+  width: 280px;
   border-right: 1px solid var(--erj-border);
   background-color: var(--erj-canvas);
   display: flex;

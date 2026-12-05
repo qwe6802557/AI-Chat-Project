@@ -3,7 +3,7 @@
     v-model:open="visible"
     :title="null"
     placement="right"
-    width="500"
+    width="520"
     :closable="false"
     class="memory-vault-drawer"
     :destroy-on-close="false"

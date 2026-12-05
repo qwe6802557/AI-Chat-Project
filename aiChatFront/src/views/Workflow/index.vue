@@ -2,23 +2,30 @@
   <div class="workflow-workbench-layout">
     <div class="workflow-main-container">
       <header class="workflow-subbar">
-        <div class="header-tab-switcher" role="tablist" aria-label="编排与观测视图">
-          <button
-            type="button"
-            :class="['view-tab-btn', { active: activeTab === 'canvas' }]"
-            @click="switchTab('canvas')"
-          >
-            <PartitionOutlined />
-            <span>DAG 编排画板</span>
-          </button>
-          <button
-            type="button"
-            :class="['view-tab-btn', { active: activeTab === 'traces' }]"
-            @click="switchTab('traces')"
-          >
-            <LineChartOutlined />
-            <span>Trace 观测中心</span>
-          </button>
+        <div class="subbar-left-group">
+          <span class="studio-mono-badge">DAG &amp; TRACE</span>
+          <div class="header-tab-switcher" role="tablist" aria-label="编排与观测视图">
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="activeTab === 'canvas'"
+              :class="['view-tab-btn', { active: activeTab === 'canvas' }]"
+              @click="switchTab('canvas')"
+            >
+              <PartitionOutlined />
+              <span>DAG 编排画板</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="activeTab === 'traces'"
+              :class="['view-tab-btn', { active: activeTab === 'traces' }]"
+              @click="switchTab('traces')"
+            >
+              <LineChartOutlined />
+              <span>Trace 观测中心</span>
+            </button>
+          </div>
         </div>
 
         <span class="subbar-telemetry-note">
@@ -136,6 +143,26 @@ watch(
   border: 1px solid var(--erj-border);
   border-radius: var(--erj-radius-lg);
   flex-wrap: wrap;
+}
+
+.subbar-left-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.studio-mono-badge {
+  font-family: var(--erj-font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--erj-accent);
+  background: var(--erj-accent-soft);
+  border: 1px solid var(--erj-accent-border);
+  padding: 3px 8px;
+  border-radius: var(--erj-radius-sm);
+  line-height: 16px;
 }
 
 .header-tab-switcher {
