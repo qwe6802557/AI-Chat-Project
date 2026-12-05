@@ -47,6 +47,26 @@ export const VALID_LAYOUTS = new Set<SlideLayoutType>([
   'summary',
 ]);
 
+/** 全 16 套版式中文标签映射（放映器总览与在线微调大纲共用单一真源） */
+export const SLIDE_LAYOUT_LABELS: Record<SlideLayoutType, string> = {
+  cover: '封面',
+  section_divider: '章节页',
+  agenda: '目录',
+  kpi_grid: '指标看板',
+  hero_metric: '焦点指标',
+  bento_grid: 'Bento 网格',
+  chart_split: '图表拆解',
+  comparison_table: '对比明细表',
+  two_column: '双栏对比',
+  timeline: '行动路线图',
+  quote_spotlight: '观点聚焦',
+  image_text_split: '图文聚焦',
+  funnel_flow: '转化漏斗',
+  layered_architecture: '分层架构',
+  quadrant_matrix: '战略矩阵',
+  summary: '总结建议',
+};
+
 /** 高阶矢量信息图版式集合（用于交付元信息统计与纯矢量渲染路由） */
 export const INFOGRAPHIC_LAYOUTS = new Set<SlideLayoutType>([
   'funnel_flow',
@@ -851,6 +871,129 @@ export function normalizeAndValidateSpec(
     ...(brandKit ? { brandKit } : {}),
     slides: raw.slides.slice(0, 20).map((s) => normalizeSlide(s)),
   };
+}
+
+/**
+ * 判断单页是否包含图表、表格、KPI、时间轴或信息图等只读结构化视觉数据
+ */
+export function hasStructuredSlideContent(slide: PresentationSlideSpec): boolean {
+  return Boolean(
+    slide.kpis?.length ||
+      slide.chart ||
+      slide.table ||
+      slide.columns ||
+      slide.steps?.length ||
+      slide.bentoItems?.length ||
+      slide.funnel ||
+      slide.architecture ||
+      slide.quadrant,
+  );
+}
+
+/** 单页无损文案微调输入结构 */
+export interface SlideTextEditItem {
+  sourceIndex: number;
+  kicker?: string;
+  title: string;
+  subtitle?: string;
+  bullets?: string[];
+  takeaway?: string;
+  sourceNote?: string;
+  quoteAuthor?: string;
+  visualCaption?: string;
+  speakerNotes?: string;
+}
+
+/**
+ * 0 积分多页在线微调无损合并：按 sourceIndex 克隆原页结构（完整保留图表/表格/信息图/配图资产），仅覆写白名单文字层与页面顺序
+ */
+export function mergeEditedPresentationSpec(
+  baseSpec: PresentationSpec,
+  input: {
+    title?: string;
+    subtitle?: string;
+    slides: SlideTextEditItem[];
+  },
+): PresentationSpec {
+  if (!Array.isArray(input.slides) || input.slides.length === 0) {
+    throw new BadRequestException('演示文稿至少需要保留 1 页');
+  }
+  if (input.slides.length > 20) {
+    throw new BadRequestException('演示文稿最多支持 20 页');
+  }
+
+  const nextSlides: PresentationSlideSpec[] = input.slides.map((item) => {
+    const idx = item.sourceIndex;
+    if (!Number.isInteger(idx) || idx < 0 || idx >= baseSpec.slides.length) {
+      throw new BadRequestException(
+        `无效的源页码 sourceIndex=${String(idx)}（当前共 ${baseSpec.slides.length} 页）`,
+      );
+    }
+
+    const baseSlide = baseSpec.slides[idx]!;
+    const merged: PresentationSlideSpec = {
+      ...baseSlide,
+      title: item.title.trim() || baseSlide.title,
+    };
+
+    const applyOptionalText = (
+      field:
+        | 'kicker'
+        | 'subtitle'
+        | 'takeaway'
+        | 'sourceNote'
+        | 'quoteAuthor'
+        | 'visualCaption'
+        | 'speakerNotes',
+      value: string | undefined,
+    ) => {
+      if (value === undefined) return;
+      const trimmed = value.trim();
+      if (trimmed) {
+        merged[field] = trimmed;
+      } else {
+        delete merged[field];
+      }
+    };
+
+    applyOptionalText('kicker', item.kicker);
+    applyOptionalText('subtitle', item.subtitle);
+    applyOptionalText('takeaway', item.takeaway);
+    applyOptionalText('sourceNote', item.sourceNote);
+    applyOptionalText('quoteAuthor', item.quoteAuthor);
+    applyOptionalText('visualCaption', item.visualCaption);
+    applyOptionalText('speakerNotes', item.speakerNotes);
+
+    if (item.bullets !== undefined) {
+      const cleanedBullets = item.bullets
+        .map((b) => String(b ?? '').trim())
+        .filter(Boolean)
+        .slice(0, 6);
+      if (cleanedBullets.length > 0) {
+        merged.bullets = cleanedBullets;
+      } else {
+        delete merged.bullets;
+      }
+    }
+
+    return merged;
+  });
+
+  const nextTitle =
+    input.title !== undefined && input.title.trim()
+      ? input.title.trim()
+      : baseSpec.title;
+  const nextSubtitle =
+    input.subtitle !== undefined
+      ? input.subtitle.trim() || undefined
+      : baseSpec.subtitle;
+
+  return normalizeAndValidateSpec({
+    ...baseSpec,
+    title: nextTitle,
+    subtitle: nextSubtitle,
+    slides: nextSlides,
+  });
 }
 
 /**

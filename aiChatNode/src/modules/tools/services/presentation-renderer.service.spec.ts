@@ -725,5 +725,13 @@ describe('PresentationRendererService', () => {
 
     const darkPptx = await service.renderPptxBuffer(darkDeck);
     expect(darkPptx.subarray(0, 2).toString('utf8')).toBe('PK');
+
+    // 验证 Phase 2B-4 演讲者提词台、16:9 矢量 PDF 打印与微调桥接脚本完整内嵌
+    expect(lightHtml).toContain('size: 10in 5.625in');
+    expect(lightHtml).toContain('@media print');
+    expect(lightHtml).toContain('presenterTopbar');
+    expect(lightHtml).toContain('presenterSidebar');
+    expect(lightHtml).toContain('presentation-edit-request');
+    expect(lightHtml).toContain('presentation-print-request');
   });
 });

@@ -29,6 +29,7 @@ import {
   DEFAULT_PPT_REVISUAL_CREDIT_COST,
 } from '../credits/types/credits.types';
 import { FilesService } from '../files/files.service';
+import { EditPresentationSlidesDto } from './dto/edit-presentation-slides.dto';
 import { RethemePresentationDto } from './dto/retheme-presentation.dto';
 import { RevisualPresentationDto } from './dto/revisual-presentation.dto';
 import { PresentationRendererService } from './services/presentation-renderer.service';
@@ -43,7 +44,12 @@ import {
   PresentationVisualService,
   resolveSingleSlideSlotSpec,
 } from './services/presentation/presentation-visual.service';
-import { countInfographicSlides } from './services/presentation/spec-normalizer';
+import {
+  countInfographicSlides,
+  hasStructuredSlideContent,
+  mergeEditedPresentationSpec,
+  SLIDE_LAYOUT_LABELS,
+} from './services/presentation/spec-normalizer';
 import { ToolRegistryService } from './tools.registry.service';
 import type { PresentationBrandKit } from './types/presentation.types';
 import type { ToolExecutionRecord, ToolMetadata } from './types/tools.types';
@@ -156,6 +162,153 @@ export class ToolsController {
       return { deleted: false };
     }
     return this.presentationBrandService.deleteUserBrandLogo(userId);
+  }
+
+  /**
+   * 获取整套 PPT 全部页面的轻量编辑数据（供 0 积分文案与讲稿微调工作室抽屉使用）
+   */
+  @Get('presentations/:id/editor-data')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: '获取已生成 PPT 的全片轻量文案与演讲词编辑数据' })
+  async getPresentationEditorData(
+    @Param('id') id: string,
+    @CurrentUser('id') userId?: string,
+  ) {
+    if (!userId) {
+      throw new UnauthorizedException('缺少用户身份信息');
+    }
+
+    const loaded = await this.filesService.loadGeneratedPresentationSpec(
+      id,
+      userId,
+    );
+    const theme = resolveThemePalette(
+      loaded.spec.theme,
+      loaded.spec.customAccentHex,
+    );
+
+    return {
+      presentationId: loaded.meta.presentationId,
+      artifactId: loaded.meta.artifactId || loaded.meta.presentationId,
+      version: loaded.meta.version || 1,
+      title: loaded.spec.title,
+      subtitle: loaded.spec.subtitle || '',
+      theme: loaded.spec.theme,
+      themeLabel: theme.label,
+      totalSlides: loaded.spec.slides.length,
+      slides: loaded.spec.slides.map((slide, slideIndex) => ({
+        slideIndex,
+        layout: slide.layout,
+        layoutLabel: SLIDE_LAYOUT_LABELS[slide.layout] || slide.layout,
+        kicker: slide.kicker || '',
+        title: slide.title,
+        subtitle: slide.subtitle || '',
+        bullets: slide.bullets ? [...slide.bullets] : [],
+        takeaway: slide.takeaway || '',
+        sourceNote: slide.sourceNote || '',
+        quoteAuthor: slide.quoteAuthor || '',
+        visualCaption: slide.visualCaption || '',
+        speakerNotes: slide.speakerNotes || '',
+        hasVisual: Boolean(slide.visualAsset?.assetPath),
+        hasStructuredData: hasStructuredSlideContent(slide),
+      })),
+    };
+  }
+
+  /**
+   * 0 积分多页在线文案/演讲词微调与调序删页（无损保留图表、信息图与配图，毫秒级同步重渲染 .pptx 与 .html）
+   */
+  @Post('presentations/:id/edit-slides')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: '0 积分在线微调 PPT 文案、演讲词与页面顺序并同步重渲染' })
+  @ApiResponse({ status: 201, description: '在线微调保存完成并返回新版本演示文稿（0 积分）' })
+  async editPresentationSlides(
+    @Param('id') id: string,
+    @Body() dto: EditPresentationSlidesDto,
+    @CurrentUser('id') userId?: string,
+  ) {
+    if (!userId) {
+      throw new UnauthorizedException('缺少用户身份信息');
+    }
+
+    const loaded = await this.filesService.loadGeneratedPresentationSpec(
+      id,
+      userId,
+    );
+    const updatedSpec = mergeEditedPresentationSpec(loaded.spec, {
+      title: dto.title,
+      subtitle: dto.subtitle,
+      slides: dto.slides,
+    });
+
+    const presentationId = `ppt_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
+    const artifactId = loaded.meta.artifactId || loaded.meta.presentationId;
+    const version = (loaded.meta.version || 1) + 1;
+
+    const [pptxBuffer, previewHtml] = await Promise.all([
+      this.presentationRendererService.renderPptxBuffer(updatedSpec),
+      Promise.resolve(
+        this.presentationRendererService.renderPreviewHtml(updatedSpec),
+      ),
+    ]);
+
+    const saved = await this.filesService.saveGeneratedPresentation({
+      presentationId,
+      artifactId,
+      userId,
+      sessionId: loaded.meta.sessionId ?? undefined,
+      spec: updatedSpec,
+      pptxBuffer,
+      previewHtml,
+      version,
+    });
+
+    const theme = resolveThemePalette(
+      updatedSpec.theme,
+      updatedSpec.customAccentHex,
+    );
+    const visualCount = updatedSpec.slides.filter((s) =>
+      Boolean(s.visualAsset?.assetPath),
+    ).length;
+    const infographicCount = countInfographicSlides(updatedSpec.slides);
+
+    const presentation = {
+      presentationId: saved.meta.presentationId,
+      artifactId: saved.meta.artifactId,
+      version: saved.meta.version,
+      title: saved.meta.title,
+      subtitle: saved.meta.subtitle,
+      theme: saved.meta.theme,
+      themeLabel: theme.label,
+      accentColor: theme.accent,
+      ...(updatedSpec.customAccentHex
+        ? { customAccentHex: updatedSpec.customAccentHex }
+        : {}),
+      ...(updatedSpec.visualMode ? { visualMode: updatedSpec.visualMode } : {}),
+      visualCount,
+      infographicCount,
+      hasBrandLogo: Boolean(updatedSpec.brandKit?.logoAssetPath),
+      ...(updatedSpec.brandKit?.logoId
+        ? { brandLogoId: updatedSpec.brandKit.logoId }
+        : {}),
+      ...(updatedSpec.brandKit?.brandName
+        ? { brandName: updatedSpec.brandKit.brandName }
+        : {}),
+      slideCount: saved.meta.slideCount,
+      sizeBytes: saved.meta.sizeBytes,
+      fileName: saved.meta.fileName,
+      downloadUrl: saved.downloadUrl,
+      previewUrl: saved.previewUrl,
+      creditsCharged: 0,
+      createdAt: saved.meta.createdAt,
+    };
+
+    return {
+      presentation,
+      message: `已保存页面文案与讲稿微调（v${presentation.version}，共 ${presentation.slideCount} 页，消耗 0 积分）`,
+    };
   }
 
   /**

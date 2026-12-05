@@ -268,4 +268,142 @@ describe('ToolsController (rethemePresentation)', () => {
     expect(deductMock).not.toHaveBeenCalled();
     expect(removeRes.presentation.creditsCharged).toBe(0);
   });
+
+  it('supports GET editor-data and 0-credit lossless POST edit-slides with reordering and deletion', async () => {
+    const baseSpec = {
+      title: '2026 平台架构蓝图',
+      subtitle: '初版副标题',
+      theme: 'editorial_cobalt' as const,
+      slides: [
+        {
+          layout: 'cover' as const,
+          title: '2026 平台架构蓝图',
+          subtitle: '初版副标题',
+          speakerNotes: '开场致谢',
+          visualAsset: {
+            assetPath: 'presentations/visuals/ppt_x_s0.jpg',
+            provider: 'siliconflow' as const,
+            modelId: 'Kwai-Kolors/Kolors',
+            aspectRatio: '3:4' as const,
+            width: 960,
+            height: 1280,
+            promptHash: 'abc12345',
+          },
+        },
+        {
+          layout: 'funnel_flow' as const,
+          title: '年度转化漏斗',
+          funnel: {
+            stages: [
+              { label: '曝光', value: '10 万', numericValue: 100000 },
+              { label: '签约', value: '2,560', numericValue: 2560 },
+            ],
+          },
+          bullets: ['原洞察一'],
+          takeaway: '原结论',
+          speakerNotes: '漏斗讲稿',
+        },
+        {
+          layout: 'summary' as const,
+          title: '总结行动建议',
+          bullets: ['建议 A', '建议 B'],
+          speakerNotes: '总结讲稿',
+        },
+      ],
+    };
+
+    const loadMock = jest.fn().mockResolvedValue({
+      meta: {
+        presentationId: 'ppt_edit_1',
+        artifactId: 'art_edit_1',
+        sessionId: 'sess_1',
+        version: 2,
+        title: baseSpec.title,
+      },
+      spec: baseSpec,
+    });
+    const saveMock = jest.fn(async (payload) => ({
+      meta: {
+        presentationId: payload.presentationId,
+        artifactId: payload.artifactId,
+        version: payload.version,
+        title: payload.spec.title,
+        subtitle: payload.spec.subtitle,
+        theme: payload.spec.theme,
+        slideCount: payload.spec.slides.length,
+        sizeBytes: payload.pptxBuffer.length,
+        fileName: `${payload.spec.title}.pptx`,
+        createdAt: '2026-12-05T15:30:00.000Z',
+      },
+      downloadUrl: '/files/generated/ppt_edit_2/download',
+      previewUrl: '/files/generated/ppt_edit_2/preview',
+    }));
+
+    const editorController = new ToolsController(
+      { listTools: jest.fn(), executeTool: jest.fn() } as any,
+      {
+        loadGeneratedPresentationSpec: loadMock,
+        saveGeneratedPresentation: saveMock,
+      } as any,
+      {
+        renderPptxBuffer: jest.fn().mockResolvedValue(Buffer.from('PK-edited')),
+        renderPreviewHtml: jest.fn().mockReturnValue('<html>edited</html>'),
+      } as any,
+    );
+
+    const editorData = await editorController.getPresentationEditorData(
+      'ppt_edit_1',
+      'user-1',
+    );
+    expect(editorData.totalSlides).toBe(3);
+    expect(editorData.slides[1].layoutLabel).toBe('转化漏斗');
+    expect(editorData.slides[1].hasStructuredData).toBe(true);
+    expect(editorData.slides[0].hasVisual).toBe(true);
+
+    // 调换第 2 页与第 1 页顺序、修改标题/要点/讲稿、删除第 3 页
+    const edited = await editorController.editPresentationSlides(
+      'ppt_edit_1',
+      {
+        title: '2026 平台架构蓝图（精修版）',
+        slides: [
+          {
+            sourceIndex: 0,
+            title: '2026 平台架构蓝图（精修版）',
+            speakerNotes: '更新后的开场讲稿',
+          },
+          {
+            sourceIndex: 1,
+            title: '年度商业化增长漏斗（校准）',
+            bullets: ['新洞察一', '新洞察二'],
+            takeaway: '新结论',
+            speakerNotes: '补充后的漏斗讲稿',
+          },
+        ],
+      },
+      'user-1',
+    );
+
+    expect(edited.presentation.version).toBe(3);
+    expect(edited.presentation.slideCount).toBe(2);
+    expect(edited.presentation.creditsCharged).toBe(0);
+    expect(edited.presentation.visualCount).toBe(1);
+    expect(edited.presentation.infographicCount).toBe(1);
+
+    const savedSpec = saveMock.mock.calls[0][0].spec;
+    expect(savedSpec.slides[0].visualAsset?.assetPath).toBe(
+      'presentations/visuals/ppt_x_s0.jpg',
+    );
+    expect(savedSpec.slides[1].funnel?.stages).toHaveLength(2);
+    expect(savedSpec.slides[1].bullets).toEqual(['新洞察一', '新洞察二']);
+    expect(savedSpec.slides[1].speakerNotes).toBe('补充后的漏斗讲稿');
+
+    // 越界 sourceIndex 拒绝
+    await expect(
+      editorController.editPresentationSlides(
+        'ppt_edit_1',
+        { slides: [{ sourceIndex: 9, title: '非法页' }] },
+        'user-1',
+      ),
+    ).rejects.toThrow('无效的源页码');
+  });
 });
