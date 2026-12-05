@@ -100,7 +100,7 @@ const formatCategory = (cat: string) => {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--erj-font-body);
 
   .recall-summary-bar {
     display: inline-flex;
@@ -108,11 +108,11 @@ const formatCategory = (cat: string) => {
     gap: 8px;
     height: 24px;
     padding: 0 8px;
-    background: #f8fafc;
-    border: 1px solid #e2e8f0;
+    background: var(--erj-canvas, #f8fafc);
+    border: 1px solid var(--erj-border, #e2e8f0);
     border-radius: 4px;
     font-size: 11px;
-    color: #475467;
+    color: var(--erj-ink-secondary, #334155);
     cursor: pointer;
     transition: all 0.15s ease;
     user-select: none;

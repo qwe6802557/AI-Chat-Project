@@ -259,7 +259,7 @@ const getDisplayDomain = (url: string, sitename?: string): string => {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    color: #475467;
+    color: var(--erj-ink-secondary, #334155);
     font-size: 12px;
     font-weight: 500;
   }
@@ -385,8 +385,8 @@ const getDisplayDomain = (url: string, sitename?: string): string => {
     height: 16px;
     padding: 0 4px;
     border-radius: 8px;
-    background: #f1f5f9;
-    color: #475467;
+    background: var(--erj-surface-subtle, #f1f5f9);
+    color: var(--erj-ink-secondary, #334155);
     font-size: 10px;
     font-weight: 600;
     display: flex;

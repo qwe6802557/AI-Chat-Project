@@ -202,7 +202,7 @@ const emit = defineEmits<{
 }>()
 
 const samplePrompts = [
-  '你好！欢迎使用 ERJ 智能语音创作平台，体验前沿神经语音生成技术。',
+  '你好！欢迎使用 ERJ Chat，体验前沿神经语音生成技术。',
   '人工智能正在重塑人机交互，让声音更有温度、更懂人心。',
   'Welcome to ERJ Chat! Experience the natural and expressive voice generation.',
   '明月出天山，苍茫云海间。长风几万里，吹度玉门关。',

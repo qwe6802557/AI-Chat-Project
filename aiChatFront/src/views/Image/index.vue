@@ -49,6 +49,7 @@ import axios from 'axios'
 import Sidebar from '@/views/Chat/components/Sidebar.vue'
 import ImageGallery from './components/ImageGallery.vue'
 import ImageControlBar from './components/ImageControlBar.vue'
+import { DEFAULT_IMAGE_UNIT_CREDIT_COST } from './utils/imageCreditCost'
 import { generateImageApi, getImageHistoryApi, deleteImageTaskApi } from '@/api/image'
 import { getCurrentUserAccount } from '@/api/user'
 import { useAuthStore, useConversationStore } from '@/stores'
@@ -72,7 +73,7 @@ const tasks = ref<ImageGenerationTask[]>([])
 const isGenerating = ref(false)
 const generatingPrompt = ref('')
 const generatingElapsedSeconds = ref(0)
-const unitCreditCost = ref(10)
+const unitCreditCost = ref<number | undefined>(undefined)
 const deletingTaskId = ref<string | null>(null)
 
 const handleUnitCostChange = (cost: number) => {
@@ -159,7 +160,7 @@ const handleDeleteTask = async (taskId: string) => {
  * 触发生成
  */
 const handleGenerate = async (params: CreateImageGenerationParams) => {
-  const creditsNeeded = (params.n || 1) * unitCreditCost.value
+  const creditsNeeded = (params.n || 1) * (unitCreditCost.value ?? DEFAULT_IMAGE_UNIT_CREDIT_COST)
   const remaining = authStore.userProfile?.credits?.remaining ?? 0
   const isAdmin = authStore.userProfile?.role === 'admin'
 

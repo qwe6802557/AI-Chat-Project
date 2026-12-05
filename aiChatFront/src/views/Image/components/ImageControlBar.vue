@@ -11,16 +11,12 @@
           :disabled="props.loading"
           @keydown.enter.prevent="handleKeydown"
         />
-        <button
-          type="button"
-          :class="['submit-btn', { active: canSubmit || props.loading, 'stop-mode': props.loading }]"
-          :disabled="!canSubmit && !props.loading"
+        <StudioSubmitButton
+          :active="canSubmit"
+          :loading="props.loading"
           :title="props.loading ? '停止生成' : (canSubmit ? '生成图片 (Enter)' : '请输入画面描述')"
           @click="handleButtonClick"
-        >
-          <span v-if="props.loading" class="stop-square-icon" aria-hidden="true"></span>
-          <ArrowUpOutlined v-else class="btn-icon" />
-        </button>
+        />
       </div>
 
       <div class="params-row">
@@ -117,7 +113,10 @@
         </div>
 
         <div class="params-right">
-          <span class="cost-estimate">
+          <span v-if="isCostLoading" class="cost-skeleton-pill" aria-label="正在加载生图计费">
+            加载计费中…
+          </span>
+          <span v-else class="cost-estimate">
             <ThunderboltFilled class="cost-icon" />
             消耗 {{ estimatedCost }} 积分
           </span>
@@ -130,13 +129,18 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
 import {
-  ArrowUpOutlined,
   ThunderboltFilled,
   ThunderboltOutlined,
 } from '@ant-design/icons-vue'
+import StudioSubmitButton from '@/components/common/StudioSubmitButton.vue'
 import { getActiveModels } from '@/api/model'
 import type { BackendAiModel } from '@/interface/model'
 import type { CreateImageGenerationParams } from '@/interface/image'
+import {
+  DEFAULT_IMAGE_UNIT_CREDIT_COST,
+  readCachedImageUnitCreditCost,
+  writeCachedImageUnitCreditCost,
+} from '../utils/imageCreditCost'
 
 defineOptions({
   name: 'ImageControlBar',
@@ -168,6 +172,9 @@ const selectedAspectRatio = ref('1:1')
 const selectedResolution = ref('1k')
 const selectedQuality = ref('medium')
 
+const loadingModels = ref(true)
+const cachedUnitCost = ref<number | null>(readCachedImageUnitCreditCost())
+
 const modelOptions = ref<ImageModelOption[]>([
   {
     label: 'CogView-3 Flash (智谱)',
@@ -177,6 +184,7 @@ const modelOptions = ref<ImageModelOption[]>([
 ])
 
 const loadModelOptions = async () => {
+  loadingModels.value = true
   try {
     const res = await getActiveModels({ category: 'image' })
     const activeImageModels = (res.data || []).filter(
@@ -193,7 +201,7 @@ const loadModelOptions = async () => {
         label: m.modelName || m.modelId,
         value: m.modelId,
         isDefault: !!m.isDefault,
-        creditCost: m.creditCost ?? 100,
+        creditCost: m.creditCost ?? DEFAULT_IMAGE_UNIT_CREDIT_COST,
       }))
 
       // 若当前选中的模型不在已启用的模型列表中，则自动切换至系统默认生图模型或首个启用模型
@@ -204,9 +212,17 @@ const loadModelOptions = async () => {
           selectedModel.value = defaultOrFirst.value
         }
       }
+
+      const activeOpt = modelOptions.value.find((opt) => opt.value === selectedModel.value)
+      if (activeOpt?.creditCost !== undefined) {
+        cachedUnitCost.value = activeOpt.creditCost
+        writeCachedImageUnitCreditCost(activeOpt.creditCost)
+      }
     }
   } catch (error) {
-    // 加载异常时维持默认静态选项
+    // 加载异常时维持默认静态选项与 100 积分兜底
+  } finally {
+    loadingModels.value = false
   }
 }
 
@@ -218,9 +234,23 @@ const canSubmit = computed(() => {
   return promptText.value.trim().length > 0 && !props.loading
 })
 
+const isCostLoading = computed(() => {
+  const currentOpt = modelOptions.value.find((opt) => opt.value === selectedModel.value)
+  const hasKnownCost =
+    currentOpt?.creditCost !== undefined ||
+    props.unitCreditCost !== undefined ||
+    cachedUnitCost.value !== null
+  return loadingModels.value && !hasKnownCost
+})
+
 const selectedUnitCost = computed(() => {
   const currentOpt = modelOptions.value.find((opt) => opt.value === selectedModel.value)
-  return currentOpt?.creditCost ?? props.unitCreditCost ?? 10
+  return (
+    currentOpt?.creditCost ??
+    props.unitCreditCost ??
+    cachedUnitCost.value ??
+    DEFAULT_IMAGE_UNIT_CREDIT_COST
+  )
 })
 
 watch(
@@ -340,66 +370,27 @@ defineExpose({
   color: var(--erj-ink-subtle);
 }
 
-.submit-btn {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  border: 1px solid var(--erj-border);
-  background: var(--erj-surface-subtle);
-  color: var(--erj-ink-subtle);
-  display: flex;
+.cost-skeleton-pill {
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  cursor: not-allowed;
-  transition: all 0.2s var(--erj-ease-spring);
-  flex-shrink: 0;
+  height: 22px;
+  padding: 0 10px;
+  border-radius: var(--erj-radius-full, 999px);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--erj-ink-muted, #64748b);
+  background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+  background-size: 200% 100%;
+  animation: cost-shimmer 1.4s ease infinite;
 }
 
-.submit-btn.active {
-  background: var(--erj-accent);
-  border-color: transparent;
-  color: var(--erj-surface);
-  cursor: pointer;
-  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.28);
-}
-
-.submit-btn.active:hover {
-  background: var(--erj-accent-hover);
-  transform: translateY(-1px);
-}
-
-.submit-btn.loading {
-  background: var(--erj-accent);
-  border-color: transparent;
-  color: var(--erj-surface);
-  cursor: wait;
-}
-
-.submit-btn.stop-mode {
-  background: var(--erj-ink-primary);
-  border-color: transparent;
-  color: var(--erj-surface);
-  cursor: pointer;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.2);
-  transition: all 0.2s var(--erj-ease-spring);
-
-  &:hover {
-    background: var(--erj-error);
-    box-shadow: 0 2px 12px rgba(239, 68, 68, 0.35);
-    transform: scale(1.04);
+@keyframes cost-shimmer {
+  0% {
+    background-position: 200% 0;
   }
-
-  .stop-square-icon {
-    display: inline-block;
-    width: 10px;
-    height: 10px;
-    background: var(--erj-surface);
-    border-radius: 2px;
+  100% {
+    background-position: -200% 0;
   }
-}
-
-.btn-icon {
-  font-size: 16px;
 }
 
 .params-row {

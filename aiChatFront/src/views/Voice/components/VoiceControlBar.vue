@@ -45,16 +45,12 @@
             :disabled="props.loading"
             @keydown.enter.prevent="handleTtsEnter"
           />
-          <button
-            type="button"
-            :class="['submit-btn', { active: canSubmitTts || props.loading, 'stop-mode': props.loading, 'stop-btn': props.loading }]"
-            :disabled="!canSubmitTts && !props.loading"
+          <StudioSubmitButton
+            :active="canSubmitTts"
+            :loading="props.loading"
             :title="props.loading ? '停止生成' : (canSubmitTts ? '合成语音 (Enter)' : '请输入文本内容')"
             @click="handleTtsButtonClick"
-          >
-            <span v-if="props.loading" class="stop-square-icon" aria-hidden="true"></span>
-            <ArrowUpOutlined v-else class="btn-icon" />
-          </button>
+          />
         </div>
 
         <!-- 纯外语发音人输入中文时的友好提示 -->
@@ -228,16 +224,12 @@
           </div>
 
           <!-- STT 发送按钮 -->
-          <button
-            type="button"
-            :class="['submit-btn', { active: canSubmitStt || props.loading, 'stop-mode': props.loading, 'stop-btn': props.loading }]"
-            :disabled="!canSubmitStt && !props.loading"
+          <StudioSubmitButton
+            :active="canSubmitStt"
+            :loading="props.loading"
             :title="props.loading ? '停止转写' : (canSubmitStt ? '开始识别转写' : '请录音或上传音频')"
             @click="handleSttButtonClick"
-          >
-            <span v-if="props.loading" class="stop-square-icon" aria-hidden="true"></span>
-            <ArrowUpOutlined v-else class="btn-icon" />
-          </button>
+          />
         </div>
 
         <div class="params-row">
@@ -319,7 +311,6 @@ import {
   AudioOutlined,
   ThunderboltFilled,
   ThunderboltOutlined,
-  ArrowUpOutlined,
   UploadOutlined,
   InboxOutlined,
   FileDoneOutlined,
@@ -327,6 +318,7 @@ import {
   InfoCircleOutlined,
 } from '@ant-design/icons-vue'
 import { message } from 'ant-design-vue'
+import StudioSubmitButton from '@/components/common/StudioSubmitButton.vue'
 import type { VoiceInfo, CreateTtsParams } from '@/interface/voice'
 
 defineOptions({
@@ -881,61 +873,6 @@ onUnmounted(() => {
 
   &::placeholder {
     color: var(--erj-ink-subtle);
-  }
-}
-
-.submit-btn {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  border: 1px solid var(--erj-border);
-  background: var(--erj-surface-subtle);
-  color: var(--erj-ink-subtle);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: not-allowed;
-  transition: all 0.2s var(--erj-ease-spring);
-  flex-shrink: 0;
-
-  &.active {
-    background: var(--erj-accent);
-    border-color: transparent;
-    color: var(--erj-surface);
-    cursor: pointer;
-    box-shadow: 0 2px 8px rgba(37, 99, 235, 0.28);
-
-    &:hover {
-      background: var(--erj-accent-hover);
-      transform: translateY(-1px);
-    }
-  }
-
-  &.stop-mode {
-    background: var(--erj-ink-primary);
-    border-color: transparent;
-    color: var(--erj-surface);
-    cursor: pointer;
-    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.2);
-    transition: all 0.2s var(--erj-ease-spring);
-
-    &:hover {
-      background: var(--erj-error);
-      box-shadow: 0 2px 12px rgba(239, 68, 68, 0.35);
-      transform: scale(1.04);
-    }
-
-    .stop-square-icon {
-      display: inline-block;
-      width: 10px;
-      height: 10px;
-      background: var(--erj-surface);
-      border-radius: 2px;
-    }
-  }
-
-  .btn-icon {
-    font-size: 16px;
   }
 }
 

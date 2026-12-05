@@ -5,7 +5,6 @@ import {
   type Router,
   type RouterHistory,
 } from 'vue-router'
-import HomeView from '../views/HomeView.vue'
 import { useAuthStore } from '@/stores'
 
 export const isElectronFileProtocol = (): boolean => {
@@ -36,7 +35,7 @@ export const createAppRouter = (history?: RouterHistory): Router => {
         name: 'login',
         component: () => import('../views/Login/index.vue'),
         meta: {
-          title: 'Login',
+          title: '登录',
           requiresAuth: false,
         },
       },
@@ -45,7 +44,7 @@ export const createAppRouter = (history?: RouterHistory): Router => {
         name: 'register',
         component: () => import('../views/Register/index.vue'),
         meta: {
-          title: 'Sign Up',
+          title: '注册账号',
           requiresAuth: false,
         },
       },
@@ -54,7 +53,7 @@ export const createAppRouter = (history?: RouterHistory): Router => {
         name: 'forgot-password',
         component: () => import('../views/ForgotPassword/index.vue'),
         meta: {
-          title: 'Forgot Password',
+          title: '找回密码',
           requiresAuth: false,
         },
       },
@@ -63,7 +62,7 @@ export const createAppRouter = (history?: RouterHistory): Router => {
         name: 'oauth-callback',
         component: () => import('../views/OAuth/Callback.vue'),
         meta: {
-          title: 'OAuth Authorization',
+          title: '第三方授权登录',
           requiresAuth: false,
         },
       },
@@ -150,22 +149,17 @@ export const createAppRouter = (history?: RouterHistory): Router => {
         },
       },
       {
-        path: '/home',
-        name: 'home',
-        component: HomeView,
-        meta: {
-          requiresAuth: true,
+        path: '/:pathMatch(.*)*',
+        name: 'not-found',
+        redirect: () => {
+          const authStore = useAuthStore()
+          if (!authStore.token) {
+            authStore.initFromStorage()
+          } else {
+            authStore.purgeExpiredSession()
+          }
+          return authStore.isAuthenticated ? { name: 'chat' } : { name: 'landing' }
         },
-      },
-      {
-        path: '/about',
-        name: 'about',
-        component: () => import('../views/AboutView.vue'),
-      },
-      {
-        path: '/test',
-        name: 'test',
-        component: () => import('../views/TestView.vue'),
       },
     ],
   })

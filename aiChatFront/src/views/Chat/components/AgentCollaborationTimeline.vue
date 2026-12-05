@@ -514,7 +514,7 @@ const getStatusText = (status: SwarmTimelineEvent['status']) => {
   padding: 1px 6px;
   border-radius: 4px;
   font-weight: 500;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--erj-font-body);
 }
 
 .status-pill.running {

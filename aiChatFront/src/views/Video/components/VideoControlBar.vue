@@ -28,16 +28,13 @@
           @keydown.enter.exact.prevent="handleKeydown"
         />
 
-        <button
-          type="button"
-          :class="['submit-btn', { active: canSubmit && !props.loading }]"
-          :disabled="!canSubmit || props.loading"
+        <StudioSubmitButton
+          :active="canSubmit"
+          :loading="props.loading"
+          :supports-stop="false"
           :title="props.loading ? '视频生成中...' : (canSubmit ? '生成视频 (Enter)' : '请输入视频描述')"
           @click="handleSubmit"
-        >
-          <LoadingOutlined v-if="props.loading" class="btn-icon" />
-          <ArrowUpOutlined v-else class="btn-icon" />
-        </button>
+        />
       </div>
 
       <!-- 参数配置胶囊栏 -->
@@ -108,13 +105,13 @@ import { getActiveModels } from '@/api/model'
 import type { BackendAiModel } from '@/interface/model'
 import { message } from 'ant-design-vue'
 import {
-  ArrowUpOutlined,
   LoadingOutlined,
   VideoCameraOutlined,
   PictureOutlined,
   CloseOutlined,
   ThunderboltFilled,
 } from '@ant-design/icons-vue'
+import StudioSubmitButton from '@/components/common/StudioSubmitButton.vue'
 import type { CreateVideoGenerationParams } from '@/interface/video'
 import { uploadFiles } from '@/api/chat'
 import { getApiBaseUrl } from '@/utils/common'
@@ -370,43 +367,6 @@ defineExpose({
 
   &:disabled {
     opacity: 0.6;
-    cursor: not-allowed;
-  }
-}
-
-.submit-btn {
-  width: 36px;
-  height: 36px;
-  border-radius: var(--erj-radius-lg);
-  border: none;
-  background: var(--erj-border);
-  color: var(--erj-ink-subtle);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: all 0.2s var(--erj-ease-spring);
-
-  .btn-icon {
-    font-size: 16px;
-  }
-
-  &.active {
-    background: var(--erj-accent);
-    color: var(--erj-surface);
-
-    &:hover {
-      background: var(--erj-accent-hover);
-      transform: scale(1.02);
-    }
-
-    &:active {
-      transform: scale(0.96);
-    }
-  }
-
-  &:disabled {
     cursor: not-allowed;
   }
 }
