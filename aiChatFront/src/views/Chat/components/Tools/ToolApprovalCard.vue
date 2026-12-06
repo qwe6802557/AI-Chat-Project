@@ -139,7 +139,6 @@ const props = withDefaults(
   }>(),
   {
     codeArgPreview: null,
-    rawArgs: null,
     hasArgs: false,
     copied: false,
     decidingAction: null,

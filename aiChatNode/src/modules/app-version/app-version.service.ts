@@ -41,20 +41,20 @@ export class AppVersionService {
     );
 
     return {
-      latestVersion: '1.4.1',
-      latestVersionCode: 17,
+      latestVersion: '1.5.0',
+      latestVersionCode: 18,
       minSupportedVersion: '1.0.0',
       downloadUrl: isAndroid
         ? `${baseUrl}/downloads/aichat-latest.apk`
         : `${baseUrl}/downloads/aichat-latest.apk`,
-      packageSize: '25.5 MB',
+      packageSize: '10.31 MB',
       releaseNotes: [
-        '新增 Stitch 风格移动端独立注册页面 (/register)，支持邮箱验证码 60s 防抖倒计时与自动登录直达对话',
-        '升级登录页交互体验：新增密码显隐切换、记住账号密码开关及输入即时校验反馈',
-        '修复「我的」页面手动检查更新未协同巡检热更新补丁的问题，正式接入 Shorebird OTA 热更新基线',
+        '重构 ERJ Chat 浅色画廊视觉体系，统一深度思考全宽面板并收纳常规工具调用',
+        '支持多表格分析、双轨 PPT 演示文稿工作室、品牌套件与扩展插件工具中心',
+        '移动端极致瘦身：原生库压缩 + R8 混淆与资源裁剪，安装包降至 10.31 MB，修复多账号缓存隔离与推理模型识别',
       ],
       forceUpdate: false,
-      publishedAt: '2026-11-30T23:20:00.000Z',
+      publishedAt: '2026-12-07T03:40:00.000Z',
     };
   }
 

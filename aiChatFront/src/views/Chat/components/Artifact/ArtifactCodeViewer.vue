@@ -15,7 +15,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import hljs from 'highlight.js'
+import hljs from 'highlight.js/lib/common'
 
 defineOptions({
   name: 'ArtifactCodeViewer',

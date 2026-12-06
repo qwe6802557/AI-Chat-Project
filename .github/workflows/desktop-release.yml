@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'GitHub Release tag to attach installer (e.g. v1.4.0)'
+        description: 'GitHub Release tag to attach installer (e.g. v1.5.0)'
         required: false
-        default: 'v1.4.0'
+        default: 'v1.5.0'
         type: string
   push:
     tags:

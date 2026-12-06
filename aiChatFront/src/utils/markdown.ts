@@ -4,7 +4,7 @@
  */
 
 import { marked, type Tokens } from 'marked'
-import hljs from 'highlight.js'
+import hljs from 'highlight.js/lib/common'
 import 'highlight.js/styles/atom-one-dark.css'
 import DOMPurify from "dompurify";
 import logger from '@/utils/logger'

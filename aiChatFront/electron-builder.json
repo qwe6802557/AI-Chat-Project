@@ -2,7 +2,9 @@
   "appId": "com.aichat.app",
   "productName": "ERJ Chat",
   "copyright": "Copyright © 2026",
+  "asar": true,
   "compression": "maximum",
+  "afterPack": "electron/after-pack.cjs",
   "directories": {
     "output": "release/${version}"
   },
@@ -10,6 +12,8 @@
     "dist",
     "dist-electron",
     "package.json",
+    "!dist/logo.png",
+    "!**/*.map",
     "!node_modules/**/*"
   ],
   "win": {
