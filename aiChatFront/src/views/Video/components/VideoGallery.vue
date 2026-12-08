@@ -1,7 +1,18 @@
 <template>
   <div class="video-gallery-container">
+    <!-- 首次历史加载中展示 16:9 骨架卡片，防止首次切换 Tab 短暂闪出空状态欢迎页 -->
+    <div v-if="props.initialLoading && props.tasks.length === 0" class="video-masonry-grid video-skeleton-grid" aria-busy="true">
+      <div v-for="idx in 2" :key="idx" class="video-task-card video-skeleton-card">
+        <div class="video-skeleton-media" />
+        <div class="video-skeleton-info">
+          <div class="video-skeleton-line wide" />
+          <div class="video-skeleton-line narrow" />
+        </div>
+      </div>
+    </div>
+
     <!-- 任务卡片流 -->
-    <div v-if="props.tasks.length > 0" class="video-masonry-grid">
+    <div v-else-if="props.tasks.length > 0" class="video-masonry-grid">
       <div
         v-for="(task, index) in props.tasks"
         :key="task.id"
@@ -192,13 +203,19 @@ import {
 import type { VideoGenerationTask } from '@/interface/video'
 import { getApiBaseUrl } from '@/utils/common'
 
-const props = defineProps<{
-  tasks: VideoGenerationTask[]
-  isGenerating?: boolean
-  generatingPrompt?: string
-  generatingElapsedSeconds?: number
-  deletingTaskId?: string | null
-}>()
+const props = withDefaults(
+  defineProps<{
+    tasks: VideoGenerationTask[]
+    initialLoading?: boolean
+    isGenerating?: boolean
+    generatingPrompt?: string
+    generatingElapsedSeconds?: number
+    deletingTaskId?: string | null
+  }>(),
+  {
+    initialLoading: false,
+  },
+)
 
 const emit = defineEmits<{
   'reuse': [task: VideoGenerationTask]
@@ -353,6 +370,48 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
   padding: 24px 24px 100px;
   box-sizing: border-box;
   font-family: var(--erj-font-body);
+}
+
+.video-skeleton-card {
+  pointer-events: none;
+}
+
+.video-skeleton-media {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: linear-gradient(90deg, #f1f5f9 25%, #e8eef5 50%, #f1f5f9 75%);
+  background-size: 200% 100%;
+  animation: video-sk-pulse 1.4s ease-in-out infinite;
+}
+
+.video-skeleton-info {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.video-skeleton-line {
+  height: 12px;
+  border-radius: 6px;
+  background: #f1f5f9;
+
+  &.wide {
+    width: 72%;
+  }
+
+  &.narrow {
+    width: 42%;
+  }
+}
+
+@keyframes video-sk-pulse {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
 }
 
 .shimmer-effect {

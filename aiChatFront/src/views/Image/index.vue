@@ -15,6 +15,7 @@
         <main ref="mainScrollRef" class="image-workbench-main">
           <ImageGallery
             :tasks="tasks"
+            :initial-loading="initialLoading"
             :is-generating="isGenerating"
             :generating-prompt="generatingPrompt"
             :generating-elapsed-seconds="generatingElapsedSeconds"
@@ -70,6 +71,7 @@ const controlBarRef = ref<InstanceType<typeof ImageControlBar> | null>(null)
 const mainScrollRef = ref<HTMLElement | null>(null)
 
 const tasks = ref<ImageGenerationTask[]>([])
+const initialLoading = ref(true)
 const isGenerating = ref(false)
 const generatingPrompt = ref('')
 const generatingElapsedSeconds = ref(0)
@@ -135,6 +137,8 @@ const loadHistory = async () => {
     }
   } catch {
     // 静默失败，保持空历史
+  } finally {
+    initialLoading.value = false
   }
 }
 

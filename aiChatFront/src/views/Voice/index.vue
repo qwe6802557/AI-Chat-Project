@@ -14,6 +14,7 @@
         <main ref="mainScrollRef" class="voice-workbench-main">
           <VoiceTaskStream
             :tasks="tasks"
+            :initial-loading="initialLoading"
             :is-generating="isGenerating"
             :generating-type="generatingType"
             :generating-text="generatingText"
@@ -74,6 +75,7 @@ const controlBarRef = ref<InstanceType<typeof VoiceControlBar> | null>(null)
 const mainScrollRef = ref<HTMLElement | null>(null)
 
 const tasks = ref<VoiceTask[]>([])
+const initialLoading = ref(true)
 
 // 默认内置音色字典（确保在离线或弱网下组件挂载即立即可选）
 const DEFAULT_FALLBACK_VOICES: VoiceInfo[] = [
@@ -204,6 +206,8 @@ const fetchHistory = async () => {
     }
   } catch (err) {
     console.warn('拉取语音历史记录失败', err)
+  } finally {
+    initialLoading.value = false
   }
 }
 

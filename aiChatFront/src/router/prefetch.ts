@@ -96,7 +96,7 @@ export function scheduleIdleWorkbenchPrefetch(currentMode?: WorkbenchRouteMode):
       prefetchWorkbenchRoute(nextMode)
     }
     if (queue.length > 0 && !cancelled) {
-      timerId = window.setTimeout(scheduleStep, 700)
+      timerId = window.setTimeout(scheduleStep, 250)
     }
   }
 
@@ -107,14 +107,14 @@ export function scheduleIdleWorkbenchPrefetch(currentMode?: WorkbenchRouteMode):
       cancelIdleCallback?: (id: number) => void
     }
     if (typeof win.requestIdleCallback === 'function') {
-      idleId = win.requestIdleCallback(runNext, { timeout: 2500 })
+      idleId = win.requestIdleCallback(runNext, { timeout: 1200 })
     } else {
-      timerId = window.setTimeout(runNext, 250)
+      timerId = window.setTimeout(runNext, 120)
     }
   }
 
-  // 首屏渲染稳定 1.8s 后再开始错峰预热，确保零首屏争抢
-  timerId = window.setTimeout(scheduleStep, 1800)
+  // 首屏渲染稳定 600ms 后错峰预热其余 Tab chunk，确保刷新后首次点击即可命中内存模块缓存
+  timerId = window.setTimeout(scheduleStep, 600)
 
   return () => {
     cancelled = true

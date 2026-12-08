@@ -18,7 +18,7 @@
           :style="chatAreaStyle"
           :messages="currentMessages"
           :loading="loading"
-          :initial-loading="isInitialLoading"
+          :initial-loading="effectiveInitialLoading"
           :session-loading="isSessionLoading"
           :selected-model="selectedModel"
           :model-options="modelOptions"
@@ -121,11 +121,21 @@ const modelPreferencesStore = useModelPreferencesStore()
 const conversationStore = useConversationStore()
 const {
   conversations,
+  currentConversation,
   currentConversationId,
   currentMessages,
   isInitialLoading,
   isSessionLoading,
 } = storeToRefs(conversationStore)
+
+// 首轮挂载同步期间：若当前选中项是已有服务端会话且消息尚未落位，维持骨架态避免闪出欢迎页
+const isBootSyncing = ref(true)
+const effectiveInitialLoading = computed(() => {
+  if (isInitialLoading.value) return true
+  if (!isBootSyncing.value) return false
+  const conv = currentConversation.value
+  return Boolean(conv?.sessionId && !conv.id.startsWith('temp-') && conv.messages.length === 0)
+})
 
 // Artifact 工作区状态
 const artifactStore = useArtifactStore()
@@ -607,25 +617,30 @@ onMounted(async () => {
   // 加载会话列表
   const userId = getUserId()
   if (userId) {
-    const [paginationInfo] = await Promise.all([
-      conversationStore.initializeFromServer(userId),
-      loadModelOptions(),
-      getCurrentUserAccount()
-        .then((res) => {
-          if (res?.data?.user?.credits) {
-            authStore.setUserCredits(res.data.user.credits)
-          }
-        })
-        .catch((error) => {
-          logger.warn('获取最新用户积分失败:', error)
-        }),
-    ])
+    try {
+      const [paginationInfo] = await Promise.all([
+        conversationStore.initializeFromServer(userId),
+        loadModelOptions(),
+        getCurrentUserAccount()
+          .then((res) => {
+            if (res?.data?.user?.credits) {
+              authStore.setUserCredits(res.data.user.credits)
+            }
+          })
+          .catch((error) => {
+            logger.warn('获取最新用户积分失败:', error)
+          }),
+      ])
 
-    // 初始化 hasMoreMessages 状态
-    if (paginationInfo) {
-      hasMoreMessages.value = paginationInfo.hasMore
+      // 初始化 hasMoreMessages 状态
+      if (paginationInfo) {
+        hasMoreMessages.value = paginationInfo.hasMore
+      }
+    } finally {
+      isBootSyncing.value = false
     }
   } else {
+    isBootSyncing.value = false
     message.warning('未获取到用户信息，请重新登录')
   }
 })

@@ -1,7 +1,18 @@
 <template>
   <div class="image-gallery-container">
+    <!-- 首次历史加载中展示同构骨架屏，防止首次切换 Tab 短暂闪出空状态欢迎页 -->
+    <div v-if="props.initialLoading && !props.isGenerating && props.tasks.length === 0" class="tasks-list gallery-skeleton-grid" aria-busy="true">
+      <div v-for="idx in 4" :key="idx" class="task-card gallery-skeleton-card">
+        <div class="gallery-skeleton-media" />
+        <div class="gallery-skeleton-footer">
+          <div class="gallery-skeleton-line wide" />
+          <div class="gallery-skeleton-line narrow" />
+        </div>
+      </div>
+    </div>
+
     <!-- 2 列建筑画廊主栅格：生成中占位与历史作品卡片同列排布 -->
-    <div v-if="props.isGenerating || props.tasks.length > 0" class="tasks-list">
+    <div v-else-if="props.isGenerating || props.tasks.length > 0" class="tasks-list">
       <div v-if="props.isGenerating" class="generating-card">
         <div class="skeleton-image-wrapper">
           <div class="shimmer-effect"></div>
@@ -192,13 +203,19 @@ defineOptions({
   name: 'ImageGallery',
 })
 
-const props = defineProps<{
-  tasks: ImageGenerationTask[]
-  isGenerating?: boolean
-  generatingPrompt?: string
-  generatingElapsedSeconds?: number
-  deletingTaskId?: string | null
-}>()
+const props = withDefaults(
+  defineProps<{
+    tasks: ImageGenerationTask[]
+    initialLoading?: boolean
+    isGenerating?: boolean
+    generatingPrompt?: string
+    generatingElapsedSeconds?: number
+    deletingTaskId?: string | null
+  }>(),
+  {
+    initialLoading: false,
+  },
+)
 
 const emit = defineEmits<{
   'reuse': [task: ImageGenerationTask]
@@ -540,6 +557,49 @@ const handleDownload = async (url: string, prompt: string, index: number) => {
   width: 100%;
   min-height: 220px;
   background: #f1f5f9;
+}
+
+.gallery-skeleton-card {
+  pointer-events: none;
+}
+
+.gallery-skeleton-media {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 10px;
+  background: linear-gradient(90deg, #f1f5f9 25%, #e8eef5 50%, #f1f5f9 75%);
+  background-size: 200% 100%;
+  animation: gallery-sk-pulse 1.4s ease-in-out infinite;
+}
+
+.gallery-skeleton-footer {
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gallery-skeleton-line {
+  height: 12px;
+  border-radius: 6px;
+  background: #f1f5f9;
+
+  &.wide {
+    width: 78%;
+  }
+
+  &.narrow {
+    width: 46%;
+  }
+}
+
+@keyframes gallery-sk-pulse {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
 }
 
 .grid-count-2 :deep(.ant-image),

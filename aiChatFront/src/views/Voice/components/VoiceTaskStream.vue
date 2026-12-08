@@ -51,8 +51,17 @@
       </div>
     </div>
 
+    <!-- 首次历史加载中展示语音条骨架屏，防止首次切换 Tab 短暂闪出空状态提示 -->
+    <div v-if="props.initialLoading && !props.isGenerating && filteredTasks.length === 0" class="tasks-container voice-skeleton-list" aria-busy="true">
+      <div v-for="idx in 3" :key="idx" class="task-card voice-skeleton-card">
+        <div class="voice-sk-line short" />
+        <div class="voice-sk-line long" />
+        <div class="voice-sk-bar" />
+      </div>
+    </div>
+
     <!-- 任务瀑布流卡片列表 -->
-    <div v-if="filteredTasks.length > 0" class="tasks-container">
+    <div v-else-if="filteredTasks.length > 0" class="tasks-container">
       <div
         v-for="task in filteredTasks"
         :key="task.id"
@@ -180,6 +189,7 @@ defineOptions({
 const props = withDefaults(
   defineProps<{
     tasks: VoiceTask[]
+    initialLoading?: boolean
     isGenerating?: boolean
     generatingType?: 'tts' | 'stt'
     generatingText?: string
@@ -187,6 +197,7 @@ const props = withDefaults(
     currentFilter?: 'all' | 'tts' | 'stt'
   }>(),
   {
+    initialLoading: false,
     isGenerating: false,
     generatingType: 'tts',
     generatingText: '',
@@ -250,6 +261,46 @@ const handleCopyText = async (text: string) => {
 </script>
 
 <style scoped lang="scss">
+.voice-skeleton-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  pointer-events: none;
+}
+
+.voice-sk-line {
+  height: 12px;
+  border-radius: 6px;
+  background: #f1f5f9;
+
+  &.short {
+    width: 34%;
+  }
+
+  &.long {
+    width: 82%;
+  }
+}
+
+.voice-sk-bar {
+  height: 36px;
+  width: 100%;
+  border-radius: 8px;
+  background: linear-gradient(90deg, #f1f5f9 25%, #e8eef5 50%, #f1f5f9 75%);
+  background-size: 200% 100%;
+  animation: voice-sk-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes voice-sk-pulse {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
+
 .voice-task-stream {
   width: 100%;
   max-width: 860px;
