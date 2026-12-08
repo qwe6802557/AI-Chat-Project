@@ -12,6 +12,7 @@ import * as bcrypt from 'bcrypt';
 import { ChatMessage } from '../../chat/entities/chat.entity';
 import { ChatSession } from '../../chat/entities/chat-session.entity';
 import { UserOauth } from '../../auth/entities/user-oauth.entity';
+import type { UserModelPreferences } from '../../ai-provider/types/model-plaza.types';
 
 /**
  * 用户角色枚举
@@ -71,6 +72,7 @@ export class User {
     theme?: string; // 主题：light/dark
     language?: string; // 语言：zh-CN/en-US
     defaultModel?: string; // 默认 AI 模型
+    modelPreferences?: UserModelPreferences; // 模型广场个性化启用与排序偏好
     [key: string]: any; // 其他自定义偏好
   };
 

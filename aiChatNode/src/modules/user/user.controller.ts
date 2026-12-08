@@ -16,6 +16,7 @@ import {
 } from '@nestjs/swagger';
 import { UserService } from './user.service';
 import { CreateUserDto } from './dto/create-user.dto';
+import { UpdateModelPreferencesDto } from './dto/update-model-preferences.dto';
 import { toAuthenticatedUser } from '../auth/authenticated-user';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -217,5 +218,43 @@ export class UserController {
       },
       recentLedger,
     };
+  }
+
+  /**
+   * 获取当前用户的模型广场个性化启用与排序偏好
+   */
+  @Get('model-preferences')
+  @ApiOperation({
+    summary: '获取当前用户个性化模型偏好',
+    description:
+      '返回当前用户在模型广场中启用的对话模型有序列表及停用的非对话模型；未配置时返回系统默认 6 款推荐清单。',
+  })
+  @ApiResponse({ status: 200, description: '获取成功' })
+  async getModelPreferences(@CurrentUser('id') currentUserId?: string) {
+    if (!currentUserId) {
+      throw new ForbiddenException('未授权，请先登录');
+    }
+    return this.userService.getModelPreferences(currentUserId);
+  }
+
+  /**
+   * 更新或重置当前用户的模型广场个性化偏好
+   */
+  @Post('model-preferences')
+  @ApiOperation({
+    summary: '保存当前用户个性化模型偏好',
+    description:
+      '保存用户在模型广场中启用/停用或重排后的模型列表，支持一键恢复默认 6 款配置。',
+  })
+  @ApiBody({ type: UpdateModelPreferencesDto })
+  @ApiResponse({ status: 200, description: '保存成功' })
+  async updateModelPreferences(
+    @CurrentUser('id') currentUserId: string | undefined,
+    @Body() dto: UpdateModelPreferencesDto,
+  ) {
+    if (!currentUserId) {
+      throw new ForbiddenException('未授权，请先登录');
+    }
+    return this.userService.updateModelPreferences(currentUserId, dto);
   }
 }

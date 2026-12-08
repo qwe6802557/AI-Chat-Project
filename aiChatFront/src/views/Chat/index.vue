@@ -52,23 +52,25 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onMounted, onActivated, onBeforeUnmount } from 'vue'
+import { computed, ref, watch, onMounted, onActivated, onBeforeUnmount } from 'vue'
 import { storeToRefs } from 'pinia'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import Sidebar from './components/Sidebar.vue'
 import ChatArea from './components/ChatArea.vue'
 import ArtifactWorkspace from './components/Artifact/ArtifactWorkspace.vue'
 import logger from '@/utils/logger'
 import { useStreamChat } from './hooks/useStreamChat'
-import { useAuthStore, useConversationStore } from '@/stores'
+import { useAuthStore, useConversationStore, useModelPreferencesStore } from '@/stores'
 import { useArtifactStore } from './stores/useArtifactStore'
 import { useLocalStorage } from '@/hooks/useLocalStorage'
 import { getActiveModels } from '@/api/model'
 import { getCurrentUserAccount } from '@/api/user'
 import { isAuthFailureError } from '@/utils/request'
+import type { BackendAiModel } from '@/interface/model'
 import type { ServerFileInfo } from '@/interface/upload'
 import type { PptStylePreference } from '@/interface/presentation'
+import { resolveDisplayShortName } from '@/views/Models/utils/modelPlazaFilter'
 
 interface ChatModelOption {
   label: string
@@ -109,9 +111,11 @@ defineOptions({
   name: 'ChatPage'
 })
 
-// 认证状态
+// 认证与路由状态
+const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
+const modelPreferencesStore = useModelPreferencesStore()
 
 // 对话管理
 const conversationStore = useConversationStore()
@@ -174,9 +178,9 @@ const isChatModel = (model: { modelId?: string; category?: string } | null | und
 }
 
 // 模型选择
-const DEFAULT_CHAT_MODEL = 'spark-x2.6-4b'
+const DEFAULT_CHAT_MODEL = 'qiniu/conatus-free'
 const MODEL_VERSION_KEY = 'chat_model_default_version'
-const CURRENT_MODEL_VERSION = '2026-11-28-remove-legacy-gemini'
+const CURRENT_MODEL_VERSION = '2026-12-08-model-plaza-default-6'
 const DEPRECATED_CHAT_MODELS = [
   'grok-4.3',
   'grok-build-0.1',
@@ -190,6 +194,9 @@ const DEPRECATED_CHAT_MODELS = [
   'gemini-4-argon-low',
   'gemini-4-argon-medium',
   'gemini-4-argon-high',
+  'deepseek/deepseek-v4-pro',
+  'deepseek/deepseek-v4-flash-vision-exp',
+  'moonshotai/kimi-k3-free',
 ]
 
 const { data: selectedModel, save: saveSelectedModel } = useLocalStorage<string>(
@@ -210,6 +217,7 @@ if (localStorage.getItem(MODEL_VERSION_KEY) !== CURRENT_MODEL_VERSION) {
 }
 
 // 初始保持为空，待服务端返回启用模型后再填充，避免禁用 Gemini 时先闪现分组 Tab
+const rawActiveChatModels = ref<BackendAiModel[]>([])
 const modelOptions = ref<ChatModelOption[]>([])
 const modelsLoading = ref(false)
 const hasCreditSnapshot = computed(() => !!authStore.userProfile?.credits)
@@ -339,60 +347,107 @@ const handleLoadMoreMessages = async (sessionId: string, page: number) => {
   hasMoreMessages.value = paginationInfo.hasMore
 }
 
+const toChatModelOption = (model: BackendAiModel): ChatModelOption & { isDefault: boolean } => ({
+  label: resolveDisplayShortName(model),
+  value: model.modelId,
+  isDefault: !!model.isDefault,
+  inputPrice: Number(model.inputPrice ?? 0),
+  outputPrice: Number(model.outputPrice ?? 0),
+  reserveCredits: Number(model.creditCost ?? 10),
+  reasoningCapability: model.reasoningCapability || 'none',
+  reasoningStrategy: model.reasoningStrategy,
+  reasoningBadgeLabel: model.reasoningBadgeLabel,
+  supportsVision:
+    model.visionCapability !== 'unsupported' &&
+    Boolean(model.supportsVision),
+})
+
 /**
- * 加载可用模型列表
- * 展示后端所有已启用模型，不再按供应商白名单过滤
+ * 消费来自模型广场跳转的 ?model= 参数，自动切换并清理 URL
  */
-const loadModelOptions = async () => {
+const applyRouteModelQueryIfPresent = () => {
+  const queryModel = typeof route?.query?.model === 'string' ? route.query.model.trim() : ''
+  if (!queryModel) return false
+  if (modelOptions.value.some((opt) => opt.value === queryModel)) {
+    selectedModel.value = queryModel
+    saveSelectedModel()
+    sessionStorage.setItem('hasManuallySelectedChatModel', 'true')
+    if (typeof router?.replace === 'function') {
+      void router.replace({ path: '/chat', query: {} })
+    }
+    return true
+  }
+  return false
+}
+
+/**
+ * 基于超管上架列表与当前用户模型广场个性化启用顺序，实时合成对话选择器列表
+ */
+const syncModelOptionsFromPreferences = () => {
+  const activeChatModels = rawActiveChatModels.value
+  if (activeChatModels.length === 0) {
+    modelOptions.value = []
+    return
+  }
+
+  const byId = new Map(activeChatModels.map((model) => [model.modelId, model]))
+  const preferredOrderIds = modelPreferencesStore.enabledChatModelIds
+  const personalizedModels = preferredOrderIds
+    .map((id) => byId.get(id))
+    .filter((model): model is BackendAiModel => Boolean(model))
+
+  // 用户已显式自定义偏好时严格遵从其勾选（允许为空态引导回广场）；
+  // 未自定义且环境与默认 6 款无交集时（例如私有部署或精简测试数据），平滑回退到全部在架对话模型
+  const resolvedModels =
+    modelPreferencesStore.isCustomized || personalizedModels.length > 0
+      ? personalizedModels
+      : [...activeChatModels].sort((a, b) => {
+          if (a.isDefault && !b.isDefault) return -1
+          if (!a.isDefault && b.isDefault) return 1
+          const rankA = getModelOrderRank(a)
+          const rankB = getModelOrderRank(b)
+          if (rankA !== rankB) return rankA - rankB
+          return a.modelId.localeCompare(b.modelId, 'en')
+        })
+
+  const nextOptions = resolvedModels.map(toChatModelOption)
+  modelOptions.value = nextOptions
+
+  if (nextOptions.length === 0) {
+    return
+  }
+
+  // 优先响应从模型广场跳转过来的目标模型
+  if (applyRouteModelQueryIfPresent()) {
+    return
+  }
+
+  const preferredFirst =
+    personalizedModels.length > 0
+      ? nextOptions[0]
+      : nextOptions.find((m) => m.isDefault) || nextOptions[0]
+
+  const hasManuallySelected = sessionStorage.getItem('hasManuallySelectedChatModel') === 'true'
+  if (!hasManuallySelected || !nextOptions.some((model) => model.value === selectedModel.value)) {
+    if (preferredFirst) {
+      selectedModel.value = preferredFirst.value
+      saveSelectedModel()
+    }
+  }
+}
+
+/**
+ * 加载可用模型列表并与当前用户模型广场偏好对齐
+ */
+const loadModelOptions = async (forcePrefs = false) => {
   modelsLoading.value = true
   try {
-    const response = await getActiveModels({ includeProvider: true })
-    const activeModels = response.data
-      .filter(isChatModel)
-      .sort((a, b) => {
-        // 1. 系统设定的默认模型最高优先级，永远排在第一位
-        if (a.isDefault && !b.isDefault) return -1
-        if (!a.isDefault && b.isDefault) return 1
-        // 2. 其次按系统权重排序
-        const rankA = getModelOrderRank(a)
-        const rankB = getModelOrderRank(b)
-        if (rankA !== rankB) {
-          return rankA - rankB
-        }
-        return a.modelId.localeCompare(b.modelId, 'en')
-      })
-      .map((model) => ({
-        label: model.modelName || model.modelId,
-        value: model.modelId,
-        isDefault: !!model.isDefault,
-        inputPrice: Number(model.inputPrice ?? 0),
-        outputPrice: Number(model.outputPrice ?? 0),
-        reserveCredits: Number(model.creditCost ?? 10),
-        reasoningCapability: model.reasoningCapability || 'none',
-        reasoningStrategy: model.reasoningStrategy,
-        reasoningBadgeLabel: model.reasoningBadgeLabel,
-        supportsVision:
-          model.visionCapability !== 'unsupported' &&
-          Boolean(model.supportsVision),
-      }))
-
-    if (activeModels.length > 0) {
-      modelOptions.value = activeModels
-
-      // 默认第一个模型就是默认的模型
-      const defaultModel = activeModels.find((m) => m.isDefault) || activeModels[0]
-
-      // 用户进来：若当前未主动手动换过模型，或已有选定模型失效，默认第一个模型且被默认选中
-      const hasManuallySelected = sessionStorage.getItem('hasManuallySelectedChatModel') === 'true'
-      if (!hasManuallySelected || !modelOptions.value.some((model) => model.value === selectedModel.value)) {
-        if (defaultModel) {
-          selectedModel.value = defaultModel.value
-          saveSelectedModel()
-        }
-      }
-    } else {
-      modelOptions.value = []
-    }
+    const [response] = await Promise.all([
+      getActiveModels({ includeProvider: true }),
+      modelPreferencesStore.loadPreferences(forcePrefs),
+    ])
+    rawActiveChatModels.value = (response.data || []).filter(isChatModel)
+    syncModelOptionsFromPreferences()
   } catch (error) {
     logger.error('加载模型列表失败:', error)
     if (isAuthFailureError(error)) {
@@ -405,6 +460,25 @@ const loadModelOptions = async () => {
     modelsLoading.value = false
   }
 }
+
+watch(
+  () => [modelPreferencesStore.enabledChatModelIds, modelPreferencesStore.isCustomized] as const,
+  () => {
+    if (rawActiveChatModels.value.length > 0) {
+      syncModelOptionsFromPreferences()
+    }
+  },
+  { deep: true },
+)
+
+watch(
+  () => route?.query?.model,
+  () => {
+    if (modelOptions.value.length > 0) {
+      applyRouteModelQueryIfPresent()
+    }
+  },
+)
 
 /**
  * 切换模型
@@ -516,6 +590,7 @@ const handleClearConversations = async () => {
 const handleLogout = async () => {
   cancelCurrentStream()
   conversationStore.resetLocalState()
+  modelPreferencesStore.resetLocalState()
   authStore.clearAuth()
   message.success('已成功退出登录')
   await router.push('/login')
@@ -558,6 +633,9 @@ onBeforeUnmount(() => {
 })
 
 onActivated(async () => {
+  if (rawActiveChatModels.value.length > 0) {
+    syncModelOptionsFromPreferences()
+  }
   try {
     const res = await getCurrentUserAccount()
     if (res?.data?.user?.credits) {

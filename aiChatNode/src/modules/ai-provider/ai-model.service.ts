@@ -13,6 +13,11 @@ import { UpdateModelDto } from './dto/update-model.dto';
 import { BatchCreateModelsDto } from './dto/batch-create-models.dto';
 import { AiProviderService } from './ai-provider.service';
 import { resolveModelVisionProfile } from '../chat/utils/vision-profile.util';
+import {
+  QINIU_ACTIVE_CHAT_MODELS,
+  QINIU_RETIRED_MODEL_IDS,
+} from './constants/qiniu-models';
+import { DEFAULT_MODEL_BILLING_MODE } from '../credits/types/credits.types';
 
 @Injectable()
 export class AiModelService {
@@ -156,6 +161,7 @@ export class AiModelService {
         maxOutput: item.maxOutput ?? 0,
         sortOrder: item.sortOrder ?? 0,
         description: item.description?.trim() || undefined,
+        plazaMeta: item.plazaMeta ?? null,
         providerId: provider.id,
         isActive: true,
       };
@@ -468,5 +474,119 @@ export class AiModelService {
     );
 
     return this.findOne(targetModel.id, true);
+  }
+
+  /**
+   * 幂等同步七牛云 46 款 OpenAI 兼容在役对话模型，并自动下架已退役旧模型
+   * 对已有在役模型保留管理员手动切换的 isActive 状态，仅补齐元数据、能力标记、排序与四档积分
+   */
+  async syncQiniuActiveModels(providerId: string): Promise<{
+    created: number;
+    updated: number;
+    retired: number;
+  }> {
+    let created = 0;
+    let updated = 0;
+    let retired = 0;
+
+    // 1. 下架七牛云侧已退役的旧模型
+    for (const retiredModelId of QINIU_RETIRED_MODEL_IDS) {
+      const existing = await this.findByModelIdOrNull(retiredModelId);
+      if (existing && existing.providerId === providerId && existing.isActive) {
+        await this.modelRepository.update(existing.id, {
+          isActive: false,
+          isDefault: false,
+        });
+        retired += 1;
+      }
+    }
+
+    // 2. 幂等创建或回填 46 款在役模型
+    for (const seed of QINIU_ACTIVE_CHAT_MODELS) {
+      const existing = await this.findByModelIdOrNull(seed.modelId);
+      if (!existing) {
+        const entity = this.modelRepository.create({
+          providerId,
+          modelId: seed.modelId,
+          modelName: seed.modelName,
+          upstreamModelId: null,
+          category: 'chat',
+          contextLength: seed.contextLength,
+          maxOutput: seed.maxOutput,
+          inputPrice: 0,
+          outputPrice: 0,
+          availability: 100,
+          tps: 0,
+          billingMode: DEFAULT_MODEL_BILLING_MODE,
+          creditCost: seed.creditCost,
+          sortOrder: seed.sortOrder,
+          supportsVision: seed.supportsVision,
+          supportsReasoning: seed.supportsReasoning,
+          description: seed.description,
+          plazaMeta: seed.plazaMeta,
+          isActive: true,
+        });
+        await this.modelRepository.save(entity);
+        created += 1;
+        continue;
+      }
+
+      // 已有模型保留管理员手动调整的 isActive 状态；仅在缺失或规格升级时同步元数据与四档配额
+      const mergedPlazaMeta = {
+        ...seed.plazaMeta,
+        ...(existing.plazaMeta || {}),
+        shortName: existing.plazaMeta?.shortName || seed.plazaMeta.shortName,
+        vendor: existing.plazaMeta?.vendor || seed.plazaMeta.vendor,
+        tags:
+          Array.isArray(existing.plazaMeta?.tags) && existing.plazaMeta.tags.length > 0
+            ? existing.plazaMeta.tags
+            : seed.plazaMeta.tags,
+        badges:
+          Array.isArray(existing.plazaMeta?.badges)
+            ? existing.plazaMeta.badges
+            : seed.plazaMeta.badges,
+        supportsToolCalling:
+          existing.plazaMeta?.supportsToolCalling ?? seed.plazaMeta.supportsToolCalling,
+        inputModalities:
+          Array.isArray(existing.plazaMeta?.inputModalities) &&
+          existing.plazaMeta.inputModalities.length > 0
+            ? existing.plazaMeta.inputModalities
+            : seed.plazaMeta.inputModalities,
+        recommendedFor:
+          existing.plazaMeta?.recommendedFor || seed.plazaMeta.recommendedFor,
+      };
+
+      const needsPatch =
+        !existing.plazaMeta ||
+        existing.contextLength !== seed.contextLength ||
+        existing.maxOutput !== seed.maxOutput ||
+        existing.creditCost !== seed.creditCost ||
+        existing.sortOrder !== seed.sortOrder ||
+        existing.supportsReasoning !== seed.supportsReasoning ||
+        (seed.supportsVision && !existing.supportsVision);
+
+      if (needsPatch) {
+        await this.modelRepository.update(existing.id, {
+          modelName: seed.modelName,
+          contextLength: seed.contextLength,
+          maxOutput: seed.maxOutput,
+          creditCost: seed.creditCost,
+          sortOrder: seed.sortOrder,
+          supportsReasoning: seed.supportsReasoning,
+          supportsVision: existing.supportsVision || seed.supportsVision,
+          description: existing.description || seed.description,
+          plazaMeta: mergedPlazaMeta,
+        });
+        updated += 1;
+      }
+    }
+
+    if (created > 0 || updated > 0 || retired > 0) {
+      this.logger.log(
+        `七牛云 46 款在役模型同步完成: 新增=${created}, 更新=${updated}, 下架退役=${retired}`,
+      );
+    }
+
+    return { created, updated, retired };
   }
 }

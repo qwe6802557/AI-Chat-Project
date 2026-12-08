@@ -74,7 +74,7 @@ describe('AppHeaderNav', () => {
     localStorage.clear()
   })
 
-  it('renders ERJ Chat branding, formatted credits, 6 mode tabs, and removes exposed mobile download button', async () => {
+  it('renders ERJ Chat branding, formatted credits, 7 mode tabs including Model Plaza, and removes exposed mobile download button', async () => {
     const wrapper = mountHeader('user')
 
     expect(wrapper.text()).toContain('ERJ Chat')
@@ -90,10 +90,14 @@ describe('AppHeaderNav', () => {
       '语音',
       '知识库',
       '智能编排',
+      '模型广场',
     ])
 
     await tabs[4]!.trigger('click')
     expect(mockPush).toHaveBeenCalledWith('/knowledge')
+
+    await tabs[6]!.trigger('click')
+    expect(mockPush).toHaveBeenCalledWith('/models')
   })
 
   it('shows dropdown user summary and admin role pill only for admin role', () => {

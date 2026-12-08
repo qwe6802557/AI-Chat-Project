@@ -27,6 +27,7 @@ defineOptions({
 // 缓存的主工作台视图组件名（对齐各页面 defineOptions name）
 const cachedViews = ref([
   'ChatPage',
+  'ModelPlazaPage',
   'ImageWorkbenchPage',
   'VideoWorkbenchPage',
   'VoiceWorkbenchPage',

@@ -11,6 +11,8 @@ describe('UserController', () => {
     create: jest.fn(),
     findAll: jest.fn(),
     findById: jest.fn(),
+    getModelPreferences: jest.fn(),
+    updateModelPreferences: jest.fn(),
   };
 
   const creditsService = {
@@ -88,5 +90,31 @@ describe('UserController', () => {
     );
     expect(result.user.credits.remaining).toBe(1900);
     expect(result.recentLedger.items).toHaveLength(1);
+  });
+
+  it('returns and updates current user personalized model preferences', async () => {
+    const prefSnapshot = {
+      enabledChatModelIds: ['qiniu/conatus-free', 'z-ai/glm-5.4'],
+      disabledOtherModelIds: [],
+      defaultChatModelIds: ['qiniu/conatus-free'],
+      isCustomized: true,
+    };
+    userService.getModelPreferences.mockResolvedValue(prefSnapshot);
+    userService.updateModelPreferences.mockResolvedValue(prefSnapshot);
+
+    const fetched = await controller.getModelPreferences('user-1');
+    expect(userService.getModelPreferences).toHaveBeenCalledWith('user-1');
+    expect(fetched.enabledChatModelIds).toEqual([
+      'qiniu/conatus-free',
+      'z-ai/glm-5.4',
+    ]);
+
+    const updated = await controller.updateModelPreferences('user-1', {
+      enabledChatModelIds: ['qiniu/conatus-free', 'z-ai/glm-5.4'],
+    });
+    expect(userService.updateModelPreferences).toHaveBeenCalledWith('user-1', {
+      enabledChatModelIds: ['qiniu/conatus-free', 'z-ai/glm-5.4'],
+    });
+    expect(updated.isCustomized).toBe(true);
   });
 });

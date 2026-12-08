@@ -60,16 +60,28 @@
         </a-form-item>
       </div>
 
-      <a-form-item
-        label="上游调用模型 ID（可选，多平台撞名时与站内别名区分）"
-        help="留空默认向第三方发送站内 Model ID；例如站内用 qiniu/glm-5.4，这里填 GLM-5.4"
-      >
-        <a-input
-          v-model:value="formState.upstreamModelId"
-          class="mono-input"
-          placeholder="留空则默认等同于站内 Model ID"
-        />
-      </a-form-item>
+      <div class="grid-two">
+        <a-form-item
+          label="广场 / 对话展示简名（可选）"
+          help="留空时自动提取干净名称，如 GLM 5.4 / MiniMax M4"
+        >
+          <a-input
+            v-model:value="formState.shortName"
+            placeholder="例如 Conatus Free / GLM 5.4"
+          />
+        </a-form-item>
+
+        <a-form-item
+          label="上游调用模型 ID（可选）"
+          help="留空默认向第三方发送站内 Model ID"
+        >
+          <a-input
+            v-model:value="formState.upstreamModelId"
+            class="mono-input"
+            placeholder="留空则默认等同于站内 Model ID"
+          />
+        </a-form-item>
+      </div>
 
       <div class="grid-four">
         <a-form-item label="预占积分">
@@ -106,7 +118,7 @@
         </label>
         <label class="toggle-item">
           <a-switch v-model:checked="formState.isActive" size="small" />
-          <span>立即启用</span>
+          <span>立即上架到模型广场</span>
         </label>
       </div>
 
@@ -151,6 +163,7 @@ const saving = ref(false)
 const formState = reactive({
   providerId: '',
   modelName: '',
+  shortName: '',
   modelId: '',
   upstreamModelId: '',
   category: 'chat' as 'chat' | 'image' | 'video' | 'voice',
@@ -198,6 +211,7 @@ watch(
     if (model) {
       formState.providerId = model.providerId
       formState.modelName = model.modelName
+      formState.shortName = model.plazaMeta?.shortName || model.shortName || ''
       formState.modelId = model.modelId
       formState.upstreamModelId = model.upstreamModelId || ''
       formState.category = model.category || 'chat'
@@ -217,6 +231,7 @@ watch(
     const firstDynamic = props.providers.find((item) => item.adapterType === 'openai_compatible')
     formState.providerId = firstDynamic?.id || props.providers[0]?.id || ''
     formState.modelName = ''
+    formState.shortName = ''
     formState.modelId = ''
     formState.upstreamModelId = ''
     formState.category = 'chat'
@@ -260,6 +275,13 @@ const handleSubmit = async () => {
 
   saving.value = true
   try {
+    const existingMeta = props.editingModel?.plazaMeta || {}
+    const trimmedShortName = formState.shortName.trim()
+    const nextPlazaMeta = {
+      ...existingMeta,
+      ...(trimmedShortName ? { shortName: trimmedShortName } : {}),
+    }
+
     const payload = {
       providerId: formState.providerId,
       modelName: formState.modelName.trim(),
@@ -276,6 +298,7 @@ const handleSubmit = async () => {
       supportsVision: formState.category === 'chat' ? formState.supportsVision : false,
       isActive: formState.isActive,
       description: formState.description.trim() || undefined,
+      ...(Object.keys(nextPlazaMeta).length > 0 ? { plazaMeta: nextPlazaMeta } : {}),
     }
 
     if (isEdit.value && props.editingModel) {

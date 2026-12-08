@@ -17,6 +17,8 @@ const {
   mockMessageError,
   mockMessageInfo,
   mockGetCurrentUserAccount,
+  mockGetUserModelPreferences,
+  mockUpdateUserModelPreferences,
 } = vi.hoisted(() => ({
   routerPush: vi.fn(),
   mockGetActiveModels: vi.fn(),
@@ -31,6 +33,8 @@ const {
   mockMessageError: vi.fn(),
   mockMessageInfo: vi.fn(),
   mockGetCurrentUserAccount: vi.fn(),
+  mockGetUserModelPreferences: vi.fn(),
+  mockUpdateUserModelPreferences: vi.fn(),
 }))
 
 vi.mock('vue-router', () => ({
@@ -56,6 +60,8 @@ vi.mock('@/api/model', () => ({
 
 vi.mock('@/api/user', () => ({
   getCurrentUserAccount: mockGetCurrentUserAccount,
+  getUserModelPreferences: mockGetUserModelPreferences,
+  updateUserModelPreferences: mockUpdateUserModelPreferences,
 }))
 
 vi.mock('@/api/chat', async () => {
@@ -438,8 +444,8 @@ describe('ChatPage integration', () => {
 
     const { wrapper } = await mountChatPage()
 
-    expect(mockMessageWarning).toHaveBeenCalledWith('模型列表加载失败，已使用默认模型 spark-x2.6-4b')
-    expect(wrapper.find('.model-probe').text()).toBe('spark-x2.6-4b')
+    expect(mockMessageWarning).toHaveBeenCalledWith('模型列表加载失败，已使用默认模型 qiniu/conatus-free')
+    expect(wrapper.find('.model-probe').text()).toBe('qiniu/conatus-free')
   })
 
   it('does not show model fallback warning when model request fails because auth expired', async () => {
@@ -447,8 +453,8 @@ describe('ChatPage integration', () => {
 
     const { wrapper } = await mountChatPage()
 
-    expect(mockMessageWarning).not.toHaveBeenCalledWith('模型列表加载失败，已使用默认模型 spark-x2.6-4b')
-    expect(wrapper.find('.model-probe').text()).toBe('spark-x2.6-4b')
+    expect(mockMessageWarning).not.toHaveBeenCalledWith('模型列表加载失败，已使用默认模型 qiniu/conatus-free')
+    expect(wrapper.find('.model-probe').text()).toBe('qiniu/conatus-free')
   })
 
   it('handles stop-generation by cancelling active stream and marking stopped state inline without toast', async () => {
@@ -640,7 +646,7 @@ describe('ChatPage integration', () => {
 
     expect(wrapper.find('.model-probe').text()).toBe('spark-x2.6-4b')
     expect(localStorage.getItem('selectedChatModel')).toBe('"spark-x2.6-4b"')
-    expect(localStorage.getItem('chat_model_default_version')).toBe('2026-11-28-remove-legacy-gemini')
+    expect(localStorage.getItem('chat_model_default_version')).toBe('2026-12-08-model-plaza-default-6')
   })
 
   it('blocks sending when current credits are lower than selected model cost', async () => {
@@ -788,6 +794,117 @@ describe('ChatPage integration', () => {
     const oldConversation = store.getConversationById('session-1')
     const assistantMessage = oldConversation?.messages.find((item) => item.role === 'assistant')
     expect(assistantMessage?.streaming).toBe(false)
+  })
+
+  it('orders default 6 enabled chat models with clean short names from top to bottom', async () => {
+    mockGetUserModelPreferences.mockResolvedValueOnce({
+      code: 0,
+      data: {
+        enabledChatModelIds: [
+          'qiniu/conatus-free',
+          'nvidia/nemotron-3-ultra-550b-a55b0-free',
+          'minimax/minimax-m4',
+          'qwen/qwen4-max',
+          'z-ai/glm-5.4',
+          'bytedance/doubao-seed-2-1-lite',
+        ],
+        disabledOtherModelIds: [],
+        defaultChatModelIds: [
+          'qiniu/conatus-free',
+          'nvidia/nemotron-3-ultra-550b-a55b0-free',
+          'minimax/minimax-m4',
+          'qwen/qwen4-max',
+          'z-ai/glm-5.4',
+          'bytedance/doubao-seed-2-1-lite',
+        ],
+        isCustomized: false,
+      },
+    })
+
+    mockGetActiveModels.mockResolvedValueOnce({
+      code: 0,
+      data: [
+        {
+          id: 'm-extra',
+          modelId: 'deepseek/deepseek-v4.1-flash',
+          modelName: 'DeepSeek V4.1 Flash (Qiniu)',
+          shortName: 'DeepSeek V4.1 Flash',
+          category: 'chat',
+          creditCost: 5,
+          isActive: true,
+        },
+        {
+          id: 'm-6',
+          modelId: 'bytedance/doubao-seed-2-1-lite',
+          modelName: 'Doubao Seed 2.1 Lite (Qiniu)',
+          shortName: 'Doubao Seed 2.1 Lite',
+          category: 'chat',
+          creditCost: 5,
+          isActive: true,
+        },
+        {
+          id: 'm-5',
+          modelId: 'z-ai/glm-5.4',
+          modelName: 'GLM-5.4 (Qiniu)',
+          shortName: 'GLM 5.4',
+          category: 'chat',
+          creditCost: 15,
+          isActive: true,
+        },
+        {
+          id: 'm-4',
+          modelId: 'qwen/qwen4-max',
+          modelName: 'Qwen4-Max (Qiniu)',
+          shortName: 'Qwen4 Max',
+          category: 'chat',
+          creditCost: 15,
+          isActive: true,
+        },
+        {
+          id: 'm-3',
+          modelId: 'minimax/minimax-m4',
+          modelName: 'MiniMax M4 (Qiniu)',
+          shortName: 'MiniMax M4',
+          category: 'chat',
+          creditCost: 10,
+          isActive: true,
+        },
+        {
+          id: 'm-2',
+          modelId: 'nvidia/nemotron-3-ultra-550b-a55b0-free',
+          modelName: 'Nemotron 3 Ultra (Qiniu)',
+          shortName: 'Nemotron 3 Ultra',
+          category: 'chat',
+          creditCost: 0,
+          isActive: true,
+        },
+        {
+          id: 'm-1',
+          modelId: 'qiniu/conatus-free',
+          modelName: 'Conatus Free (Qiniu)',
+          shortName: 'Conatus Free',
+          category: 'chat',
+          creditCost: 0,
+          isActive: true,
+        },
+      ],
+    })
+
+    const { wrapper } = await mountChatPage()
+    const options = JSON.parse(wrapper.find('.model-options-probe').text()) as Array<{
+      label: string
+      value: string
+    }>
+
+    expect(options.map((item) => item.label)).toEqual([
+      'Conatus Free',
+      'Nemotron 3 Ultra',
+      'MiniMax M4',
+      'Qwen4 Max',
+      'GLM 5.4',
+      'Doubao Seed 2.1 Lite',
+    ])
+    expect(wrapper.find('.model-probe').text()).toBe('qiniu/conatus-free')
   })
 
   it('clears auth state, local conversations and redirects on logout', async () => {

@@ -7,6 +7,7 @@ import {
   IsIn,
   IsNotEmpty,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -14,6 +15,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
+import type { AiModelPlazaMeta } from '../types/model-plaza.types';
 
 /**
  * 批量导入上游模型的单项定义
@@ -100,6 +102,11 @@ export class BatchCreateModelItemDto {
   @IsOptional()
   @IsString({ message: '描述必须是字符串' })
   description?: string;
+
+  @ApiProperty({ description: '模型广场扩展元数据', required: false })
+  @IsOptional()
+  @IsObject({ message: 'plazaMeta 必须是对象' })
+  plazaMeta?: AiModelPlazaMeta | null;
 }
 
 /**

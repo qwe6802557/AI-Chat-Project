@@ -73,6 +73,15 @@
           <ApartmentOutlined class="tab-icon" />
           <span>智能编排</span>
         </button>
+
+        <button
+          type="button"
+          :class="['mode-tab', { active: currentMode === 'models' }]"
+          @click="handleSwitchMode('models')"
+        >
+          <AppstoreOutlined class="tab-icon" />
+          <span>模型广场</span>
+        </button>
       </div>
     </div>
 
@@ -157,11 +166,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Modal, message } from 'ant-design-vue'
 import {
   MessageOutlined,
+  AppstoreOutlined,
   PictureOutlined,
   VideoCameraOutlined,
   AudioOutlined,
@@ -177,7 +187,7 @@ import {
   DatabaseOutlined,
   ApartmentOutlined,
 } from '@ant-design/icons-vue'
-import { useAuthStore, useConversationStore } from '@/stores'
+import { useAuthStore, useConversationStore, useModelPreferencesStore } from '@/stores'
 import { useMobileSidebar } from '@/hooks/useMobileSidebar'
 import { resolveApiAssetUrl } from '@/utils/common'
 import AboutModal from '@/views/Chat/components/AboutModal.vue'
@@ -191,13 +201,14 @@ defineOptions({
 })
 
 const props = defineProps<{
-  activeMode?: 'chat' | 'image' | 'video' | 'audio' | 'voice' | 'knowledge' | 'workflow'
+  activeMode?: 'chat' | 'models' | 'image' | 'video' | 'audio' | 'voice' | 'knowledge' | 'workflow'
 }>()
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 const conversationStore = useConversationStore()
+const modelPreferencesStore = useModelPreferencesStore()
 const showAccountModal = ref(false)
 const showAboutModal = ref(false)
 const showModelManageModal = ref(false)
@@ -211,6 +222,7 @@ const isAdmin = computed(() => {
 
 const currentMode = computed(() => {
   if (props.activeMode) return props.activeMode
+  if (route.path.startsWith('/models')) return 'models'
   if (route.path.startsWith('/image')) return 'image'
   if (route.path.startsWith('/video')) return 'video'
   if (route.path.startsWith('/voice')) return 'voice'
@@ -229,8 +241,19 @@ const scrollActiveTabIntoView = async () => {
   activeTab?.scrollIntoView?.({ inline: 'center', block: 'nearest' })
 }
 
+const handleOpenModelManageEvent = () => {
+  if (isAdmin.value) {
+    showModelManageModal.value = true
+  }
+}
+
 onMounted(() => {
   void scrollActiveTabIntoView()
+  window.addEventListener('aichat:open-model-manage', handleOpenModelManageEvent)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('aichat:open-model-manage', handleOpenModelManageEvent)
 })
 
 watch(currentMode, () => {
@@ -261,10 +284,14 @@ const formattedCredits = computed(() => {
   return creditsRemaining.value.toLocaleString('en-US')
 })
 
-const handleSwitchMode = (mode: 'chat' | 'image' | 'video' | 'voice' | 'knowledge' | 'workflow') => {
+const handleSwitchMode = (
+  mode: 'chat' | 'models' | 'image' | 'video' | 'voice' | 'knowledge' | 'workflow',
+) => {
   closeMobileSidebar()
   if (mode === 'chat' && route.path !== '/chat') {
     router.push('/chat')
+  } else if (mode === 'models' && route.path !== '/models') {
+    router.push('/models')
   } else if (mode === 'image' && route.path !== '/image') {
     router.push('/image')
   } else if (mode === 'video' && route.path !== '/video') {
@@ -323,6 +350,7 @@ const handleLogout = () => {
     cancelText: '取消',
     onOk() {
       conversationStore.resetLocalState()
+      modelPreferencesStore.resetLocalState()
       authStore.clearAuth()
       message.success('已成功退出登录')
       router.push('/login')
@@ -398,7 +426,7 @@ const handleLogout = () => {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 14px;
+  padding: 5px 12px;
   font-size: 13px;
   color: var(--erj-ink-muted);
   background: transparent;

@@ -37,9 +37,18 @@
               {{ filteredModels.length }} / {{ categoryBaseModels.length }}
             </span>
           </div>
-          <span v-if="selectedModelOption" class="header-credit-hint">
-            {{ selectedModelOption.reserveCredits ?? 10 }} 积分/次
-          </span>
+          <div class="header-right">
+            <span v-if="selectedModelOption" class="header-credit-hint">
+              {{ selectedModelOption.reserveCredits ?? 10 }} 积分/次
+            </span>
+            <button
+              type="button"
+              class="header-manage-link"
+              @click="goToModelPlaza"
+            >
+              管理
+            </button>
+          </div>
         </div>
 
         <!-- 仅当后端存在已启用的 Gemini 模型时展示顶部分类切换 Tab -->
@@ -123,9 +132,23 @@
             </button>
 
             <div v-if="filteredModels.length === 0" class="empty-filter-box">
-              <span class="empty-text">未找到匹配的模型</span>
+              <span class="empty-text">
+                {{
+                  props.modelOptions.length === 0
+                    ? '暂无已启用的对话模型'
+                    : '未找到匹配的模型'
+                }}
+              </span>
               <button
-                v-if="searchQuery || capabilityFilter !== 'all'"
+                v-if="props.modelOptions.length === 0"
+                type="button"
+                class="empty-reset-link"
+                @click="goToModelPlaza"
+              >
+                前往模型广场开启
+              </button>
+              <button
+                v-else-if="searchQuery || capabilityFilter !== 'all'"
                 type="button"
                 class="empty-reset-link"
                 @click="resetFilters"
@@ -138,10 +161,19 @@
 
         <!-- 底部轻量信息栏 -->
         <div class="popover-footer">
-          <span class="footer-label">当前生效</span>
-          <a-tooltip :title="selectedModel" placement="top">
-            <code class="footer-model-id">{{ selectedModel }}</code>
-          </a-tooltip>
+          <div class="footer-current-meta">
+            <span class="footer-label">当前生效</span>
+            <a-tooltip :title="selectedModel" placement="top">
+              <code class="footer-model-id">{{ selectedModel }}</code>
+            </a-tooltip>
+          </div>
+          <button
+            type="button"
+            class="footer-plaza-link"
+            @click="goToModelPlaza"
+          >
+            更多模型
+          </button>
         </div>
       </div>
     </template>
@@ -149,7 +181,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, getCurrentInstance, ref, watch } from 'vue'
 import {
   CheckOutlined,
   DownOutlined,
@@ -188,8 +220,10 @@ const props = withDefaults(defineProps<Props>(), {
 
 const emit = defineEmits<{
   'update:selectedModel': [modelId: string]
+  'manage-models': []
 }>()
 
+const instance = getCurrentInstance()
 const popoverOpen = ref(false)
 const searchQuery = ref('')
 const capabilityFilter = ref<ModelCapabilityFilter>('all')
@@ -301,6 +335,20 @@ const selectModel = (modelId: string) => {
   emit('update:selectedModel', modelId)
   popoverOpen.value = false
 }
+
+/**
+ * 跳转到模型广场开启或排序更多模型（兼容无 router 注入的隔离单测）
+ */
+const goToModelPlaza = () => {
+  popoverOpen.value = false
+  emit('manage-models')
+  const routerInstance = instance?.appContext.config.globalProperties.$router as
+    | { push?: (path: string) => unknown }
+    | undefined
+  if (typeof routerInstance?.push === 'function') {
+    void routerInstance.push('/models')
+  }
+}
 </script>
 
 <style scoped lang="scss">
@@ -402,10 +450,30 @@ const selectModel = (modelId: string) => {
   line-height: 16px;
 }
 
+.header-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .header-credit-hint {
   font-family: var(--erj-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 11px;
   color: var(--erj-ink-muted, #64748b);
+}
+
+.header-manage-link {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--erj-accent, #2563eb);
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
 }
 
 .category-segmented-wrap {
@@ -676,6 +744,14 @@ const selectModel = (modelId: string) => {
   background: var(--erj-canvas, #f8fafc);
 }
 
+.footer-current-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
 .footer-label {
   font-size: 11px;
   color: var(--erj-ink-muted, #64748b);
@@ -689,5 +765,20 @@ const selectModel = (modelId: string) => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.footer-plaza-link {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--erj-accent, #2563eb);
+  cursor: pointer;
+  flex-shrink: 0;
+
+  &:hover {
+    text-decoration: underline;
+  }
 }
 </style>

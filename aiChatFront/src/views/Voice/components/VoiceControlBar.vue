@@ -305,6 +305,8 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { getActiveModels } from '@/api/model'
+import { getActivePinia } from 'pinia'
+import { useModelPreferencesStore } from '@/stores'
 import type { BackendAiModel } from '@/interface/model'
 import {
   SoundOutlined,
@@ -498,13 +500,23 @@ watch(ttsModel, (newModel) => {
   emit('model-change', newModel)
 })
 
+const activePinia = getActivePinia()
+const modelPreferencesStore = activePinia ? useModelPreferencesStore(activePinia) : null
+
 const loadActiveVoiceModels = async () => {
   try {
-    const res = await getActiveModels({ category: 'voice' })
+    const [res] = await Promise.all([
+      getActiveModels({ category: 'voice' }),
+      modelPreferencesStore ? modelPreferencesStore.loadPreferences() : Promise.resolve(),
+    ])
     if (res && res.code === 0 && Array.isArray(res.data)) {
+      const enabledByUser = (m: BackendAiModel) =>
+        !modelPreferencesStore || modelPreferencesStore.isModelEnabled(m)
+
       const activeTts = res.data.filter(
         (m: BackendAiModel) =>
           m.isActive &&
+          enabledByUser(m) &&
           m.modelId !== 'grok-stt' &&
           m.modelId !== 'xfyun-iat' &&
           !m.modelId.includes('stt') &&
@@ -512,7 +524,7 @@ const loadActiveVoiceModels = async () => {
       )
       if (activeTts.length > 0) {
         voiceModelOptions.value = activeTts.map((m: BackendAiModel) => ({
-          label: m.modelName || m.modelId,
+          label: m.shortName || m.modelName || m.modelId,
           value: m.modelId,
           isDefault: m.isDefault,
         }))
@@ -527,6 +539,7 @@ const loadActiveVoiceModels = async () => {
       const activeStt = res.data.filter(
         (m: BackendAiModel) =>
           m.isActive &&
+          enabledByUser(m) &&
           (m.modelId === 'grok-stt' ||
             m.modelId === 'xfyun-iat' ||
             m.modelId.includes('stt') ||
@@ -534,7 +547,7 @@ const loadActiveVoiceModels = async () => {
       )
       if (activeStt.length > 0) {
         sttModelOptions.value = activeStt.map((m: BackendAiModel) => ({
-          label: `${m.modelName || m.modelId} (${m.creditCost ?? (m.modelId === 'xfyun-iat' ? 1 : 20)} 积分)`,
+          label: `${m.shortName || m.modelName || m.modelId} (${m.creditCost ?? (m.modelId === 'xfyun-iat' ? 1 : 20)} 积分)`,
           value: m.modelId,
           creditCost: m.creditCost,
         }))
@@ -547,6 +560,16 @@ const loadActiveVoiceModels = async () => {
   } catch {
     // 保持默认列表平稳运行
   }
+}
+
+if (modelPreferencesStore) {
+  watch(
+    () => modelPreferencesStore.disabledOtherModelIds,
+    () => {
+      void loadActiveVoiceModels()
+    },
+    { deep: true },
+  )
 }
 
 onMounted(() => {

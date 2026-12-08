@@ -12,3 +12,6 @@ export type { Conversation, Message, MessageAttachment } from '@/interface/conve
 
 // 知识库管理
 export { useKnowledgeStore } from './knowledge'
+
+// 模型广场用户个性化偏好
+export { useModelPreferencesStore } from './modelPreferences'

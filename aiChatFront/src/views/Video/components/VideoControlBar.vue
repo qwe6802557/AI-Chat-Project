@@ -100,8 +100,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
+import { getActivePinia } from 'pinia'
 import { getActiveModels } from '@/api/model'
+import { useModelPreferencesStore } from '@/stores'
 import type { BackendAiModel } from '@/interface/model'
 import { message } from 'ant-design-vue'
 import {
@@ -137,16 +139,34 @@ const canSubmit = computed(() => {
 })
 
 const activeVideoModels = ref<BackendAiModel[]>([])
+const activePinia = getActivePinia()
+const modelPreferencesStore = activePinia ? useModelPreferencesStore(activePinia) : null
 
 const loadActiveVideoModels = async () => {
   try {
-    const res = await getActiveModels({ category: 'video' })
+    const [res] = await Promise.all([
+      getActiveModels({ category: 'video' }),
+      modelPreferencesStore ? modelPreferencesStore.loadPreferences() : Promise.resolve(),
+    ])
     if (res && res.code === 0 && Array.isArray(res.data)) {
-      activeVideoModels.value = res.data.filter((m: BackendAiModel) => m.isActive)
+      activeVideoModels.value = res.data.filter(
+        (m: BackendAiModel) =>
+          m.isActive && (!modelPreferencesStore || modelPreferencesStore.isModelEnabled(m)),
+      )
     }
   } catch (err) {
     // 静默降级保持默认
   }
+}
+
+if (modelPreferencesStore) {
+  watch(
+    () => modelPreferencesStore.disabledOtherModelIds,
+    () => {
+      void loadActiveVideoModels()
+    },
+    { deep: true },
+  )
 }
 
 onMounted(() => {

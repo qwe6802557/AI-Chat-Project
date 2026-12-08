@@ -9,8 +9,10 @@ import {
   IsBoolean,
   MaxLength,
   IsIn,
+  IsObject,
 } from 'class-validator';
 import { DEFAULT_MODEL_BILLING_MODE } from '../../credits/types/credits.types';
+import type { AiModelPlazaMeta } from '../types/model-plaza.types';
 
 /**
  * 更新AI模型 DTO
@@ -258,4 +260,15 @@ export class UpdateModelDto {
   @IsOptional()
   @IsBoolean({ message: 'isDefault必须是布尔值' })
   isDefault?: boolean;
+
+  /**
+   * 模型广场扩展元数据
+   */
+  @ApiProperty({
+    description: '模型广场扩展元数据（简名、原厂、标签与适用场景）',
+    required: false,
+  })
+  @IsOptional()
+  @IsObject({ message: 'plazaMeta 必须是对象' })
+  plazaMeta?: AiModelPlazaMeta | null;
 }

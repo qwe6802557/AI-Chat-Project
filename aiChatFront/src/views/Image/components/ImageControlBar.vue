@@ -127,13 +127,15 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, getCurrentInstance } from 'vue'
+import { getActivePinia } from 'pinia'
 import {
   ThunderboltFilled,
   ThunderboltOutlined,
 } from '@ant-design/icons-vue'
 import StudioSubmitButton from '@/components/common/StudioSubmitButton.vue'
 import { getActiveModels } from '@/api/model'
+import { useModelPreferencesStore } from '@/stores'
 import type { BackendAiModel } from '@/interface/model'
 import type { CreateImageGenerationParams } from '@/interface/image'
 import {
@@ -183,12 +185,22 @@ const modelOptions = ref<ImageModelOption[]>([
   },
 ])
 
+const instance = getCurrentInstance()
+const activePinia = getActivePinia()
+const modelPreferencesStore = activePinia ? useModelPreferencesStore(activePinia) : null
+
 const loadModelOptions = async () => {
   loadingModels.value = true
   try {
-    const res = await getActiveModels({ category: 'image' })
+    const [res] = await Promise.all([
+      getActiveModels({ category: 'image' }),
+      modelPreferencesStore ? modelPreferencesStore.loadPreferences() : Promise.resolve(),
+    ])
     const activeImageModels = (res.data || []).filter(
-      (m: BackendAiModel) => m.isActive && (m.category === 'image' || m.modelId.includes('image')),
+      (m: BackendAiModel) =>
+        m.isActive &&
+        (m.category === 'image' || m.modelId.includes('image')) &&
+        (!modelPreferencesStore || modelPreferencesStore.isModelEnabled(m)),
     )
     if (activeImageModels.length > 0) {
       activeImageModels.sort((a, b) => {
@@ -198,14 +210,24 @@ const loadModelOptions = async () => {
       })
 
       modelOptions.value = activeImageModels.map((m) => ({
-        label: m.modelName || m.modelId,
+        label: m.shortName || m.modelName || m.modelId,
         value: m.modelId,
         isDefault: !!m.isDefault,
         creditCost: m.creditCost ?? DEFAULT_IMAGE_UNIT_CREDIT_COST,
       }))
 
-      // 若当前选中的模型不在已启用的模型列表中，则自动切换至系统默认生图模型或首个启用模型
-      if (!modelOptions.value.some((opt) => opt.value === selectedModel.value)) {
+      // 优先响应从模型广场跳转过来的 ?model= 参数
+      const routeQueryModel = (
+        instance?.appContext.config.globalProperties.$route as
+          | { query?: Record<string, unknown> }
+          | undefined
+      )?.query?.model
+      if (
+        typeof routeQueryModel === 'string' &&
+        modelOptions.value.some((opt) => opt.value === routeQueryModel)
+      ) {
+        selectedModel.value = routeQueryModel
+      } else if (!modelOptions.value.some((opt) => opt.value === selectedModel.value)) {
         const defaultOrFirst =
           modelOptions.value.find((opt) => opt.isDefault) || modelOptions.value[0]
         if (defaultOrFirst) {
@@ -224,6 +246,16 @@ const loadModelOptions = async () => {
   } finally {
     loadingModels.value = false
   }
+}
+
+if (modelPreferencesStore) {
+  watch(
+    () => modelPreferencesStore.disabledOtherModelIds,
+    () => {
+      void loadModelOptions()
+    },
+    { deep: true },
+  )
 }
 
 onMounted(() => {

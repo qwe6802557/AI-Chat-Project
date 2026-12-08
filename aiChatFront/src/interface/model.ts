@@ -69,9 +69,43 @@ export interface FetchProviderModelsResult {
   models: UpstreamModelItem[]
 }
 
+export interface AiModelPlazaMeta {
+  shortName?: string
+  vendor?: string
+  badges?: string[]
+  tags?: string[]
+  supportsToolCalling?: boolean
+  inputModalities?: string[]
+  recommendedFor?: string
+}
+
+/** 新用户默认启用并按顺序展示的 6 款对话模型 */
+export const DEFAULT_USER_ENABLED_CHAT_MODEL_IDS: readonly string[] = [
+  'qiniu/conatus-free',
+  'nvidia/nemotron-3-ultra-550b-a55b0-free',
+  'minimax/minimax-m4',
+  'qwen/qwen4-max',
+  'z-ai/glm-5.4',
+  'bytedance/doubao-seed-2-1-lite',
+]
+
+export interface UserModelPreferencesResponse {
+  enabledChatModelIds: string[]
+  disabledOtherModelIds: string[]
+  defaultChatModelIds: string[]
+  isCustomized: boolean
+}
+
+export interface UpdateUserModelPreferencesDto {
+  enabledChatModelIds?: string[]
+  disabledOtherModelIds?: string[]
+  resetToDefault?: boolean
+}
+
 export interface BackendAiModel {
   id: string
   modelName: string
+  shortName?: string
   modelId: string
   upstreamModelId?: string | null
   inputPrice: number | string
@@ -95,6 +129,7 @@ export interface BackendAiModel {
   supportsVision?: boolean
   visionCapability?: 'supported' | 'unsupported'
   visionUnsupportedReason?: string
+  plazaMeta?: AiModelPlazaMeta | null
   providerId: string
   provider?: BackendAiProvider
 }
@@ -135,6 +170,7 @@ export interface CreateModelDto {
   category?: 'chat' | 'image' | 'video' | 'voice'
   supportsVision?: boolean
   supportsReasoning?: boolean
+  plazaMeta?: AiModelPlazaMeta | null
   providerId: string
 }
 
@@ -156,6 +192,7 @@ export interface UpdateModelDto {
   sortOrder?: number
   supportsVision?: boolean
   supportsReasoning?: boolean
+  plazaMeta?: AiModelPlazaMeta | null
   providerId?: string
 }
 
@@ -166,6 +203,7 @@ export interface BatchCreateModelItemDto {
   category?: 'chat' | 'image' | 'video' | 'voice'
   supportsVision?: boolean
   supportsReasoning?: boolean
+  plazaMeta?: AiModelPlazaMeta | null
   creditCost?: number
   inputPrice?: number
   outputPrice?: number

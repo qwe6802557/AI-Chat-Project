@@ -10,6 +10,7 @@ import {
   DEFAULT_CHAT_MODEL_CREDIT_COST,
   CreditBusinessType,
 } from '../../modules/credits/types/credits.types';
+import { QINIU_ACTIVE_CHAT_MODELS } from '../../modules/ai-provider/constants/qiniu-models';
 import { CreditsService } from '../../modules/credits/credits.service';
 
 interface SeedSummary {
@@ -586,6 +587,13 @@ export class DatabaseSeederService implements OnModuleInit {
         });
         summary[result === 'created' ? 'createdModels' : 'skippedModels'] += 1;
       }
+
+      // ===== 幂等同步七牛云 46 款 OpenAI 兼容在役对话模型并下架退役项 =====
+      const qiniuSync = await this.aiModelService.syncQiniuActiveModels(
+        qiniuProvider.id,
+      );
+      summary.createdModels += qiniuSync.created;
+      summary.skippedModels += Math.max(0, 46 - qiniuSync.created);
     }
 
     const SILICONFLOW_VIDEO_MODELS = [
@@ -766,12 +774,33 @@ export class DatabaseSeederService implements OnModuleInit {
       summary[result === 'created' ? 'createdModels' : 'skippedModels'] += 1;
     }
 
-    // 同步数据库中所有已存在的聊天模型为固定 10 积分按次计费
+    // 同步数据库中内置历史聊天模型计费模式（保留七牛云分档 0/5/10/15 积分与讯飞自定义积分）
     try {
+      const qiniuManagedIds = new Set(
+        QINIU_ACTIVE_CHAT_MODELS.map((item) => item.modelId),
+      );
       const allModels = await this.aiModelService.findAll();
       for (const m of allModels) {
-        if ((m.category === 'chat' || (!m.category && m.modelId !== 'grok-imagine-image-lite' && m.modelId !== 'grok-imagine-image-2.0')) && !m.modelId.startsWith('spark-') && !m.modelId.startsWith('xfyun-')) {
-          if (m.creditCost !== DEFAULT_CHAT_MODEL_CREDIT_COST || m.billingMode !== DEFAULT_CHAT_BILLING_MODE) {
+        if (
+          (m.category === 'chat' ||
+            (!m.category &&
+              m.modelId !== 'grok-imagine-image-lite' &&
+              m.modelId !== 'grok-imagine-image-2.0')) &&
+          !m.modelId.startsWith('spark-') &&
+          !m.modelId.startsWith('xfyun-')
+        ) {
+          if (qiniuManagedIds.has(m.modelId)) {
+            if (m.billingMode !== DEFAULT_CHAT_BILLING_MODE) {
+              await this.aiModelService.update(m.id, {
+                billingMode: DEFAULT_CHAT_BILLING_MODE,
+              });
+            }
+            continue;
+          }
+          if (
+            m.creditCost !== DEFAULT_CHAT_MODEL_CREDIT_COST ||
+            m.billingMode !== DEFAULT_CHAT_BILLING_MODE
+          ) {
             await this.aiModelService.update(m.id, {
               creditCost: DEFAULT_CHAT_MODEL_CREDIT_COST,
               billingMode: DEFAULT_CHAT_BILLING_MODE,
@@ -789,6 +818,7 @@ export class DatabaseSeederService implements OnModuleInit {
       );
       if (!hasActiveDefaultChat) {
         const defaultCandidate =
+          allModels.find((m) => m.modelId === 'qiniu/conatus-free' && m.isActive) ||
           allModels.find((m) => m.modelId === 'spark-x2.6-4b' && m.isActive) ||
           allModels.find((m) => m.modelId === 'grok-chat-fast' && m.isActive) ||
           allModels.find((m) => m.category === 'chat' && m.isActive);

@@ -1,10 +1,19 @@
-import { Injectable, Logger, ConflictException } from '@nestjs/common';
+import { Injectable, Logger, ConflictException, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository, ILike } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
 import { randomBytes } from 'crypto';
 import { User, UserRole } from './entities/user.entity';
 import { CreateUserDto } from './dto/create-user.dto';
+import { UpdateModelPreferencesDto } from './dto/update-model-preferences.dto';
+import { DEFAULT_USER_ENABLED_CHAT_MODEL_IDS } from '../ai-provider/types/model-plaza.types';
+
+export interface ResolvedUserModelPreferences {
+  enabledChatModelIds: string[];
+  disabledOtherModelIds: string[];
+  defaultChatModelIds: string[];
+  isCustomized: boolean;
+}
 
 @Injectable()
 export class UserService {
@@ -117,6 +126,105 @@ export class UserService {
   async updatePassword(userId: string, hashedPassword: string): Promise<void> {
     await this.userRepository.update(userId, { password: hashedPassword });
     this.logger.log(`用户密码更新成功: ${userId}`);
+  }
+
+  /**
+   * 清洗并去重模型 ID 数组，保留用户指定顺序
+   */
+  private sanitizeModelIdList(ids?: string[]): string[] {
+    if (!Array.isArray(ids)) {
+      return [];
+    }
+    const seen = new Set<string>();
+    const result: string[] = [];
+    for (const raw of ids) {
+      if (typeof raw !== 'string') continue;
+      const trimmed = raw.trim();
+      if (!trimmed || seen.has(trimmed)) continue;
+      seen.add(trimmed);
+      result.push(trimmed);
+    }
+    return result;
+  }
+
+  /**
+   * 组装标准化的用户模型广场偏好快照
+   */
+  private buildResolvedModelPreferences(
+    user: User,
+  ): ResolvedUserModelPreferences {
+    const saved = user.preferences?.modelPreferences;
+    const hasCustomChatList = Array.isArray(saved?.enabledChatModelIds);
+    const enabledChatModelIds = hasCustomChatList
+      ? this.sanitizeModelIdList(saved?.enabledChatModelIds)
+      : [...DEFAULT_USER_ENABLED_CHAT_MODEL_IDS];
+    const disabledOtherModelIds = this.sanitizeModelIdList(
+      saved?.disabledOtherModelIds,
+    );
+
+    return {
+      enabledChatModelIds,
+      disabledOtherModelIds,
+      defaultChatModelIds: [...DEFAULT_USER_ENABLED_CHAT_MODEL_IDS],
+      isCustomized: hasCustomChatList || disabledOtherModelIds.length > 0,
+    };
+  }
+
+  /**
+   * 获取当前用户模型广场个性化启用与排序偏好
+   */
+  async getModelPreferences(
+    userId: string,
+  ): Promise<ResolvedUserModelPreferences> {
+    const user = await this.findById(userId);
+    if (!user) {
+      throw new NotFoundException('用户不存在');
+    }
+    return this.buildResolvedModelPreferences(user);
+  }
+
+  /**
+   * 保存或重置当前用户的模型广场个性化偏好
+   */
+  async updateModelPreferences(
+    userId: string,
+    dto: UpdateModelPreferencesDto,
+  ): Promise<ResolvedUserModelPreferences> {
+    const user = await this.findById(userId);
+    if (!user) {
+      throw new NotFoundException('用户不存在');
+    }
+
+    const nextPreferences = { ...(user.preferences || {}) };
+    if (dto.resetToDefault) {
+      delete nextPreferences.modelPreferences;
+    } else {
+      const current = nextPreferences.modelPreferences || {};
+      nextPreferences.modelPreferences = {
+        ...current,
+        ...(dto.enabledChatModelIds !== undefined
+          ? {
+              enabledChatModelIds: this.sanitizeModelIdList(
+                dto.enabledChatModelIds,
+              ),
+            }
+          : {}),
+        ...(dto.disabledOtherModelIds !== undefined
+          ? {
+              disabledOtherModelIds: this.sanitizeModelIdList(
+                dto.disabledOtherModelIds,
+              ),
+            }
+          : {}),
+      };
+    }
+
+    await this.userRepository.update(userId, {
+      preferences: nextPreferences,
+    });
+    user.preferences = nextPreferences;
+
+    return this.buildResolvedModelPreferences(user);
   }
 
   /**

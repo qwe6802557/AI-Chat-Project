@@ -15,7 +15,11 @@
           size="middle"
         />
         <span class="workbench-caption">
-          {{ activeTab === 'models' ? '管理启用状态、多模态能力与实时测速' : '动态接入 OpenAI 兼容接口并同步上游模型' }}
+          {{
+            activeTab === 'models'
+              ? '管理模型广场上架显示、多模态能力与实时测速（下架后前台广场与所有用户列表均隐藏）'
+              : '动态接入 OpenAI 兼容接口并同步上游模型'
+          }}
         </span>
       </div>
 
@@ -162,8 +166,8 @@
               <a-switch
                 :checked="record.isActive"
                 :loading="updatingIds.has(record.id)"
-                checked-children="启用"
-                un-checked-children="停用"
+                checked-children="上架"
+                un-checked-children="下架"
                 @change="(checked: boolean | string | number) => handleToggleActive(record, Boolean(checked))"
               />
             </template>
@@ -340,7 +344,7 @@ const columns = [
     align: 'center' as const,
   },
   {
-    title: '状态开关',
+    title: '广场上架',
     key: 'isActive',
     width: 96,
     align: 'center' as const,

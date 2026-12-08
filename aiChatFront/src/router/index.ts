@@ -93,6 +93,15 @@ export const createAppRouter = (history?: RouterHistory): Router => {
             },
           },
           {
+            path: '/models',
+            name: 'models',
+            component: () => import('../views/Models/index.vue'),
+            meta: {
+              title: '模型广场',
+              requiresAuth: true,
+            },
+          },
+          {
             path: '/image',
             name: 'image',
             component: () => import('../views/Image/index.vue'),

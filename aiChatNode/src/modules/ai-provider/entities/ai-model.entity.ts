@@ -9,6 +9,7 @@ import {
 } from 'typeorm';
 import { AiProvider } from './ai-provider.entity';
 import { DEFAULT_MODEL_BILLING_MODE } from '../../credits/types/credits.types';
+import type { AiModelPlazaMeta } from '../types/model-plaza.types';
 
 /**
  * AI模型实体
@@ -133,6 +134,12 @@ export class AiModel {
    */
   @Column({ type: 'int', default: 0 })
   sortOrder: number;
+
+  /**
+   * 模型广场扩展元数据（简名、原厂品牌、策展徽标、能力标签与适用场景）
+   */
+  @Column({ type: 'jsonb', nullable: true })
+  plazaMeta?: AiModelPlazaMeta | null;
 
   /**
    * 关联的供应商ID

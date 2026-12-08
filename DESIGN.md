@@ -1,6 +1,6 @@
 # Design System: ERJ Chat Commercial Edition (Architectural Gallery Minimalism)
 
-> **云端原型永久归档**: [ERJ Chat Commercial Redesign (Google Stitch)](https://stitch.google.com/projects/2716864981679666495) — 共 18 项画布资产（1 份设计系统 + 17 个页面，已通过 `aiChatFront` 1:1 源码审计与视觉验收）。
+> **云端原型永久归档**: [ERJ Chat Commercial Redesign (Google Stitch)](https://stitch.google.com/projects/2716864981679666495) — 共 22 项画布资产（1 份设计系统 + 21 个规范页面/子态屏，含新增 `Screen 14A · ERJ Chat Model Plaza` 与 `Screen 14B · ERJ Chat Model Plaza Drawers & Personal Selector`）。
 
 ## 1. 产品定位与商业规范（硬约束）
 - **统一品牌名**：全端统一使用 **`ERJ Chat`**（严禁出现 `AICHAT`、`ERJ CHAT`、`创作控制台` 等旧名称）。
@@ -34,7 +34,7 @@
 ## 4. 全局骨架规范（1:1 对齐真实路由架构）
 - **统一 56px 顶部导航栏 (`AppHeaderNav.vue`)**：
   - 左侧：极简几何节点 Logo + `ERJ Chat` 字标。
-  - 中部：6 个模式 Tab **`聊天 | 图片 | 视频 | 语音 | 知识库 | 智能编排`**。
+  - 中部：7 个模式 Tab **`聊天 | 图片 | 视频 | 语音 | 知识库 | 智能编排 | 模型广场`**（`/models` 模型广场为全宽画廊工作台，无左侧对话栏）。
   - 右侧：剩余积分胶囊 + 用户头像下拉菜单（7 项真实功能：`个人账户`、`模型管理 [仅超管]`、`智能助理`、`下载手机端`、`清空对话`、`更新与帮助`、`退出登录`）。
 - **共享纯净左侧对话侧边栏 (`Sidebar.vue`，`/chat`、`/image`、`/video`、`/voice` 共用)**：
   - 仅包含 Cobalt Blue `+ 新建对话` 主按钮 + 分组对话历史列表（支持知识库绑定计数角标 `N 知识库` 与 hover `...` 重命名/删除）。

@@ -22,6 +22,7 @@ import {
   resolveEffectiveSupportsVision,
   resolveModelVisionProfile,
 } from '../chat/utils/vision-profile.util';
+import { resolveEffectivePlazaMeta } from './types/model-plaza.types';
 
 @ApiTags('AI模型管理')
 @ApiBearerAuth() // Swagger中显示需要Bearer Token
@@ -58,17 +59,32 @@ export class AiModelController {
         }
       : undefined;
 
+    const effectiveSupportsVision = resolveEffectiveSupportsVision({
+      providerName: model.provider?.name,
+      adapterType: model.provider?.adapterType,
+      modelId: model.modelId,
+      category: model.category,
+      supportsVision: model.supportsVision,
+    });
+    const effectivePlazaMeta = resolveEffectivePlazaMeta({
+      modelId: model.modelId,
+      modelName: model.modelName,
+      category: model.category,
+      contextLength: model.contextLength,
+      creditCost: model.creditCost,
+      supportsVision: effectiveSupportsVision,
+      supportsReasoning: Boolean(model.supportsReasoning) || reasoningProfile.capability !== 'none',
+      providerName: model.provider?.name,
+      plazaMeta: model.plazaMeta,
+    });
+
     return {
       ...model,
       provider: safeProvider,
+      shortName: effectivePlazaMeta.shortName,
+      plazaMeta: effectivePlazaMeta,
       supportsReasoning: Boolean(model.supportsReasoning),
-      supportsVision: resolveEffectiveSupportsVision({
-        providerName: model.provider?.name,
-        adapterType: model.provider?.adapterType,
-        modelId: model.modelId,
-        category: model.category,
-        supportsVision: model.supportsVision,
-      }),
+      supportsVision: effectiveSupportsVision,
       reasoningCapability: reasoningProfile.capability,
       reasoningStrategy: reasoningProfile.strategy,
       reasoningIntegration: reasoningProfile.integration,
