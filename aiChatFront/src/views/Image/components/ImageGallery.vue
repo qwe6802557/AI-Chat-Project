@@ -17,8 +17,9 @@
       </div>
 
       <div
-        v-for="task in props.tasks"
+        v-for="(task, taskIndex) in props.tasks"
         :key="task.id"
+        :ref="(el) => observeCardVisibility(task.id, taskIndex, el)"
         class="task-card"
       >
         <!-- 图片栅格展示区 -->
@@ -30,7 +31,7 @@
             `aspect-${task.aspectRatio.replace(':', '-')}`
           ]"
         >
-          <a-image-preview-group>
+          <a-image-preview-group v-if="shouldRenderTaskImages(task.id, taskIndex)">
             <div
               v-for="(url, idx) in task.imageUrls"
               :key="idx"
@@ -39,6 +40,7 @@
               <a-image
                 :src="resolveImageUrl(url)"
                 :alt="task.prompt"
+                decoding="async"
                 class="generated-img"
               >
                 <template #previewMask>
@@ -61,6 +63,13 @@
               </div>
             </div>
           </a-image-preview-group>
+          <div
+            v-else
+            v-for="(_, idx) in task.imageUrls"
+            :key="idx"
+            class="image-item-wrapper lazy-image-placeholder"
+            aria-hidden="true"
+          />
         </div>
 
         <!-- 失败状态占位卡片 -->
@@ -164,6 +173,7 @@
 </template>
 
 <script setup lang="ts">
+import { onBeforeUnmount, reactive } from 'vue'
 import {
   LoadingOutlined,
   PictureOutlined,
@@ -195,6 +205,54 @@ const emit = defineEmits<{
   'apply-prompt': [prompt: string]
   'delete': [taskId: string]
 }>()
+
+// 首屏前 4 组生图卡片即刻加载，其余卡片滚至距视口 240px 内再加载图片，避免一次性并发抢占带宽
+const EAGER_CARD_COUNT = 4
+const visibleTaskIds = reactive(new Set<string>())
+const observedElements = new Map<string, Element>()
+const hasIntersectionObserver =
+  typeof window !== 'undefined' && typeof window.IntersectionObserver === 'function'
+
+const cardObserver = hasIntersectionObserver
+  ? new window.IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue
+          const taskId = (entry.target as HTMLElement).dataset.lazyTaskId
+          if (taskId) {
+            visibleTaskIds.add(taskId)
+          }
+          cardObserver?.unobserve(entry.target)
+        }
+      },
+      { rootMargin: '240px 0px' },
+    )
+  : null
+
+const shouldRenderTaskImages = (taskId: string, index: number): boolean => {
+  return !hasIntersectionObserver || index < EAGER_CARD_COUNT || visibleTaskIds.has(taskId)
+}
+
+const observeCardVisibility = (taskId: string, index: number, el: unknown) => {
+  if (!cardObserver || index < EAGER_CARD_COUNT || visibleTaskIds.has(taskId)) {
+    return
+  }
+  const prevEl = observedElements.get(taskId)
+  if (prevEl && prevEl !== el) {
+    cardObserver.unobserve(prevEl)
+    observedElements.delete(taskId)
+  }
+  if (el instanceof HTMLElement) {
+    el.dataset.lazyTaskId = taskId
+    observedElements.set(taskId, el)
+    cardObserver.observe(el)
+  }
+}
+
+onBeforeUnmount(() => {
+  cardObserver?.disconnect()
+  observedElements.clear()
+})
 
 const samplePrompts = [
   'A minimal red chair in a bright studio',
@@ -476,6 +534,12 @@ const handleDownload = async (url: string, prompt: string, index: number) => {
   background: #f1f5f9;
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
   border: 1px solid rgba(15, 23, 42, 0.04);
+}
+
+.lazy-image-placeholder {
+  width: 100%;
+  min-height: 220px;
+  background: #f1f5f9;
 }
 
 .grid-count-2 :deep(.ant-image),

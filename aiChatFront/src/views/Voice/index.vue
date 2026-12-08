@@ -360,6 +360,8 @@ const handleDeleteConversation = async (id: string) => {
   await conversationStore.deleteConversation(id)
 }
 
+let skipFirstActivated = true
+
 onMounted(async () => {
   const userId = authStore.userProfile?.id
   if (userId && conversations.value.length === 0) {
@@ -369,6 +371,10 @@ onMounted(async () => {
 })
 
 onActivated(() => {
+  if (skipFirstActivated) {
+    skipFirstActivated = false
+    return
+  }
   syncUserCredits()
 })
 

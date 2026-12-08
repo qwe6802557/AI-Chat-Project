@@ -121,6 +121,7 @@ export class VoiceController {
     @Res() res: Response,
   ) {
     const filePath = await this.voiceService.getMediaFilePath(filename);
-    return res.sendFile(filePath);
+    // 生成的音频文件名为不可变 UUID，启用 1 年强缓存避免反复回源校验
+    return res.sendFile(filePath, { maxAge: '365d', immutable: true });
   }
 }

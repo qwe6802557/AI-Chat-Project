@@ -176,7 +176,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onDeactivated, onUnmounted, ref } from 'vue'
 import { message } from 'ant-design-vue'
 import {
   LoadingOutlined,
@@ -208,11 +208,36 @@ const emit = defineEmits<{
 }>()
 
 const videoRefs = ref<Record<string, HTMLVideoElement>>({})
+const hoverPlayTimers = new Map<string, ReturnType<typeof setTimeout>>()
+
+const clearHoverTimer = (id: string) => {
+  const timer = hoverPlayTimers.get(id)
+  if (timer) {
+    clearTimeout(timer)
+    hoverPlayTimers.delete(id)
+  }
+}
+
+/**
+ * 暂停所有预览视频并清理未触发的悬停播放定时器，释放带宽与解码资源
+ */
+const pauseAllVideos = () => {
+  for (const timer of hoverPlayTimers.values()) {
+    clearTimeout(timer)
+  }
+  hoverPlayTimers.clear()
+  for (const video of Object.values(videoRefs.value)) {
+    if (video && !video.paused) {
+      video.pause()
+    }
+  }
+}
 
 const setVideoRef = (id: string, el: any) => {
   if (el) {
     videoRefs.value[id] = el as HTMLVideoElement
   } else {
+    clearHoverTimer(id)
     delete videoRefs.value[id]
   }
 }
@@ -249,21 +274,40 @@ const resolveMediaUrl = (url?: string | null): string => {
 }
 
 const handleMouseEnter = (id: string) => {
-  const video = videoRefs.value[id]
-  if (video) {
-    video.play().catch(() => {
-      // 忽略因浏览器策略拦截的自动播放
-    })
-  }
+  clearHoverTimer(id)
+  // 延迟 160ms 再触发播放，防止鼠标划过卡片前往顶部菜单时误拉整段 MP4 视频流
+  const timer = setTimeout(() => {
+    hoverPlayTimers.delete(id)
+    const video = videoRefs.value[id]
+    if (video) {
+      video.play().catch(() => {
+        // 忽略因浏览器策略拦截的自动播放
+      })
+    }
+  }, 160)
+  hoverPlayTimers.set(id, timer)
 }
 
 const handleMouseLeave = (id: string) => {
+  clearHoverTimer(id)
   const video = videoRefs.value[id]
   if (video) {
     video.pause()
     video.currentTime = 0
   }
 }
+
+onDeactivated(() => {
+  pauseAllVideos()
+})
+
+onUnmounted(() => {
+  pauseAllVideos()
+})
+
+defineExpose({
+  pauseAllVideos,
+})
 
 const handleCardClick = (task: VideoGenerationTask) => {
   if (task.status === 'success' && task.videoUrl) {

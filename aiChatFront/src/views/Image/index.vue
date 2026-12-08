@@ -256,6 +256,8 @@ const handleDeleteConversation = async (id: string) => {
   await conversationStore.deleteConversation(id)
 }
 
+let skipFirstActivated = true
+
 onMounted(() => {
   const userId = authStore.userProfile?.id
   if (userId && conversations.value.length === 0) {
@@ -266,6 +268,10 @@ onMounted(() => {
 })
 
 onActivated(() => {
+  if (skipFirstActivated) {
+    skipFirstActivated = false
+    return
+  }
   refreshUserProfile()
 })
 

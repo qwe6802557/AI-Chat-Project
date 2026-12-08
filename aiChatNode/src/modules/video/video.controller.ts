@@ -88,7 +88,8 @@ export class VideoController {
     @Res() res: Response,
   ) {
     const filePath = await this.videoService.getMediaFilePath(filename);
-    return res.sendFile(filePath);
+    // 生成的视频文件名为不可变 UUID，启用 1 年强缓存并保留 Range 206 分段能力
+    return res.sendFile(filePath, { maxAge: '365d', immutable: true });
   }
 
   /**

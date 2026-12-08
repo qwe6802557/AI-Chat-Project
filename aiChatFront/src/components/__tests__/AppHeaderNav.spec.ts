@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import AppHeaderNav from '../AppHeaderNav.vue'
@@ -117,5 +117,27 @@ describe('AppHeaderNav', () => {
     expect(adminWrapper.find('.summary-role-tag').text()).toBe('超管')
     expect(adminWrapper.find('.menu-role-pill').text()).toBe('超管')
     expect(adminWrapper.text()).toContain('模型管理')
+  })
+
+  it('optimistically highlights target tab and shows loading bar while async route chunk is loading', async () => {
+    let resolveNav: (() => void) | null = null
+    mockPush.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveNav = resolve
+        }),
+    )
+
+    const wrapper = mountHeader('user')
+    const tabs = wrapper.findAll('.mode-tab')
+
+    await tabs[1]!.trigger('click')
+    expect(tabs[1]!.classes()).toContain('active')
+    expect(tabs[1]!.classes()).toContain('loading')
+    expect(wrapper.find('.nav-loading-bar').exists()).toBe(true)
+
+    resolveNav?.()
+    await flushPromises()
+    expect(wrapper.find('.nav-loading-bar').exists()).toBe(false)
   })
 })

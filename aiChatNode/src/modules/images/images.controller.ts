@@ -74,7 +74,8 @@ export class ImagesController {
     @Res() res: Response,
   ) {
     const filePath = await this.imagesService.getMediaFilePath(filename);
-    return res.sendFile(filePath);
+    // 生成的图片文件名为不可变 UUID，启用 1 年强缓存避免画廊反复 304 回源阻塞带宽
+    return res.sendFile(filePath, { maxAge: '365d', immutable: true });
   }
 
   /**

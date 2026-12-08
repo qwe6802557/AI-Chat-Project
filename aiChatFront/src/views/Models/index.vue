@@ -544,12 +544,18 @@ const handleGlobalModelsUpdated = () => {
   void loadPlazaData(false)
 }
 
+let skipFirstActivated = true
+
 onMounted(() => {
   void loadPlazaData(false)
   window.addEventListener('aichat:models-updated', handleGlobalModelsUpdated)
 })
 
 onActivated(() => {
+  if (skipFirstActivated) {
+    skipFirstActivated = false
+    return
+  }
   void loadPlazaData(false)
 })
 

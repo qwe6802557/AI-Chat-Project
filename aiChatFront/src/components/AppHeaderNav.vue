@@ -1,5 +1,7 @@
 <template>
   <header class="app-header-nav">
+    <!-- 路由异步加载时的极细顶部钴蓝进度反馈条，消除点击无响应体感 -->
+    <div v-if="pendingMode" class="nav-loading-bar" aria-hidden="true" />
     <div class="nav-left">
       <button
         v-if="hasSidebar"
@@ -22,7 +24,9 @@
       <div class="mode-switcher">
         <button
           type="button"
-          :class="['mode-tab', { active: currentMode === 'chat' }]"
+          :class="['mode-tab', { active: displayMode === 'chat', loading: pendingMode === 'chat' }]"
+          @mouseenter="prefetchWorkbenchRoute('chat')"
+          @focus="prefetchWorkbenchRoute('chat')"
           @click="handleSwitchMode('chat')"
         >
           <MessageOutlined class="tab-icon" />
@@ -31,7 +35,9 @@
 
         <button
           type="button"
-          :class="['mode-tab', { active: currentMode === 'image' }]"
+          :class="['mode-tab', { active: displayMode === 'image', loading: pendingMode === 'image' }]"
+          @mouseenter="prefetchWorkbenchRoute('image')"
+          @focus="prefetchWorkbenchRoute('image')"
           @click="handleSwitchMode('image')"
         >
           <PictureOutlined class="tab-icon" />
@@ -40,7 +46,9 @@
 
         <button
           type="button"
-          :class="['mode-tab', { active: currentMode === 'video' }]"
+          :class="['mode-tab', { active: displayMode === 'video', loading: pendingMode === 'video' }]"
+          @mouseenter="prefetchWorkbenchRoute('video')"
+          @focus="prefetchWorkbenchRoute('video')"
           @click="handleSwitchMode('video')"
         >
           <VideoCameraOutlined class="tab-icon" />
@@ -49,7 +57,9 @@
 
         <button
           type="button"
-          :class="['mode-tab', { active: currentMode === 'voice' }]"
+          :class="['mode-tab', { active: displayMode === 'voice', loading: pendingMode === 'voice' }]"
+          @mouseenter="prefetchWorkbenchRoute('voice')"
+          @focus="prefetchWorkbenchRoute('voice')"
           @click="handleSwitchMode('voice')"
         >
           <AudioOutlined class="tab-icon" />
@@ -58,7 +68,9 @@
 
         <button
           type="button"
-          :class="['mode-tab', { active: currentMode === 'knowledge' }]"
+          :class="['mode-tab', { active: displayMode === 'knowledge', loading: pendingMode === 'knowledge' }]"
+          @mouseenter="prefetchWorkbenchRoute('knowledge')"
+          @focus="prefetchWorkbenchRoute('knowledge')"
           @click="handleSwitchMode('knowledge')"
         >
           <DatabaseOutlined class="tab-icon" />
@@ -67,7 +79,9 @@
 
         <button
           type="button"
-          :class="['mode-tab', { active: currentMode === 'workflow' }]"
+          :class="['mode-tab', { active: displayMode === 'workflow', loading: pendingMode === 'workflow' }]"
+          @mouseenter="prefetchWorkbenchRoute('workflow')"
+          @focus="prefetchWorkbenchRoute('workflow')"
           @click="handleSwitchMode('workflow')"
         >
           <ApartmentOutlined class="tab-icon" />
@@ -76,7 +90,9 @@
 
         <button
           type="button"
-          :class="['mode-tab', { active: currentMode === 'models' }]"
+          :class="['mode-tab', { active: displayMode === 'models', loading: pendingMode === 'models' }]"
+          @mouseenter="prefetchWorkbenchRoute('models')"
+          @focus="prefetchWorkbenchRoute('models')"
           @click="handleSwitchMode('models')"
         >
           <AppstoreOutlined class="tab-icon" />
@@ -190,6 +206,12 @@ import {
 import { useAuthStore, useConversationStore, useModelPreferencesStore } from '@/stores'
 import { useMobileSidebar } from '@/hooks/useMobileSidebar'
 import { resolveApiAssetUrl } from '@/utils/common'
+import {
+  WORKBENCH_ROUTE_PATHS,
+  prefetchWorkbenchRoute,
+  scheduleIdleWorkbenchPrefetch,
+  type WorkbenchRouteMode,
+} from '@/router/prefetch'
 import AboutModal from '@/views/Chat/components/AboutModal.vue'
 import AccountModal from '@/views/Chat/components/AccountModal.vue'
 import BrandLogoMark from './BrandLogoMark.vue'
@@ -214,6 +236,9 @@ const showAboutModal = ref(false)
 const showModelManageModal = ref(false)
 const showAssistantModal = ref(false)
 const navCenterRef = ref<HTMLElement | null>(null)
+const pendingMode = ref<WorkbenchRouteMode | null>(null)
+let navigationSeq = 0
+let cancelIdlePrefetch: (() => void) | null = null
 const { toggleMobileSidebar, closeMobileSidebar } = useMobileSidebar()
 
 const isAdmin = computed(() => {
@@ -230,6 +255,9 @@ const currentMode = computed(() => {
   if (route.path.startsWith('/workflow')) return 'workflow'
   return 'chat'
 })
+
+/** 点击后 0ms 乐观高亮目标 Tab，导航完成或出错时自动回归真实路由状态 */
+const displayMode = computed(() => pendingMode.value ?? currentMode.value)
 
 const hasSidebar = computed(() => {
   return ['chat', 'image', 'video', 'voice'].includes(currentMode.value)
@@ -250,13 +278,19 @@ const handleOpenModelManageEvent = () => {
 onMounted(() => {
   void scrollActiveTabIntoView()
   window.addEventListener('aichat:open-model-manage', handleOpenModelManageEvent)
+  cancelIdlePrefetch = scheduleIdleWorkbenchPrefetch(
+    currentMode.value === 'audio' ? 'voice' : currentMode.value,
+  )
 })
 
 onUnmounted(() => {
   window.removeEventListener('aichat:open-model-manage', handleOpenModelManageEvent)
+  cancelIdlePrefetch?.()
+  cancelIdlePrefetch = null
 })
 
 watch(currentMode, () => {
+  pendingMode.value = null
   closeMobileSidebar()
   void scrollActiveTabIntoView()
 })
@@ -284,25 +318,28 @@ const formattedCredits = computed(() => {
   return creditsRemaining.value.toLocaleString('en-US')
 })
 
-const handleSwitchMode = (
-  mode: 'chat' | 'models' | 'image' | 'video' | 'voice' | 'knowledge' | 'workflow',
-) => {
+const handleSwitchMode = (mode: WorkbenchRouteMode) => {
   closeMobileSidebar()
-  if (mode === 'chat' && route.path !== '/chat') {
-    router.push('/chat')
-  } else if (mode === 'models' && route.path !== '/models') {
-    router.push('/models')
-  } else if (mode === 'image' && route.path !== '/image') {
-    router.push('/image')
-  } else if (mode === 'video' && route.path !== '/video') {
-    router.push('/video')
-  } else if (mode === 'voice' && route.path !== '/voice') {
-    router.push('/voice')
-  } else if (mode === 'knowledge' && route.path !== '/knowledge') {
-    router.push('/knowledge')
-  } else if (mode === 'workflow' && route.path !== '/workflow') {
-    router.push('/workflow')
+  const targetPath = WORKBENCH_ROUTE_PATHS[mode]
+  if (!targetPath || route.path === targetPath) {
+    pendingMode.value = null
+    return
   }
+
+  // 立即更新乐观高亮并触发预加载，消除异步 chunk 下载期的“点击无响应”错觉
+  pendingMode.value = mode
+  prefetchWorkbenchRoute(mode)
+  const seq = ++navigationSeq
+
+  void Promise.resolve(router.push(targetPath))
+    .catch(() => {
+      // 忽略重复导航或被新点击取消的导航异常
+    })
+    .finally(() => {
+      if (seq === navigationSeq) {
+        pendingMode.value = null
+      }
+    })
 }
 
 const handleOpenAccount = () => {
@@ -361,6 +398,7 @@ const handleLogout = () => {
 
 <style scoped>
 .app-header-nav {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -370,6 +408,28 @@ const handleLogout = () => {
   border-bottom: 1px solid var(--erj-border);
   user-select: none;
   flex-shrink: 0;
+}
+
+.nav-loading-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: linear-gradient(90deg, transparent 0%, var(--erj-accent) 45%, #60a5fa 55%, transparent 100%);
+  background-size: 200% 100%;
+  animation: nav-bar-sweep 0.9s linear infinite;
+  pointer-events: none;
+  z-index: 2;
+}
+
+@keyframes nav-bar-sweep {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
 }
 
 .nav-left {
@@ -447,6 +507,10 @@ const handleLogout = () => {
   background: var(--erj-surface);
   font-weight: 500;
   box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
+}
+
+.mode-tab.loading {
+  color: var(--erj-accent);
 }
 
 .mode-tab.disabled {

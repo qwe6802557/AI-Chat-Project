@@ -600,6 +600,8 @@ const handleModelsUpdated = () => {
   void loadModelOptions()
 }
 
+let skipFirstActivated = true
+
 onMounted(async () => {
   window.addEventListener('aichat:models-updated', handleModelsUpdated)
   // 加载会话列表
@@ -633,6 +635,10 @@ onBeforeUnmount(() => {
 })
 
 onActivated(async () => {
+  if (skipFirstActivated) {
+    skipFirstActivated = false
+    return
+  }
   if (rawActiveChatModels.value.length > 0) {
     syncModelOptionsFromPreferences()
   }

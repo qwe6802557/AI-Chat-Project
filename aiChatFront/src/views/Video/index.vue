@@ -14,6 +14,7 @@
       <div class="video-workspace">
         <main ref="mainScrollRef" class="video-workbench-main">
           <VideoGallery
+            ref="videoGalleryRef"
             :tasks="tasks"
             :is-generating="isGenerating"
             :generating-prompt="generatingPrompt"
@@ -46,7 +47,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, nextTick, onMounted, onUnmounted, onActivated } from 'vue'
+import { ref, nextTick, onMounted, onUnmounted, onActivated, onDeactivated } from 'vue'
 import { useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { message } from 'ant-design-vue'
@@ -77,6 +78,7 @@ const conversationStore = useConversationStore()
 const { conversations, currentConversationId } = storeToRefs(conversationStore)
 
 const controlBarRef = ref<InstanceType<typeof VideoControlBar> | null>(null)
+const videoGalleryRef = ref<InstanceType<typeof VideoGallery> | null>(null)
 const mainScrollRef = ref<HTMLElement | null>(null)
 
 const tasks = ref<VideoGenerationTask[]>([])
@@ -333,6 +335,8 @@ const handleDeleteConversation = async (id: string) => {
   await conversationStore.deleteConversation(id)
 }
 
+let skipFirstActivated = true
+
 onMounted(() => {
   const userId = authStore.userProfile?.id
   if (userId && conversations.value.length === 0) {
@@ -343,11 +347,21 @@ onMounted(() => {
 })
 
 onActivated(() => {
+  if (skipFirstActivated) {
+    skipFirstActivated = false
+    return
+  }
   refreshUserProfile()
   checkAndStartPolling()
 })
 
+onDeactivated(() => {
+  videoGalleryRef.value?.pauseAllVideos()
+  stopPolling()
+})
+
 onUnmounted(() => {
+  videoGalleryRef.value?.pauseAllVideos()
   stopTimer()
   stopPolling()
 })

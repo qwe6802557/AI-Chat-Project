@@ -6,6 +6,7 @@ import {
   type RouterHistory,
 } from 'vue-router'
 import { useAuthStore } from '@/stores'
+import { WORKBENCH_VIEW_LOADERS } from './prefetch'
 
 export const isElectronFileProtocol = (): boolean => {
   return typeof window !== 'undefined' && window.location.protocol === 'file:'
@@ -86,7 +87,7 @@ export const createAppRouter = (history?: RouterHistory): Router => {
           {
             path: '/chat',
             name: 'chat',
-            component: () => import('../views/Chat/index.vue'),
+            component: WORKBENCH_VIEW_LOADERS.chat,
             meta: {
               title: 'ERJ Chat',
               requiresAuth: true,
@@ -95,7 +96,7 @@ export const createAppRouter = (history?: RouterHistory): Router => {
           {
             path: '/models',
             name: 'models',
-            component: () => import('../views/Models/index.vue'),
+            component: WORKBENCH_VIEW_LOADERS.models,
             meta: {
               title: '模型广场',
               requiresAuth: true,
@@ -104,7 +105,7 @@ export const createAppRouter = (history?: RouterHistory): Router => {
           {
             path: '/image',
             name: 'image',
-            component: () => import('../views/Image/index.vue'),
+            component: WORKBENCH_VIEW_LOADERS.image,
             meta: {
               title: '灵感生图',
               requiresAuth: true,
@@ -113,7 +114,7 @@ export const createAppRouter = (history?: RouterHistory): Router => {
           {
             path: '/video',
             name: 'video',
-            component: () => import('../views/Video/index.vue'),
+            component: WORKBENCH_VIEW_LOADERS.video,
             meta: {
               title: 'AI 视频控制台',
               requiresAuth: true,
@@ -122,7 +123,7 @@ export const createAppRouter = (history?: RouterHistory): Router => {
           {
             path: '/voice',
             name: 'voice',
-            component: () => import('../views/Voice/index.vue'),
+            component: WORKBENCH_VIEW_LOADERS.voice,
             meta: {
               title: 'AI 语音控制台',
               requiresAuth: true,
@@ -131,7 +132,7 @@ export const createAppRouter = (history?: RouterHistory): Router => {
           {
             path: '/knowledge',
             name: 'knowledge',
-            component: () => import('../views/KnowledgeBase/index.vue'),
+            component: WORKBENCH_VIEW_LOADERS.knowledge,
             meta: {
               title: 'RAG 知识库管理',
               requiresAuth: true,
@@ -140,7 +141,7 @@ export const createAppRouter = (history?: RouterHistory): Router => {
           {
             path: '/workflow',
             name: 'workflow',
-            component: () => import('../views/Workflow/index.vue'),
+            component: WORKBENCH_VIEW_LOADERS.workflow,
             meta: {
               title: '智能编排与链路观测',
               requiresAuth: true,

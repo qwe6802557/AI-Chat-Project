@@ -3,14 +3,12 @@
     <!-- 顶部统一导航栏：全局永久常驻，彻底消除 Tab 切换频闪 -->
     <AppHeaderNav />
 
-    <!-- 主工作区：结合 KeepAlive 缓存核心视图与 150ms 优雅淡入淡出过渡 -->
+    <!-- 主工作区：KeepAlive 缓存核心视图，去除串联 out-in 淡出阻塞实现零顿挫瞬切 -->
     <main class="main-layout-body">
       <router-view v-slot="{ Component, route }">
-        <transition name="view-fade" mode="out-in">
-          <keep-alive :include="cachedViews">
-            <component :is="Component" :key="route.name || route.path" />
-          </keep-alive>
-        </transition>
+        <keep-alive :include="cachedViews">
+          <component :is="Component" :key="route.name || route.path" />
+        </keep-alive>
       </router-view>
     </main>
   </div>
@@ -53,16 +51,5 @@ const cachedViews = ref([
   flex-direction: column;
   overflow: hidden;
   position: relative;
-}
-
-/* 150ms 极轻量淡入淡出动画，无布局抖动 */
-.view-fade-enter-active,
-.view-fade-leave-active {
-  transition: opacity 0.15s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.view-fade-enter-from,
-.view-fade-leave-to {
-  opacity: 0;
 }
 </style>
