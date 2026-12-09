@@ -1282,6 +1282,10 @@ $font-size-lg: 16px;
   }
 }
 
+.control-bar-card .params-row {
+  @include compact-toolbar-rules;
+}
+
 .control-bar-card .params-row.is-compact {
   @include compact-toolbar-rules;
 }

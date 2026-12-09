@@ -956,26 +956,35 @@ onUnmounted(() => {
     font-size: 12.5px;
     color: var(--erj-ink-primary);
   }
+
+  :deep(.ant-select-selection-item) {
+    padding-inline-end: 20px !important;
+  }
+
+  :deep(.ant-select-arrow) {
+    inset-inline-end: 0;
+    color: var(--erj-ink-subtle);
+  }
 }
 
 .voice-select {
-  min-width: 96px;
-  max-width: 148px;
+  min-width: 108px;
+  max-width: 176px;
 }
 
 .speed-select {
   font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
-  width: 48px;
+  min-width: 56px;
 }
 
 .lang-select {
-  width: 58px;
+  min-width: 66px;
 }
 
 .model-select {
-  min-width: 130px;
-  max-width: 196px;
+  min-width: 146px;
+  max-width: 216px;
 }
 
 .stt-model-name {

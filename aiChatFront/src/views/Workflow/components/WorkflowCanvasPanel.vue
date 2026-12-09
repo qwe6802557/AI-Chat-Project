@@ -450,8 +450,8 @@ const buildEdgeStyle = (animated = false) => ({
   animated,
   markerEnd: MarkerType.ArrowClosed,
   style: {
-    stroke: animated ? '#2563eb' : '#94a3b8',
-    strokeWidth: animated ? 2 : 1.5,
+    stroke: '#2563eb',
+    strokeWidth: animated ? 2.2 : 1.75,
   },
 })
 

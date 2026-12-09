@@ -12,7 +12,7 @@
       </div>
       <div class="kpi-card">
         <span class="kpi-label">P95 链路耗时</span>
-        <span class="kpi-value">{{ stats?.p95DurationMs ?? 0 }} ms</span>
+        <span class="kpi-value">{{ (stats?.p95DurationMs ?? 0).toLocaleString() }} ms</span>
       </div>
       <div class="kpi-card">
         <span class="kpi-label">累计消耗 Token / 积分</span>
@@ -30,10 +30,9 @@
           v-model:value="filters.source"
           size="small"
           style="width: 132px"
-          allow-clear
-          placeholder="全部来源"
           @change="handleFilterChange"
         >
+          <a-select-option value="">全部来源</a-select-option>
           <a-select-option value="web_chat">Web 对话</a-select-option>
           <a-select-option value="workflow_chat">工作流对话</a-select-option>
           <a-select-option value="workflow_debug">工作流调试</a-select-option>
@@ -44,10 +43,9 @@
           v-model:value="filters.status"
           size="small"
           style="width: 112px"
-          allow-clear
-          placeholder="全部状态"
           @change="handleFilterChange"
         >
+          <a-select-option value="">全部状态</a-select-option>
           <a-select-option value="completed">已完成</a-select-option>
           <a-select-option value="failed">异常失败</a-select-option>
           <a-select-option value="aborted">已中止</a-select-option>
@@ -244,13 +242,13 @@ const props = defineProps<{
 const { fitView } = useVueFlow({ id: 'trace-replay-flow' })
 
 const filters = reactive<{
-  source?: AgentTraceSource
-  status?: AgentTraceStatus
+  source: AgentTraceSource | ''
+  status: AgentTraceStatus | ''
   days: number
   traceId: string
 }>({
-  source: undefined,
-  status: undefined,
+  source: '',
+  status: '',
   days: 7,
   traceId: '',
 })
@@ -372,48 +370,45 @@ const buildReplayTopology = async (trace: AgentTraceItem, spans: AgentSpanItem[]
     }
   }
 
-  // 根据 Span 父子关系自动布局只读执行拓扑图
+  // 按时间序横向排布执行拓扑，避免窄高画布中纵向堆叠导致节点被缩放过小
+  const orderedSpans = [...spans].sort((a, b) => Number(a.startedAt || 0) - Number(b.startedAt || 0))
   const nodes: Node[] = []
   const edges: Edge[] = []
-  const spanIdSet = new Set(spans.map((s) => s.spanId))
-  const depthCount = new Map<number, number>()
-  const depthMap = new Map<string, number>()
+  const spanIdSet = new Set(orderedSpans.map((s) => s.spanId))
 
-  for (const s of spans) {
-    const parentDepth =
-      s.parentSpanId && depthMap.has(s.parentSpanId)
-        ? depthMap.get(s.parentSpanId)!
-        : -1
-    const depth = parentDepth + 1
-    depthMap.set(s.spanId, depth)
-    const rowIdx = depthCount.get(depth) || 0
-    depthCount.set(depth, rowIdx + 1)
-
+  orderedSpans.forEach((s, idx) => {
+    const row = idx >= 6 ? 1 : 0
+    const col = idx >= 6 ? idx - 6 : idx
     nodes.push({
       id: s.spanId,
       type: mapSpanTypeToNodeType(s.spanType),
-      position: { x: 40 + depth * 260, y: 30 + rowIdx * 105 },
+      position: { x: 32 + col * 244, y: row === 0 ? 58 : 168 },
       data: {
         label: s.name,
         modelId: s.modelId || undefined,
       },
     })
 
-    if (s.parentSpanId && spanIdSet.has(s.parentSpanId)) {
+    const prevSpan = idx > 0 ? orderedSpans[idx - 1] : null
+    const edgeSource =
+      s.parentSpanId && spanIdSet.has(s.parentSpanId) && orderedSpans.length <= 4
+        ? s.parentSpanId
+        : prevSpan?.spanId
+    if (edgeSource && edgeSource !== s.spanId) {
       edges.push({
-        id: `e-${s.parentSpanId}-${s.spanId}`,
-        source: s.parentSpanId,
+        id: `e-${edgeSource}-${s.spanId}`,
+        source: edgeSource,
         target: s.spanId,
         markerEnd: MarkerType.ArrowClosed,
-        style: { stroke: s.status === 'failed' ? '#ef4444' : '#2563eb', strokeWidth: 1.5 },
+        style: { stroke: s.status === 'failed' ? '#ef4444' : '#2563eb', strokeWidth: 1.75 },
       })
     }
-  }
+  })
 
   replayNodes.value = nodes
   replayEdges.value = edges
   await nextTick()
-  void fitView({ padding: 0.2 })
+  void fitView({ padding: 0.18 })
 }
 
 const selectTrace = async (traceId: string) => {
@@ -438,12 +433,12 @@ const loadAll = async () => {
     loadingList.value = true
     const [statsRes, listRes] = await Promise.all([
       getTraceStats({
-        source: filters.source,
+        source: filters.source || undefined,
         days: filters.days,
       }),
       getTraceList({
-        source: filters.source,
-        status: filters.status,
+        source: filters.source || undefined,
+        status: filters.status || undefined,
         days: filters.days,
         traceId: filters.traceId.trim() || undefined,
         pageSize: 30,

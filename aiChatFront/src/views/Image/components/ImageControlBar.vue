@@ -525,26 +525,35 @@ defineExpose({
     box-shadow: none !important;
     font-size: 12.5px;
   }
+
+  :deep(.ant-select-selection-item) {
+    padding-inline-end: 20px !important;
+  }
+
+  :deep(.ant-select-arrow) {
+    inset-inline-end: 0;
+    color: var(--erj-ink-subtle);
+  }
 }
 
 .model-select {
-  min-width: 150px;
-  max-width: 210px;
+  min-width: 158px;
+  max-width: 220px;
 }
 
 .ratio-select {
   font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
-  width: 52px;
+  min-width: 58px;
 }
 
 .resolution-select {
   font-family: var(--erj-font-mono);
-  width: 42px;
+  min-width: 48px;
 }
 
 .quality-select {
-  width: 72px;
+  min-width: 84px;
 }
 
 .params-right {

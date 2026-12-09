@@ -106,11 +106,11 @@
             <span class="task-prompt" :title="task.prompt">{{ task.prompt }}</span>
             <div class="meta-line">
               <span v-if="task.status === 'failed'" class="failed-inline-tag">生成失败</span>
-              <span class="meta-text" :title="task.modelId">
-                {{ formatModelDisplayName(task.modelId) }} · {{ task.aspectRatio }} · {{ task.resolution }}
-              </span>
+              <span class="meta-model" :title="task.modelId">{{ formatModelDisplayName(task.modelId) }}</span>
               <span class="meta-sep" aria-hidden="true">·</span>
-              <span class="meta-text">{{ task.costCredits }} 积分</span>
+              <span class="meta-spec">{{ task.aspectRatio }} · {{ task.resolution }}</span>
+              <span class="meta-sep" aria-hidden="true">·</span>
+              <span class="meta-spec">{{ task.costCredits }} 积分</span>
               <span v-if="task.createdAt" class="meta-sep" aria-hidden="true">·</span>
               <span v-if="task.createdAt" class="task-time">{{ formatDate(task.createdAt) }}</span>
             </div>
@@ -798,12 +798,21 @@ const handleDownload = async (url: string, prompt: string, index: number) => {
   color: var(--erj-ink-muted);
 }
 
-.meta-text {
+.meta-model {
   font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
+  min-width: 0;
+  flex: 0 1 auto;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.meta-spec {
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .meta-sep {

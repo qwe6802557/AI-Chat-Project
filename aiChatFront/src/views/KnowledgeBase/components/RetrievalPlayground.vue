@@ -6,7 +6,7 @@
         <input
           v-model="query"
           type="text"
-          placeholder="输入测试问题，检验混合检索、向量召回、关键词与 Rerank 精排效果..."
+          placeholder="输入测试问题，验证混合检索与相似度召回..."
           class="stitch-query-input"
           @keydown.enter="handleSearch"
         />
