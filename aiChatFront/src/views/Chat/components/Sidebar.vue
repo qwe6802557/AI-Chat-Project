@@ -276,20 +276,22 @@ const handleDeleteConversation = (conversation: Conversation) => {
       background: var(--erj-accent);
       border: 1px solid var(--erj-accent);
       color: var(--erj-surface);
-      font-weight: 500;
+      font-weight: 600;
       font-size: 14px;
-      border-radius: var(--erj-radius-md);
-      transition: background-color 0.2s var(--erj-ease-spring), border-color 0.2s var(--erj-ease-spring);
+      border-radius: 10px;
+      transition: background-color 0.2s var(--erj-ease-spring), border-color 0.2s var(--erj-ease-spring), box-shadow 0.2s var(--erj-ease-spring), transform 0.2s var(--erj-ease-spring);
       display: flex;
       align-items: center;
       justify-content: center;
       gap: 8px;
-      box-shadow: 0 1px 2px rgba(37, 99, 235, 0.16);
+      box-shadow: var(--erj-shadow-cta);
 
       &:hover:not(:disabled) {
         background: var(--erj-accent-hover);
         border-color: var(--erj-accent-hover);
         color: var(--erj-surface);
+        box-shadow: var(--erj-shadow-cta-hover);
+        transform: translateY(-1px);
       }
 
       &:disabled {
@@ -362,7 +364,8 @@ const handleDeleteConversation = (conversation: Conversation) => {
         background: var(--erj-accent-soft);
         border-color: var(--erj-accent-border);
         color: var(--erj-accent-hover);
-        font-weight: 500;
+        font-weight: 600;
+        box-shadow: var(--erj-shadow-subtle);
 
         .conversation-icon {
           color: var(--erj-accent);

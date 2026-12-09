@@ -236,10 +236,11 @@ onBeforeUnmount(() => {
   width: 100%;
   max-width: 100%;
   box-sizing: border-box;
-  margin-bottom: 8px;
-  border-radius: 10px;
-  background: var(--erj-surface-subtle);
+  margin-bottom: 10px;
+  border-radius: 12px;
+  background: var(--erj-surface-code);
   border: 1px solid var(--erj-border);
+  box-shadow: var(--erj-shadow-subtle);
   overflow: hidden;
   transition:
     background 0.2s ease,
@@ -248,14 +249,14 @@ onBeforeUnmount(() => {
     box-shadow 0.2s ease;
 
   &:not(.expanded):hover {
-    background: #f1f5f9;
+    background: var(--erj-surface);
     border-color: var(--erj-border-strong);
   }
 
   &.expanded {
-    border-radius: var(--erj-radius-md);
+    border-radius: var(--erj-radius-lg);
     background: var(--erj-surface);
-    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+    box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
   }
 
   &.streaming {
@@ -306,8 +307,8 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: rgba(15, 23, 42, 0.06);
-  color: var(--erj-ink-secondary);
+  background: var(--erj-mint-soft);
+  color: var(--erj-mint);
   flex-shrink: 0;
   transition: all 0.25s ease;
 

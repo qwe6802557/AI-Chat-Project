@@ -181,9 +181,9 @@ const selectSession = (sessionId: string) => {
 .hero-preview-shell {
   background: var(--erj-surface);
   border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-xl);
+  border-radius: 18px;
   overflow: hidden;
-  box-shadow: 0 20px 50px -24px rgba(15, 23, 42, 0.14);
+  box-shadow: var(--erj-shadow-stage), var(--erj-highlight-inset);
 }
 
 .preview-chrome {
@@ -191,8 +191,8 @@ const selectSession = (sessionId: string) => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 11px 16px;
-  background: var(--erj-canvas);
+  padding: 12px 18px;
+  background: var(--erj-surface);
   border-bottom: 1px solid var(--erj-border);
 }
 
@@ -206,21 +206,37 @@ const selectSession = (sessionId: string) => {
 .window-dots {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   flex-shrink: 0;
 
   i {
-    width: 8px;
-    height: 8px;
+    width: 9px;
+    height: 9px;
     border-radius: var(--erj-radius-full);
     background: var(--erj-border-strong);
     display: block;
+
+    &:nth-child(1) {
+      background: #f87171;
+    }
+
+    &:nth-child(2) {
+      background: #fbbf24;
+    }
+
+    &:nth-child(3) {
+      background: #34d399;
+    }
   }
 }
 
 .chrome-path {
+  padding: 3px 12px;
+  border-radius: var(--erj-radius-full);
+  background: var(--erj-surface-subtle);
+  border: 1px solid var(--erj-border);
   font-family: var(--erj-font-mono);
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--erj-ink-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -263,16 +279,16 @@ const selectSession = (sessionId: string) => {
 
 .preview-body {
   display: grid;
-  grid-template-columns: 186px minmax(0, 1fr);
+  grid-template-columns: 224px minmax(0, 1fr);
 }
 
 .preview-sidebar {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 14px 12px;
+  padding: 16px 14px;
   border-right: 1px solid var(--erj-border);
-  background: var(--erj-canvas);
+  background: var(--erj-surface);
 }
 
 .sidebar-caption {
@@ -359,18 +375,19 @@ const selectSession = (sessionId: string) => {
 .preview-stage {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 16px;
-  background: var(--erj-surface);
+  gap: 14px;
+  padding: 20px 24px;
+  background: var(--erj-canvas);
 }
 
 .user-prompt-bubble {
   align-self: flex-end;
-  max-width: 92%;
-  padding: 10px 14px;
-  border-radius: var(--erj-radius-lg);
-  background: var(--erj-surface-subtle);
+  max-width: 88%;
+  padding: 11px 16px;
+  border-radius: 14px;
+  background: var(--erj-surface);
   border: 1px solid var(--erj-border);
+  box-shadow: var(--erj-shadow-subtle), var(--erj-highlight-inset);
   font-size: 13px;
   line-height: 1.55;
   color: var(--erj-ink-primary);
@@ -378,8 +395,8 @@ const selectSession = (sessionId: string) => {
 
 .reasoning-box {
   border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-md);
-  background: var(--erj-canvas);
+  border-radius: 10px;
+  background: var(--erj-surface-code);
   overflow: hidden;
 }
 
@@ -430,7 +447,12 @@ const selectSession = (sessionId: string) => {
 .assistant-answer {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
 }
 
 .answer-text {
@@ -470,10 +492,11 @@ const selectSession = (sessionId: string) => {
 
 .preview-composer {
   margin-top: 4px;
-  padding: 10px 12px;
-  border-radius: var(--erj-radius-lg);
+  padding: 12px 14px;
+  border-radius: 14px;
   border: 1px solid var(--erj-border);
-  background: var(--erj-canvas);
+  background: var(--erj-surface);
+  box-shadow: var(--erj-shadow-floating), var(--erj-highlight-inset);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -509,19 +532,21 @@ const selectSession = (sessionId: string) => {
 }
 
 .composer-send-btn {
-  padding: 5px 12px;
+  padding: 6px 14px;
   border-radius: var(--erj-radius-md);
   border: none;
   background: var(--erj-accent);
   color: var(--erj-surface);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 0.2s var(--erj-ease-spring);
+  box-shadow: var(--erj-shadow-cta);
+  transition: background-color 0.2s var(--erj-ease-spring), box-shadow 0.2s var(--erj-ease-spring);
 
   &:hover {
     background: var(--erj-accent-hover);
+    box-shadow: var(--erj-shadow-cta-hover);
   }
 }
 

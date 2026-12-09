@@ -672,20 +672,21 @@ onUnmounted(() => {
   gap: 6px;
   height: 32px;
   padding: 0 14px;
-  border: none;
+  border: 1px solid transparent;
   border-radius: 7px;
   background: transparent;
   font-size: 13px;
   font-weight: 500;
   color: var(--erj-ink-muted);
   cursor: pointer;
-  transition: all 0.16s ease;
+  transition: all 0.16s var(--erj-ease-spring);
 
   &.active {
     background: var(--erj-surface);
+    border-color: rgba(220, 227, 236, 0.9);
     color: var(--erj-ink-primary);
     font-weight: 600;
-    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+    box-shadow: var(--erj-shadow-subtle), var(--erj-highlight-inset);
   }
 }
 
@@ -706,17 +707,19 @@ onUnmounted(() => {
   height: 38px;
   padding: 0 14px;
   border-radius: 10px;
-  border: 1px solid var(--erj-border-strong);
+  border: 1px solid var(--erj-border);
   background: var(--erj-surface);
+  box-shadow: var(--erj-shadow-subtle), var(--erj-highlight-inset);
   color: var(--erj-ink-primary);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  transition: border-color 0.15s ease, color 0.15s ease;
+  transition: border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 
   &:hover {
     border-color: var(--erj-accent);
     color: var(--erj-accent);
+    box-shadow: var(--erj-shadow-card);
   }
 }
 
@@ -761,11 +764,12 @@ onUnmounted(() => {
 
 .search-input {
   width: 100%;
-  height: 36px;
+  height: 38px;
   padding: 0 32px 0 34px;
-  border-radius: var(--erj-radius-md);
+  border-radius: 10px;
   border: 1px solid var(--erj-border);
   background: var(--erj-surface);
+  box-shadow: var(--erj-shadow-subtle);
   font-size: 13px;
   color: var(--erj-ink-primary);
   outline: none;
@@ -777,7 +781,7 @@ onUnmounted(() => {
 
   &:focus {
     border-color: var(--erj-accent);
-    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
   }
 }
 
@@ -809,11 +813,12 @@ onUnmounted(() => {
 }
 
 .sort-select {
-  height: 36px;
-  padding: 0 10px;
-  border-radius: var(--erj-radius-md);
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 10px;
   border: 1px solid var(--erj-border);
   background: var(--erj-surface);
+  box-shadow: var(--erj-shadow-subtle);
   color: var(--erj-ink-primary);
   font-size: 12.5px;
   outline: none;
@@ -826,10 +831,11 @@ onUnmounted(() => {
 
 .view-mode-switch {
   display: inline-flex;
-  padding: 2px;
+  padding: 3px;
   background: var(--erj-surface);
   border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-md);
+  border-radius: 10px;
+  box-shadow: var(--erj-shadow-subtle);
 }
 
 .view-btn {
@@ -861,7 +867,8 @@ onUnmounted(() => {
   padding: 18px;
   background: var(--erj-surface);
   border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-lg);
+  border-radius: 14px;
+  box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -897,7 +904,8 @@ onUnmounted(() => {
   padding: 56px 24px;
   background: var(--erj-surface);
   border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-lg);
+  border-radius: var(--erj-radius-xl);
+  box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
   text-align: center;
   display: flex;
   flex-direction: column;

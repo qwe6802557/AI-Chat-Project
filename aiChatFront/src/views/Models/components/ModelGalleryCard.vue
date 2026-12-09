@@ -182,24 +182,28 @@ const handleCopyId = async () => {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 16px 18px;
+  padding: 18px 20px;
   background: var(--erj-surface);
   border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-lg);
+  border-radius: 14px;
+  box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
   cursor: pointer;
   transition:
-    border-color 0.18s var(--erj-ease-spring),
-    box-shadow 0.18s var(--erj-ease-spring),
-    background-color 0.18s ease;
+    border-color 0.2s var(--erj-ease-spring),
+    box-shadow 0.2s var(--erj-ease-spring),
+    transform 0.2s var(--erj-ease-spring),
+    background-color 0.2s ease;
 
   &:hover {
     border-color: var(--erj-accent);
-    box-shadow: 0 8px 24px -12px rgba(15, 23, 42, 0.12);
+    box-shadow: var(--erj-shadow-card-hover), var(--erj-highlight-inset);
+    transform: translateY(-2px);
   }
 
   &.is-disabled {
     background: #fafbfd;
-    border-color: #e6ecf3;
+    border-color: #e4ebf3;
+    box-shadow: var(--erj-shadow-subtle);
 
     .model-short-name {
       color: var(--erj-ink-secondary);
@@ -208,12 +212,13 @@ const handleCopyId = async () => {
     &:hover {
       background: var(--erj-surface);
       border-color: var(--erj-border-strong);
+      box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
     }
   }
 
   &.is-compared {
     border-color: var(--erj-accent);
-    box-shadow: 0 0 0 1px var(--erj-accent-border);
+    box-shadow: 0 0 0 2px var(--erj-accent-border), var(--erj-shadow-card);
   }
 }
 
@@ -461,7 +466,7 @@ const handleCopyId = async () => {
   align-items: center;
   gap: 5px;
   height: 28px;
-  padding: 0 10px;
+  padding: 0 11px;
   border-radius: var(--erj-radius-sm);
   border: 1px solid var(--erj-accent);
   background: var(--erj-accent);
@@ -469,22 +474,26 @@ const handleCopyId = async () => {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  box-shadow: var(--erj-shadow-subtle);
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
 
   &:hover {
     background: var(--erj-accent-hover);
     border-color: var(--erj-accent-hover);
+    box-shadow: var(--erj-shadow-cta);
   }
 
   &.is-enable-action {
     border-color: var(--erj-border-strong);
     background: var(--erj-surface);
     color: var(--erj-ink-primary);
+    box-shadow: none;
 
     &:hover {
       border-color: var(--erj-accent);
       color: var(--erj-accent);
       background: var(--erj-accent-soft);
+      box-shadow: none;
     }
   }
 }

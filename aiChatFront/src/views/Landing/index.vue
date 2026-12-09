@@ -22,53 +22,83 @@
 
     <main class="landing-main">
       <section class="hero-section">
+        <div class="hero-backdrop" aria-hidden="true" />
         <div class="hero-copy">
           <span class="hero-badge" role="status">
             <span class="badge-dot" aria-hidden="true" />
             <span>免费开放 · 全栈 AI 协同平台</span>
           </span>
-          <h1 class="hero-title">多模型对话、私域知识库与智能体编排，一站直达</h1>
+          <h1 class="hero-title">免费开放的全栈 AI 协同工作台</h1>
           <p class="hero-subtitle">
             聚合主流推理模型与 OpenAI 兼容通道，内置混合检索知识库、DAG 可视化工作流与多端同步，无需订阅即刻免费使用。
           </p>
           <div class="hero-cta-row">
-            <button type="button" class="btn-primary btn-lg" @click="goToWorkspace">立即免费开始</button>
+            <button type="button" class="btn-primary btn-lg" @click="goToWorkspace">
+              <span>立即免费开始</span>
+              <svg class="cta-arrow-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 12h14M13 6l6 6-6 6" />
+              </svg>
+            </button>
             <a href="#downloads" class="btn-secondary btn-lg">下载桌面端 / Android 客户端</a>
           </div>
         </div>
 
-        <LandingHeroPreview @enter-workspace="goToWorkspace" />
+        <div class="hero-stage-frame">
+          <div class="stage-callout stage-callout-left" aria-hidden="true">
+            <span class="callout-pill">多模型动态路由</span>
+            <span class="callout-pin" />
+          </div>
+          <LandingHeroPreview @enter-workspace="goToWorkspace" />
+          <div class="stage-callout stage-callout-right" aria-hidden="true">
+            <span class="callout-pin" />
+            <span class="callout-pill">混合 RAG 检索</span>
+          </div>
+        </div>
       </section>
 
       <LandingCapabilitiesBento />
 
       <section id="downloads" class="sync-download-section">
-        <div class="sync-copy">
-          <span class="sync-eyebrow">CROSS-PLATFORM SYNC</span>
-          <h2 class="sync-title">Web · Electron 桌面端 · Flutter 移动端数据无缝同步</h2>
-          <p class="sync-desc">
-            会话历史、知识库引用与 DAG 编排配置在所有终端实时同步。桌面端支持全局快捷键唤醒，移动端随时随地触发智能体任务。
-          </p>
+        <div class="sync-content-col">
+          <div class="sync-copy">
+            <span class="sync-eyebrow">CROSS-PLATFORM SYNC</span>
+            <h2 class="sync-title">Web · Electron 桌面端 · Flutter 移动端数据无缝同步</h2>
+            <p class="sync-desc">
+              会话历史、知识库引用与 DAG 编排配置在所有终端实时同步。桌面端支持全局快捷键唤醒，移动端随时随地触发智能体任务。
+            </p>
+          </div>
+          <div class="sync-cta-group">
+            <button type="button" class="btn-primary btn-lg" @click="goToWorkspace">打开 Web 工作台</button>
+            <a
+              :href="windowsDownloadUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn-secondary btn-lg"
+            >
+              Windows 客户端
+            </a>
+            <a
+              :href="androidDownloadUrl"
+              download
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn-secondary btn-lg"
+            >
+              Android APK
+            </a>
+          </div>
         </div>
-        <div class="sync-cta-group">
-          <button type="button" class="btn-primary btn-lg" @click="goToWorkspace">打开 Web 工作台</button>
-          <a
-            :href="windowsDownloadUrl"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="btn-secondary btn-lg"
-          >
-            Windows 客户端
-          </a>
-          <a
-            :href="androidDownloadUrl"
-            download
-            target="_blank"
-            rel="noopener noreferrer"
-            class="btn-secondary btn-lg"
-          >
-            Android APK
-          </a>
+
+        <div class="sync-visual-stage" aria-hidden="true">
+          <div class="sync-visual-halo" />
+          <img
+            :src="heroOpticalSculpture"
+            alt="ERJ Chat 精密光学核心雕塑"
+            class="sync-sculpture-img"
+            width="540"
+            height="279"
+            loading="lazy"
+          />
         </div>
       </section>
     </main>
@@ -98,6 +128,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
+import heroOpticalSculpture from '@/assets/visuals/hero-optical-sculpture.webp'
 import BrandLogoMark from '@/components/BrandLogoMark.vue'
 import SiteIcpFooter from '@/components/SiteIcpFooter.vue'
 import { resolveApiAssetUrl } from '@/utils/common'
@@ -138,6 +169,8 @@ const goToWorkspace = () => {
 .landing-page {
   min-height: 100dvh;
   background: var(--erj-canvas);
+  background-image: radial-gradient(rgba(11, 18, 32, 0.055) 1px, transparent 1px);
+  background-size: 28px 28px;
   color: var(--erj-ink-secondary);
   overflow-x: hidden;
 }
@@ -146,10 +179,11 @@ const goToWorkspace = () => {
   position: sticky;
   top: 0;
   z-index: 40;
-  height: 56px;
-  background: rgba(255, 255, 255, 0.94);
-  backdrop-filter: blur(10px);
+  height: 60px;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--erj-border);
+  box-shadow: 0 1px 3px rgba(11, 18, 32, 0.03);
 }
 
 .landing-header-inner {
@@ -200,38 +234,54 @@ const goToWorkspace = () => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 7px;
   min-height: 36px;
-  padding: 0 14px;
+  padding: 0 15px;
   border-radius: var(--erj-radius-md);
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
   transition:
     background-color 0.2s var(--erj-ease-spring),
     border-color 0.2s var(--erj-ease-spring),
     color 0.2s var(--erj-ease-spring),
+    box-shadow 0.2s var(--erj-ease-spring),
     transform 0.2s var(--erj-ease-spring);
 }
 
 .btn-lg {
   min-height: 44px;
-  padding: 0 20px;
+  padding: 0 22px;
+  border-radius: 10px;
   font-size: 14px;
+}
+
+.cta-arrow-icon {
+  width: 15px;
+  height: 15px;
+  transition: transform 0.2s var(--erj-ease-spring);
 }
 
 .btn-primary {
   background: var(--erj-accent);
   border: 1px solid var(--erj-accent);
   color: var(--erj-surface);
+  box-shadow: var(--erj-shadow-cta);
 
   &:hover {
     background: var(--erj-accent-hover);
     border-color: var(--erj-accent-hover);
+    box-shadow: var(--erj-shadow-cta-hover);
+    transform: translateY(-1px);
+
+    .cta-arrow-icon {
+      transform: translateX(2px);
+    }
   }
 
   &:active {
-    transform: translateY(1px);
+    transform: translateY(0);
   }
 }
 
@@ -239,10 +289,13 @@ const goToWorkspace = () => {
   background: var(--erj-surface);
   border: 1px solid var(--erj-border);
   color: var(--erj-ink-primary);
+  box-shadow: var(--erj-shadow-subtle), var(--erj-highlight-inset);
 
   &:hover {
     border-color: var(--erj-border-strong);
-    background: var(--erj-surface-subtle);
+    background: var(--erj-surface);
+    box-shadow: var(--erj-shadow-card);
+    transform: translateY(-1px);
   }
 }
 
@@ -250,6 +303,7 @@ const goToWorkspace = () => {
   background: transparent;
   border: 1px solid transparent;
   color: var(--erj-ink-secondary);
+  font-weight: 500;
 
   &:hover {
     background: var(--erj-surface-subtle);
@@ -260,36 +314,60 @@ const goToWorkspace = () => {
 .landing-main {
   max-width: 1280px;
   margin: 0 auto;
-  padding: 56px 32px 88px;
+  padding: 52px 32px 88px;
   display: flex;
   flex-direction: column;
-  gap: 88px;
+  gap: 92px;
 }
 
 .hero-section {
-  display: grid;
-  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+  position: relative;
+  display: flex;
+  flex-direction: column;
   align-items: center;
   gap: 40px;
 }
 
+.hero-backdrop {
+  position: absolute;
+  top: -64px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(1080px, 96vw);
+  height: 460px;
+  background: radial-gradient(
+    ellipse at 50% 24%,
+    rgba(255, 255, 255, 0.92) 0%,
+    rgba(239, 246, 255, 0.56) 44%,
+    rgba(245, 247, 250, 0) 74%
+  );
+  pointer-events: none;
+  z-index: 0;
+}
+
 .hero-copy {
+  position: relative;
+  z-index: 1;
+  max-width: 780px;
+  margin: 0 auto;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 20px;
+  align-items: center;
+  text-align: center;
+  gap: 18px;
 }
 
 .hero-badge {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 12px;
+  padding: 5px 14px;
   border-radius: var(--erj-radius-full);
   background: var(--erj-surface);
   border: 1px solid var(--erj-border);
+  box-shadow: var(--erj-shadow-subtle), var(--erj-highlight-inset);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--erj-ink-primary);
 }
 
@@ -301,45 +379,130 @@ const goToWorkspace = () => {
 }
 
 .hero-title {
+  margin: 0;
   font-family: var(--erj-font-display);
-  font-size: clamp(32px, 4vw, 46px);
-  font-weight: 600;
-  line-height: 1.18;
-  letter-spacing: -0.02em;
+  font-size: clamp(34px, 4.3vw, 52px);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
   color: var(--erj-ink-primary);
 }
 
 .hero-subtitle {
-  max-width: 58ch;
+  margin: 0;
+  max-width: 60ch;
   font-size: 16px;
-  line-height: 1.65;
+  line-height: 1.68;
   color: var(--erj-ink-muted);
 }
 
 .hero-cta-row {
   display: flex;
   align-items: center;
+  justify-content: center;
   flex-wrap: wrap;
   gap: 12px;
-  padding-top: 4px;
+  padding-top: 6px;
+}
+
+.hero-stage-frame {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 1040px;
+  margin: 0 auto;
+}
+
+.stage-callout {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.stage-callout-left {
+  left: -124px;
+  top: 42%;
+}
+
+.stage-callout-right {
+  right: -120px;
+  top: 34%;
+}
+
+.callout-pill {
+  padding: 6px 12px;
+  border-radius: var(--erj-radius-md);
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid var(--erj-border);
+  box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--erj-ink-secondary);
+  white-space: nowrap;
+}
+
+.callout-pin {
+  width: 28px;
+  height: 1px;
+  background: linear-gradient(90deg, var(--erj-border-strong), var(--erj-accent-border));
 }
 
 .sync-download-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1.26fr) minmax(0, 0.74fr);
+  align-items: center;
+  gap: 32px;
+  padding: 36px 40px;
+  border-radius: 20px;
+  background: linear-gradient(135deg, #ffffff 0%, #f7faff 100%);
+  border: 1px solid var(--erj-border);
+  box-shadow: var(--erj-shadow-floating), var(--erj-highlight-inset);
+  overflow: hidden;
+}
+
+.sync-content-col {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.sync-visual-stage {
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 32px;
-  padding: 32px;
-  border-radius: var(--erj-radius-xl);
-  background: var(--erj-surface);
-  border: 1px solid var(--erj-border);
+  justify-content: center;
+  padding: 6px 0;
+}
+
+.sync-visual-halo {
+  position: absolute;
+  width: 320px;
+  height: 180px;
+  border-radius: 9999px;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(37, 99, 235, 0.1) 0%,
+    rgba(255, 255, 255, 0) 72%
+  );
+  filter: blur(14px);
+}
+
+.sync-sculpture-img {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 380px);
+  height: auto;
+  display: block;
+  filter: drop-shadow(0 18px 28px rgba(11, 18, 32, 0.1));
 }
 
 .sync-copy {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  max-width: 620px;
+  max-width: 680px;
 }
 
 .sync-eyebrow {
@@ -352,10 +515,11 @@ const goToWorkspace = () => {
 
 .sync-title {
   font-family: var(--erj-font-display);
-  font-size: clamp(22px, 2.5vw, 28px);
+  font-size: clamp(20px, 2.05vw, 25px);
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.32;
   letter-spacing: -0.02em;
+  text-wrap: balance;
   color: var(--erj-ink-primary);
 }
 
@@ -432,14 +596,24 @@ const goToWorkspace = () => {
   margin-top: 0;
 }
 
+@media (max-width: 1280px) {
+  .stage-callout {
+    display: none;
+  }
+}
+
 @media (max-width: 1024px) {
-  .hero-section {
+  .sync-download-section {
     grid-template-columns: 1fr;
+    padding: 32px 28px;
   }
 
-  .sync-download-section {
-    flex-direction: column;
-    align-items: flex-start;
+  .sync-visual-stage {
+    order: -1;
+  }
+
+  .sync-sculpture-img {
+    width: min(100%, 320px);
   }
 }
 

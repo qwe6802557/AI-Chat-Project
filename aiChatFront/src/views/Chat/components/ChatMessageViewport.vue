@@ -939,11 +939,12 @@ $avatar-size: 32px;
         align-items: flex-start;
         gap: 6px;
         background: var(--erj-surface);
-        padding: 14px 16px;
-        border-radius: var(--erj-radius-lg);
+        padding: 15px 17px;
+        border-radius: 14px;
         border: 1px solid var(--erj-border);
+        box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
         color: var(--erj-ink-primary);
-        transition: border-color 0.2s var(--erj-ease-spring), background-color 0.2s var(--erj-ease-spring), transform 0.2s var(--erj-ease-spring);
+        transition: border-color 0.2s var(--erj-ease-spring), background-color 0.2s var(--erj-ease-spring), box-shadow 0.2s var(--erj-ease-spring), transform 0.2s var(--erj-ease-spring);
         cursor: pointer;
         text-align: left;
         width: 100%;
@@ -961,9 +962,10 @@ $avatar-size: 32px;
         }
 
         &:hover:not(:disabled) {
-          background: var(--erj-accent-soft);
+          background: var(--erj-surface);
           border-color: var(--erj-accent-border);
-          transform: translateY(-1px);
+          box-shadow: var(--erj-shadow-card-hover), var(--erj-highlight-inset);
+          transform: translateY(-2px);
 
           .example-card-title {
             color: var(--erj-accent-hover);
@@ -1157,15 +1159,15 @@ $avatar-size: 32px;
 
       .markdown-content {
         width: 100%;
-        color: #0f172a;
+        color: var(--erj-ink-primary);
         font-size: $font-size-base;
-        line-height: 1.7;
+        line-height: 1.72;
         word-wrap: break-word;
-        padding: 14px 18px;
-        border-radius: 14px;
-        background: #ffffff;
-        border: 1px solid rgba(15, 23, 42, 0.06);
-        box-shadow: 0 4px 16px -2px rgba(15, 23, 42, 0.03);
+        padding: 16px 20px;
+        border-radius: 16px;
+        background: var(--erj-surface);
+        border: 1px solid var(--erj-border);
+        box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
 
         :deep(p) {
           margin: 8px 0;
@@ -1377,13 +1379,13 @@ $avatar-size: 32px;
           }
 
           th {
-            background: var(--erj-surface-subtle, #f1f5f9);
+            background: var(--erj-surface-code);
             font-weight: 600;
             color: $color-text-primary;
           }
 
           tr:nth-child(even) {
-            background: var(--erj-canvas, #f8fafc);
+            background: rgba(245, 247, 250, 0.65);
           }
         }
 
@@ -1702,10 +1704,10 @@ $avatar-size: 32px;
         align-items: center;
         gap: 6px;
         padding: 10px 16px;
-        background: #ffffff;
-        border: 1px solid rgba(15, 23, 42, 0.06);
+        background: var(--erj-surface);
+        border: 1px solid var(--erj-border);
         border-radius: 14px;
-        box-shadow: 0 4px 16px -2px rgba(15, 23, 42, 0.03);
+        box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
         width: fit-content;
 
         span:not(.typing-hint) {
@@ -1742,9 +1744,10 @@ $avatar-size: 32px;
         justify-content: flex-start;
 
         .message-text {
-          background: #ffffff;
-          border: 1px solid rgba(15, 23, 42, 0.06);
-          box-shadow: 0 4px 16px -2px rgba(15, 23, 42, 0.03);
+          background: var(--erj-surface);
+          border: 1px solid var(--erj-border);
+          border-radius: 16px;
+          box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
         }
       }
     }
@@ -1759,11 +1762,11 @@ $avatar-size: 32px;
         max-width: 32rem;
 
         .message-text {
-          background: #ffffff;
+          background: var(--erj-surface);
           color: $color-text-primary;
-          border: 1px solid #e2e8f0;
+          border: 1px solid var(--erj-border);
           border-radius: 14px;
-          box-shadow: 0 2px 8px rgba(0, 0, 0, 0.03);
+          box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
         }
       }
     }
@@ -1822,8 +1825,8 @@ $avatar-size: 32px;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  box-shadow: 0 2px 8px $color-shadow;
-  transition: all 0.3s ease;
+  box-shadow: var(--erj-shadow-floating);
+  transition: all 0.25s var(--erj-ease-spring);
   z-index: 10;
 
   &:hover {

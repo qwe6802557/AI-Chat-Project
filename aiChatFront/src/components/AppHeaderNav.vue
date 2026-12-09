@@ -406,8 +406,10 @@ const handleLogout = () => {
   padding: 0 20px;
   background: var(--erj-surface);
   border-bottom: 1px solid var(--erj-border);
+  box-shadow: 0 1px 3px rgba(11, 18, 32, 0.03);
   user-select: none;
   flex-shrink: 0;
+  z-index: 12;
 }
 
 .nav-loading-bar {
@@ -477,8 +479,9 @@ const handleLogout = () => {
   display: flex;
   align-items: center;
   background: var(--erj-surface-subtle);
+  border: 1px solid rgba(220, 227, 236, 0.8);
   padding: 3px;
-  border-radius: 20px;
+  border-radius: 12px;
   gap: 2px;
 }
 
@@ -488,12 +491,13 @@ const handleLogout = () => {
   gap: 6px;
   padding: 5px 12px;
   font-size: 13px;
+  font-weight: 500;
   color: var(--erj-ink-muted);
   background: transparent;
-  border: none;
-  border-radius: 16px;
+  border: 1px solid transparent;
+  border-radius: 9px;
   cursor: pointer;
-  transition: color 0.2s var(--erj-ease-spring), background-color 0.2s var(--erj-ease-spring), box-shadow 0.2s var(--erj-ease-spring);
+  transition: color 0.2s var(--erj-ease-spring), background-color 0.2s var(--erj-ease-spring), border-color 0.2s var(--erj-ease-spring), box-shadow 0.2s var(--erj-ease-spring);
   outline: none;
   white-space: nowrap;
 }
@@ -503,10 +507,11 @@ const handleLogout = () => {
 }
 
 .mode-tab.active {
-  color: var(--erj-ink-primary);
+  color: var(--erj-accent-hover);
   background: var(--erj-surface);
-  font-weight: 500;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
+  border-color: rgba(191, 219, 254, 0.72);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(11, 18, 32, 0.07), var(--erj-highlight-inset);
 }
 
 .mode-tab.loading {
@@ -532,13 +537,14 @@ const handleLogout = () => {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 11px;
-  background: var(--erj-canvas);
+  padding: 5px 12px;
+  background: var(--erj-surface);
   border: 1px solid var(--erj-border);
   border-radius: var(--erj-radius-full);
+  box-shadow: var(--erj-shadow-subtle);
   font-family: var(--erj-font-mono);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--erj-ink-primary);
   white-space: nowrap;
@@ -600,10 +606,8 @@ const handleLogout = () => {
   min-width: 216px;
   background: var(--erj-surface);
   border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-md);
-  box-shadow:
-    0 12px 28px -6px rgba(15, 23, 42, 0.14),
-    0 4px 10px -2px rgba(15, 23, 42, 0.06);
+  border-radius: var(--erj-radius-lg);
+  box-shadow: var(--erj-shadow-floating), var(--erj-highlight-inset);
   overflow: hidden;
 }
 

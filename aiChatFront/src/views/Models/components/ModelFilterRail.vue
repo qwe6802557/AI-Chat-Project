@@ -199,10 +199,11 @@ const toggleVendor = (vendor: string) => {
   display: flex;
   flex-direction: column;
   gap: 18px;
-  padding: 16px;
+  padding: 18px 16px;
   background: var(--erj-surface);
   border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-lg);
+  border-radius: var(--erj-radius-xl);
+  box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
 }
 
 .filter-section {

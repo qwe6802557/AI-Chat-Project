@@ -142,19 +142,26 @@ const enabledPreviewModels = computed(() => props.enabledChatModels.slice(0, 4))
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 20px 22px;
+  padding: 22px 24px;
   background: var(--erj-surface);
   border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-lg);
-  transition: border-color 0.2s var(--erj-ease-spring);
+  border-radius: var(--erj-radius-xl);
+  box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
+  transition: border-color 0.22s var(--erj-ease-spring), box-shadow 0.22s var(--erj-ease-spring);
 
   &:hover {
     border-color: var(--erj-border-strong);
+    box-shadow: var(--erj-shadow-card-hover), var(--erj-highlight-inset);
   }
 }
 
 .spotlight-free {
-  background: linear-gradient(135deg, #ffffff 0%, #f8fbff 100%);
+  border-color: var(--erj-accent-border);
+  background: linear-gradient(135deg, #ffffff 0%, #f5f9ff 100%);
+
+  &:hover {
+    border-color: #93c5fd;
+  }
 }
 
 .spotlight-top-row {
@@ -318,8 +325,8 @@ const enabledPreviewModels = computed(() => props.enabledChatModels.slice(0, 4))
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  height: 34px;
-  padding: 0 14px;
+  height: 36px;
+  padding: 0 15px;
   border-radius: var(--erj-radius-md);
   border: 1px solid var(--erj-accent);
   background: var(--erj-accent);
@@ -327,11 +334,14 @@ const enabledPreviewModels = computed(() => props.enabledChatModels.slice(0, 4))
   font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: background-color 0.16s ease, border-color 0.16s ease;
+  box-shadow: var(--erj-shadow-cta);
+  transition: background-color 0.18s var(--erj-ease-spring), border-color 0.18s var(--erj-ease-spring), box-shadow 0.18s var(--erj-ease-spring), transform 0.18s var(--erj-ease-spring);
 
   &:hover:not(:disabled) {
     background: var(--erj-accent-hover);
     border-color: var(--erj-accent-hover);
+    box-shadow: var(--erj-shadow-cta-hover);
+    transform: translateY(-1px);
   }
 
   &:disabled {

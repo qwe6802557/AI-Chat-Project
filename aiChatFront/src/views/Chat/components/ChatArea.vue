@@ -815,11 +815,11 @@ $font-size-lg: 16px;
   right: 0;
   background: linear-gradient(
     180deg,
-    rgba(248, 250, 252, 0) 0%,
-    rgba(248, 250, 252, 0.9) 30%,
-    #f8fafc 100%
+    rgba(245, 247, 250, 0) 0%,
+    rgba(245, 247, 250, 0.92) 32%,
+    #f5f7fa 100%
   );
-  padding: 0 16px 20px;
+  padding: 4px 16px 20px;
   pointer-events: none;
   z-index: 10;
 }
@@ -831,9 +831,9 @@ $font-size-lg: 16px;
   margin: 0 auto;
   background: var(--erj-surface);
   border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-xl);
-  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.04);
-  padding: 12px 16px;
+  border-radius: 18px;
+  box-shadow: var(--erj-shadow-floating), var(--erj-highlight-inset);
+  padding: 13px 16px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -843,7 +843,7 @@ $font-size-lg: 16px;
 
   &:focus-within {
     border-color: var(--erj-accent);
-    box-shadow: 0 0 0 3px var(--erj-accent-soft), 0 8px 24px rgba(37, 99, 235, 0.08);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1), var(--erj-shadow-floating);
   }
 }
 
@@ -923,10 +923,11 @@ $font-size-lg: 16px;
     border-color: transparent;
     color: var(--erj-surface);
     cursor: pointer;
-    box-shadow: 0 2px 8px rgba(37, 99, 235, 0.28);
+    box-shadow: var(--erj-shadow-cta);
 
     &:hover {
       background: var(--erj-accent-hover);
+      box-shadow: var(--erj-shadow-cta-hover);
       transform: translateY(-1px);
     }
 

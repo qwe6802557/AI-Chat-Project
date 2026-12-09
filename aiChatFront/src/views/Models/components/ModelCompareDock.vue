@@ -66,13 +66,11 @@ const emit = defineEmits<{
   justify-content: space-between;
   gap: 16px;
   max-width: calc(100vw - 32px);
-  padding: 10px 14px;
+  padding: 11px 16px;
   background: var(--erj-surface);
-  border: 1px solid var(--erj-border-strong);
-  border-radius: var(--erj-radius-lg);
-  box-shadow:
-    0 18px 40px -12px rgba(15, 23, 42, 0.16),
-    0 4px 12px -2px rgba(15, 23, 42, 0.06);
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-xl);
+  box-shadow: var(--erj-shadow-floating), var(--erj-highlight-inset);
 }
 
 .dock-left {
@@ -161,22 +159,26 @@ const emit = defineEmits<{
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 32px;
-  padding: 0 14px;
-  border-radius: var(--erj-radius-sm);
+  height: 34px;
+  padding: 0 15px;
+  border-radius: var(--erj-radius-md);
   border: 1px solid var(--erj-accent);
   background: var(--erj-accent);
   color: #ffffff;
   font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
+  box-shadow: var(--erj-shadow-cta);
+  transition: background-color 0.18s var(--erj-ease-spring), box-shadow 0.18s var(--erj-ease-spring);
 
   &:hover:not(:disabled) {
     background: var(--erj-accent-hover);
+    box-shadow: var(--erj-shadow-cta-hover);
   }
 
   &:disabled {
     opacity: 0.45;
+    box-shadow: none;
     cursor: not-allowed;
   }
 }

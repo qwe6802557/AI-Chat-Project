@@ -269,16 +269,18 @@ const handleGoToRegister = () => {
   padding: 0;
   border-radius: var(--erj-radius-md);
   border: 1px solid var(--erj-border);
-  background: var(--erj-canvas);
+  background: var(--erj-surface-code);
   overflow: hidden;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: border-color 0.2s var(--erj-ease-spring);
+  box-shadow: var(--erj-shadow-subtle);
+  transition: border-color 0.2s var(--erj-ease-spring), box-shadow 0.2s var(--erj-ease-spring);
 
   &:hover {
     border-color: var(--erj-accent);
+    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.08);
 
     .captcha-refresh-hint {
       opacity: 1;

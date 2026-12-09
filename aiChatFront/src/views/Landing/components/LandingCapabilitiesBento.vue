@@ -220,15 +220,20 @@ const IM_CHANNELS = ['企业微信', '飞书', '钉钉', 'QQ'] as const
   flex-direction: column;
   justify-content: space-between;
   gap: 18px;
-  padding: 24px;
+  padding: 26px;
   background: var(--erj-surface);
   border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-lg);
-  transition: border-color 0.2s var(--erj-ease-spring), box-shadow 0.2s var(--erj-ease-spring);
+  border-radius: var(--erj-radius-xl);
+  box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
+  transition:
+    border-color 0.22s var(--erj-ease-spring),
+    box-shadow 0.22s var(--erj-ease-spring),
+    transform 0.22s var(--erj-ease-spring);
 
   &:hover {
     border-color: var(--erj-border-strong);
-    box-shadow: 0 12px 30px -22px rgba(15, 23, 42, 0.16);
+    box-shadow: var(--erj-shadow-card-hover), var(--erj-highlight-inset);
+    transform: translateY(-2px);
   }
 }
 
@@ -277,7 +282,7 @@ const IM_CHANNELS = ['企业微信', '飞书', '钉钉', 'QQ'] as const
   gap: 4px;
   padding: 10px 12px;
   border-radius: var(--erj-radius-md);
-  background: var(--erj-canvas);
+  background: var(--erj-surface-code);
   border: 1px solid var(--erj-border);
 }
 
@@ -332,7 +337,7 @@ const IM_CHANNELS = ['企业微信', '飞书', '钉钉', 'QQ'] as const
   gap: 12px;
   padding: 14px;
   border-radius: var(--erj-radius-md);
-  background: var(--erj-canvas);
+  background: var(--erj-surface-code);
   border: 1px solid var(--erj-border);
 }
 
@@ -488,7 +493,7 @@ const IM_CHANNELS = ['企业微信', '飞书', '钉钉', 'QQ'] as const
   gap: 10px;
   padding: 12px 14px;
   border-radius: var(--erj-radius-md);
-  background: var(--erj-canvas);
+  background: var(--erj-surface-code);
   border: 1px solid var(--erj-border);
 }
 
