@@ -1,13 +1,21 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { IMAGE_UNIT_COST_CACHE_KEY } from '../../utils/imageCreditCost'
 
 const mockGetActiveModels = vi.hoisted(() => vi.fn())
+const mockGetUserModelPreferences = vi.hoisted(() => vi.fn())
 
 vi.mock('@/api/model', () => ({
   getActiveModels: mockGetActiveModels,
 }))
 
+vi.mock('@/api/user', () => ({
+  getUserModelPreferences: mockGetUserModelPreferences,
+  updateUserModelPreferences: vi.fn(),
+}))
+
+import { useModelPreferencesStore } from '@/stores'
 import ImageControlBar from '../ImageControlBar.vue'
 
 const globalStubs = {
@@ -204,5 +212,38 @@ describe('ImageControlBar', () => {
     await flushPromises()
 
     expect(wrapper.find('.cost-estimate').text()).toContain('消耗 100 积分')
+  })
+
+  it('退出登录重置 modelPreferencesStore 时不会触发保活控制栏重复拉取受保护接口', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    mockGetUserModelPreferences.mockResolvedValue({
+      code: 0,
+      data: {
+        enabledChatModelIds: [],
+        disabledOtherModelIds: ['grok-imagine-image-lite'],
+        defaultChatModelIds: [],
+        isCustomized: true,
+      },
+    })
+
+    const wrapper = mount(ImageControlBar, {
+      global: {
+        plugins: [pinia],
+        stubs: globalStubs,
+      },
+    })
+    await flushPromises()
+
+    const callsBeforeLogout = mockGetActiveModels.mock.calls.length
+    const prefCallsBeforeLogout = mockGetUserModelPreferences.mock.calls.length
+
+    const store = useModelPreferencesStore()
+    store.resetLocalState()
+    await flushPromises()
+
+    expect(mockGetActiveModels).toHaveBeenCalledTimes(callsBeforeLogout)
+    expect(mockGetUserModelPreferences).toHaveBeenCalledTimes(prefCallsBeforeLogout)
+    wrapper.unmount()
   })
 })

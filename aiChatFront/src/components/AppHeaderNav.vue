@@ -367,12 +367,13 @@ const handleLogout = () => {
     okText: '退出',
     okType: 'danger',
     cancelText: '取消',
-    onOk() {
+    async onOk() {
+      // 先清空认证态并离开工作台，待 KeepAlive 组件卸载后再重置本地偏好，避免卸载前触发受保护接口 401
+      authStore.clearAuth()
+      await router.push('/login')
       conversationStore.resetLocalState()
       modelPreferencesStore.resetLocalState()
-      authStore.clearAuth()
       message.success('已成功退出登录')
-      router.push('/login')
     },
   })
 }

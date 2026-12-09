@@ -159,6 +159,7 @@ if (modelPreferencesStore) {
   watch(
     () => modelPreferencesStore.disabledOtherModelIds,
     () => {
+      if (!modelPreferencesStore.loaded) return
       void loadActiveVideoModels()
     },
     { deep: true },

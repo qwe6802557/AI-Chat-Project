@@ -1,8 +1,9 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { Modal, message } from 'ant-design-vue'
 import AppHeaderNav from '../AppHeaderNav.vue'
-import { useAuthStore } from '@/stores'
+import { useAuthStore, useConversationStore, useModelPreferencesStore } from '@/stores'
 
 const mockPush = vi.fn()
 let mockRoutePath = '/chat'
@@ -139,5 +140,63 @@ describe('AppHeaderNav', () => {
     resolveNav?.()
     await flushPromises()
     expect(wrapper.find('.nav-loading-bar').exists()).toBe(false)
+  })
+
+  it('clears auth and completes navigation to /login before resetting local stores on logout', async () => {
+    const callOrder: string[] = []
+    let resolveNav: (() => void) | null = null
+    mockPush.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          callOrder.push('router.push')
+          resolveNav = resolve
+        }),
+    )
+
+    const confirmSpy = vi.spyOn(Modal, 'confirm').mockImplementation((config) => {
+      void config.onOk?.()
+      return { destroy: vi.fn(), update: vi.fn() }
+    })
+    const successSpy = vi.spyOn(message, 'success').mockImplementation(() => (() => {}) as never)
+
+    const wrapper = mountHeader('user')
+    const authStore = useAuthStore()
+    const conversationStore = useConversationStore()
+    const modelPreferencesStore = useModelPreferencesStore()
+
+    const clearAuthSpy = vi.spyOn(authStore, 'clearAuth').mockImplementation(() => {
+      callOrder.push('clearAuth')
+    })
+    const resetConvSpy = vi.spyOn(conversationStore, 'resetLocalState').mockImplementation(() => {
+      callOrder.push('resetConversation')
+    })
+    const resetPrefsSpy = vi.spyOn(modelPreferencesStore, 'resetLocalState').mockImplementation(() => {
+      callOrder.push('resetModelPreferences')
+    })
+
+    const logoutItem = wrapper.findAll('.menu-item').find((el) => el.text().includes('退出登录'))
+    expect(logoutItem).toBeDefined()
+    await logoutItem!.trigger('click')
+
+    // 导航尚未完成前不得提前重置本地偏好状态
+    expect(callOrder).toEqual(['clearAuth', 'router.push'])
+    expect(mockPush).toHaveBeenCalledWith('/login')
+
+    resolveNav?.()
+    await flushPromises()
+
+    expect(callOrder).toEqual([
+      'clearAuth',
+      'router.push',
+      'resetConversation',
+      'resetModelPreferences',
+    ])
+    expect(successSpy).toHaveBeenCalledWith('已成功退出登录')
+
+    confirmSpy.mockRestore()
+    successSpy.mockRestore()
+    clearAuthSpy.mockRestore()
+    resetConvSpy.mockRestore()
+    resetPrefsSpy.mockRestore()
   })
 })

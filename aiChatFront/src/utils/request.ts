@@ -157,8 +157,16 @@ request.interceptors.response.use(
       return responseData as never
     }
 
-    // 非成功
-    showSingletonErrorMessage(msg || '操作失败')
+    // 非成功：主动登出后若残留无 Token 的受保护接口返回鉴权失效，静默拒绝避免在登录页叠加报错
+    const isSilentPostLogoutAuthError =
+      code === AUTH_ERROR_CODE &&
+      !hasToken &&
+      !isPublicAuthRequest(requestUrl) &&
+      isAuthFailureMessage(msg)
+
+    if (!isSilentPostLogoutAuthError) {
+      showSingletonErrorMessage(msg || '操作失败')
+    }
     if (shouldClearAuth) {
       clearUserInfo()
     }
@@ -176,29 +184,36 @@ request.interceptors.response.use(
       const requestUrl = error.config?.url as string | undefined
       const authStore = useAuthStore()
       const hasToken = !!authStore.getToken()
+      const isAuthFailure = status === 401 || isAuthFailureMessage(data?.message)
       const shouldClearAuth =
         hasToken &&
         !isPublicAuthRequest(requestUrl) &&
-        (status === 401 || isAuthFailureMessage(data?.message))
+        isAuthFailure
+      const isSilentPostLogoutAuthError =
+        !hasToken &&
+        !isPublicAuthRequest(requestUrl) &&
+        isAuthFailure
 
+      if (!isSilentPostLogoutAuthError) {
         switch (status) {
-        case 400:
-          showSingletonErrorMessage(data?.message || '请求参数错误')
-          break
-        case 401:
-          showSingletonErrorMessage(data?.message || '未授权')
-          break
-        case 403:
-          showSingletonErrorMessage('拒绝访问')
-          break
-        case 404:
-          showSingletonErrorMessage('请求的资源不存在')
-          break
-        case 500:
-          showSingletonErrorMessage(data?.message || '服务器错误')
-          break
-        default:
-          showSingletonErrorMessage(data?.message || '网络错误')
+          case 400:
+            showSingletonErrorMessage(data?.message || '请求参数错误')
+            break
+          case 401:
+            showSingletonErrorMessage(data?.message || '未授权')
+            break
+          case 403:
+            showSingletonErrorMessage('拒绝访问')
+            break
+          case 404:
+            showSingletonErrorMessage('请求的资源不存在')
+            break
+          case 500:
+            showSingletonErrorMessage(data?.message || '服务器错误')
+            break
+          default:
+            showSingletonErrorMessage(data?.message || '网络错误')
+        }
       }
 
       if (shouldClearAuth) {

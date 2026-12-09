@@ -568,6 +568,7 @@ if (modelPreferencesStore) {
   watch(
     () => modelPreferencesStore.disabledOtherModelIds,
     () => {
+      if (!modelPreferencesStore.loaded) return
       void loadActiveVoiceModels()
     },
     { deep: true },

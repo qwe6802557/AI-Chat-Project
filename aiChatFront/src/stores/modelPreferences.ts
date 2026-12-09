@@ -246,16 +246,24 @@ export const useModelPreferencesStore = defineStore('modelPreferences', () => {
 
   /**
    * 退出登录时清理本地缓存态
+   * 先将 loaded 置为 false 再归位列表，阻止保活工作台组件将重置态误判为偏好变更而重拉受保护接口
    */
   const resetLocalState = () => {
-    enabledChatModelIds.value = [...DEFAULT_USER_ENABLED_CHAT_MODEL_IDS]
-    disabledOtherModelIds.value = []
-    defaultChatModelIds.value = [...DEFAULT_USER_ENABLED_CHAT_MODEL_IDS]
-    isCustomized.value = false
     loaded.value = false
     loading.value = false
     saving.value = false
     inFlightLoad = null
+    isCustomized.value = false
+    if (disabledOtherModelIds.value.length > 0) {
+      disabledOtherModelIds.value = []
+    }
+    const isDefaultChatOrder =
+      enabledChatModelIds.value.length === DEFAULT_USER_ENABLED_CHAT_MODEL_IDS.length &&
+      enabledChatModelIds.value.every((id, idx) => id === DEFAULT_USER_ENABLED_CHAT_MODEL_IDS[idx])
+    if (!isDefaultChatOrder) {
+      enabledChatModelIds.value = [...DEFAULT_USER_ENABLED_CHAT_MODEL_IDS]
+    }
+    defaultChatModelIds.value = [...DEFAULT_USER_ENABLED_CHAT_MODEL_IDS]
   }
 
   return {

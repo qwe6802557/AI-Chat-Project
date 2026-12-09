@@ -253,6 +253,7 @@ if (modelPreferencesStore) {
   watch(
     () => modelPreferencesStore.disabledOtherModelIds,
     () => {
+      if (!modelPreferencesStore.loaded) return
       void loadModelOptions()
     },
     { deep: true },

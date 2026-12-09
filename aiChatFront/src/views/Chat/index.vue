@@ -599,11 +599,11 @@ const handleClearConversations = async () => {
  */
 const handleLogout = async () => {
   cancelCurrentStream()
+  authStore.clearAuth()
+  await router.push('/login')
   conversationStore.resetLocalState()
   modelPreferencesStore.resetLocalState()
-  authStore.clearAuth()
   message.success('已成功退出登录')
-  await router.push('/login')
 }
 
 const handleModelsUpdated = () => {
