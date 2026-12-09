@@ -17,7 +17,7 @@
 
     <div class="preview-workbench-bar" aria-hidden="true">
       <span class="mini-brand">
-        <span class="mini-brand-dot" />
+        <img :src="brandLogoUrl" alt="" class="mini-brand-logo" />
         <span>ERJ Chat</span>
       </span>
       <span class="mini-tabs">
@@ -119,6 +119,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import brandLogoUrl from '@/assets/logo.png'
 
 defineOptions({
   name: 'LandingHeroPreview',
@@ -322,12 +323,13 @@ const selectSession = (sessionId: string) => {
   flex-shrink: 0;
 }
 
-.mini-brand-dot {
-  width: 14px;
-  height: 14px;
+.mini-brand-logo {
+  width: 18px;
+  height: 18px;
   border-radius: 4px;
-  background: var(--erj-ink-primary);
-  box-shadow: inset 0 0 0 3px var(--erj-accent);
+  object-fit: contain;
+  display: block;
+  flex-shrink: 0;
 }
 
 .mini-tabs {
