@@ -1,5 +1,10 @@
 <template>
   <div class="image-gallery-container">
+    <header class="studio-page-header">
+      <h1 class="studio-title">灵感生图</h1>
+      <span class="studio-subtitle">已生成 {{ props.tasks.length }} 组作品</span>
+    </header>
+
     <!-- 首次历史加载中展示同构骨架屏，防止首次切换 Tab 短暂闪出空状态欢迎页 -->
     <div v-if="props.initialLoading && !props.isGenerating && props.tasks.length === 0" class="tasks-list gallery-skeleton-grid" aria-busy="true">
       <div v-for="idx in 4" :key="idx" class="task-card gallery-skeleton-card">
@@ -97,63 +102,66 @@
 
         <!-- 任务信息与快捷操作 -->
         <div class="task-footer">
-          <div class="prompt-display">
-            <span class="task-prompt">{{ task.prompt }}</span>
+          <div class="footer-copy">
+            <span class="task-prompt" :title="task.prompt">{{ task.prompt }}</span>
+            <div class="meta-line">
+              <span v-if="task.status === 'failed'" class="failed-inline-tag">生成失败</span>
+              <span class="meta-text" :title="task.modelId">
+                {{ formatModelDisplayName(task.modelId) }} · {{ task.aspectRatio }} · {{ task.resolution }}
+              </span>
+              <span class="meta-sep" aria-hidden="true">·</span>
+              <span class="meta-text">{{ task.costCredits }} 积分</span>
+              <span v-if="task.createdAt" class="meta-sep" aria-hidden="true">·</span>
+              <span v-if="task.createdAt" class="task-time">{{ formatDate(task.createdAt) }}</span>
+            </div>
           </div>
 
-          <div class="task-meta-bar">
-            <div class="meta-tags">
-              <span v-if="task.status === 'failed'" class="meta-tag failed-tag">生成失败</span>
-              <span class="meta-tag model-tag" :title="task.modelId">{{ formatModelDisplayName(task.modelId) }}</span>
-              <span class="meta-tag">{{ task.aspectRatio }}</span>
-              <span class="meta-tag">{{ task.resolution }}</span>
-              <span class="meta-tag">{{ task.quality }}</span>
-              <span class="meta-tag cost-tag">消耗 {{ task.costCredits }} 积分</span>
-              <span class="task-time">{{ formatDate(task.createdAt) }}</span>
-            </div>
-
-            <div class="action-buttons">
-              <a-tooltip title="复制提示词">
-                <button
-                  type="button"
-                  class="action-text-btn"
-                  @click="handleCopyPrompt(task.prompt)"
-                >
-                  <CopyOutlined />
-                  <span>复制词</span>
-                </button>
-              </a-tooltip>
-
-              <a-tooltip title="复用全部生成参数">
-                <button
-                  type="button"
-                  class="action-text-btn"
-                  @click="emit('reuse', task)"
-                >
-                  <RedoOutlined />
-                  <span>复用参数</span>
-                </button>
-              </a-tooltip>
-
-              <a-popconfirm
-                title="确定要删除该条生图记录及生成的图片资源吗？此操作不可恢复。"
-                ok-text="删除"
-                cancel-text="取消"
-                ok-type="danger"
-                :disabled="props.deletingTaskId === task.id"
-                @confirm="emit('delete', task.id)"
+          <div class="action-buttons">
+            <a-tooltip title="复用参数">
+              <button
+                type="button"
+                class="action-text-btn"
+                aria-label="复用参数"
+                @click="emit('reuse', task)"
               >
+                <RedoOutlined />
+                <span class="sr-only">复用参数</span>
+              </button>
+            </a-tooltip>
+
+            <a-tooltip title="复制提示词">
+              <button
+                type="button"
+                class="action-text-btn"
+                aria-label="复制提示词"
+                @click="handleCopyPrompt(task.prompt)"
+              >
+                <CopyOutlined />
+                <span class="sr-only">复制词</span>
+              </button>
+            </a-tooltip>
+
+            <a-popconfirm
+              title="确定要删除该条生图记录及生成的图片资源吗？此操作不可恢复。"
+              ok-text="删除"
+              cancel-text="取消"
+              ok-type="danger"
+              :disabled="props.deletingTaskId === task.id"
+              @confirm="emit('delete', task.id)"
+            >
+              <a-tooltip title="删除记录">
                 <button
                   type="button"
                   class="action-text-btn danger-btn"
+                  aria-label="删除记录"
                   :disabled="props.deletingTaskId === task.id"
                 >
                   <LoadingOutlined v-if="props.deletingTaskId === task.id" />
                   <DeleteOutlined v-else />
-                  <span>删除记录</span>
+                  <span class="sr-only">删除记录</span>
                 </button>
-              </a-popconfirm>
-            </div>
+              </a-tooltip>
+            </a-popconfirm>
           </div>
         </div>
       </div>
@@ -352,12 +360,34 @@ const handleDownload = async (url: string, prompt: string, index: number) => {
 <style scoped>
 .image-gallery-container {
   width: 100%;
-  max-width: 1160px;
+  max-width: 960px;
   margin: 0 auto;
-  padding: 24px 20px 128px;
+  padding: 28px 28px 136px;
   display: flex;
   flex-direction: column;
   gap: 20px;
+}
+
+.studio-page-header {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.studio-title {
+  margin: 0;
+  font-family: var(--erj-font-display);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--erj-ink-primary);
+  line-height: 1.25;
+}
+
+.studio-subtitle {
+  font-size: 13px;
+  color: var(--erj-ink-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 /* 生成中卡片 */
@@ -479,66 +509,62 @@ const handleDownload = async (url: string, prompt: string, index: number) => {
   border: 1px solid var(--erj-border);
   border-radius: 14px;
   overflow: hidden;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  box-shadow: var(--erj-shadow-card);
   transition: transform 0.2s var(--erj-ease-spring), box-shadow 0.2s var(--erj-ease-spring), border-color 0.2s ease;
 }
 
 .task-card:hover {
   border-color: var(--erj-border-strong);
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+  box-shadow: var(--erj-shadow-card-hover);
 }
 
 .image-grid {
   background: var(--erj-surface-subtle);
-  padding: 14px;
+  padding: 0;
   border-bottom: 1px solid var(--erj-border);
   transition: all 0.2s ease;
 }
 
-/* 单张图片：紧凑自适应贴合 */
+/* 单张图片：无框通栏铺满画廊卡片顶部 */
 .grid-count-1 {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  padding: 14px;
+  display: block;
+  padding: 0;
 }
 
 .grid-count-1 .image-item-wrapper {
   position: relative;
-  display: inline-flex;
-  width: fit-content;
-  max-width: 100%;
-  border-radius: var(--erj-radius-md);
+  display: flex;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 0;
   overflow: hidden;
-  background: transparent;
-  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
-  border: 1px solid var(--erj-border);
+  background: var(--erj-surface-subtle);
+  box-shadow: none;
+  border: none;
 }
 
 .grid-count-1 :deep(.ant-image) {
-  display: inline-flex;
-  width: auto;
-  height: auto;
-  max-width: 100%;
+  display: flex;
+  width: 100%;
+  height: 100%;
 }
 
 .grid-count-1 :deep(.ant-image-img) {
   display: block;
-  width: auto;
-  height: auto;
-  max-width: 100%;
-  max-height: 440px;
-  object-fit: contain;
-  border-radius: var(--erj-radius-md);
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 0;
 }
 
-/* 多张图片（2x, 3x, 4x 栅格排布） */
+/* 多张图片（2x, 3x, 4x 紧致分格） */
 .grid-count-2,
 .grid-count-3,
 .grid-count-4 {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
+  gap: 2px;
+  background: var(--erj-border);
 }
 
 .grid-count-2 .image-item-wrapper,
@@ -546,11 +572,11 @@ const handleDownload = async (url: string, prompt: string, index: number) => {
 .grid-count-4 .image-item-wrapper {
   position: relative;
   width: 100%;
-  border-radius: 10px;
+  border-radius: 0;
   overflow: hidden;
-  background: #f1f5f9;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
-  border: 1px solid rgba(15, 23, 42, 0.04);
+  background: var(--erj-surface-subtle);
+  box-shadow: none;
+  border: none;
 }
 
 .lazy-image-placeholder {
@@ -616,10 +642,10 @@ const handleDownload = async (url: string, prompt: string, index: number) => {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  border-radius: 10px;
+  border-radius: 0;
 }
 
-/* 比例规则（主要服务于多图栅格整齐度） */
+/* 比例规则 */
 .aspect-1-1 .image-item-wrapper {
   aspect-ratio: 1 / 1;
 }
@@ -627,10 +653,10 @@ const handleDownload = async (url: string, prompt: string, index: number) => {
   aspect-ratio: 16 / 9;
 }
 .aspect-9-16 .image-item-wrapper {
-  aspect-ratio: 9 / 16;
+  aspect-ratio: 4 / 3;
 }
 .aspect-2-3 .image-item-wrapper {
-  aspect-ratio: 2 / 3;
+  aspect-ratio: 4 / 3;
 }
 .aspect-3-2 .image-item-wrapper {
   aspect-ratio: 3 / 2;
@@ -639,10 +665,9 @@ const handleDownload = async (url: string, prompt: string, index: number) => {
   aspect-ratio: 4 / 3;
 }
 .aspect-3-4 .image-item-wrapper {
-  aspect-ratio: 3 / 4;
+  aspect-ratio: 4 / 3;
 }
 
-/* 单图时尊重图片原始比例自适应，不强制拉伸或裁切 */
 .grid-count-1.aspect-1-1 .image-item-wrapper,
 .grid-count-1.aspect-16-9 .image-item-wrapper,
 .grid-count-1.aspect-9-16 .image-item-wrapper,
@@ -650,7 +675,7 @@ const handleDownload = async (url: string, prompt: string, index: number) => {
 .grid-count-1.aspect-3-2 .image-item-wrapper,
 .grid-count-1.aspect-4-3 .image-item-wrapper,
 .grid-count-1.aspect-3-4 .image-item-wrapper {
-  aspect-ratio: unset;
+  aspect-ratio: 16 / 9;
 }
 
 .custom-preview-mask {
@@ -737,109 +762,121 @@ const handleDownload = async (url: string, prompt: string, index: number) => {
 }
 
 .task-footer {
-  padding: 14px 16px;
+  padding: 13px 16px;
   background: var(--erj-surface);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.task-prompt {
-  font-size: 14.5px;
-  color: var(--erj-ink-primary);
-  line-height: 1.5;
-  font-weight: 500;
-}
-
-.task-meta-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
+  gap: 14px;
 }
 
-.meta-tags {
+.footer-copy {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.task-prompt {
+  font-size: 13.5px;
+  color: var(--erj-ink-primary);
+  line-height: 1.4;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.meta-line {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
-}
-
-.meta-tag {
-  font-family: var(--erj-font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 11px;
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: var(--erj-surface-subtle);
-  border: 1px solid var(--erj-border);
+  flex-wrap: nowrap;
+  overflow: hidden;
+  font-size: 12px;
   color: var(--erj-ink-muted);
 }
 
-.model-tag {
-  background: var(--erj-accent-soft);
-  border-color: var(--erj-accent-border);
-  color: var(--erj-accent);
-  font-weight: 500;
+.meta-text {
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.failed-tag {
+.meta-sep {
+  color: var(--erj-border-strong);
+  flex-shrink: 0;
+}
+
+.failed-inline-tag {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 5px;
   background: var(--erj-coral-soft);
-  border-color: #fecaca;
   color: #991b1b;
-  font-weight: 500;
-}
-
-.cost-tag {
-  background: var(--erj-amber-soft);
-  border-color: #fde68a;
-  color: #b45309;
+  flex-shrink: 0;
 }
 
 .task-time {
   font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--erj-ink-subtle);
-  margin-left: 2px;
+  flex-shrink: 0;
 }
 
 .action-buttons {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
 }
 
 .action-text-btn {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 12px;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  font-size: 15px;
   color: var(--erj-ink-secondary);
-  background: var(--erj-surface);
-  border: 1px solid var(--erj-border);
-  padding: 4px 9px;
-  border-radius: 6px;
+  background: transparent;
+  border: none;
+  padding: 0;
+  border-radius: 7px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: color 0.16s ease, background-color 0.16s ease;
 }
 
 .action-text-btn:hover {
-  color: var(--erj-accent);
-  border-color: var(--erj-accent-border);
-  background: var(--erj-accent-soft);
+  color: var(--erj-ink-primary);
+  background: var(--erj-surface-subtle);
 }
 
 .action-text-btn.danger-btn:hover:not(:disabled) {
   color: var(--erj-error);
-  border-color: #fecaca;
   background: var(--erj-coral-soft);
 }
 
 .action-text-btn:disabled {
-  opacity: 0.6;
+  opacity: 0.5;
   cursor: not-allowed;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 /* 空状态 */

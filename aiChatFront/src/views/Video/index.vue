@@ -413,8 +413,12 @@ onUnmounted(() => {
   bottom: 0;
   left: 0;
   right: 0;
-  background: rgba(248, 250, 252, 0.9);
-  backdrop-filter: blur(8px);
+  background: linear-gradient(
+    180deg,
+    rgba(245, 247, 250, 0) 0%,
+    rgba(245, 247, 250, 0.92) 32%,
+    #f5f7fa 100%
+  );
   pointer-events: none;
   z-index: 10;
 }

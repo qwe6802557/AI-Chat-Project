@@ -1,5 +1,10 @@
 <template>
   <div class="video-gallery-container">
+    <header class="studio-page-header">
+      <h1 class="studio-title">视频创作</h1>
+      <span class="studio-subtitle">文生视频 · 图生视频双模引擎</span>
+    </header>
+
     <!-- 首次历史加载中展示 16:9 骨架卡片，防止首次切换 Tab 短暂闪出空状态欢迎页 -->
     <div v-if="props.initialLoading && props.tasks.length === 0" class="video-masonry-grid video-skeleton-grid" aria-busy="true">
       <div v-for="idx in 2" :key="idx" class="video-task-card video-skeleton-card">
@@ -41,20 +46,22 @@
               @mouseenter="handleMouseEnter(task.id)"
               @mouseleave="handleMouseLeave(task.id)"
             />
-            <div class="video-hover-scrim">
+            <div class="video-play-center">
               <div class="play-indicator-btn">
-                <CaretRightOutlined />
+                <CaretRightOutlined class="play-caret-icon" />
               </div>
-              <div class="hover-tip-badge">点击全屏沉浸播放</div>
             </div>
-            <!-- 左上角比例标签，右上角时长标签 -->
-            <div class="media-corner-badge top-left">{{ task.aspectRatio }}</div>
-            <div class="media-corner-badge top-right">{{ task.duration || 5 }}s</div>
+            <!-- 左上角极简完成态徽章 -->
+            <div class="media-status-pill is-done">已完成</div>
           </template>
 
           <!-- 异步生成排队中：原地流式卡片 -->
           <template v-else-if="task.status === 'processing' || task.status === 'pending'">
             <div class="processing-placeholder">
+              <div class="media-status-pill is-rendering">
+                <LoadingOutlined class="pill-spin-icon" />
+                <span>渲染中</span>
+              </div>
               <div class="shimmer-effect"></div>
               <div class="breathing-ring">
                 <LoadingOutlined class="spinner-icon" />
@@ -89,22 +96,10 @@
 
           <div class="task-meta-and-actions">
             <div class="meta-tags-list">
-              <span class="meta-tag model-tag">{{ task.modelId }}</span>
-              <span class="meta-tag cost-tag">消耗 {{ task.costCredits }} 积分</span>
-              <span class="task-timestamp">{{ formatDate(task.createdAt) }}</span>
+              <span class="meta-tag model-ratio-pill">{{ task.modelId }} · {{ task.aspectRatio }}</span>
             </div>
 
             <div class="action-buttons-group">
-              <a-tooltip v-if="task.status === 'success' && task.videoUrl" title="播放预览">
-                <button
-                  type="button"
-                  class="action-icon-btn"
-                  @click.stop="emit('select-video', task)"
-                >
-                  <EyeOutlined />
-                </button>
-              </a-tooltip>
-
               <a-tooltip v-if="task.status === 'success' && task.videoUrl" title="下载 MP4 原画">
                 <button
                   type="button"
@@ -112,16 +107,6 @@
                   @click.stop="handleDownloadVideo(task)"
                 >
                   <DownloadOutlined />
-                </button>
-              </a-tooltip>
-
-              <a-tooltip title="复制提示词">
-                <button
-                  type="button"
-                  class="action-icon-btn"
-                  @click.stop="handleCopyPrompt(task.prompt)"
-                >
-                  <CopyOutlined />
                 </button>
               </a-tooltip>
 
@@ -143,15 +128,17 @@
                 :disabled="props.deletingTaskId === task.id"
                 @confirm="emit('delete', task.id)"
               >
-                <button
-                  type="button"
-                  class="action-icon-btn danger-btn"
-                  :disabled="props.deletingTaskId === task.id"
-                  @click.stop
-                >
-                  <LoadingOutlined v-if="props.deletingTaskId === task.id" />
-                  <DeleteOutlined v-else />
-                </button>
+                <a-tooltip title="删除记录">
+                  <button
+                    type="button"
+                    class="action-icon-btn danger-btn"
+                    :disabled="props.deletingTaskId === task.id"
+                    @click.stop
+                  >
+                    <LoadingOutlined v-if="props.deletingTaskId === task.id" />
+                    <DeleteOutlined v-else />
+                  </button>
+                </a-tooltip>
               </a-popconfirm>
             </div>
           </div>
@@ -193,9 +180,7 @@ import {
   LoadingOutlined,
   CaretRightOutlined,
   CloseCircleOutlined,
-  EyeOutlined,
   DownloadOutlined,
-  CopyOutlined,
   RedoOutlined,
   DeleteOutlined,
   VideoCameraOutlined,
@@ -272,12 +257,6 @@ const formatTime = (seconds: number = 0): string => {
   return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}s`
 }
 
-const formatDate = (dateStr: string): string => {
-  if (!dateStr) return ''
-  const d = new Date(dateStr)
-  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-}
-
 const resolveMediaUrl = (url?: string | null): string => {
   if (!url) return ''
   if (url.startsWith('http://') || url.startsWith('https://')) {
@@ -332,15 +311,6 @@ const handleCardClick = (task: VideoGenerationTask) => {
   }
 }
 
-const handleCopyPrompt = async (prompt: string) => {
-  try {
-    await navigator.clipboard.writeText(prompt)
-    message.success('提示词已复制到剪贴板')
-  } catch {
-    message.error('复制失败')
-  }
-}
-
 const handleDownloadVideo = async (task: VideoGenerationTask) => {
   if (!task.videoUrl) return
   try {
@@ -365,11 +335,35 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
 <style scoped lang="scss">
 .video-gallery-container {
   width: 100%;
-  max-width: 1200px;
+  max-width: 960px;
   margin: 0 auto;
-  padding: 24px 24px 100px;
+  padding: 28px 28px 136px;
   box-sizing: border-box;
   font-family: var(--erj-font-body);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.studio-page-header {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.studio-title {
+  margin: 0;
+  font-family: var(--erj-font-display);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--erj-ink-primary);
+  line-height: 1.25;
+}
+
+.studio-subtitle {
+  font-size: 13px;
+  color: var(--erj-ink-muted);
 }
 
 .video-skeleton-card {
@@ -446,12 +440,13 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
   border: 1px solid var(--erj-border);
   border-radius: 14px;
   overflow: hidden;
-  transition: box-shadow 0.25s var(--erj-ease-spring), border-color 0.25s ease;
+  box-shadow: var(--erj-shadow-card);
+  transition: box-shadow 0.22s var(--erj-ease-spring), border-color 0.2s ease;
   display: flex;
   flex-direction: column;
 
   &:hover {
-    box-shadow: 0 10px 24px -6px rgba(15, 23, 42, 0.08);
+    box-shadow: var(--erj-shadow-card-hover);
     border-color: var(--erj-border-strong);
   }
 
@@ -495,68 +490,74 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
   background: var(--erj-ink-primary);
 }
 
-.video-hover-scrim {
+.video-play-center {
   position: absolute;
   inset: 0;
-  background: rgba(15, 23, 42, 0.36);
-  opacity: 0;
-  transition: opacity 0.2s var(--erj-ease-spring);
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  background: rgba(11, 18, 32, 0.06);
+  transition: background-color 0.2s ease;
 
   .video-media-wrapper:hover & {
-    opacity: 1;
+    background: rgba(11, 18, 32, 0.2);
   }
 }
 
 .play-indicator-btn {
-  width: 44px;
-  height: 44px;
+  width: 48px;
+  height: 48px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.94);
-  color: var(--erj-ink-primary);
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #334155;
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 20px;
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.2);
-  transition: transform 0.2s ease;
+  box-shadow: 0 4px 14px rgba(11, 18, 32, 0.18);
+  transition: transform 0.2s var(--erj-ease-spring), background-color 0.2s ease;
+
+  .play-caret-icon {
+    margin-left: 2px;
+  }
 
   .video-media-wrapper:hover & {
-    transform: scale(1.06);
+    background: rgba(255, 255, 255, 0.96);
+    transform: scale(1.07);
   }
 }
 
-.hover-tip-badge {
-  font-size: 11px;
-  color: var(--erj-surface);
-  background: rgba(15, 23, 42, 0.72);
-  padding: 2px 8px;
-  border-radius: 4px;
-}
-
-.media-corner-badge {
+.media-status-pill {
   position: absolute;
-  font-family: var(--erj-font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 11px;
-  padding: 2px 7px;
-  border-radius: 4px;
-  background: rgba(15, 23, 42, 0.72);
-  color: var(--erj-surface);
-  backdrop-filter: blur(4px);
+  top: 12px;
+  left: 12px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--erj-radius-full);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
 
-  &.top-left {
-    top: 10px;
-    left: 10px;
+  &.is-done {
+    background: rgba(236, 253, 245, 0.92);
+    color: var(--erj-mint);
   }
 
-  &.top-right {
-    top: 10px;
-    right: 10px;
+  &.is-rendering {
+    background: rgba(255, 255, 255, 0.92);
+    color: #1e40af;
+
+    .pill-spin-icon {
+      font-size: 12px;
+      color: var(--erj-accent);
+    }
   }
 }
 
@@ -656,10 +657,10 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
 }
 
 .task-info-bar {
-  padding: 12px 14px;
+  padding: 13px 16px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
   flex: 1;
 }
 
@@ -669,61 +670,40 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
 }
 
 .task-prompt {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  display: block;
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.45;
   color: var(--erj-ink-primary);
-  word-break: break-word;
 }
 
 .task-meta-and-actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--erj-surface-subtle);
+  gap: 10px;
 }
 
 .meta-tags-list {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
+  min-width: 0;
 }
 
-.meta-tag {
+.meta-tag.model-ratio-pill {
   font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 11px;
-  padding: 1px 6px;
-  border-radius: 4px;
+  font-size: 11.5px;
+  padding: 3px 9px;
+  border-radius: 6px;
   background: var(--erj-surface-subtle);
-  color: var(--erj-ink-muted);
-
-  &.model-tag {
-    background: var(--erj-accent-soft);
-    color: var(--erj-accent-hover);
-    border: 1px solid var(--erj-accent-border);
-  }
-
-  &.cost-tag {
-    background: var(--erj-amber-soft);
-    color: #92400e;
-    border: 1px solid #fde68a;
-  }
-}
-
-.task-timestamp {
-  font-family: var(--erj-font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 11px;
-  color: var(--erj-ink-subtle);
+  color: var(--erj-ink-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .action-buttons-group {

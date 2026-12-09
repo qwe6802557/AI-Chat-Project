@@ -26,13 +26,12 @@
 
         <div class="header-right-hint">
           <span class="cost-estimate">
-            <ThunderboltFilled class="cost-icon" />
-            每次消耗 {{ currentCost }} 积分 (失败返还)
+            每次消耗 {{ currentCost }} 积分（失败返还）
           </span>
         </div>
       </div>
 
-      <!-- TTS 模式：输入行 + 胶囊参数行 -->
+      <!-- TTS 模式：输入行 + 极简无框参数行 -->
       <template v-if="currentMode === 'tts'">
         <div class="input-row">
           <textarea
@@ -46,6 +45,7 @@
             @keydown.enter.prevent="handleTtsEnter"
           />
           <StudioSubmitButton
+            shape="circle"
             :active="canSubmitTts"
             :loading="props.loading"
             :title="props.loading ? '停止生成' : (canSubmitTts ? '合成语音 (Enter)' : '请输入文本内容')"
@@ -62,8 +62,8 @@
         <div class="params-row">
           <div class="params-left">
             <!-- 音色选择 -->
-            <div class="param-capsule voice-select-wrapper">
-              <SoundOutlined class="param-capsule-icon voice-icon" />
+            <div class="param-inline voice-select-wrapper">
+              <span class="param-label">声音:</span>
               <a-select
                 v-model:value="ttsVoiceId"
                 size="small"
@@ -100,7 +100,8 @@
             </div>
 
             <!-- 语速选择 -->
-            <div class="param-capsule">
+            <div class="param-inline">
+              <span class="param-label">语速:</span>
               <a-select
                 v-model:value="ttsSpeed"
                 size="small"
@@ -117,7 +118,8 @@
             </div>
 
             <!-- 语言选择 -->
-            <div class="param-capsule">
+            <div class="param-inline">
+              <span class="param-label">语言:</span>
               <a-select
                 v-model:value="ttsLanguage"
                 size="small"
@@ -132,8 +134,8 @@
             </div>
 
             <!-- 模型选择 -->
-            <div class="param-capsule model-select-wrapper">
-              <ThunderboltOutlined class="param-capsule-icon" />
+            <div class="param-inline model-select-wrapper">
+              <span class="param-label">模型:</span>
               <a-select
                 v-model:value="ttsModel"
                 size="small"
@@ -225,6 +227,7 @@
 
           <!-- STT 发送按钮 -->
           <StudioSubmitButton
+            shape="circle"
             :active="canSubmitStt"
             :loading="props.loading"
             :title="props.loading ? '停止转写' : (canSubmitStt ? '开始识别转写' : '请录音或上传音频')"
@@ -311,7 +314,6 @@ import type { BackendAiModel } from '@/interface/model'
 import {
   SoundOutlined,
   AudioOutlined,
-  ThunderboltFilled,
   ThunderboltOutlined,
   UploadOutlined,
   InboxOutlined,
@@ -786,17 +788,17 @@ onUnmounted(() => {
 
 <style scoped lang="scss">
 .voice-control-bar-container {
-  max-width: 860px;
+  max-width: 900px;
   margin: 0 auto;
-  padding: 12px 16px 20px;
+  padding: 0 28px 22px;
 }
 
 .control-bar-card {
   background: var(--erj-surface);
   border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-xl);
-  padding: 12px 16px;
-  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.04);
+  border-radius: 16px;
+  padding: 14px 18px;
+  box-shadow: var(--erj-shadow-floating), var(--erj-highlight-inset);
   transition: border-color 0.2s var(--erj-ease-spring), box-shadow 0.2s var(--erj-ease-spring);
   display: flex;
   flex-direction: column;
@@ -805,52 +807,50 @@ onUnmounted(() => {
 
 .control-bar-card:focus-within {
   border-color: var(--erj-accent);
-  box-shadow: 0 0 0 3px var(--erj-accent-soft), 0 8px 24px rgba(37, 99, 235, 0.08);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1), var(--erj-shadow-floating);
 }
 
 .mode-header-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--erj-border);
+  gap: 10px;
 
   .mode-capsules {
     display: inline-flex;
-    gap: 4px;
+    gap: 2px;
     background: var(--erj-surface-subtle);
-    border: 1px solid var(--erj-border);
-    border-radius: var(--erj-radius-sm);
-    padding: 2px;
+    border-radius: 8px;
+    padding: 3px;
 
     .mode-pill-btn {
       border: none;
       background: transparent;
       border-radius: 6px;
-      padding: 4px 10px;
+      padding: 5px 12px;
       font-family: inherit;
-      font-size: 12px;
+      font-size: 12.5px;
       font-weight: 500;
-      color: var(--erj-ink-muted);
+      color: var(--erj-ink-secondary);
       cursor: pointer;
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      transition: all 0.2s ease;
+      transition: all 0.18s ease;
 
       .pill-icon {
         font-size: 13px;
       }
 
       &:hover {
-        color: var(--erj-accent);
+        color: var(--erj-ink-primary);
       }
 
       &.active {
         background: var(--erj-surface);
         color: var(--erj-accent);
         font-weight: 600;
-        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
       }
     }
   }
@@ -864,23 +864,17 @@ onUnmounted(() => {
       font-variant-numeric: tabular-nums;
       font-size: 12px;
       color: var(--erj-ink-muted);
-      display: flex;
-      align-items: center;
-      gap: 4px;
       font-weight: 500;
-
-      .cost-icon {
-        color: var(--erj-accent);
-        font-size: 13px;
-      }
     }
   }
 }
 
 .input-row {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #f1f5f9;
 }
 
 .voice-textarea {
@@ -903,16 +897,28 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-top: 8px;
-  border-top: 1px solid var(--erj-border);
-  gap: 8px;
+  padding-top: 2px;
+  gap: 10px;
 }
 
 .params-left {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 16px;
   flex-wrap: wrap;
+}
+
+.param-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+
+  .param-label {
+    font-size: 12.5px;
+    color: var(--erj-ink-muted);
+    white-space: nowrap;
+  }
 }
 
 .param-capsule {
@@ -934,30 +940,27 @@ onUnmounted(() => {
   .param-capsule-icon {
     color: var(--erj-accent);
     font-size: 13px;
-
-    &.voice-icon {
-      color: var(--erj-accent);
-    }
   }
 }
 
 .param-select {
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
-  color: var(--erj-ink-secondary);
+  color: var(--erj-ink-primary);
 
   :deep(.ant-select-selector) {
     padding: 0 !important;
     background: transparent !important;
     border: none !important;
     box-shadow: none !important;
-    font-size: 12px;
+    font-size: 12.5px;
+    color: var(--erj-ink-primary);
   }
 }
 
 .voice-select {
-  min-width: 80px;
-  max-width: 130px;
+  min-width: 96px;
+  max-width: 148px;
 }
 
 .speed-select {
@@ -971,8 +974,8 @@ onUnmounted(() => {
 }
 
 .model-select {
-  min-width: 160px;
-  max-width: 210px;
+  min-width: 130px;
+  max-width: 196px;
 }
 
 .stt-model-name {

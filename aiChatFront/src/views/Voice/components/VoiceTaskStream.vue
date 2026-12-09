@@ -1,7 +1,12 @@
 <template>
   <div class="voice-task-stream">
-    <!-- 顶部筛选胶囊与任务计数 -->
-    <div class="stream-header">
+    <!-- 页面标题行与右侧轻量筛选胶囊 -->
+    <header class="stream-header">
+      <div class="studio-title-group">
+        <h1 class="studio-title">语音工坊</h1>
+        <span class="studio-subtitle">语音合成 TTS · 语音识别 STT</span>
+      </div>
+
       <div class="filter-pills">
         <button
           type="button"
@@ -17,7 +22,7 @@
           :class="{ active: props.currentFilter === 'tts' }"
           @click="emit('filter-change', 'tts')"
         >
-          语音合成 TTS ({{ ttsCount }})
+          TTS ({{ ttsCount }})
         </button>
         <button
           type="button"
@@ -25,10 +30,10 @@
           :class="{ active: props.currentFilter === 'stt' }"
           @click="emit('filter-change', 'stt')"
         >
-          语音识别 STT ({{ sttCount }})
+          STT ({{ sttCount }})
         </button>
       </div>
-    </div>
+    </header>
 
     <!-- 生成/转写中动态占位卡片 -->
     <div v-if="props.isGenerating" class="generating-card">
@@ -70,41 +75,51 @@
       >
         <!-- 头部元数据行 -->
         <div class="card-header">
-          <div class="left-badges">
-            <span v-if="task.type === 'tts'" class="type-tag tts-tag">
-              <SoundOutlined />
-              <span>语音合成</span>
-            </span>
-            <span v-else class="type-tag stt-tag">
-              <AudioOutlined />
-              <span>语音识别</span>
-            </span>
+          <span v-if="task.type === 'tts'" class="type-tag tts-tag">TTS 合成</span>
+          <span v-else class="type-tag stt-tag">STT 转写</span>
 
-            <span class="model-tag">{{ task.model }}</span>
-            <span v-if="task.voiceId" class="param-tag">音色: {{ task.voiceId }}</span>
-            <span v-if="task.speed && task.speed !== 1" class="param-tag">{{ task.speed }}x</span>
-            <span v-if="task.duration" class="param-tag duration-tag">{{ task.duration.toFixed(1) }}s</span>
-          </div>
-
-          <div class="right-info">
-            <span class="time-str">{{ formatDateTime(task.createdAt) }}</span>
-          </div>
+          <span class="meta-summary-line">{{ formatTaskMeta(task) }}</span>
         </div>
 
         <!-- 文本内容区域 -->
         <div class="card-content">
-          <div class="text-box">
-            <p class="content-text">{{ task.text || '(无文字内容)' }}</p>
-          </div>
+          <p class="content-text">
+            {{ task.type === 'stt' && task.text ? `「${task.text}」` : (task.text || '(无文字内容)') }}
+          </p>
         </div>
 
-        <!-- 音频播放器区域 -->
-        <div v-if="task.status === 'success' && task.audioUrl" class="card-player">
-          <VoiceAudioPlayer
-            :src="task.audioUrl"
-            :duration="task.duration"
-            :title="task.text.slice(0, 20)"
-          />
+        <!-- 音频波形播放器与快捷动作统一行 -->
+        <div v-if="task.status === 'success' && task.audioUrl" class="card-player-row">
+          <div class="player-host">
+            <VoiceAudioPlayer
+              :src="task.audioUrl"
+              :duration="task.duration"
+              :title="task.text.slice(0, 20)"
+            />
+          </div>
+
+          <div class="card-inline-actions">
+            <a-tooltip title="复制文本">
+              <button
+                type="button"
+                class="icon-action-btn"
+                aria-label="复制文本"
+                @click="handleCopyText(task.text)"
+              >
+                <CopyOutlined />
+              </button>
+            </a-tooltip>
+            <a-tooltip v-if="task.type === 'tts'" title="复用参数">
+              <button
+                type="button"
+                class="icon-action-btn"
+                aria-label="复用参数"
+                @click="emit('reuse', task)"
+              >
+                <RedoOutlined />
+              </button>
+            </a-tooltip>
+          </div>
         </div>
 
         <!-- 失败提示 -->
@@ -113,27 +128,24 @@
           <span>任务处理失败：{{ task.errorMessage || '未知异常，已自动为您返还积分' }}</span>
         </div>
 
-        <!-- 底部快捷动作行 -->
-        <div class="card-footer">
+        <!-- 无音频条目时保留轻量快捷动作 -->
+        <div v-else class="card-fallback-actions">
           <button
             type="button"
-            class="card-action-btn"
-            @click="handleCopyText(task.text)"
+            class="icon-action-btn"
             title="复制文本"
+            @click="handleCopyText(task.text)"
           >
             <CopyOutlined />
-            <span>复制文本</span>
           </button>
-
           <button
             v-if="task.type === 'tts'"
             type="button"
-            class="card-action-btn reuse-btn"
-            @click="emit('reuse', task)"
+            class="icon-action-btn"
             title="复用此条配置"
+            @click="emit('reuse', task)"
           >
             <RedoOutlined />
-            <span>复用参数</span>
           </button>
         </div>
       </div>
@@ -170,8 +182,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import {
-  SoundOutlined,
-  AudioOutlined,
   LoadingOutlined,
   CopyOutlined,
   RedoOutlined,
@@ -250,6 +260,25 @@ const formatDateTime = (dateStr: string): string => {
   })
 }
 
+const formatTaskMeta = (task: VoiceTask): string => {
+  const parts: string[] = []
+  if (task.voiceId) {
+    parts.push(task.voiceId)
+  } else if (task.model) {
+    parts.push(task.model)
+  }
+  if (task.speed) {
+    parts.push(`${task.speed}x`)
+  }
+  if (task.language) {
+    parts.push(task.language === 'en' ? 'English' : '中文')
+  }
+  if (task.createdAt) {
+    parts.push(formatDateTime(task.createdAt))
+  }
+  return parts.join(' · ')
+}
+
 const handleCopyText = async (text: string) => {
   try {
     await navigator.clipboard.writeText(text)
@@ -303,9 +332,9 @@ const handleCopyText = async (text: string) => {
 
 .voice-task-stream {
   width: 100%;
-  max-width: 860px;
+  max-width: 900px;
   margin: 0 auto;
-  padding: 24px 16px 40px;
+  padding: 28px 28px 36px;
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -314,34 +343,60 @@ const handleCopyText = async (text: string) => {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+
+    .studio-title-group {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+    }
+
+    .studio-title {
+      margin: 0;
+      font-family: var(--erj-font-display);
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      color: var(--erj-ink-primary);
+      line-height: 1.25;
+    }
+
+    .studio-subtitle {
+      font-size: 13px;
+      color: var(--erj-ink-muted);
+    }
 
     .filter-pills {
-      display: flex;
-      gap: 8px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px;
+      background: var(--erj-surface);
+      border: 1px solid var(--erj-border);
+      border-radius: 9px;
 
       .filter-pill {
-        border: 1px solid var(--erj-border);
-        background: var(--erj-surface);
+        border: none;
+        background: transparent;
         color: var(--erj-ink-secondary);
         font-family: var(--erj-font-body);
         font-variant-numeric: tabular-nums;
-        font-size: 13px;
+        font-size: 12px;
         font-weight: 500;
-        border-radius: var(--erj-radius-full);
-        padding: 5px 14px;
+        border-radius: 6px;
+        padding: 4px 10px;
         cursor: pointer;
-        transition: all 0.2s var(--erj-ease-spring);
+        transition: all 0.16s ease;
 
         &:hover {
-          border-color: var(--erj-accent-border);
-          color: var(--erj-accent);
+          color: var(--erj-ink-primary);
         }
 
         &.active {
-          background: var(--erj-accent);
-          color: var(--erj-surface);
-          border-color: var(--erj-accent);
-          box-shadow: 0 2px 6px rgba(37, 99, 235, 0.22);
+          background: var(--erj-accent-soft);
+          color: var(--erj-accent-hover);
+          font-weight: 600;
         }
       }
     }
@@ -427,16 +482,16 @@ const handleCopyText = async (text: string) => {
       background: var(--erj-surface);
       border: 1px solid var(--erj-border);
       border-radius: 14px;
-      padding: 18px 20px;
+      padding: 18px 22px;
       display: flex;
       flex-direction: column;
-      gap: 14px;
-      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+      gap: 12px;
+      box-shadow: var(--erj-shadow-card);
       transition: all 0.2s var(--erj-ease-spring);
 
       &:hover {
         border-color: var(--erj-border-strong);
-        box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
+        box-shadow: var(--erj-shadow-card-hover);
       }
 
       &.status-failed {
@@ -447,87 +502,90 @@ const handleCopyText = async (text: string) => {
       .card-header {
         display: flex;
         align-items: center;
-        justify-content: space-between;
         flex-wrap: wrap;
-        gap: 8px;
+        gap: 10px;
 
-        .left-badges {
-          display: flex;
+        .type-tag {
+          display: inline-flex;
           align-items: center;
-          flex-wrap: wrap;
-          gap: 8px;
+          font-size: 12px;
+          font-weight: 600;
+          padding: 3px 9px;
+          border-radius: 6px;
+          line-height: 1.2;
 
-          .type-tag {
-            display: inline-flex;
-            align-items: center;
-            gap: 4px;
-            font-size: 12px;
-            font-weight: 600;
-            padding: 3px 8px;
-            border-radius: 6px;
-
-            &.tts-tag {
-              background: var(--erj-accent-soft);
-              border: 1px solid var(--erj-accent-border);
-              color: var(--erj-accent);
-            }
-
-            &.stt-tag {
-              background: var(--erj-mint-soft);
-              border: 1px solid #a7f3d0;
-              color: var(--erj-mint-ink);
-            }
+          &.tts-tag {
+            background: var(--erj-accent-soft);
+            color: var(--erj-accent);
           }
 
-          .model-tag {
-            font-size: 11px;
-            font-family: var(--erj-font-mono);
-            color: var(--erj-ink-secondary);
-            background: var(--erj-surface-subtle);
-            border: 1px solid var(--erj-border);
-            padding: 2px 8px;
-            border-radius: 6px;
-          }
-
-          .param-tag {
-            font-family: var(--erj-font-mono);
-            font-variant-numeric: tabular-nums;
-            font-size: 11px;
-            color: var(--erj-ink-muted);
-            background: var(--erj-surface-subtle);
-            border: 1px solid var(--erj-border);
-            padding: 2px 6px;
-            border-radius: 4px;
+          &.stt-tag {
+            background: var(--erj-mint-soft);
+            color: var(--erj-mint);
           }
         }
 
-        .time-str {
-          font-family: var(--erj-font-mono);
+        .meta-summary-line {
+          font-size: 13px;
+          color: var(--erj-ink-muted);
           font-variant-numeric: tabular-nums;
-          font-size: 12px;
-          color: var(--erj-ink-subtle);
         }
       }
 
       .card-content {
-        .text-box {
-          background: var(--erj-surface-subtle);
-          border-left: 3px solid var(--erj-accent);
-          padding: 10px 14px;
-          border-radius: 0 var(--erj-radius-sm) var(--erj-radius-sm) 0;
-
-          .content-text {
-            margin: 0;
-            font-size: 14px;
-            line-height: 1.6;
-            color: var(--erj-ink-primary);
-            word-break: break-word;
-          }
+        .content-text {
+          margin: 0;
+          font-size: 14px;
+          line-height: 1.65;
+          color: var(--erj-ink-primary);
+          word-break: break-word;
         }
       }
 
-      .card-player {
+      .card-player-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
         margin-top: 2px;
+
+        .player-host {
+          flex: 1;
+          min-width: 0;
+        }
+
+        .card-inline-actions {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          flex-shrink: 0;
+        }
+      }
+
+      .card-fallback-actions {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 6px;
+      }
+
+      .icon-action-btn {
+        width: 28px;
+        height: 28px;
+        border: none;
+        background: transparent;
+        color: var(--erj-ink-secondary);
+        font-size: 15px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 7px;
+        transition: color 0.16s ease, background-color 0.16s ease;
+
+        &:hover {
+          color: var(--erj-ink-primary);
+          background: var(--erj-surface-subtle);
+        }
       }
 
       .card-error {
@@ -544,38 +602,6 @@ const handleCopyText = async (text: string) => {
         .err-icon {
           font-size: 16px;
           color: var(--erj-error);
-        }
-      }
-
-      .card-footer {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        padding-top: 8px;
-        border-top: 1px solid var(--erj-border);
-
-        .card-action-btn {
-          border: none;
-          background: transparent;
-          color: var(--erj-ink-muted);
-          font-size: 12px;
-          cursor: pointer;
-          display: inline-flex;
-          align-items: center;
-          gap: 4px;
-          padding: 4px 8px;
-          border-radius: 6px;
-          transition: all 0.2s ease;
-
-          &:hover {
-            color: var(--erj-accent);
-            background: var(--erj-accent-soft);
-          }
-
-          &.reuse-btn:hover {
-            color: var(--erj-mint-ink);
-            background: var(--erj-mint-soft);
-          }
         }
       }
     }

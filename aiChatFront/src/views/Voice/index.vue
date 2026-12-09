@@ -428,8 +428,8 @@ onUnmounted(() => {
     width: 100%;
     background: linear-gradient(
       180deg,
-      rgba(248, 250, 252, 0) 0%,
-      rgba(248, 250, 252, 0.92) 30%,
+      rgba(245, 247, 250, 0) 0%,
+      rgba(245, 247, 250, 0.92) 32%,
       var(--erj-canvas) 100%
     );
     pointer-events: none;

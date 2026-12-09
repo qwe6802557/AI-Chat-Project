@@ -14,8 +14,6 @@
       class="dag-handle target-handle"
     />
 
-    <div class="node-accent-bar" :style="{ backgroundColor: meta.color }" />
-
     <div class="node-body">
       <div class="node-header">
         <span class="node-icon-box" :style="{ color: meta.color, backgroundColor: meta.softBg }">
@@ -206,23 +204,24 @@ const subtitleText = computed(() => {
 .dag-node-card {
   position: relative;
   display: flex;
-  width: 220px;
-  min-height: 76px;
+  width: 212px;
+  min-height: 70px;
   background: var(--erj-surface);
   border: 1px solid var(--erj-border);
   border-radius: 10px;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+  box-shadow: var(--erj-shadow-card);
   transition: transform 0.16s var(--erj-ease-spring), border-color 0.16s ease, box-shadow 0.16s ease, opacity 0.2s ease;
   font-family: var(--erj-font-body);
 }
 
 .dag-node-card:hover {
   border-color: var(--erj-border-strong);
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.07);
+  box-shadow: var(--erj-shadow-card-hover);
 }
 
 .dag-node-card.is-selected {
-  border-color: var(--erj-accent);
+  background: var(--erj-accent-soft);
+  border: 1.5px solid var(--erj-accent);
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
 }
 

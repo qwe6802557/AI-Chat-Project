@@ -1,104 +1,75 @@
 <template>
   <section class="spotlight-grid" aria-label="精选推荐模型">
-    <!-- 左侧 58%：零积分双引擎 -->
+    <!-- 左卡：免费双引擎（1.5px 钴蓝细框微光 + 右侧直出主钮） -->
     <article class="spotlight-card spotlight-free">
-      <div class="spotlight-free-layout">
-        <div class="spotlight-free-main">
-          <div class="spotlight-top-row">
-            <span class="spotlight-eyebrow is-mint">FREE DUAL-ENGINE · 0 积分畅用</span>
-            <span class="spotlight-metric">2 款零消耗主力已就绪</span>
-          </div>
-
-          <h2 class="spotlight-title">零积分长上下文与深度推理双引擎</h2>
+      <div class="spotlight-row-layout">
+        <div class="spotlight-copy">
+          <span class="spotlight-eyebrow">免费双引擎 · 0 积分默认启用</span>
+          <h2 class="spotlight-title">Conatus Free &amp; Nemotron 3 Ultra</h2>
           <p class="spotlight-desc">
-            默认直接开启 1M 上下文旗舰 <strong>Conatus Free</strong> 与 550B 深度思考引擎
-            <strong>Nemotron 3 Ultra</strong>，面向全员免费开放，不消耗每日积分。
+            企业级多模态基础大模型与高吞吐长文本引擎，支持全功能免费调用
           </p>
-
           <div class="spotlight-chip-row">
             <button
               v-for="item in freeFeaturedModels"
               :key="item.modelId"
               type="button"
-              class="spotlight-model-chip"
+              class="spotlight-pill-chip"
               @click="emit('inspect', item)"
             >
-              <span class="chip-dot" />
-              <span class="chip-name">{{ resolveDisplayShortName(item) }}</span>
+              <span>{{ resolveDisplayShortName(item) }}</span>
               <span class="chip-meta">{{ formatTokenLength(item.contextLength) }}</span>
             </button>
-          </div>
-
-          <div class="spotlight-actions">
-            <button
-              type="button"
-              class="btn-primary-cobalt"
-              :disabled="!primaryFreeModel"
-              @click="primaryFreeModel && emit('use', primaryFreeModel)"
-            >
-              <span>使用 Conatus Free 对话</span>
-              <ArrowRightOutlined />
-            </button>
-            <button
-              type="button"
-              class="btn-ghost-slate"
-              @click="emit('filter-free')"
-            >
-              查看全部 0 积分模型
+            <button type="button" class="spotlight-pill-chip" @click="emit('filter-free')">
+              全部 0 积分模型
             </button>
           </div>
         </div>
 
-        <div class="spotlight-visual-stage" aria-hidden="true">
-          <div class="spotlight-visual-halo" />
-          <img
-            :src="modelsDualEngineSculpture"
-            alt=""
-            class="spotlight-sculpture-img"
-            width="380"
-            height="250"
-          />
-        </div>
+        <button
+          type="button"
+          class="btn-primary-cobalt"
+          :disabled="!primaryFreeModel"
+          @click="primaryFreeModel && emit('use', primaryFreeModel)"
+        >
+          <span>开始免费聊天</span>
+          <ArrowRightOutlined />
+        </button>
       </div>
     </article>
 
-    <!-- 右侧 42%：默认主力模型栈 -->
+    <!-- 右卡：我的默认主力组合 -->
     <article class="spotlight-card spotlight-stack">
-      <div class="spotlight-top-row">
-        <span class="spotlight-eyebrow is-cobalt">MY CHAT STACK · 个性化对话清单</span>
-        <span class="spotlight-count-pill">已启用 {{ enabledChatCount }} 款对话</span>
-      </div>
+      <div class="spotlight-row-layout">
+        <div class="spotlight-copy">
+          <span class="spotlight-eyebrow">我的默认主力组合</span>
+          <h2 class="spotlight-title">{{ stackHeadline }}</h2>
+          <p class="spotlight-desc">
+            当前对话默认调用组合，覆盖文本、深度推理与知识检索（已启用 {{ enabledChatCount }} 款）
+          </p>
+          <div class="spotlight-chip-row">
+            <button
+              v-for="item in enabledPreviewModels"
+              :key="item.modelId"
+              type="button"
+              class="spotlight-pill-chip"
+              @click="emit('inspect', item)"
+            >
+              <span>{{ resolveDisplayShortName(item) }}</span>
+              <span class="chip-meta">{{ item.creditCost ?? 10 }} 积分</span>
+            </button>
+            <span v-if="enabledPreviewModels.length === 0" class="stack-empty-hint">
+              点击下方开关启用常用模型
+            </span>
+          </div>
+        </div>
 
-      <h2 class="spotlight-title">我的常用对话主力栈</h2>
-      <p class="spotlight-desc">
-        你在模型广场开启并排序的对话模型，将实时同步为对话页顶部下拉框的简洁展示顺序。
-      </p>
-
-      <div class="stack-ordered-list">
-        <button
-          v-for="(item, idx) in enabledPreviewModels"
-          :key="item.modelId"
-          type="button"
-          class="stack-item-pill"
-          @click="emit('inspect', item)"
-        >
-          <span class="stack-rank">#{{ idx + 1 }}</span>
-          <span class="stack-name">{{ resolveDisplayShortName(item) }}</span>
-          <span class="stack-credit">{{ item.creditCost ?? 10 }} 积分</span>
-        </button>
-        <span v-if="enabledPreviewModels.length === 0" class="stack-empty-hint">
-          当前未启用任何对话模型，点击下方卡片开关或恢复默认 6 款即可立即开启。
-        </span>
-      </div>
-
-      <div class="spotlight-actions">
         <button
           type="button"
-          class="btn-link-cobalt"
+          class="btn-status-ceramic"
           @click="emit('manage-enabled')"
         >
-          <span>管理我的启用顺序</span>
-          <ArrowRightOutlined />
+          已设为对话主力
         </button>
       </div>
     </article>
@@ -108,7 +79,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { ArrowRightOutlined } from '@ant-design/icons-vue'
-import modelsDualEngineSculpture from '@/assets/visuals/models-dual-engine.webp'
 import type { BackendAiModel } from '@/interface/model'
 import { formatTokenLength, resolveDisplayShortName } from '../utils/modelPlazaFilter'
 
@@ -144,26 +114,27 @@ const freeFeaturedModels = computed(() => {
 
 const primaryFreeModel = computed(() => freeFeaturedModels.value[0] || props.enabledChatModels[0] || null)
 const enabledChatCount = computed(() => props.enabledChatModels.length)
-const enabledPreviewModels = computed(() => props.enabledChatModels.slice(0, 4))
+const enabledPreviewModels = computed(() => props.enabledChatModels.slice(0, 3))
+const stackHeadline = computed(() => {
+  if (enabledPreviewModels.value.length === 0) return '自定义对话主力栈'
+  return enabledPreviewModels.value.map((m) => resolveDisplayShortName(m)).join(' · ')
+})
 </script>
 
 <style scoped lang="scss">
 .spotlight-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.38fr) minmax(0, 1fr);
-  gap: 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
 }
 
 .spotlight-card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 22px 24px;
+  padding: 20px 24px;
   background: var(--erj-surface);
   border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-xl);
+  border-radius: 14px;
   box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
-  transition: border-color 0.22s var(--erj-ease-spring), box-shadow 0.22s var(--erj-ease-spring);
+  transition: border-color 0.2s var(--erj-ease-spring), box-shadow 0.2s var(--erj-ease-spring);
 
   &:hover {
     border-color: var(--erj-border-strong);
@@ -172,211 +143,92 @@ const enabledPreviewModels = computed(() => props.enabledChatModels.slice(0, 4))
 }
 
 .spotlight-free {
-  border-color: var(--erj-accent-border);
-  background: linear-gradient(135deg, #ffffff 0%, #f4f8ff 100%);
-  overflow: hidden;
+  border: 1.5px solid #93c5fd;
+  background: linear-gradient(135deg, #ffffff 0%, #f6faff 100%);
+  box-shadow:
+    0 2px 6px rgba(37, 99, 235, 0.05),
+    0 12px 28px -10px rgba(37, 99, 235, 0.14),
+    var(--erj-highlight-inset);
 
   &:hover {
-    border-color: #93c5fd;
-
-    .spotlight-sculpture-img {
-      transform: translateY(-3px) scale(1.02);
-    }
+    border-color: #60a5fa;
   }
 }
 
-.spotlight-free-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 176px;
-  align-items: center;
-  gap: 18px;
-  height: 100%;
-}
-
-.spotlight-free-main {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  height: 100%;
-  min-width: 0;
-}
-
-.spotlight-visual-stage {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  padding: 6px 0;
-  user-select: none;
-}
-
-.spotlight-visual-halo {
-  position: absolute;
-  width: 170px;
-  height: 120px;
-  border-radius: 9999px;
-  background: radial-gradient(
-    ellipse at center,
-    rgba(37, 99, 235, 0.14) 0%,
-    rgba(5, 150, 105, 0.06) 45%,
-    rgba(255, 255, 255, 0) 74%
-  );
-  filter: blur(10px);
-}
-
-.spotlight-sculpture-img {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  max-width: 176px;
-  height: auto;
-  display: block;
-  filter: drop-shadow(0 14px 20px rgba(11, 18, 32, 0.11));
-  transition: transform 0.4s var(--erj-ease-spring);
-}
-
-.spotlight-top-row {
+.spotlight-row-layout {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 18px;
+}
+
+.spotlight-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
 }
 
 .spotlight-eyebrow {
-  font-family: var(--erj-font-mono);
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  padding: 2px 8px;
-  border-radius: 4px;
-
-  &.is-mint {
-    color: var(--erj-mint-ink);
-    background: var(--erj-mint-soft);
-    border: 1px solid #a7f3d0;
-  }
-
-  &.is-cobalt {
-    color: var(--erj-accent);
-    background: var(--erj-accent-soft);
-    border: 1px solid var(--erj-accent-border);
-  }
-}
-
-.spotlight-metric,
-.spotlight-count-pill {
-  font-family: var(--erj-font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 11px;
-  color: var(--erj-ink-muted);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--erj-ink-secondary);
 }
 
 .spotlight-title {
   margin: 0;
   font-family: var(--erj-font-display);
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 700;
   letter-spacing: -0.02em;
-  line-height: 1.3;
+  line-height: 1.28;
   color: var(--erj-ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .spotlight-desc {
   margin: 0;
-  font-size: 13px;
-  line-height: 1.55;
+  font-size: 12.5px;
+  line-height: 1.5;
   color: var(--erj-ink-muted);
-
-  strong {
-    color: var(--erj-ink-primary);
-    font-weight: 600;
-  }
 }
 
 .spotlight-chip-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
+  margin-top: 4px;
 }
 
-.spotlight-model-chip {
+.spotlight-pill-chip {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  height: 30px;
+  gap: 5px;
+  height: 24px;
   padding: 0 10px;
-  background: var(--erj-surface);
+  border-radius: var(--erj-radius-full);
   border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-md);
-  color: var(--erj-ink-primary);
-  font-size: 12px;
-  font-weight: 600;
+  background: var(--erj-surface);
+  color: var(--erj-ink-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
   cursor: pointer;
-  transition: border-color 0.16s ease, background-color 0.16s ease;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
 
   &:hover {
-    border-color: var(--erj-accent);
+    border-color: var(--erj-accent-border);
     background: var(--erj-accent-soft);
+    color: var(--erj-accent-hover);
   }
-}
-
-.chip-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--erj-mint);
 }
 
 .chip-meta {
   font-family: var(--erj-font-mono);
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--erj-ink-muted);
-}
-
-.stack-ordered-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.stack-item-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 9px;
-  background: var(--erj-canvas);
-  border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-sm);
-  font-size: 12px;
-  color: var(--erj-ink-primary);
-  cursor: pointer;
-  transition: border-color 0.15s ease, color 0.15s ease;
-
-  &:hover {
-    border-color: var(--erj-accent);
-    color: var(--erj-accent);
-  }
-}
-
-.stack-rank {
-  font-family: var(--erj-font-mono);
   font-size: 10.5px;
-  font-weight: 700;
-  color: var(--erj-accent);
-}
-
-.stack-name {
-  font-weight: 600;
-}
-
-.stack-credit {
-  font-family: var(--erj-font-mono);
-  font-size: 10.5px;
-  color: var(--erj-ink-muted);
+  color: var(--erj-ink-subtle);
 }
 
 .stack-empty-hint {
@@ -384,30 +236,23 @@ const enabledPreviewModels = computed(() => props.enabledChatModels.slice(0, 4))
   color: var(--erj-ink-muted);
 }
 
-.spotlight-actions {
-  margin-top: auto;
-  padding-top: 4px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
 .btn-primary-cobalt {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  height: 36px;
-  padding: 0 15px;
-  border-radius: var(--erj-radius-md);
+  height: 38px;
+  padding: 0 18px;
+  border-radius: 9px;
   border: 1px solid var(--erj-accent);
   background: var(--erj-accent);
   color: #ffffff;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   box-shadow: var(--erj-shadow-cta);
-  transition: background-color 0.18s var(--erj-ease-spring), border-color 0.18s var(--erj-ease-spring), box-shadow 0.18s var(--erj-ease-spring), transform 0.18s var(--erj-ease-spring);
+  transition: background-color 0.18s var(--erj-ease-spring), box-shadow 0.18s var(--erj-ease-spring), transform 0.18s var(--erj-ease-spring);
 
   &:hover:not(:disabled) {
     background: var(--erj-accent-hover);
@@ -422,61 +267,39 @@ const enabledPreviewModels = computed(() => props.enabledChatModels.slice(0, 4))
   }
 }
 
-.btn-ghost-slate {
+.btn-status-ceramic {
   display: inline-flex;
   align-items: center;
   height: 34px;
-  padding: 0 12px;
-  border-radius: var(--erj-radius-md);
+  padding: 0 14px;
+  border-radius: 8px;
   border: 1px solid var(--erj-border);
-  background: var(--erj-surface);
+  background: var(--erj-surface-subtle);
   color: var(--erj-ink-secondary);
   font-size: 12.5px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: border-color 0.16s ease, color 0.16s ease;
-
-  &:hover {
-    border-color: var(--erj-border-strong);
-    color: var(--erj-ink-primary);
-  }
-}
-
-.btn-link-cobalt {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--erj-accent);
-  font-size: 13px;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
+  transition: border-color 0.16s ease, color 0.16s ease, background-color 0.16s ease;
 
   &:hover {
+    border-color: var(--erj-accent-border);
+    background: var(--erj-accent-soft);
     color: var(--erj-accent-hover);
   }
 }
 
-@media (max-width: 1024px) {
+@media (max-width: 1120px) {
   .spotlight-grid {
     grid-template-columns: 1fr;
   }
 }
 
-@media (max-width: 680px) {
-  .spotlight-free-layout {
-    grid-template-columns: 1fr;
-  }
-
-  .spotlight-visual-stage {
-    order: -1;
-    padding: 0;
-  }
-
-  .spotlight-sculpture-img {
-    max-width: 150px;
+@media (max-width: 640px) {
+  .spotlight-row-layout {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }
 </style>

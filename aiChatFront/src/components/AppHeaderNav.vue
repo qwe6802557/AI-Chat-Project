@@ -21,7 +21,7 @@
     </div>
 
     <div ref="navCenterRef" class="nav-center">
-      <div class="mode-switcher">
+      <nav class="mode-switcher" aria-label="工作台主导航">
         <button
           type="button"
           :class="['mode-tab', { active: displayMode === 'chat', loading: pendingMode === 'chat' }]"
@@ -29,7 +29,6 @@
           @focus="prefetchWorkbenchRoute('chat')"
           @click="handleSwitchMode('chat')"
         >
-          <MessageOutlined class="tab-icon" />
           <span>聊天</span>
         </button>
 
@@ -40,7 +39,6 @@
           @focus="prefetchWorkbenchRoute('image')"
           @click="handleSwitchMode('image')"
         >
-          <PictureOutlined class="tab-icon" />
           <span>图片</span>
         </button>
 
@@ -51,7 +49,6 @@
           @focus="prefetchWorkbenchRoute('video')"
           @click="handleSwitchMode('video')"
         >
-          <VideoCameraOutlined class="tab-icon" />
           <span>视频</span>
         </button>
 
@@ -62,7 +59,6 @@
           @focus="prefetchWorkbenchRoute('voice')"
           @click="handleSwitchMode('voice')"
         >
-          <AudioOutlined class="tab-icon" />
           <span>语音</span>
         </button>
 
@@ -73,7 +69,6 @@
           @focus="prefetchWorkbenchRoute('knowledge')"
           @click="handleSwitchMode('knowledge')"
         >
-          <DatabaseOutlined class="tab-icon" />
           <span>知识库</span>
         </button>
 
@@ -84,7 +79,6 @@
           @focus="prefetchWorkbenchRoute('workflow')"
           @click="handleSwitchMode('workflow')"
         >
-          <ApartmentOutlined class="tab-icon" />
           <span>智能编排</span>
         </button>
 
@@ -95,25 +89,22 @@
           @focus="prefetchWorkbenchRoute('models')"
           @click="handleSwitchMode('models')"
         >
-          <AppstoreOutlined class="tab-icon" />
           <span>模型广场</span>
         </button>
-      </div>
+      </nav>
     </div>
 
     <div class="nav-right">
       <div v-if="creditsRemaining !== undefined" class="credits-badge">
-        <ThunderboltFilled class="credits-icon" />
         <span class="credits-value">{{ formattedCredits }} 积分</span>
       </div>
 
       <a-dropdown placement="bottomRight">
         <div class="user-profile-badge">
-          <a-avatar size="small" class="user-avatar">
+          <a-avatar :size="24" class="user-avatar">
             {{ userInitial }}
           </a-avatar>
           <span class="user-name-tag">{{ displayName }}</span>
-          <DownOutlined class="dropdown-arrow" />
         </div>
         <template #overlay>
           <div class="user-dropdown-panel">
@@ -186,22 +177,13 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Modal, message } from 'ant-design-vue'
 import {
-  MessageOutlined,
-  AppstoreOutlined,
-  PictureOutlined,
-  VideoCameraOutlined,
-  AudioOutlined,
-  DownOutlined,
   UserOutlined,
   ControlOutlined,
   ApiOutlined,
   DeleteOutlined,
   QuestionCircleOutlined,
   LogoutOutlined,
-  ThunderboltFilled,
   MobileOutlined,
-  DatabaseOutlined,
-  ApartmentOutlined,
 } from '@ant-design/icons-vue'
 import { useAuthStore, useConversationStore, useModelPreferencesStore } from '@/stores'
 import { useMobileSidebar } from '@/hooks/useMobileSidebar'
@@ -403,10 +385,9 @@ const handleLogout = () => {
   align-items: center;
   justify-content: space-between;
   height: 56px;
-  padding: 0 20px;
+  padding: 0 24px;
   background: var(--erj-surface);
   border-bottom: 1px solid var(--erj-border);
-  box-shadow: 0 1px 3px rgba(11, 18, 32, 0.03);
   user-select: none;
   flex-shrink: 0;
   z-index: 12;
@@ -478,40 +459,39 @@ const handleLogout = () => {
 .mode-switcher {
   display: flex;
   align-items: center;
-  background: var(--erj-surface-subtle);
-  border: 1px solid rgba(220, 227, 236, 0.8);
-  padding: 3px;
-  border-radius: 12px;
-  gap: 2px;
+  background: transparent;
+  padding: 0;
+  gap: 6px;
 }
 
 .mode-tab {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 12px;
-  font-size: 13px;
+  justify-content: center;
+  height: 32px;
+  padding: 0 13px;
+  font-size: 13.5px;
   font-weight: 500;
   color: var(--erj-ink-muted);
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 9px;
+  border-radius: 8px;
   cursor: pointer;
-  transition: color 0.2s var(--erj-ease-spring), background-color 0.2s var(--erj-ease-spring), border-color 0.2s var(--erj-ease-spring), box-shadow 0.2s var(--erj-ease-spring);
+  transition: color 0.18s var(--erj-ease-spring), background-color 0.18s var(--erj-ease-spring), border-color 0.18s var(--erj-ease-spring);
   outline: none;
   white-space: nowrap;
 }
 
-.mode-tab:hover:not(.disabled) {
+.mode-tab:hover:not(.disabled):not(.active) {
   color: var(--erj-ink-primary);
+  background: rgba(241, 245, 249, 0.72);
 }
 
 .mode-tab.active {
   color: var(--erj-accent-hover);
-  background: var(--erj-surface);
-  border-color: rgba(191, 219, 254, 0.72);
+  background: var(--erj-accent-soft);
+  border-color: rgba(191, 219, 254, 0.55);
   font-weight: 600;
-  box-shadow: 0 1px 3px rgba(11, 18, 32, 0.07), var(--erj-highlight-inset);
 }
 
 .mode-tab.loading {
@@ -523,21 +503,17 @@ const handleLogout = () => {
   cursor: not-allowed;
 }
 
-.tab-icon {
-  font-size: 14px;
-}
-
 .nav-right {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 
 .credits-badge {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 12px;
+  height: 32px;
+  padding: 0 13px;
   background: var(--erj-surface);
   border: 1px solid var(--erj-border);
   border-radius: var(--erj-radius-full);
@@ -550,48 +526,41 @@ const handleLogout = () => {
   white-space: nowrap;
 }
 
-.credits-icon {
-  font-size: 12px;
-  color: var(--erj-accent);
-}
-
 .user-profile-badge {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 10px 4px 5px;
+  height: 32px;
+  padding: 0 12px 0 4px;
   border-radius: var(--erj-radius-full);
-  border: 1px solid transparent;
+  border: 1px solid var(--erj-border);
+  background: var(--erj-surface);
+  box-shadow: var(--erj-shadow-subtle);
   cursor: pointer;
-  transition: background-color 0.2s var(--erj-ease-spring), border-color 0.2s var(--erj-ease-spring);
+  transition: background-color 0.18s var(--erj-ease-spring), border-color 0.18s var(--erj-ease-spring);
 }
 
 .user-profile-badge:hover {
-  background: var(--erj-surface-subtle);
-  border-color: var(--erj-border);
+  background: var(--erj-surface-code);
+  border-color: var(--erj-border-strong);
 }
 
 .user-avatar {
-  background: var(--erj-accent-soft);
-  color: var(--erj-accent);
-  border: 1px solid var(--erj-accent-border);
-  font-size: 12px;
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-secondary);
+  border: 1px solid var(--erj-border);
+  font-size: 11.5px;
   font-weight: 600;
 }
 
 .user-name-tag {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
   color: var(--erj-ink-primary);
   max-width: 140px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.dropdown-arrow {
-  font-size: 10px;
-  color: var(--erj-ink-subtle);
 }
 
 .menu-item-label {

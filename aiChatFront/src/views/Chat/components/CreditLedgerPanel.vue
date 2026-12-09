@@ -285,11 +285,11 @@ const handleTableChange = (pagination: TablePaginationConfig) => {
   font-weight: 600;
 
   &.positive {
-    color: var(--erj-mint-ink);
+    color: var(--erj-mint);
   }
 
   &.negative {
-    color: var(--erj-error);
+    color: var(--erj-ink-primary);
   }
 
   &.neutral {
@@ -304,6 +304,18 @@ const handleTableChange = (pagination: TablePaginationConfig) => {
 }
 
 .credit-ledger-panel {
+  :deep(.ant-table-thead > tr > th) {
+    background: var(--erj-surface-code);
+    color: var(--erj-ink-secondary);
+    font-size: 12px;
+    font-weight: 600;
+    border-bottom: 1px solid var(--erj-border);
+  }
+
+  :deep(.ant-table-tbody > tr > td) {
+    border-bottom: 1px solid #f1f5f9;
+  }
+
   :deep(.ant-table-pagination.ant-pagination) {
     margin: 12px 0 0;
     align-items: center;

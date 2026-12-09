@@ -16,6 +16,13 @@
 
     <main class="account-page-main">
       <div class="account-stage-container">
+        <nav class="account-breadcrumb" aria-label="面包屑导航">
+          <span class="crumb-muted">工作台</span>
+          <span class="crumb-sep">/</span>
+          <span class="crumb-muted">个人中心</span>
+          <span class="crumb-sep">/</span>
+          <span class="crumb-current">账号与积分</span>
+        </nav>
         <AccountModal inline layout-mode="page" />
         <SiteIcpFooter />
       </div>
@@ -127,9 +134,10 @@ watch(
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 14px;
+  height: 32px;
+  padding: 0 14px;
   border: 1px solid var(--erj-border-strong);
-  border-radius: var(--erj-radius-md);
+  border-radius: 8px;
   background: var(--erj-surface);
   color: var(--erj-ink-primary);
   font-size: 13px;
@@ -138,7 +146,7 @@ watch(
   transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
 
   &:hover {
-    background: var(--erj-canvas);
+    background: var(--erj-surface-code);
     border-color: var(--erj-accent);
     color: var(--erj-accent);
   }
@@ -151,7 +159,7 @@ watch(
 .account-page-main {
   flex: 1;
   min-height: 0;
-  padding: 24px 20px 32px;
+  padding: 24px 24px 36px;
   display: flex;
   justify-content: center;
   overflow-y: auto;
@@ -159,11 +167,28 @@ watch(
 
 .account-stage-container {
   width: 100%;
-  max-width: 960px;
+  max-width: 1120px;
   min-width: 0;
   display: flex;
   flex-direction: column;
+  gap: 20px;
+}
+
+.account-breadcrumb {
+  display: flex;
+  align-items: center;
   gap: 8px;
+  font-size: 13px;
+
+  .crumb-muted,
+  .crumb-sep {
+    color: var(--erj-ink-muted);
+  }
+
+  .crumb-current {
+    color: var(--erj-ink-primary);
+    font-weight: 500;
+  }
 }
 
 @media (max-width: 640px) {

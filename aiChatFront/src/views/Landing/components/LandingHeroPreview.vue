@@ -333,26 +333,23 @@ const selectSession = (sessionId: string) => {
 .mini-tabs {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 2px;
-  border-radius: 9px;
-  background: var(--erj-surface-subtle);
-  border: 1px solid rgba(220, 227, 236, 0.85);
+  gap: 4px;
+  padding: 0;
+  background: transparent;
 }
 
 .mini-tab {
-  padding: 3px 9px;
-  border-radius: 7px;
+  padding: 4px 9px;
+  border-radius: 6px;
   font-size: 11px;
   font-weight: 500;
   color: var(--erj-ink-muted);
   white-space: nowrap;
 
   &.is-active {
-    background: var(--erj-surface);
+    background: var(--erj-accent-soft);
     color: var(--erj-accent-hover);
     font-weight: 600;
-    box-shadow: var(--erj-shadow-subtle);
   }
 }
 

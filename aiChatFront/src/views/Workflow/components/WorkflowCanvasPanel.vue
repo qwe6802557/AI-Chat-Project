@@ -376,12 +376,12 @@ const PALETTE_ITEMS: Array<{
   hint: string
   color: string
 }> = [
-  { type: 'start', label: '触发输入', hint: '唯一入口', color: '#0f172a' },
-  { type: 'agent', label: '智能体', hint: '模型/角色/Swarm', color: '#2563eb' },
-  { type: 'rag', label: '知识检索', hint: '混合双路召回', color: '#0284c7' },
-  { type: 'tool', label: '内置工具', hint: '确定性插件', color: '#0d9488' },
-  { type: 'condition', label: '条件路由', hint: '多路规则分支', color: '#d97706' },
-  { type: 'end', label: '输出汇聚', hint: '结果收敛', color: '#059669' },
+  { type: 'start', label: '开始 Start', hint: '唯一触发入口', color: '#059669' },
+  { type: 'rag', label: '知识检索 RAG', hint: '混合双路召回', color: '#2563eb' },
+  { type: 'condition', label: '条件分支 Condition', hint: '多路规则分支', color: '#d97706' },
+  { type: 'agent', label: '智能体 Agent', hint: '模型/角色/Swarm', color: '#6366f1' },
+  { type: 'tool', label: '工具调用 Tool', hint: '确定性插件', color: '#0d9488' },
+  { type: 'end', label: '结束 End', hint: '结果收敛输出', color: '#dc2626' },
 ]
 
 const { fitView, zoomIn, zoomOut } = useVueFlow()
@@ -872,27 +872,30 @@ onBeforeUnmount(() => {
 .canvas-workspace {
   display: flex;
   flex: 1;
-  min-height: 0;
-  background: var(--erj-surface);
-  border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-lg);
+  min-height: calc(100vh - 100px);
+  background-color: var(--erj-canvas);
+  background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
+  background-size: 16px 16px;
   overflow: hidden;
   font-family: var(--erj-font-body);
 }
 
 .canvas-left-rail {
-  width: 256px;
+  width: 252px;
   flex-shrink: 0;
-  border-right: 1px solid var(--erj-border);
+  margin: 16px 0 16px 16px;
+  border: 1px solid var(--erj-border);
+  border-radius: 12px;
   background: var(--erj-surface);
+  box-shadow: var(--erj-shadow-card);
   display: flex;
   flex-direction: column;
   overflow-y: auto;
 }
 
 .rail-section {
-  padding: 14px;
-  border-bottom: 1px solid var(--erj-surface-subtle);
+  padding: 16px;
+  border-bottom: 1px solid var(--erj-border);
 }
 
 .rail-section:last-child {
@@ -903,14 +906,14 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 
 .section-title {
   font-family: var(--erj-font-display);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--erj-ink-secondary);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--erj-ink-primary);
 }
 
 .section-hint {
@@ -924,19 +927,21 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 9px;
-  border-radius: var(--erj-radius-sm);
-  border: 1px solid var(--erj-accent-border);
-  background: var(--erj-accent-soft);
-  color: var(--erj-accent);
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: none;
+  background: var(--erj-accent);
+  color: var(--erj-surface);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
+  box-shadow: var(--erj-shadow-cta);
   transition: background 0.15s ease;
 }
 
 .mini-primary-btn:hover {
-  background: #dbeafe;
+  background: var(--erj-accent-hover);
 }
 
 .skeleton-stack {
@@ -976,21 +981,21 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 8px 10px;
-  border-radius: var(--erj-radius-md);
+  padding: 9px 12px;
+  border-radius: 8px;
   border: 1px solid transparent;
-  background: var(--erj-canvas);
+  background: transparent;
   cursor: pointer;
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
 .wf-list-item:hover {
-  border-color: var(--erj-border-strong);
+  background: var(--erj-surface-code);
 }
 
 .wf-list-item.active {
   background: var(--erj-accent-soft);
-  border-color: var(--erj-accent-border);
+  box-shadow: inset 3px 0 0 var(--erj-accent);
 }
 
 .wf-item-main {
@@ -1102,9 +1107,12 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  margin: 16px 16px 0;
   padding: 10px 16px;
-  border-bottom: 1px solid var(--erj-border);
+  border: 1px solid var(--erj-border);
+  border-radius: 12px;
   background: var(--erj-surface);
+  box-shadow: var(--erj-shadow-card);
   flex-wrap: wrap;
 }
 
@@ -1162,11 +1170,12 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 12px;
-  font-size: 12px;
+  height: 32px;
+  padding: 0 13px;
+  font-size: 12.5px;
   font-weight: 500;
-  border-radius: 7px;
-  border: 1px solid var(--erj-border);
+  border-radius: 8px;
+  border: 1px solid var(--erj-border-strong);
   background: var(--erj-surface);
   color: var(--erj-ink-primary);
   cursor: pointer;
@@ -1174,18 +1183,20 @@ onBeforeUnmount(() => {
 }
 
 .stitch-tool-btn:hover:not(:disabled) {
-  border-color: var(--erj-border-strong);
-  background: var(--erj-canvas);
+  border-color: var(--erj-accent-border);
+  background: var(--erj-surface-code);
 }
 
 .stitch-tool-btn.primary {
   background: var(--erj-accent);
   border-color: var(--erj-accent);
   color: var(--erj-surface);
+  box-shadow: var(--erj-shadow-cta);
 }
 
 .stitch-tool-btn.primary:hover:not(:disabled) {
   background: var(--erj-accent-hover);
+  box-shadow: var(--erj-shadow-cta-hover);
 }
 
 .stitch-tool-btn.danger {
@@ -1203,9 +1214,7 @@ onBeforeUnmount(() => {
   position: relative;
   flex: 1;
   min-height: 460px;
-  background-color: var(--erj-canvas);
-  background-image: radial-gradient(var(--erj-border-strong) 1px, transparent 1px);
-  background-size: 20px 20px;
+  background: transparent;
 }
 
 .canvas-placeholder {
@@ -1259,10 +1268,14 @@ onBeforeUnmount(() => {
 }
 
 .canvas-right-drawer {
-  width: 368px;
+  width: 316px;
   flex-shrink: 0;
-  border-left: 1px solid var(--erj-border);
+  margin: 16px 16px 16px 0;
+  border: 1px solid var(--erj-border);
+  border-radius: 12px;
   background: var(--erj-surface);
+  box-shadow: var(--erj-shadow-card);
+  overflow: hidden;
   display: flex;
   flex-direction: column;
 }

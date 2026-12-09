@@ -1,20 +1,13 @@
 <template>
   <div class="model-plaza-page">
     <div class="plaza-container">
-      <!-- 1. 建筑编辑风页头 -->
+      <!-- 单行清爽页头，对齐 #05 2K 母版 -->
       <header class="plaza-hero-header">
         <div class="hero-left">
-          <div class="hero-eyebrow-row">
-            <span class="hero-eyebrow">MODEL PLAZA</span>
-            <span class="hero-stat-pill">广场在架 {{ models.length }} 款</span>
-            <span class="hero-stat-pill is-accent">
-              我的已启用对话 {{ enabledChatModels.length }} 款
-            </span>
-          </div>
-          <h1 class="hero-title">全模态 AI 模型广场</h1>
-          <p class="hero-subtitle">
-            自由开关你在对话与创作工坊中常用的模型并自定义展示顺序，管理员下架的模型将自动从广场移除。
-          </p>
+          <h1 class="hero-title">模型广场</h1>
+          <span class="hero-inline-meta">
+            已上线 {{ models.length }} 个模型 · 我的对话已启用 {{ enabledChatModels.length }} 个
+          </span>
         </div>
 
         <div class="hero-controls">
@@ -26,7 +19,8 @@
               :class="['scope-tab', { active: scope === 'all' }]"
               @click="switchScope('all')"
             >
-              全部广场模型
+              <span>全部广场模型</span>
+              <span class="scope-count">{{ models.length }}</span>
             </button>
             <button
               type="button"
@@ -36,7 +30,7 @@
               @click="switchScope('enabled')"
             >
               <span>我的已启用</span>
-              <span class="scope-badge">{{ enabledTotalCount }}</span>
+              <span class="scope-count">{{ enabledTotalCount }}</span>
             </button>
           </div>
 
@@ -83,7 +77,7 @@
         />
 
         <section class="plaza-catalog-main">
-          <!-- 工具栏 -->
+          <!-- 搜索与高频快捷筛选胶囊行 -->
           <div class="catalog-toolbar">
             <div class="toolbar-search">
               <SearchOutlined class="search-icon" />
@@ -91,7 +85,7 @@
                 v-model="keyword"
                 type="text"
                 class="search-input"
-                placeholder="搜索模型简名、ID、原厂或能力标签（如 GLM 5.4 / 1M / DeepSeek）..."
+                placeholder="搜索模型名称、厂商、功能或模型 ID..."
                 aria-label="搜索模型广场"
               />
               <button
@@ -105,11 +99,21 @@
               </button>
             </div>
 
-            <div class="toolbar-right">
-              <span class="result-counter">共 {{ filteredModels.length }} 款</span>
+            <div class="toolbar-quick-pills" role="group" aria-label="快捷能力筛选">
+              <button
+                v-for="pill in QUICK_FILTER_PILLS"
+                :key="pill.key"
+                type="button"
+                :class="['quick-filter-pill', { active: capabilityFilters.includes(pill.key) }]"
+                @click="toggleQuickCapability(pill.key)"
+              >
+                {{ pill.label }}
+              </button>
+            </div>
 
+            <div class="toolbar-right">
               <select v-model="sortBy" class="sort-select" aria-label="排序方式">
-                <option value="personal_first">我的启用优先</option>
+                <option value="personal_first">按推荐排序</option>
                 <option value="credit_asc">积分从低到高</option>
                 <option value="context_desc">上下文从长到短</option>
               </select>
@@ -321,6 +325,22 @@ const viewMode = ref<'grid' | 'table'>('grid')
 const activeDetailModel = ref<BackendAiModel | null>(null)
 const compareModelIds = ref<string[]>([])
 const compareDrawerOpen = ref(false)
+
+const QUICK_FILTER_PILLS: ReadonlyArray<{ key: PlazaCapabilityKey; label: string }> = [
+  { key: 'free', label: '免费专区' },
+  { key: 'reasoning', label: '推理增强' },
+  { key: 'long_context', label: '长文本' },
+  { key: 'vision', label: '多模态' },
+  { key: 'coding', label: '代码专用' },
+]
+
+const toggleQuickCapability = (key: PlazaCapabilityKey) => {
+  if (capabilityFilters.value.includes(key)) {
+    capabilityFilters.value = capabilityFilters.value.filter((item) => item !== key)
+  } else {
+    capabilityFilters.value = [...capabilityFilters.value, key]
+  }
+}
 
 const isAdmin = computed(
   () =>
@@ -587,68 +607,32 @@ onUnmounted(() => {
 
 .plaza-hero-header {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 20px;
+  gap: 16px;
   flex-wrap: wrap;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--erj-border);
 }
 
 .hero-left {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-width: 700px;
-}
-
-.hero-eyebrow-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  align-items: baseline;
+  gap: 14px;
   flex-wrap: wrap;
-}
-
-.hero-eyebrow {
-  font-family: var(--erj-font-mono);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: var(--erj-accent);
-}
-
-.hero-stat-pill {
-  font-family: var(--erj-font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--erj-ink-muted);
-  background: var(--erj-surface);
-  border: 1px solid var(--erj-border);
-  padding: 1px 8px;
-  border-radius: 999px;
-
-  &.is-accent {
-    color: var(--erj-accent);
-    background: var(--erj-accent-soft);
-    border-color: var(--erj-accent-border);
-  }
 }
 
 .hero-title {
   margin: 0;
   font-family: var(--erj-font-display);
-  font-size: 26px;
+  font-size: 24px;
   font-weight: 700;
   letter-spacing: -0.025em;
   line-height: 1.2;
   color: var(--erj-ink-primary);
 }
 
-.hero-subtitle {
-  margin: 0;
-  font-size: 13.5px;
-  line-height: 1.55;
+.hero-inline-meta {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
   color: var(--erj-ink-muted);
 }
 
@@ -672,12 +656,12 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 32px;
-  padding: 0 14px;
+  height: 30px;
+  padding: 0 13px;
   border: 1px solid transparent;
   border-radius: 7px;
   background: transparent;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
   color: var(--erj-ink-muted);
   cursor: pointer;
@@ -692,14 +676,12 @@ onUnmounted(() => {
   }
 }
 
-.scope-badge {
+.scope-count {
   font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
   font-weight: 600;
-  color: var(--erj-accent);
-  background: var(--erj-accent-soft);
-  padding: 0 6px;
-  border-radius: 999px;
+  color: var(--erj-ink-muted);
 }
 
 .admin-manage-btn {
@@ -750,10 +732,43 @@ onUnmounted(() => {
 .toolbar-search {
   flex: 1;
   min-width: 240px;
-  max-width: 480px;
+  max-width: 440px;
   position: relative;
   display: flex;
   align-items: center;
+}
+
+.toolbar-quick-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.quick-filter-pill {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--erj-border);
+  background: var(--erj-surface);
+  color: var(--erj-ink-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  box-shadow: var(--erj-shadow-subtle);
+  transition: all 0.16s var(--erj-ease-spring);
+
+  &:hover:not(.active) {
+    border-color: var(--erj-border-strong);
+    color: var(--erj-ink-primary);
+  }
+
+  &.active {
+    border-color: var(--erj-accent);
+    background: var(--erj-accent-soft);
+    color: var(--erj-accent-hover);
+    font-weight: 600;
+  }
 }
 
 .search-icon {

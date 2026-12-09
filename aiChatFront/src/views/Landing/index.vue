@@ -152,7 +152,6 @@
             class="sync-sculpture-img"
             width="540"
             height="279"
-            loading="lazy"
           />
         </div>
       </section>

@@ -13,7 +13,14 @@
         :src="currentAvatar"
         class="avatar"
       >
-        <template #icon>
+        <span
+          v-if="!currentAvatar && initialChar"
+          class="avatar-initial"
+          :style="{ fontSize: `${Math.round(avatarSize * 0.4)}px` }"
+        >
+          {{ initialChar }}
+        </span>
+        <template v-if="!initialChar" #icon>
           <UserOutlined />
         </template>
       </a-avatar>
@@ -50,10 +57,12 @@ defineOptions({
 
 const props = defineProps<{
   avatar?: string | null
+  username?: string | null
   size?: number
 }>()
 
 const avatarSize = computed(() => props.size ?? 80)
+const initialChar = computed(() => (props.username || '').trim().slice(0, 1).toUpperCase())
 
 const emit = defineEmits<{
   'update:avatar': [url: string]
@@ -119,6 +128,16 @@ const handleFileChange = async (event: Event) => {
       width: 100%;
       height: 100%;
       background: var(--erj-accent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+
+      .avatar-initial {
+        font-family: var(--erj-font-display);
+        font-weight: 700;
+        color: var(--erj-surface);
+        line-height: 1;
+      }
 
       :deep(.anticon) {
         font-size: 32px;

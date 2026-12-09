@@ -326,9 +326,9 @@ onUnmounted(() => {
   right: 0;
   background: linear-gradient(
     180deg,
-    rgba(248, 250, 252, 0) 0%,
-    rgba(248, 250, 252, 0.9) 30%,
-    rgba(248, 250, 252, 1) 100%
+    rgba(245, 247, 250, 0) 0%,
+    rgba(245, 247, 250, 0.92) 32%,
+    #f5f7fa 100%
   );
   pointer-events: none;
   z-index: 10;

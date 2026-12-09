@@ -4,7 +4,7 @@
     :data-model-card-id="model.modelId"
     @click="emit('inspect', model)"
   >
-    <!-- 顶栏：原厂徽标 + 简名 + 个人启用开关 -->
+    <!-- 顶栏：原厂徽标 + 名称/ID + 右侧序号与钴蓝开关 -->
     <div class="card-header">
       <div class="card-identity">
         <div
@@ -20,20 +20,7 @@
         </div>
 
         <div class="title-block">
-          <div class="title-line">
-            <h3 class="model-short-name" :title="shortName">{{ shortName }}</h3>
-            <span v-if="orderIndex > 0" class="order-badge" title="对话选择器展示顺序">
-              #{{ orderIndex }}
-            </span>
-            <span v-if="isFree" class="badge-pill is-free">免费</span>
-            <span
-              v-else-if="primaryBadge"
-              class="badge-pill is-curated"
-            >
-              {{ primaryBadge }}
-            </span>
-          </div>
-
+          <h3 class="model-short-name" :title="shortName">{{ shortName }}</h3>
           <div class="id-copy-line" @click.stop>
             <code class="model-id-code" :title="model.modelId">{{ model.modelId }}</code>
             <button
@@ -49,9 +36,9 @@
         </div>
       </div>
 
-      <div class="card-toggle-wrap" @click.stop>
-        <span :class="['toggle-state-label', { 'is-on': enabled }]">
-          {{ enabled ? ((model.category || 'chat') === 'chat' ? '已加入对话' : '已开启') : '未加入' }}
+      <div class="card-toggle-inline" @click.stop>
+        <span v-if="orderIndex > 0" class="order-rank-text" title="对话选择器展示顺序">
+          #{{ String(orderIndex).padStart(2, '0') }}
         </span>
         <a-switch
           size="small"
@@ -63,20 +50,23 @@
       </div>
     </div>
 
-    <!-- 简介 -->
-    <p class="card-desc">
-      {{ model.description || model.plazaMeta?.recommendedFor || '支持 OpenAI 兼容协议与流式低延迟推理。' }}
-    </p>
-
-    <!-- 能力标签行 -->
+    <!-- 柔色积分与能力标签行 -->
     <div class="card-tags-row">
-      <span class="tag-chip is-vendor">{{ vendorName }}</span>
+      <span :class="['tag-chip', isFree ? 'is-free-badge' : 'is-credit-badge']">
+        {{ isFree ? '免费体验' : `${model.creditCost ?? 10} 积分` }}
+      </span>
+      <span v-if="enabled" class="tag-chip is-enabled-badge">默认启用</span>
       <span v-for="tag in visibleTags" :key="tag" class="tag-chip">
         {{ tag }}
       </span>
     </div>
 
-    <!-- 工程指标 + 操作底栏 -->
+    <!-- 精简单行简介 -->
+    <p class="card-desc">
+      {{ model.description || model.plazaMeta?.recommendedFor || '支持 OpenAI 兼容协议与流式低延迟推理。' }}
+    </p>
+
+    <!-- 极简工程指标与轻量交互底栏 -->
     <div class="card-footer">
       <div class="telemetry-meta">
         <span v-if="(model.category || 'chat') === 'chat'" class="meta-item">
@@ -153,10 +143,7 @@ const shortName = computed(() => resolveDisplayShortName(props.model))
 const vendorName = computed(() => resolveDisplayVendor(props.model))
 const vendorVisual = computed(() => resolveVendorVisual(vendorName.value))
 const isFree = computed(() => Number(props.model.creditCost ?? 10) === 0)
-const primaryBadge = computed(() =>
-  (props.model.plazaMeta?.badges || []).find((b) => !b.includes('免费')) || '',
-)
-const visibleTags = computed(() => resolveCapabilityTags(props.model).slice(0, 3))
+const visibleTags = computed(() => resolveCapabilityTags(props.model).slice(0, 2))
 const routeMeta = computed(() => resolveModelRouteMeta(props.model, props.enabled))
 
 const handleToggle = (checked: boolean | string | number) => {
@@ -238,15 +225,15 @@ const handleCopyId = async () => {
 }
 
 .vendor-monogram {
-  width: 34px;
-  height: 34px;
-  border-radius: var(--erj-radius-md);
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
   border: 1px solid transparent;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-family: var(--erj-font-mono);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: -0.02em;
   flex-shrink: 0;
@@ -257,20 +244,13 @@ const handleCopyId = async () => {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 3px;
-}
-
-.title-line {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
+  gap: 2px;
 }
 
 .model-short-name {
   margin: 0;
   font-family: var(--erj-font-display);
-  font-size: 15px;
+  font-size: 15.5px;
   font-weight: 700;
   letter-spacing: -0.015em;
   line-height: 1.25;
@@ -281,36 +261,20 @@ const handleCopyId = async () => {
   max-width: 100%;
 }
 
-.order-badge {
-  font-family: var(--erj-font-mono);
-  font-size: 10px;
-  font-weight: 700;
-  color: var(--erj-accent);
-  background: var(--erj-accent-soft);
-  border: 1px solid var(--erj-accent-border);
-  padding: 0 5px;
-  border-radius: 4px;
-  line-height: 16px;
+.card-toggle-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding-top: 2px;
 }
 
-.badge-pill {
-  font-size: 10px;
+.order-rank-text {
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
   font-weight: 600;
-  padding: 0 6px;
-  border-radius: 4px;
-  line-height: 16px;
-
-  &.is-free {
-    color: var(--erj-mint-ink);
-    background: var(--erj-mint-soft);
-    border: 1px solid #a7f3d0;
-  }
-
-  &.is-curated {
-    color: var(--erj-accent);
-    background: var(--erj-accent-soft);
-    border: 1px solid var(--erj-accent-border);
-  }
+  color: var(--erj-ink-subtle);
 }
 
 .id-copy-line {
@@ -352,57 +316,53 @@ const handleCopyId = async () => {
   }
 }
 
-.card-toggle-wrap {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
-  flex-shrink: 0;
-}
-
-.toggle-state-label {
-  font-size: 10.5px;
-  font-weight: 500;
-  color: var(--erj-ink-subtle);
-  white-space: nowrap;
-
-  &.is-on {
-    color: var(--erj-accent);
-    font-weight: 600;
-  }
-}
-
 .card-desc {
   margin: 0;
   font-size: 12.5px;
   line-height: 1.5;
   color: var(--erj-ink-muted);
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 1;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  min-height: 37px;
+  min-height: 19px;
 }
 
 .card-tags-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 6px;
 }
 
 .tag-chip {
   font-size: 11px;
   font-weight: 500;
-  color: var(--erj-ink-muted);
-  background: var(--erj-canvas);
+  color: var(--erj-ink-secondary);
+  background: var(--erj-surface-code);
   border: 1px solid var(--erj-border);
-  padding: 1px 7px;
-  border-radius: 5px;
-  line-height: 18px;
+  padding: 1px 8px;
+  border-radius: var(--erj-radius-full);
+  line-height: 19px;
 
-  &.is-vendor {
-    color: var(--erj-ink-secondary);
-    background: var(--erj-surface-subtle);
+  &.is-free-badge {
+    color: var(--erj-accent-hover);
+    background: var(--erj-accent-soft);
+    border-color: var(--erj-accent-border);
+    font-weight: 600;
+  }
+
+  &.is-credit-badge {
+    color: #92400e;
+    background: #fefce8;
+    border-color: #fde68a;
+    font-weight: 600;
+  }
+
+  &.is-enabled-badge {
+    color: var(--erj-mint-ink);
+    background: var(--erj-mint-soft);
+    border-color: #a7f3d0;
+    font-weight: 600;
   }
 }
 
@@ -464,36 +424,31 @@ const handleCopyId = async () => {
 .cta-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 11px;
-  border-radius: var(--erj-radius-sm);
-  border: 1px solid var(--erj-accent);
-  background: var(--erj-accent);
-  color: #ffffff;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--erj-accent);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  box-shadow: var(--erj-shadow-subtle);
-  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 
   &:hover {
-    background: var(--erj-accent-hover);
-    border-color: var(--erj-accent-hover);
-    box-shadow: var(--erj-shadow-cta);
+    background: var(--erj-accent-soft);
+    border-color: var(--erj-accent-border);
+    color: var(--erj-accent-hover);
   }
 
   &.is-enable-action {
-    border-color: var(--erj-border-strong);
-    background: var(--erj-surface);
-    color: var(--erj-ink-primary);
-    box-shadow: none;
+    color: var(--erj-ink-muted);
 
     &:hover {
-      border-color: var(--erj-accent);
       color: var(--erj-accent);
       background: var(--erj-accent-soft);
-      box-shadow: none;
+      border-color: var(--erj-accent-border);
     }
   }
 }

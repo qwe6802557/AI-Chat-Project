@@ -904,9 +904,9 @@ $font-size-lg: 16px;
 }
 
 .submit-btn {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
   border: 1px solid var(--erj-border);
   background: var(--erj-surface-subtle);
   color: var(--erj-ink-subtle);

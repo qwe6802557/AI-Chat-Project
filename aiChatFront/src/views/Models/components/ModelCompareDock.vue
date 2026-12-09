@@ -2,7 +2,7 @@
   <transition name="dock-rise">
     <div v-if="models.length > 0" class="compare-dock" role="region" aria-label="模型对比栏">
       <div class="dock-left">
-        <span class="dock-label">已选对比 {{ models.length }} / 3</span>
+        <span class="dock-label">已选择 {{ models.length }} / 3 个模型进行对比</span>
         <div class="dock-chips">
           <span v-for="item in models" :key="item.modelId" class="dock-chip">
             <span class="dock-chip-name">{{ resolveDisplayShortName(item) }}</span>
@@ -26,7 +26,7 @@
           :disabled="models.length < 2"
           @click="emit('open-compare')"
         >
-          <span>开始横评对比</span>
+          <span>开始参数对比</span>
           <ArrowRightOutlined />
         </button>
       </div>
@@ -100,14 +100,14 @@ const emit = defineEmits<{
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 26px;
-  padding: 0 8px;
-  border-radius: var(--erj-radius-sm);
-  background: var(--erj-accent-soft);
-  border: 1px solid var(--erj-accent-border);
-  color: var(--erj-accent);
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--erj-radius-full);
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  color: var(--erj-ink-primary);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .dock-chip-name {

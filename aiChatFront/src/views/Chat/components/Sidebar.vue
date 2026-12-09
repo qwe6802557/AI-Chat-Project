@@ -38,8 +38,6 @@
             :class="['conversation-item', { active: conversation.id === props.currentConversationId }]"
             @click="handleConversationClick(conversation.id)"
           >
-            <MessageOutlined class="conversation-icon" />
-
             <input
               v-if="editingId === conversation.id"
               :ref="el => editInputRef = el as HTMLInputElement"
@@ -260,7 +258,7 @@ const handleDeleteConversation = (conversation: Conversation) => {
 }
 
 .sidebar {
-  width: 264px;
+  width: 252px;
   background: var(--erj-surface);
   display: flex;
   flex-direction: column;
@@ -268,22 +266,21 @@ const handleDeleteConversation = (conversation: Conversation) => {
   flex-shrink: 0;
 
   .sidebar-header {
-    padding: 16px;
-    border-bottom: 1px solid var(--erj-surface-subtle);
+    padding: 16px 14px 10px;
 
     .new-chat-btn {
-      height: 40px;
+      height: 38px;
       background: var(--erj-accent);
       border: 1px solid var(--erj-accent);
       color: var(--erj-surface);
       font-weight: 600;
-      font-size: 14px;
-      border-radius: 10px;
+      font-size: 13.5px;
+      border-radius: 8px;
       transition: background-color 0.2s var(--erj-ease-spring), border-color 0.2s var(--erj-ease-spring), box-shadow 0.2s var(--erj-ease-spring), transform 0.2s var(--erj-ease-spring);
       display: flex;
       align-items: center;
       justify-content: center;
-      gap: 8px;
+      gap: 7px;
       box-shadow: var(--erj-shadow-cta);
 
       &:hover:not(:disabled) {
@@ -339,21 +336,21 @@ const handleDeleteConversation = (conversation: Conversation) => {
     .conversation-item {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
       min-width: 0;
-      padding: 9px 10px;
-      margin-bottom: 3px;
+      padding: 8px 11px;
+      margin-bottom: 2px;
       border: 1px solid transparent;
-      border-radius: var(--erj-radius-md);
+      border-radius: 8px;
       cursor: pointer;
-      transition: background-color 0.2s var(--erj-ease-spring), border-color 0.2s var(--erj-ease-spring), color 0.2s var(--erj-ease-spring);
+      transition: background-color 0.18s var(--erj-ease-spring), color 0.18s var(--erj-ease-spring);
       color: var(--erj-ink-secondary);
       font-size: 13px;
       position: relative;
 
       &:hover {
         background: var(--erj-canvas);
-        border-color: var(--erj-border);
+        color: var(--erj-ink-primary);
 
         .more-btn {
           opacity: 1;
@@ -362,24 +359,12 @@ const handleDeleteConversation = (conversation: Conversation) => {
 
       &.active {
         background: var(--erj-accent-soft);
-        border-color: var(--erj-accent-border);
         color: var(--erj-accent-hover);
         font-weight: 600;
-        box-shadow: var(--erj-shadow-subtle);
-
-        .conversation-icon {
-          color: var(--erj-accent);
-        }
 
         .more-btn {
           opacity: 1;
         }
-      }
-
-      .conversation-icon {
-        font-size: 14px;
-        color: var(--erj-ink-muted);
-        flex-shrink: 0;
       }
 
       .conversation-content {

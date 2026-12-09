@@ -6,16 +6,10 @@
           ref="textareaRef"
           v-model="promptText"
           class="prompt-textarea"
-          placeholder="输入画面描述，描述构图、光影与材质细节（Enter 发送，Shift+Enter 换行）..."
+          placeholder="输入画面描述，描述构图、光影与材质细节..."
           :rows="2"
           :disabled="props.loading"
           @keydown.enter.prevent="handleKeydown"
-        />
-        <StudioSubmitButton
-          :active="canSubmit"
-          :loading="props.loading"
-          :title="props.loading ? '停止生成' : (canSubmit ? '生成图片 (Enter)' : '请输入画面描述')"
-          @click="handleButtonClick"
         />
       </div>
 
@@ -42,6 +36,8 @@
               </a-select-option>
             </a-select>
           </div>
+
+          <span class="params-divider" aria-hidden="true" />
 
           <!-- 数量内联分段胶囊 -->
           <div class="count-segmented" role="group" aria-label="生图数量">
@@ -117,9 +113,15 @@
             加载计费中…
           </span>
           <span v-else class="cost-estimate">
-            <ThunderboltFilled class="cost-icon" />
             消耗 {{ estimatedCost }} 积分
           </span>
+          <StudioSubmitButton
+            shape="square"
+            :active="canSubmit"
+            :loading="props.loading"
+            :title="props.loading ? '停止生成' : (canSubmit ? '生成图片 (Enter)' : '请输入画面描述')"
+            @click="handleButtonClick"
+          />
         </div>
       </div>
     </div>
@@ -130,7 +132,6 @@
 import { ref, computed, watch, onMounted, getCurrentInstance } from 'vue'
 import { getActivePinia } from 'pinia'
 import {
-  ThunderboltFilled,
   ThunderboltOutlined,
 } from '@ant-design/icons-vue'
 import StudioSubmitButton from '@/components/common/StudioSubmitButton.vue'
@@ -358,26 +359,26 @@ defineExpose({
 <style scoped lang="scss">
 .image-control-bar-container {
   width: 100%;
-  max-width: 860px;
+  max-width: 960px;
   margin: 0 auto;
-  padding: 0 16px 20px;
+  padding: 0 28px 22px;
 }
 
 .control-bar-card {
   background: var(--erj-surface);
   border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-xl);
-  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.04);
-  padding: 12px 16px;
+  border-radius: 16px;
+  box-shadow: var(--erj-shadow-floating), var(--erj-highlight-inset);
+  padding: 15px 18px 13px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   transition: border-color 0.2s var(--erj-ease-spring), box-shadow 0.2s var(--erj-ease-spring);
 }
 
 .control-bar-card:focus-within {
   border-color: var(--erj-accent);
-  box-shadow: 0 0 0 3px var(--erj-accent-soft), 0 8px 24px rgba(37, 99, 235, 0.08);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1), var(--erj-shadow-floating);
 }
 
 .input-row {
@@ -429,9 +430,9 @@ defineExpose({
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-top: 8px;
-  border-top: 1px solid var(--erj-border);
-  gap: 8px;
+  padding-top: 4px;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .params-left {
@@ -441,27 +442,34 @@ defineExpose({
   flex-wrap: wrap;
 }
 
+.params-divider {
+  width: 1px;
+  height: 18px;
+  background: var(--erj-border);
+  flex-shrink: 0;
+}
+
 .count-segmented {
   display: inline-flex;
   align-items: center;
-  height: 28px;
+  height: 32px;
   padding: 2px;
-  background: var(--erj-surface-subtle);
+  background: var(--erj-surface-code);
   border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-sm);
+  border-radius: 8px;
   gap: 2px;
 }
 
 .count-pill-btn {
-  height: 22px;
-  padding: 0 8px;
+  height: 26px;
+  padding: 0 10px;
   border: none;
   border-radius: 6px;
   background: transparent;
-  color: var(--erj-ink-muted);
+  color: var(--erj-ink-secondary);
   font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
   transition: all 0.15s ease;
@@ -471,7 +479,7 @@ defineExpose({
   }
 
   &.active {
-    background: var(--erj-surface);
+    background: var(--erj-accent-soft);
     color: var(--erj-accent);
     font-weight: 600;
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
@@ -486,17 +494,17 @@ defineExpose({
 .param-capsule {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 28px;
-  background: var(--erj-surface-subtle);
+  gap: 5px;
+  height: 32px;
+  background: var(--erj-surface);
   border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-sm);
-  padding: 0 8px;
-  transition: all 0.2s ease;
+  border-radius: 8px;
+  padding: 0 10px;
+  transition: all 0.18s ease;
 
   &:hover {
     border-color: var(--erj-border-strong);
-    background: var(--erj-surface);
+    background: var(--erj-surface-code);
   }
 }
 
@@ -506,33 +514,33 @@ defineExpose({
 }
 
 .param-select {
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
-  color: var(--erj-ink-secondary);
+  color: var(--erj-ink-primary);
 
   :deep(.ant-select-selector) {
     padding: 0 !important;
     background: transparent !important;
     border: none !important;
     box-shadow: none !important;
-    font-size: 12px;
+    font-size: 12.5px;
   }
 }
 
 .model-select {
-  min-width: 170px;
-  max-width: 220px;
+  min-width: 150px;
+  max-width: 210px;
 }
 
 .ratio-select {
   font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
-  width: 50px;
+  width: 52px;
 }
 
 .resolution-select {
   font-family: var(--erj-font-mono);
-  width: 40px;
+  width: 42px;
 }
 
 .quality-select {
@@ -542,23 +550,19 @@ defineExpose({
 .params-right {
   display: flex;
   align-items: center;
+  gap: 12px;
   flex-shrink: 0;
+  margin-left: auto;
 }
 
 .cost-estimate {
   font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--erj-ink-muted);
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 4px;
   font-weight: 500;
   white-space: nowrap;
-}
-
-.cost-icon {
-  color: var(--erj-accent);
-  font-size: 13px;
 }
 </style>

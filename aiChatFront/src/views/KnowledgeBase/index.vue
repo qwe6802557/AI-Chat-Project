@@ -38,38 +38,24 @@
               :class="['kb-item-card', { active: currentKb?.id === kb.id }]"
               @click="selectKnowledgeBase(kb)"
             >
-              <div class="card-top">
-                <div class="kb-avatar">
-                  <DatabaseOutlined />
-                </div>
-                <div class="kb-meta">
-                  <span class="kb-name" :title="kb.name">{{ kb.name }}</span>
-                  <span class="kb-desc" :title="kb.description || '暂无描述'">
-                    {{ kb.description || '暂无描述' }}
-                  </span>
-                </div>
+              <div class="kb-avatar">
+                <DatabaseOutlined />
               </div>
-              <div class="card-bottom">
-                <div class="stats-pills">
-                  <span class="stat-pill">
-                    <FileTextOutlined class="pill-icon" />
-                    <span class="stat-value">{{ kb.documentCount }} 文档</span>
-                  </span>
-                  <span class="stat-pill">
-                    <ApartmentOutlined class="pill-icon" />
-                    <span class="stat-value">{{ kb.chunkCount }} 切片</span>
-                  </span>
-                </div>
-                <div class="card-actions" @click.stop>
-                  <button
-                    type="button"
-                    class="card-action-icon danger"
-                    title="删除知识库"
-                    @click="handleDeleteKnowledgeBase(kb)"
-                  >
-                    <DeleteOutlined />
-                  </button>
-                </div>
+              <div class="kb-meta">
+                <span class="kb-name" :title="kb.name">{{ kb.name }}</span>
+                <span class="kb-stats-line font-mono">
+                  {{ kb.documentCount }} 文档 · {{ kb.chunkCount }} 切片
+                </span>
+              </div>
+              <div class="card-actions" @click.stop>
+                <button
+                  type="button"
+                  class="card-action-icon danger"
+                  title="删除知识库"
+                  @click="handleDeleteKnowledgeBase(kb)"
+                >
+                  <DeleteOutlined />
+                </button>
               </div>
             </div>
           </div>
@@ -118,9 +104,8 @@
                     {{ currentKb.description }}
                   </p>
                 </div>
-                <div class="stage-metrics">
-                  <span class="metric-chip">{{ currentDocuments.length }} 文档</span>
-                  <span class="metric-chip">{{ currentKb.chunkCount }} 切片</span>
+                <div class="stage-metrics font-mono">
+                  <span>{{ currentDocuments.length }} 文档 · {{ currentKb.chunkCount }} 切片</span>
                 </div>
               </header>
 
@@ -139,30 +124,22 @@
                   accept=".pdf,.docx,.md,.txt,.png,.jpg,.jpeg,.webp"
                   @change="handleFileInputChange"
                 />
-                <div class="upload-main">
-                  <div class="upload-icon-badge">
-                    <CloudUploadOutlined />
-                  </div>
-                  <div class="upload-texts">
-                    <span class="primary-text">
-                      {{ isUploading ? '正在上传文件并加入后台解析队列...' : '点击或拖拽文件至此处上传解析' }}
-                    </span>
-                    <span class="secondary-text">
-                      支持 PDF 图表多模态解析与 BGE-M3 混合向量化
-                    </span>
-                  </div>
+                <CloudUploadOutlined class="upload-cloud-icon" />
+                <span class="primary-text">
+                  {{ isUploading ? '正在上传文件并加入后台解析队列...' : '点击或拖拽文件至此处上传解析' }}
+                </span>
+                <div class="upload-format-pills">
+                  <span v-for="fmt in supportedFormats" :key="fmt" class="format-pill">
+                    {{ fmt }}
+                  </span>
                 </div>
-                <div class="upload-footer">
-                  <div class="upload-format-pills">
-                    <span v-for="fmt in supportedFormats" :key="fmt" class="format-pill">
-                      {{ fmt }}
-                    </span>
-                  </div>
-                  <span class="upload-cta-chip">选择文件上传</span>
-                </div>
+                <span class="secondary-text">
+                  支持 PDF 图表多模态解析与 BGE-M3 混合向量化
+                </span>
               </div>
 
               <div class="documents-table-wrapper">
+                <div class="table-card-title">文档解析列表</div>
                 <div v-if="loadingDocs && currentDocuments.length === 0" class="table-loading-skeleton">
                   <div v-for="i in 4" :key="i" class="table-row-skeleton" />
                 </div>
@@ -278,11 +255,13 @@
             <!-- 右栏：常驻召回测试实验室 -->
             <aside :class="['kb-playground-column', { 'is-hidden-compact': activeTab !== 'test' }]">
               <header class="playground-panel-header">
-                <div class="panel-title-wrap">
+                <div class="panel-icon-box">
                   <SearchOutlined class="panel-icon" />
-                  <span class="panel-title">召回测试实验室</span>
                 </div>
-                <span class="protocol-badge">Hybrid · RRF</span>
+                <div class="panel-title-wrap">
+                  <span class="panel-title">召回测试实验室</span>
+                  <span class="panel-subtitle">测试检索效果与相似度召回 · Hybrid RRF</span>
+                </div>
               </header>
               <div class="playground-panel-body">
                 <RetrievalPlayground
@@ -357,7 +336,6 @@ import {
   ReloadOutlined,
   FileTextOutlined,
   PictureOutlined,
-  ApartmentOutlined,
   DeleteOutlined,
   CloudUploadOutlined,
   SearchOutlined,
@@ -401,7 +379,7 @@ const currentDocuments = ref<KnowledgeDocumentItem[]>([])
 
 const isDragging = ref(false)
 const isUploading = ref(false)
-const supportedFormats = ['PDF', 'DOCX', 'MD', 'TXT', 'PNG', 'JPG', 'JPEG', 'WEBP'] as const
+const supportedFormats = ['PDF', 'DOCX', 'MD', 'TXT', 'PNG', 'JPG', 'WEBP'] as const
 const docFileInputRef = ref<HTMLInputElement | null>(null)
 
 const showCreateModal = ref(false)
@@ -772,10 +750,8 @@ onBeforeUnmount(() => {
 
 .kb-main-container {
   flex: 1;
-  max-width: 1600px;
   width: 100%;
-  margin: 0 auto;
-  padding: 20px 24px 36px;
+  min-height: 100%;
   display: flex;
   flex-direction: column;
 }
@@ -785,21 +761,24 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 9px 16px;
-  border-radius: var(--erj-radius-md);
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 8px;
   font-family: var(--erj-font-body);
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 13.5px;
+  font-weight: 500;
   cursor: pointer;
-  transition: all 0.2s var(--erj-ease-spring);
+  transition: all 0.18s var(--erj-ease-spring);
   border: 1px solid transparent;
 
   &.primary {
     background: var(--erj-accent);
     color: var(--erj-surface);
+    box-shadow: var(--erj-shadow-cta);
 
     &:hover:not(:disabled) {
       background: var(--erj-accent-hover);
+      box-shadow: var(--erj-shadow-cta-hover);
     }
 
     &:active:not(:disabled) {
@@ -814,10 +793,12 @@ onBeforeUnmount(() => {
 }
 
 .kb-body-grid {
+  flex: 1;
   display: grid;
-  grid-template-columns: 260px minmax(0, 1fr);
-  gap: 20px;
-  align-items: start;
+  grid-template-columns: 264px minmax(0, 1fr);
+  gap: 0;
+  align-items: stretch;
+  min-height: calc(100vh - 56px);
 
   @media (max-width: 992px) {
     grid-template-columns: minmax(0, 1fr);
@@ -826,12 +807,11 @@ onBeforeUnmount(() => {
 
 .kb-sidebar-column {
   background: var(--erj-surface);
-  border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-lg);
-  padding: 14px;
+  border-right: 1px solid var(--erj-border);
+  padding: 18px 16px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 
   .create-kb-btn {
     width: 100%;
@@ -841,14 +821,12 @@ onBeforeUnmount(() => {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 4px 4px 8px;
-    border-bottom: 1px solid var(--erj-surface-subtle);
+    padding: 4px 2px 2px;
 
     .column-title {
-      font-size: 12px;
+      font-size: 13px;
       font-weight: 600;
-      color: var(--erj-ink-muted);
-      letter-spacing: 0.02em;
+      color: var(--erj-ink-primary);
     }
 
     .icon-action-btn {
@@ -916,139 +894,96 @@ onBeforeUnmount(() => {
 .kb-cards-stack {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
 .kb-item-card {
-  padding: 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
   background: var(--erj-surface);
   border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-md);
+  border-radius: 10px;
   cursor: pointer;
-  transition: all 0.2s var(--erj-ease-spring);
+  transition: all 0.18s ease;
 
   &:hover {
-    border-color: var(--erj-accent-border);
-    background: var(--erj-canvas);
+    border-color: var(--erj-border-strong);
+    background: var(--erj-surface-code);
+
+    .card-actions {
+      opacity: 1;
+    }
   }
 
   &.active {
-    border-color: var(--erj-accent);
+    border: 1.5px solid var(--erj-accent);
     background: var(--erj-accent-soft);
 
-    .card-top .kb-avatar {
-      background: var(--erj-accent);
-      color: var(--erj-surface);
-      border-color: var(--erj-accent);
-    }
-
-    .card-top .kb-meta .kb-name {
-      color: var(--erj-accent-hover);
-    }
-
-    .card-bottom .stats-pills .stat-pill {
-      background: var(--erj-surface);
-      border-color: var(--erj-accent-border);
-      color: var(--erj-accent);
-    }
-  }
-
-  .card-top {
-    display: flex;
-    gap: 10px;
-    align-items: flex-start;
-
     .kb-avatar {
-      width: 34px;
-      height: 34px;
-      border-radius: var(--erj-radius-md);
-      background: var(--erj-accent-soft);
       color: var(--erj-accent);
-      border: 1px solid var(--erj-accent-border);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 15px;
-      flex-shrink: 0;
-      transition: all 0.2s;
     }
 
-    .kb-meta {
-      flex: 1;
-      min-width: 0;
-
-      .kb-name {
-        display: block;
-        font-family: var(--erj-font-display);
-        font-size: 13px;
-        font-weight: 600;
-        color: var(--erj-ink-primary);
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-
-      .kb-desc {
-        display: block;
-        font-size: 12px;
-        color: var(--erj-ink-muted);
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        margin-top: 2px;
-      }
+    .kb-meta .kb-name {
+      color: var(--erj-ink-primary);
     }
   }
 
-  .card-bottom {
+  .kb-avatar {
+    width: 28px;
+    height: 28px;
     display: flex;
-    justify-content: space-between;
     align-items: center;
-    margin-top: 10px;
-    padding-top: 8px;
-    border-top: 1px solid var(--erj-surface-subtle);
+    justify-content: center;
+    font-size: 17px;
+    color: var(--erj-ink-secondary);
+    flex-shrink: 0;
+  }
 
-    .stats-pills {
-      display: flex;
-      gap: 6px;
+  .kb-meta {
+    flex: 1;
+    min-width: 0;
 
-      .stat-pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        font-size: 11px;
-        font-weight: 500;
-        color: var(--erj-ink-muted);
-        background: var(--erj-canvas);
-        border: 1px solid var(--erj-border);
-        padding: 2px 6px;
-        border-radius: 4px;
-
-        .pill-icon {
-          font-size: 11px;
-        }
-
-        .stat-value {
-          font-family: var(--erj-font-mono);
-          font-variant-numeric: tabular-nums;
-        }
-      }
+    .kb-name {
+      display: block;
+      font-family: var(--erj-font-display);
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--erj-ink-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
-    .card-actions {
-      .card-action-icon {
-        background: transparent;
-        border: none;
-        color: var(--erj-ink-subtle);
-        cursor: pointer;
-        padding: 4px;
-        border-radius: 4px;
-        transition: all 0.15s;
+    .kb-stats-line {
+      display: block;
+      font-size: 12px;
+      color: var(--erj-ink-muted);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
 
-        &.danger:hover {
-          color: var(--erj-coral);
-          background: var(--erj-coral-soft);
-        }
+  .card-actions {
+    opacity: 0;
+    transition: opacity 0.15s ease;
+    flex-shrink: 0;
+
+    .card-action-icon {
+      background: transparent;
+      border: none;
+      color: var(--erj-ink-subtle);
+      cursor: pointer;
+      padding: 4px;
+      border-radius: 5px;
+      transition: all 0.15s;
+
+      &.danger:hover {
+        color: var(--erj-coral);
+        background: var(--erj-coral-soft);
       }
     }
   }
@@ -1056,6 +991,7 @@ onBeforeUnmount(() => {
 
 .kb-workspace-body {
   min-width: 0;
+  padding: 20px 24px 32px;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -1136,7 +1072,7 @@ onBeforeUnmount(() => {
 
 .kb-stage-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 400px;
+  grid-template-columns: minmax(0, 1fr) 356px;
   gap: 20px;
   align-items: start;
 
@@ -1151,23 +1087,24 @@ onBeforeUnmount(() => {
 
 .kb-center-column {
   min-width: 0;
-  background: var(--erj-surface);
-  border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-lg);
-  padding: 20px;
-  min-height: 620px;
+  background: transparent;
+  border: none;
+  padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 18px;
 }
 
 .kb-stage-header {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
+  align-items: center;
   gap: 12px;
-  padding-bottom: 14px;
-  border-bottom: 1px solid var(--erj-surface-subtle);
+  padding: 15px 20px;
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  border-radius: 12px;
+  box-shadow: var(--erj-shadow-card);
   flex-wrap: wrap;
 
   .stage-title-group {
@@ -1177,37 +1114,36 @@ onBeforeUnmount(() => {
     .stage-title-row {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 12px;
       flex-wrap: wrap;
 
       .stage-title {
         margin: 0;
         font-family: var(--erj-font-display);
-        font-size: 18px;
-        font-weight: 600;
+        font-size: 20px;
+        font-weight: 700;
         color: var(--erj-ink-primary);
-        letter-spacing: -0.02em;
-        line-height: 1.3;
+        letter-spacing: -0.025em;
+        line-height: 1.25;
       }
 
       .stage-ready-pill {
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        padding: 2px 9px;
+        padding: 4px 10px;
         border-radius: var(--erj-radius-full);
         background: var(--erj-mint-soft);
-        border: 1px solid #a7f3d0;
-        color: var(--erj-mint-ink);
+        color: var(--erj-mint);
         font-family: var(--erj-font-mono);
-        font-size: 11px;
-        font-weight: 500;
+        font-size: 12px;
+        font-weight: 600;
 
         .ready-dot {
           width: 6px;
           height: 6px;
           border-radius: 50%;
-          background: var(--erj-mint);
+          background: #10b981;
         }
       }
     }
@@ -1223,33 +1159,24 @@ onBeforeUnmount(() => {
   }
 
   .stage-metrics {
-    display: flex;
-    align-items: center;
-    gap: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--erj-ink-secondary);
     flex-shrink: 0;
-
-    .metric-chip {
-      font-family: var(--erj-font-mono);
-      font-variant-numeric: tabular-nums;
-      font-size: 11px;
-      font-weight: 500;
-      color: var(--erj-ink-muted);
-      background: var(--erj-canvas);
-      border: 1px solid var(--erj-border);
-      border-radius: var(--erj-radius-sm);
-      padding: 3px 8px;
-    }
   }
 }
 
 .upload-dropzone {
   border: 1.5px dashed var(--erj-border-strong);
-  border-radius: var(--erj-radius-lg);
-  padding: 18px 20px;
+  border-radius: 14px;
+  padding: 32px 24px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  background: var(--erj-canvas);
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 10px;
+  background: var(--erj-surface-code);
   cursor: pointer;
   transition: all 0.2s var(--erj-ease-spring);
 
@@ -1258,8 +1185,8 @@ onBeforeUnmount(() => {
     border-color: var(--erj-accent);
     background: var(--erj-accent-soft);
 
-    .upload-cta-chip {
-      background: var(--erj-accent-hover);
+    .upload-cloud-icon {
+      color: var(--erj-accent);
     }
   }
 
@@ -1268,79 +1195,40 @@ onBeforeUnmount(() => {
     cursor: progress;
   }
 
-  .upload-main {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-
-    .upload-icon-badge {
-      width: 40px;
-      height: 40px;
-      border-radius: 10px;
-      background: var(--erj-accent-soft);
-      border: 1px solid var(--erj-accent-border);
-      color: var(--erj-accent);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 18px;
-      flex-shrink: 0;
-    }
-
-    .upload-texts {
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
-      min-width: 0;
-
-      .primary-text {
-        font-size: 13px;
-        font-weight: 600;
-        color: var(--erj-ink-primary);
-      }
-
-      .secondary-text {
-        font-size: 12px;
-        color: var(--erj-ink-muted);
-      }
-    }
+  .upload-cloud-icon {
+    font-size: 36px;
+    color: var(--erj-ink-subtle);
+    transition: color 0.18s ease;
   }
 
-  .upload-footer {
+  .primary-text {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--erj-ink-primary);
+  }
+
+  .secondary-text {
+    font-size: 12px;
+    color: var(--erj-ink-muted);
+  }
+
+  .upload-format-pills {
     display: flex;
-    justify-content: space-between;
     align-items: center;
-    gap: 10px;
+    justify-content: center;
     flex-wrap: wrap;
-    padding-top: 10px;
-    border-top: 1px solid var(--erj-border);
+    gap: 8px;
+    margin-top: 2px;
 
-    .upload-format-pills {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 5px;
-
-      .format-pill {
-        font-family: var(--erj-font-mono);
-        font-size: 10px;
-        font-weight: 600;
-        color: var(--erj-ink-muted);
-        background: var(--erj-surface);
-        border: 1px solid var(--erj-border);
-        border-radius: 4px;
-        padding: 1px 6px;
-      }
-    }
-
-    .upload-cta-chip {
-      font-size: 12px;
-      font-weight: 600;
-      color: var(--erj-surface);
-      background: var(--erj-accent);
-      padding: 5px 12px;
-      border-radius: var(--erj-radius-sm);
-      transition: background 0.15s;
+    .format-pill {
+      font-family: var(--erj-font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--erj-ink-secondary);
+      background: var(--erj-surface);
+      border: 1px solid var(--erj-border);
+      border-radius: var(--erj-radius-full);
+      padding: 3px 10px;
     }
   }
 }
@@ -1348,8 +1236,17 @@ onBeforeUnmount(() => {
 .documents-table-wrapper {
   background: var(--erj-surface);
   border: 1px solid var(--erj-border);
-  border-radius: 10px;
+  border-radius: 14px;
+  box-shadow: var(--erj-shadow-card);
   overflow: hidden;
+
+  .table-card-title {
+    padding: 16px 20px 12px;
+    font-family: var(--erj-font-display);
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--erj-ink-primary);
+  }
 
   .documents-table-scroll {
     overflow-x: auto;
@@ -1362,12 +1259,13 @@ onBeforeUnmount(() => {
   .table-header-row {
     display: grid;
     grid-template-columns: minmax(160px, 2fr) 60px 72px 62px 72px 148px 132px;
-    padding: 10px 14px;
-    background: var(--erj-canvas);
+    padding: 10px 20px;
+    background: var(--erj-surface-code);
+    border-top: 1px solid var(--erj-border);
     border-bottom: 1px solid var(--erj-border);
     font-size: 12px;
     font-weight: 600;
-    color: var(--erj-ink-muted);
+    color: var(--erj-ink-secondary);
   }
 
   .table-loading-skeleton {
@@ -1408,8 +1306,8 @@ onBeforeUnmount(() => {
   .table-data-row {
     display: grid;
     grid-template-columns: minmax(160px, 2fr) 60px 72px 62px 72px 148px 132px;
-    padding: 12px 14px;
-    border-bottom: 1px solid var(--erj-surface-subtle);
+    padding: 13px 20px;
+    border-bottom: 1px solid #f1f5f9;
     align-items: center;
     font-size: 13px;
     transition: background 0.15s;
@@ -1419,7 +1317,7 @@ onBeforeUnmount(() => {
     }
 
     &:hover {
-      background: var(--erj-canvas);
+      background: var(--erj-surface-code);
     }
   }
 
@@ -1466,21 +1364,27 @@ onBeforeUnmount(() => {
   .status-badge {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 5px;
     font-size: 12px;
+    font-weight: 500;
+    padding: 3px 9px;
+    border-radius: var(--erj-radius-full);
+    align-self: flex-start;
 
     &.completed {
-      color: var(--erj-mint-ink);
-      font-weight: 500;
+      background: var(--erj-mint-soft);
+      color: var(--erj-mint);
     }
     &.pending {
+      background: var(--erj-surface-subtle);
       color: var(--erj-ink-muted);
     }
     &.processing {
+      background: var(--erj-accent-soft);
       color: var(--erj-accent);
-      font-weight: 500;
     }
     &.failed {
+      background: var(--erj-coral-soft);
       color: var(--erj-error);
     }
   }
@@ -1545,59 +1449,68 @@ onBeforeUnmount(() => {
   min-width: 0;
   background: var(--erj-surface);
   border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-lg);
+  border-radius: 14px;
+  box-shadow: var(--erj-shadow-card);
   overflow: hidden;
   display: flex;
   flex-direction: column;
 
   .playground-panel-header {
     display: flex;
-    justify-content: space-between;
     align-items: center;
-    padding: 14px 16px;
-    border-bottom: 1px solid var(--erj-border);
-    background: var(--erj-canvas);
+    gap: 12px;
+    padding: 18px 20px 14px;
+    background: var(--erj-surface);
 
-    .panel-title-wrap {
+    .panel-icon-box {
+      width: 36px;
+      height: 36px;
+      border-radius: 8px;
+      background: var(--erj-surface-subtle);
       display: flex;
       align-items: center;
-      gap: 8px;
+      justify-content: center;
+      flex-shrink: 0;
 
       .panel-icon {
-        color: var(--erj-accent);
-        font-size: 15px;
-      }
-
-      .panel-title {
-        font-family: var(--erj-font-display);
-        font-size: 14px;
-        font-weight: 600;
-        color: var(--erj-ink-primary);
+        color: var(--erj-ink-secondary);
+        font-size: 16px;
       }
     }
 
-    .protocol-badge {
-      font-family: var(--erj-font-mono);
-      font-size: 11px;
-      font-weight: 500;
-      color: var(--erj-accent);
-      background: var(--erj-accent-soft);
-      border: 1px solid var(--erj-accent-border);
-      padding: 2px 8px;
-      border-radius: var(--erj-radius-full);
+    .panel-title-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+
+      .panel-title {
+        font-family: var(--erj-font-display);
+        font-size: 15px;
+        font-weight: 700;
+        color: var(--erj-ink-primary);
+        line-height: 1.25;
+      }
+
+      .panel-subtitle {
+        font-size: 12px;
+        color: var(--erj-ink-muted);
+      }
     }
   }
 
   .playground-panel-body {
-    padding: 14px;
+    padding: 0 20px 20px;
   }
 }
 
 .kb-detail-column.empty-selection {
   background: var(--erj-surface);
   border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-lg);
-  min-height: 620px;
+  border-radius: 14px;
+  box-shadow: var(--erj-shadow-card);
+  margin: 20px 24px;
+  min-height: 540px;
   display: flex;
   flex-direction: column;
   align-items: center;

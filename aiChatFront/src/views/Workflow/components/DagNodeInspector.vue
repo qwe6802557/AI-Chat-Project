@@ -493,6 +493,9 @@ const updateConditionRule = (
 
 .inspector-title-group {
   min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .inspector-node-id {
@@ -500,18 +503,18 @@ const updateConditionRule = (
   font-size: 11px;
   font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
-  color: var(--erj-accent);
-  background: var(--erj-accent-soft);
-  padding: 1px 6px;
-  border-radius: 4px;
-  margin-bottom: 3px;
+  color: var(--erj-ink-secondary);
+  background: var(--erj-surface-subtle);
+  border: 1px solid var(--erj-border);
+  padding: 2px 8px;
+  border-radius: var(--erj-radius-full);
 }
 
 .inspector-title {
   font-family: var(--erj-font-display);
   margin: 0;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--erj-ink-primary);
 }
 

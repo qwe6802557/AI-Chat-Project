@@ -42,9 +42,14 @@
             :style="{ height: `${bar.height}px` }"
           ></div>
         </div>
+        <span
+          class="scrubber-thumb"
+          :style="{ left: `${progressPercent}%` }"
+          aria-hidden="true"
+        />
       </div>
 
-      <!-- 时间刻度 -->
+      <!-- 行内时间刻度 -->
       <div class="time-display">
         <span class="current-time">{{ formatDuration(currentTime) }}</span>
         <span class="divider">/</span>
@@ -52,38 +57,24 @@
       </div>
     </div>
 
-    <!-- 音量与下载控制区 -->
+    <!-- 静音与下载控制区 -->
     <div class="actions-area">
-      <!-- 静音/音量滑块 -->
-      <div class="volume-control">
-        <button type="button" class="volume-btn" @click="toggleMute" :title="isMuted || volume === 0 ? '取消静音' : '静音'">
-          <svg v-if="isMuted || volume === 0" class="volume-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M9 5.5 5.5 8.5H3v3h2.5L9 14.5v-9z" />
-            <path d="M13 8l4 4m0-4-4 4" />
-          </svg>
-          <svg v-else-if="volume < 0.5" class="volume-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M9 5.5 5.5 8.5H3v3h2.5L9 14.5v-9z" />
-            <path d="M12.5 8a3 3 0 0 1 0 4" />
-          </svg>
-          <svg v-else class="volume-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M9 5.5 5.5 8.5H3v3h2.5L9 14.5v-9z" />
-            <path d="M12.5 8a3 3 0 0 1 0 4" />
-            <path d="M14.8 5.8a6 6 0 0 1 0 8.4" />
-          </svg>
-        </button>
-        <input
-          type="range"
-          min="0"
-          max="1"
-          step="0.05"
-          v-model.number="volume"
-          @input="onVolumeChange"
-          class="volume-slider"
-          title="调节音量"
-        />
-      </div>
+      <button type="button" class="volume-btn" @click="toggleMute" :title="isMuted || volume === 0 ? '取消静音' : '静音'">
+        <svg v-if="isMuted || volume === 0" class="volume-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M9 5.5 5.5 8.5H3v3h2.5L9 14.5v-9z" />
+          <path d="M13 8l4 4m0-4-4 4" />
+        </svg>
+        <svg v-else-if="volume < 0.5" class="volume-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M9 5.5 5.5 8.5H3v3h2.5L9 14.5v-9z" />
+          <path d="M12.5 8a3 3 0 0 1 0 4" />
+        </svg>
+        <svg v-else class="volume-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M9 5.5 5.5 8.5H3v3h2.5L9 14.5v-9z" />
+          <path d="M12.5 8a3 3 0 0 1 0 4" />
+          <path d="M14.8 5.8a6 6 0 0 1 0 8.4" />
+        </svg>
+      </button>
 
-      <!-- 下载按钮 -->
       <button
         v-if="props.src"
         type="button"
@@ -200,15 +191,6 @@ const toggleMute = () => {
   audioRef.value.muted = isMuted.value
 }
 
-const onVolumeChange = () => {
-  if (!audioRef.value) return
-  audioRef.value.volume = volume.value
-  if (volume.value > 0 && isMuted.value) {
-    isMuted.value = false
-    audioRef.value.muted = false
-  }
-}
-
 const formatDuration = (seconds: number = 0): string => {
   if (!seconds || Number.isNaN(seconds)) return '00:00'
   const m = Math.floor(seconds / 60)
@@ -262,21 +244,13 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 14px;
-  background: var(--erj-surface-subtle);
-  border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-md);
-  padding: 10px 14px;
-  transition: all 0.2s var(--erj-ease-spring);
-
-  &:hover {
-    border-color: var(--erj-border-strong);
-    background: var(--erj-surface);
-    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
-  }
+  background: transparent;
+  border: none;
+  padding: 2px 0;
 
   .play-toggle-btn {
-    width: 36px;
-    height: 36px;
+    width: 32px;
+    height: 32px;
     border-radius: 50%;
     background: var(--erj-accent);
     color: var(--erj-surface);
@@ -286,13 +260,13 @@ onUnmounted(() => {
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    transition: all 0.2s var(--erj-ease-spring);
-    box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);
+    transition: all 0.18s var(--erj-ease-spring);
+    box-shadow: var(--erj-shadow-cta);
 
     .play-svg,
     .pause-svg {
-      width: 14px;
-      height: 14px;
+      width: 13px;
+      height: 13px;
     }
 
     &:hover:not(:disabled) {
@@ -320,13 +294,14 @@ onUnmounted(() => {
   .waveform-progress-area {
     flex: 1;
     display: flex;
-    flex-direction: column;
-    gap: 5px;
+    align-items: center;
+    gap: 14px;
     min-width: 0;
 
     .track-wrapper {
+      flex: 1;
       position: relative;
-      height: 26px;
+      height: 28px;
       cursor: pointer;
       display: flex;
       align-items: center;
@@ -341,9 +316,9 @@ onUnmounted(() => {
 
         .wave-bar {
           flex: 1;
-          max-width: 4px;
-          background: var(--erj-border-strong);
-          border-radius: 2px;
+          max-width: 3px;
+          background: #dbe3ee;
+          border-radius: 999px;
           transition: background-color 0.15s ease, transform 0.2s ease;
 
           &.filled {
@@ -355,15 +330,29 @@ onUnmounted(() => {
           }
         }
       }
+
+      .scrubber-thumb {
+        position: absolute;
+        top: 50%;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--erj-accent);
+        transform: translate(-50%, -50%);
+        pointer-events: none;
+        box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9);
+      }
     }
 
     .time-display {
-      display: flex;
+      display: inline-flex;
+      align-items: center;
       gap: 4px;
-      font-size: 11px;
+      font-size: 12.5px;
       font-family: var(--erj-font-mono);
       font-variant-numeric: tabular-nums;
-      color: var(--erj-ink-muted);
+      color: var(--erj-ink-secondary);
+      flex-shrink: 0;
 
       .divider {
         color: var(--erj-ink-subtle);
@@ -372,65 +361,34 @@ onUnmounted(() => {
   }
 
   .actions-area {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     flex-shrink: 0;
 
-    .volume-control {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-
-      .volume-btn {
-        background: transparent;
-        border: none;
-        cursor: pointer;
-        color: var(--erj-ink-muted);
-        width: 24px;
-        height: 24px;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        border-radius: 4px;
-        transition: color 0.15s ease, background-color 0.15s ease;
-
-        .volume-svg {
-          width: 15px;
-          height: 15px;
-        }
-
-        &:hover {
-          color: var(--erj-ink-primary);
-          background: var(--erj-border);
-        }
-      }
-
-      .volume-slider {
-        width: 56px;
-        height: 4px;
-        accent-color: var(--erj-accent);
-        cursor: pointer;
-      }
-    }
-
+    .volume-btn,
     .download-btn {
-      background: var(--erj-surface);
-      border: 1px solid var(--erj-border);
-      border-radius: 6px;
-      width: 30px;
-      height: 30px;
-      display: flex;
+      background: transparent;
+      border: none;
+      border-radius: 7px;
+      width: 28px;
+      height: 28px;
+      display: inline-flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
       color: var(--erj-ink-secondary);
-      transition: all 0.2s ease;
+      font-size: 15px;
+      transition: color 0.16s ease, background-color 0.16s ease;
+
+      .volume-svg {
+        width: 15px;
+        height: 15px;
+      }
 
       &:hover {
-        background: var(--erj-accent-soft);
-        color: var(--erj-accent);
-        border-color: var(--erj-accent-border);
+        background: var(--erj-surface-subtle);
+        color: var(--erj-ink-primary);
       }
     }
   }

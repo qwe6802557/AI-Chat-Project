@@ -2,38 +2,33 @@
   <div class="workflow-workbench-layout">
     <div class="workflow-main-container">
       <header class="workflow-subbar">
-        <div class="subbar-left-group">
-          <span class="studio-mono-badge">DAG &amp; TRACE</span>
-          <div class="header-tab-switcher" role="tablist" aria-label="编排与观测视图">
-            <button
-              type="button"
-              role="tab"
-              :aria-selected="activeTab === 'canvas'"
-              :class="['view-tab-btn', { active: activeTab === 'canvas' }]"
-              @click="switchTab('canvas')"
-            >
-              <PartitionOutlined />
-              <span>DAG 编排画板</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              :aria-selected="activeTab === 'traces'"
-              :class="['view-tab-btn', { active: activeTab === 'traces' }]"
-              @click="switchTab('traces')"
-            >
-              <LineChartOutlined />
-              <span>Trace 观测中心</span>
-            </button>
-          </div>
+        <div class="header-tab-switcher" role="tablist" aria-label="编排与观测视图">
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="activeTab === 'canvas'"
+            :class="['view-tab-btn', { active: activeTab === 'canvas' }]"
+            @click="switchTab('canvas')"
+          >
+            <span>编排画布</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="activeTab === 'traces'"
+            :class="['view-tab-btn', { active: activeTab === 'traces' }]"
+            @click="switchTab('traces')"
+          >
+            <span>链路观测 (Trace)</span>
+          </button>
         </div>
 
         <span class="subbar-telemetry-note">
-          可视化 DAG 多智能体拓扑编排 · 全链路 Trace Span 耗时与积分归因分析
+          {{ activeTab === 'canvas' ? '智能编排 / 工作流编排' : '全链路追踪观测中心 /workflow?tab=traces' }}
         </span>
       </header>
 
-      <div class="workflow-body-host">
+      <div :class="['workflow-body-host', `mode-${activeTab}`]">
         <WorkflowCanvasPanel
           v-if="activeTab === 'canvas'"
           :initial-workflow-id="targetWorkflowId"
@@ -51,7 +46,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { PartitionOutlined, LineChartOutlined } from '@ant-design/icons-vue'
 import WorkflowCanvasPanel from './components/WorkflowCanvasPanel.vue'
 import TraceObservabilityPanel from './components/TraceObservabilityPanel.vue'
 
@@ -123,13 +117,9 @@ watch(
 
 .workflow-main-container {
   flex: 1;
-  max-width: 1520px;
   width: 100%;
-  margin: 0 auto;
-  padding: 14px 24px 22px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
   min-height: 0;
 }
 
@@ -138,56 +128,32 @@ watch(
   justify-content: space-between;
   align-items: center;
   gap: 16px;
-  padding: 8px 14px;
+  height: 44px;
+  padding: 0 24px;
   background: var(--erj-surface);
-  border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-lg);
-  flex-wrap: wrap;
-}
-
-.subbar-left-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.studio-mono-badge {
-  font-family: var(--erj-font-mono);
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: var(--erj-accent);
-  background: var(--erj-accent-soft);
-  border: 1px solid var(--erj-accent-border);
-  padding: 3px 8px;
-  border-radius: var(--erj-radius-sm);
-  line-height: 16px;
+  border-bottom: 1px solid var(--erj-border);
+  flex-shrink: 0;
 }
 
 .header-tab-switcher {
   display: inline-flex;
-  align-items: center;
-  background: var(--erj-surface-subtle);
-  padding: 3px;
-  border-radius: var(--erj-radius-md);
-  border: 1px solid var(--erj-border);
-  gap: 2px;
+  align-items: stretch;
+  height: 100%;
+  gap: 24px;
 }
 
 .view-tab-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 14px;
-  border-radius: var(--erj-radius-sm);
+  padding: 0 2px;
   border: none;
   background: transparent;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
-  color: var(--erj-ink-muted);
+  color: var(--erj-ink-secondary);
   cursor: pointer;
-  transition: all 0.16s var(--erj-ease-spring);
+  transition: color 0.16s ease;
 }
 
 .view-tab-btn:hover {
@@ -195,15 +161,25 @@ watch(
 }
 
 .view-tab-btn.active {
-  background: var(--erj-surface);
   color: var(--erj-accent);
   font-weight: 600;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+}
+
+.view-tab-btn.active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--erj-accent);
+  border-radius: 2px 2px 0 0;
 }
 
 .subbar-telemetry-note {
   font-size: 12px;
   color: var(--erj-ink-muted);
+  font-family: var(--erj-font-mono);
 }
 
 .workflow-body-host {
@@ -213,9 +189,21 @@ watch(
   flex-direction: column;
 }
 
+.workflow-body-host.mode-traces {
+  width: 100%;
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 20px 32px 28px;
+  box-sizing: border-box;
+}
+
 @media (max-width: 768px) {
-  .workflow-main-container {
-    padding: 12px 12px 20px;
+  .workflow-subbar {
+    padding: 0 14px;
+  }
+
+  .workflow-body-host.mode-traces {
+    padding: 14px 14px 24px;
   }
 
   .subbar-telemetry-note {

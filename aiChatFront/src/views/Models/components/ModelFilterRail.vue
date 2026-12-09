@@ -219,12 +219,9 @@ const toggleVendor = (vendor: string) => {
 }
 
 .section-heading {
-  font-family: var(--erj-font-mono);
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--erj-ink-subtle);
+  color: var(--erj-ink-primary);
 }
 
 .mini-clear-btn {
@@ -296,32 +293,36 @@ const toggleVendor = (vendor: string) => {
 }
 
 .capability-chip-list {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
 }
 
 .cap-toggle-chip {
-  height: 26px;
-  padding: 0 9px;
-  border-radius: var(--erj-radius-full);
-  border: 1px solid var(--erj-border);
-  background: var(--erj-canvas);
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--erj-ink-secondary);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
+  text-align: left;
   cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   transition: all 0.14s ease;
 
   &:hover:not(.active) {
-    border-color: var(--erj-border-strong);
+    background: var(--erj-canvas);
     color: var(--erj-ink-primary);
   }
 
   &.active {
-    border-color: var(--erj-accent);
+    border-color: var(--erj-accent-border);
     background: var(--erj-accent-soft);
-    color: var(--erj-accent);
+    color: var(--erj-accent-hover);
     font-weight: 600;
   }
 }

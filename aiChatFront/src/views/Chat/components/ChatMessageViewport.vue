@@ -24,12 +24,8 @@
               <div class="welcome-sculpture-shadow" aria-hidden="true" />
             </div>
 
-            <div class="welcome-pill" role="status">
-              <span class="welcome-pill-dot" aria-hidden="true" />
-              <span>ERJ Chat · 免费开放的多模态智能工作台</span>
-            </div>
             <h1 class="welcome-title">今天想探索或构建什么？</h1>
-            <p class="welcome-subtitle">直连深度推理模型、混合检索知识库与可视化智能体编排</p>
+            <p class="welcome-subtitle">ERJ Chat · 免费开放的多模态智能工作台，快速分析架构、检索知识与编排工作流</p>
           </div>
 
           <div class="welcome-suggestions-grid">
@@ -41,38 +37,34 @@
               :disabled="loading"
               @click="handlePromptClick(item.prompt)"
             >
-              <div class="example-card-head">
-                <span class="example-card-icon" aria-hidden="true">
-                  <svg v-if="item.icon === 'architecture'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M12 3 3 8l9 5 9-5-9-5Z" />
-                    <path d="m3 12.5 9 5 9-5" />
-                    <path d="m3 17 9 5 9-5" />
-                  </svg>
-                  <svg v-else-if="item.icon === 'rag'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
-                    <ellipse cx="12" cy="5.5" rx="7.5" ry="3" />
-                    <path d="M4.5 5.5v6c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-6" />
-                    <path d="M4.5 11.5v6c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-6" />
-                  </svg>
-                  <svg v-else-if="item.icon === 'code'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
-                    <polyline points="16 18 22 12 16 6" />
-                    <polyline points="8 6 2 12 8 18" />
-                    <line x1="14" y1="4" x2="10" y2="20" />
-                  </svg>
-                  <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="3" y="4" width="6" height="5" rx="1.5" />
-                    <rect x="15" y="4" width="6" height="5" rx="1.5" />
-                    <rect x="9" y="15" width="6" height="5" rx="1.5" />
-                    <path d="M6 9v2.5a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 18 11.5V9" />
-                    <path d="M12 13v2" />
-                  </svg>
-                </span>
-                <span class="example-card-tag">{{ item.tag }}</span>
-                <svg class="example-card-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M7 17 17 7M9 7h8v8" />
+              <span class="example-card-icon" aria-hidden="true">
+                <svg v-if="item.icon === 'architecture'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 3 3 8l9 5 9-5-9-5Z" />
+                  <path d="m3 12.5 9 5 9-5" />
+                  <path d="m3 17 9 5 9-5" />
                 </svg>
-              </div>
-              <span class="example-card-title">{{ item.title }}</span>
-              <span class="example-card-desc">{{ item.prompt }}</span>
+                <svg v-else-if="item.icon === 'rag'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+                  <ellipse cx="12" cy="5.5" rx="7.5" ry="3" />
+                  <path d="M4.5 5.5v6c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-6" />
+                  <path d="M4.5 11.5v6c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-6" />
+                </svg>
+                <svg v-else-if="item.icon === 'code'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="16 18 22 12 16 6" />
+                  <polyline points="8 6 2 12 8 18" />
+                  <line x1="14" y1="4" x2="10" y2="20" />
+                </svg>
+                <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="4" width="6" height="5" rx="1.5" />
+                  <rect x="15" y="4" width="6" height="5" rx="1.5" />
+                  <rect x="9" y="15" width="6" height="5" rx="1.5" />
+                  <path d="M6 9v2.5a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 18 11.5V9" />
+                  <path d="M12 13v2" />
+                </svg>
+              </span>
+              <span class="example-card-copy">
+                <span class="example-card-title">{{ item.title }}</span>
+                <span class="example-card-desc">{{ item.prompt }}</span>
+              </span>
             </button>
           </div>
         </div>
@@ -1075,12 +1067,12 @@ $avatar-size: 32px;
 
       .example-card {
         display: flex;
-        flex-direction: column;
-        align-items: flex-start;
-        gap: 7px;
+        flex-direction: row;
+        align-items: center;
+        gap: 14px;
         background: rgba(255, 255, 255, 0.96);
-        padding: 16px 18px;
-        border-radius: 16px;
+        padding: 15px 18px;
+        border-radius: 14px;
         border: 1px solid var(--erj-border);
         box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
         color: var(--erj-ink-primary);
@@ -1093,18 +1085,10 @@ $avatar-size: 32px;
         text-align: left;
         width: 100%;
 
-        .example-card-head {
-          width: 100%;
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          margin-bottom: 2px;
-        }
-
         .example-card-icon {
-          width: 28px;
-          height: 28px;
-          border-radius: 8px;
+          width: 36px;
+          height: 36px;
+          border-radius: 10px;
           background: var(--erj-surface-code);
           border: 1px solid var(--erj-border);
           color: var(--erj-ink-primary);
@@ -1115,27 +1099,17 @@ $avatar-size: 32px;
           transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 
           svg {
-            width: 14px;
-            height: 14px;
+            width: 17px;
+            height: 17px;
           }
         }
 
-        .example-card-tag {
-          font-family: var(--erj-font-mono);
-          font-size: 10px;
-          font-weight: 700;
-          letter-spacing: 0.06em;
-          color: var(--erj-ink-subtle);
-        }
-
-        .example-card-arrow {
-          margin-left: auto;
-          width: 14px;
-          height: 14px;
-          color: var(--erj-ink-subtle);
-          opacity: 0;
-          transform: translate(-3px, 3px);
-          transition: opacity 0.2s ease, transform 0.2s var(--erj-ease-spring), color 0.2s ease;
+        .example-card-copy {
+          display: flex;
+          flex-direction: column;
+          gap: 3px;
+          min-width: 0;
+          flex: 1;
         }
 
         .example-card-title {
@@ -1145,9 +1119,13 @@ $avatar-size: 32px;
         }
 
         .example-card-desc {
-          font-size: 12.5px;
-          line-height: 1.52;
+          font-size: 12px;
+          line-height: 1.45;
           color: var(--erj-ink-muted);
+          display: -webkit-box;
+          -webkit-line-clamp: 1;
+          -webkit-box-orient: vertical;
+          overflow: hidden;
         }
 
         &:hover:not(:disabled) {
@@ -1159,12 +1137,6 @@ $avatar-size: 32px;
           .example-card-icon {
             background: var(--erj-accent-soft);
             border-color: var(--erj-accent-border);
-            color: var(--erj-accent);
-          }
-
-          .example-card-arrow {
-            opacity: 1;
-            transform: translate(0, 0);
             color: var(--erj-accent);
           }
 
@@ -1267,7 +1239,7 @@ $avatar-size: 32px;
     .message-content {
       flex: 1;
       min-width: 0;
-      max-width: 70%;
+      max-width: 100%;
       display: flex;
       flex-direction: column;
 
@@ -1954,19 +1926,20 @@ $avatar-size: 32px;
     }
 
     &.user {
-      flex-direction: row-reverse;
+      flex-direction: row;
       justify-content: flex-start;
 
       .message-content {
-        justify-content: flex-end;
-        align-items: flex-end;
-        max-width: 32rem;
+        justify-content: flex-start;
+        align-items: stretch;
+        max-width: 100%;
 
         .message-text {
           background: var(--erj-surface);
           color: $color-text-primary;
           border: 1px solid var(--erj-border);
           border-radius: 14px;
+          padding: 13px 18px;
           box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
         }
       }

@@ -3,6 +3,7 @@
     type="button"
     :class="[
       'submit-btn',
+      `shape-${shape}`,
       {
         active: isActiveState,
         'stop-mode': isStopMode,
@@ -38,6 +39,8 @@ const props = withDefaults(
     ariaLabel?: string
     /** 加载中是否切换为可点击的停止方块态（Image/Voice 支持中止，Video 仅展示加载态） */
     supportsStop?: boolean
+    /** 按钮几何形态：square 对应 #06/#07 圆角方钮，circle 对应 #08 圆形按钮 */
+    shape?: 'square' | 'circle'
   }>(),
   {
     loading: false,
@@ -45,6 +48,7 @@ const props = withDefaults(
     title: '',
     ariaLabel: '',
     supportsStop: true,
+    shape: 'square',
   },
 )
 
@@ -65,10 +69,10 @@ const isButtonDisabled = computed(() => {
 
 <style scoped lang="scss">
 .submit-btn {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  border: 1px solid var(--erj-border, #e2e8f0);
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid var(--erj-border, #dce3ec);
   background: var(--erj-surface-subtle, #f1f5f9);
   color: var(--erj-ink-subtle, #94a3b8);
   display: inline-flex;
@@ -83,15 +87,20 @@ const isButtonDisabled = computed(() => {
     transform 0.2s var(--erj-ease-spring),
     box-shadow 0.2s var(--erj-ease-spring);
 
+  &.shape-circle {
+    border-radius: 50%;
+  }
+
   &.active {
     background: var(--erj-accent, #2563eb);
     border-color: transparent;
     color: var(--erj-surface, #ffffff);
     cursor: pointer;
-    box-shadow: 0 2px 8px rgba(37, 99, 235, 0.28);
+    box-shadow: var(--erj-shadow-cta, 0 2px 8px rgba(37, 99, 235, 0.24));
 
     &:hover:not(:disabled) {
       background: var(--erj-accent-hover, #1d4ed8);
+      box-shadow: var(--erj-shadow-cta-hover, 0 4px 12px rgba(37, 99, 235, 0.32));
       transform: translateY(-1px);
     }
 

@@ -2,11 +2,168 @@
   <component
     :is="inline ? 'div' : 'a-modal'"
     v-bind="containerProps"
-    :class="['account-modal-host', { 'account-inline-surface': inline }]"
+    :class="[
+      'account-modal-host',
+      {
+        'account-inline-surface': inline && !isPageLayout,
+        'account-page-surface': inline && isPageLayout,
+      },
+    ]"
     @update:open="handleModalOpenChange"
     @cancel="handleClose"
   >
-    <div class="account-workbench">
+    <!-- 独立页面模式 (/account)：1:1 复刻 #12 非对称陶瓷双栏架构 -->
+    <div v-if="isPageLayout" class="account-page-grid">
+      <!-- 左侧：用户身份、资料与安全卡片 -->
+      <aside class="page-profile-card">
+        <div class="profile-identity-block">
+          <AvatarUploader
+            :size="80"
+            :avatar="userAccount.avatar"
+            :username="userAccount.username"
+            @upload-success="handleAvatarChange"
+          />
+          <h2 class="profile-username">{{ userAccount.username || '未知用户' }}</h2>
+          <p class="profile-email">{{ userAccount.email || '未设置邮箱' }}</p>
+          <span class="profile-tier-pill">
+            个人账号 · {{ getRoleDisplayName(userAccount.role || 'user') }}
+          </span>
+        </div>
+
+        <div class="profile-section">
+          <h3 class="section-heading">账号信息</h3>
+          <div class="info-row">
+            <span class="info-label">绑定邮箱</span>
+            <span v-if="userAccount.email" class="status-pill is-bound">
+              <span class="status-dot" />
+              <span>已绑定</span>
+            </span>
+            <span v-else class="status-pill">未设置</span>
+          </div>
+
+          <div class="info-row">
+            <span class="info-label">手机号</span>
+            <div class="info-right-inline">
+              <template v-if="isEditingPhone">
+                <a-input
+                  ref="phoneInputRef"
+                  v-model:value="editingPhone"
+                  placeholder="请输入手机号"
+                  size="small"
+                  class="phone-input-compact"
+                  :maxlength="11"
+                  @blur="handlePhoneBlur"
+                  @keydown.enter="handlePhoneSave"
+                  @keydown.escape="handlePhoneCancel"
+                />
+                <button type="button" class="inline-outline-btn" @click="handlePhoneSave">保存</button>
+              </template>
+              <template v-else>
+                <span class="info-value mono-num">{{ formatPhone(userAccount.phone) }}</span>
+                <button type="button" class="inline-outline-btn" @click="startEditPhone">修改</button>
+              </template>
+            </div>
+          </div>
+
+          <div class="info-row">
+            <span class="info-label">用户 UID</span>
+            <div class="info-right-inline">
+              <span class="info-value mono-num uid-short" :title="userAccount.id">
+                {{ userAccount.id ? `${userAccount.id.slice(0, 12)}…` : '未生成' }}
+              </span>
+              <button
+                type="button"
+                class="inline-outline-btn"
+                :disabled="!userAccount.id"
+                @click="handleCopyUserId"
+              >
+                复制
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="profile-section is-last">
+          <h3 class="section-heading">使用与安全</h3>
+          <div class="info-row">
+            <span class="info-label">会话总量</span>
+            <span class="info-value mono-num">{{ conversationStatsSummary.totalSessions.toLocaleString() }} 次</span>
+          </div>
+          <div class="info-row">
+            <span class="info-label">累计 Token</span>
+            <span class="info-value mono-num">{{ formatToken(conversationStatsSummary.totalTokens) }}</span>
+          </div>
+          <div class="info-row">
+            <span class="info-label">注册时间</span>
+            <span class="info-value mono-num">{{ formatDate(userAccount.createdAt) }}</span>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 右侧：免费开放余额主卡 + 近期积分变动明细表 -->
+      <div class="page-right-stack">
+        <section class="page-credits-hero-card">
+          <div class="hero-top-row">
+            <span class="free-open-pill">免费开放 · 无订阅墙</span>
+            <button
+              type="button"
+              class="inline-outline-btn"
+              :disabled="ledgerLoading"
+              @click="handleRefreshAccount"
+            >
+              <ReloadOutlined :spin="ledgerLoading" />
+              <span>刷新数据</span>
+            </button>
+          </div>
+
+          <div class="hero-balance-row">
+            <strong class="hero-balance-number mono-num">
+              {{ userAccount.credits.remaining.toLocaleString() }}
+            </strong>
+            <span class="hero-balance-unit">积分</span>
+          </div>
+
+          <div class="hero-inset-strip">
+            <div class="strip-cell">
+              <span class="strip-label">累计获取积分</span>
+              <strong class="strip-value mono-num">
+                {{ userAccount.credits.total.toLocaleString() }} 积分
+              </strong>
+            </div>
+            <div class="strip-cell has-divider">
+              <span class="strip-label">累计消耗积分</span>
+              <strong class="strip-value mono-num">
+                {{ userAccount.credits.consumed.toLocaleString() }} 积分
+              </strong>
+            </div>
+          </div>
+
+          <p class="hero-footnote">
+            免费开放全栈 AI 平台 · 积分用于多模型对话、生图、视频与语音推理
+            <template v-if="userAccount.credits.reserved">
+              · 当前预占 {{ userAccount.credits.reserved.toLocaleString() }} 积分
+            </template>
+          </p>
+        </section>
+
+        <section class="page-ledger-card">
+          <div class="ledger-card-heading">
+            <h3>近期积分变动明细</h3>
+          </div>
+          <CreditLedgerPanel
+            :items="recentCreditLedger"
+            :loading="ledgerLoading"
+            :total="ledgerTotal"
+            :page="ledgerPage"
+            :page-size="ledgerPageSize"
+            @page-change="handleLedgerPageChange"
+          />
+        </section>
+      </div>
+    </div>
+
+    <!-- 弹窗模式：保留原有 3 分段结构与全部交互 -->
+    <div v-else class="account-workbench">
       <!-- 顶部紧凑身份与额度摘要条 -->
       <section class="account-summary-strip">
         <div class="summary-identity">
@@ -321,6 +478,7 @@ const ledgerPageSize = 10
 const ledgerTotal = ref(0)
 
 const isVisible = computed(() => props.inline || !!props.open)
+const isPageLayout = computed(() => props.inline && props.layoutMode === 'page')
 
 const containerProps = computed(() => {
   if (props.inline) {
@@ -537,6 +695,290 @@ watch(
 </script>
 
 <style scoped lang="scss">
+.account-page-surface {
+  width: 100%;
+  min-width: 0;
+}
+
+.account-page-grid {
+  display: grid;
+  grid-template-columns: 316px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+  font-family: var(--erj-font-body);
+}
+
+.page-profile-card {
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  border-radius: 14px;
+  padding: 30px 24px 24px;
+  box-shadow: var(--erj-shadow-card);
+  display: flex;
+  flex-direction: column;
+}
+
+.profile-identity-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding-bottom: 24px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.profile-username {
+  margin: 14px 0 0;
+  font-family: var(--erj-font-display);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--erj-ink-primary);
+}
+
+.profile-email {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--erj-ink-muted);
+}
+
+.profile-tier-pill {
+  margin-top: 12px;
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: var(--erj-radius-full);
+  background: var(--erj-accent-soft);
+  border: 1px solid var(--erj-accent-border);
+  color: var(--erj-accent);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.profile-section {
+  padding: 20px 0;
+  border-bottom: 1px solid #f1f5f9;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+
+  &.is-last {
+    padding-bottom: 0;
+    border-bottom: none;
+  }
+
+  .section-heading {
+    margin: 0;
+    font-family: var(--erj-font-display);
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--erj-ink-primary);
+  }
+}
+
+.info-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+
+  .info-label {
+    color: var(--erj-ink-muted);
+    flex-shrink: 0;
+  }
+
+  .info-value {
+    color: var(--erj-ink-primary);
+    font-weight: 500;
+  }
+
+  .info-right-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .uid-short {
+    font-size: 12px;
+    color: var(--erj-ink-secondary);
+  }
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 10px;
+  border-radius: var(--erj-radius-full);
+  font-size: 11.5px;
+  font-weight: 500;
+  background: var(--erj-surface-subtle);
+  border: 1px solid var(--erj-border);
+  color: var(--erj-ink-muted);
+
+  &.is-bound {
+    background: var(--erj-mint-soft);
+    border-color: #a7f3d0;
+    color: var(--erj-mint);
+
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #10b981;
+    }
+  }
+}
+
+.inline-outline-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--erj-border-strong);
+  background: var(--erj-surface);
+  color: var(--erj-ink-primary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.16s ease, color 0.16s ease, background-color 0.16s ease;
+
+  &:hover:not(:disabled) {
+    border-color: var(--erj-accent);
+    color: var(--erj-accent);
+    background: var(--erj-surface-code);
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+.phone-input-compact {
+  width: 116px;
+}
+
+.page-right-stack {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.page-credits-hero-card {
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  border-radius: 14px;
+  padding: 24px 28px;
+  box-shadow: var(--erj-shadow-card);
+}
+
+.hero-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.free-open-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: var(--erj-radius-full);
+  background: var(--erj-mint-soft);
+  border: 1px solid #a7f3d0;
+  color: var(--erj-mint);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.hero-balance-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.hero-balance-number {
+  font-size: 42px;
+  line-height: 1.08;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--erj-ink-primary);
+}
+
+.hero-balance-unit {
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--erj-ink-primary);
+}
+
+.hero-inset-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  background: var(--erj-surface-code);
+  border-radius: 10px;
+  padding: 14px 20px;
+  margin: 18px 0 14px;
+
+  .strip-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+
+    &.has-divider {
+      padding-left: 20px;
+      border-left: 1px solid var(--erj-border);
+    }
+  }
+
+  .strip-label {
+    font-size: 12px;
+    color: var(--erj-ink-muted);
+  }
+
+  .strip-value {
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--erj-ink-primary);
+  }
+}
+
+.hero-footnote {
+  margin: 0;
+  font-size: 12px;
+  color: var(--erj-ink-muted);
+}
+
+.page-ledger-card {
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  border-radius: 14px;
+  padding: 20px 24px;
+  box-shadow: var(--erj-shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+
+  .ledger-card-heading h3 {
+    margin: 0;
+    font-family: var(--erj-font-display);
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--erj-ink-primary);
+  }
+}
+
+@media (max-width: 920px) {
+  .account-page-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .account-inline-surface {
   max-width: 920px;
   width: 100%;

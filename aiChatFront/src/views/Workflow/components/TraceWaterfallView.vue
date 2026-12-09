@@ -249,13 +249,13 @@ const handleSelectRow = (span: AgentSpanItem) => {
   display: grid;
   grid-template-columns: 280px minmax(180px, 1fr) 150px;
   gap: 12px;
-  padding: 8px 12px;
-  background: var(--erj-canvas);
+  padding: 9px 14px;
+  background: var(--erj-surface-code);
   border: 1px solid var(--erj-border);
-  border-radius: 8px 8px 0 0;
-  font-size: 11px;
+  border-radius: 10px 10px 0 0;
+  font-size: 12px;
   font-weight: 600;
-  color: var(--erj-ink-muted);
+  color: var(--erj-ink-secondary);
 }
 
 .waterfall-ruler .col-timeline {
@@ -272,7 +272,7 @@ const handleSelectRow = (span: AgentSpanItem) => {
 .waterfall-rows {
   border: 1px solid var(--erj-border);
   border-top: none;
-  border-radius: 0 0 8px 8px;
+  border-radius: 0 0 10px 10px;
   background: var(--erj-surface);
   overflow: hidden;
 }
@@ -282,8 +282,8 @@ const handleSelectRow = (span: AgentSpanItem) => {
   grid-template-columns: 280px minmax(180px, 1fr) 150px;
   gap: 12px;
   align-items: center;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--erj-surface-subtle);
+  padding: 9px 14px;
+  border-bottom: 1px solid #f1f5f9;
   cursor: pointer;
   transition: background-color 0.14s ease;
 }
@@ -368,7 +368,7 @@ const handleSelectRow = (span: AgentSpanItem) => {
 
 .bar-track {
   position: relative;
-  height: 10px;
+  height: 14px;
   background: var(--erj-surface-subtle);
   border-radius: 4px;
   overflow: hidden;
@@ -382,12 +382,15 @@ const handleSelectRow = (span: AgentSpanItem) => {
   background: var(--erj-accent);
 }
 
-.bar-fill.kind-rag {
+.bar-fill.kind-workflow,
+.bar-fill.kind-dag_node,
+.bar-fill.kind-tool {
   background: var(--erj-mint);
 }
 
-.bar-fill.kind-tool {
-  background: #60a5fa;
+.bar-fill.kind-rag,
+.bar-fill.kind-llm {
+  background: var(--erj-accent);
 }
 
 .bar-fill.kind-swarm_handoff {

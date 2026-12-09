@@ -373,14 +373,14 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
   align-items: center;
   gap: 10px;
   background: var(--erj-surface);
-  border: 1px solid var(--erj-border);
+  border: 1px solid var(--erj-border-strong);
   border-radius: 10px;
-  padding: 6px 12px;
+  padding: 8px 12px;
   transition: border-color 0.2s, box-shadow 0.2s;
 
   &:focus-within {
     border-color: var(--erj-accent);
-    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.1);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
   }
 
   .input-search-icon {
@@ -395,7 +395,7 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
     border: none;
     outline: none;
     color: var(--erj-ink-primary);
-    font-size: 14px;
+    font-size: 13.5px;
 
     &::placeholder {
       color: var(--erj-ink-subtle);
@@ -407,21 +407,24 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 14px;
-  border-radius: var(--erj-radius-md);
-  font-size: 13px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
   border: 1px solid transparent;
   white-space: nowrap;
-  transition: background 0.15s;
+  transition: background 0.15s, box-shadow 0.15s;
 
   &.primary {
     background: var(--erj-accent);
     color: var(--erj-surface);
+    box-shadow: var(--erj-shadow-cta);
 
     &:hover:not(:disabled) {
       background: var(--erj-accent-hover);
+      box-shadow: var(--erj-shadow-cta-hover);
     }
   }
 
@@ -435,11 +438,11 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
-  padding: 8px 12px;
-  background: var(--erj-canvas);
+  gap: 12px;
+  padding: 9px 12px;
+  background: var(--erj-surface-code);
   border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-md);
+  border-radius: 10px;
 
   .param-group {
     display: inline-flex;
@@ -475,9 +478,9 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
 
 .mode-segmented {
   display: inline-flex;
-  background: var(--erj-border);
+  background: var(--erj-surface-subtle);
   padding: 2px;
-  border-radius: var(--erj-radius-sm);
+  border-radius: 7px;
   gap: 2px;
 
   .mode-seg-btn {
@@ -487,14 +490,15 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
     font-size: 12px;
     font-weight: 500;
     padding: 3px 9px;
-    border-radius: 4px;
+    border-radius: 5px;
     cursor: pointer;
     transition: all 0.15s;
 
     &.active {
       background: var(--erj-surface);
-      color: var(--erj-ink-primary);
+      color: var(--erj-accent);
       font-weight: 600;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
     }
   }
 }
@@ -531,17 +535,18 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
 }
 
 .result-item-card {
-  background: var(--erj-surface);
+  background: var(--erj-surface-code);
   border: 1px solid var(--erj-border);
   border-radius: 10px;
-  padding: 14px 16px;
+  padding: 12px 14px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  transition: border-color 0.15s;
+  gap: 8px;
+  transition: border-color 0.15s, box-shadow 0.15s;
 
   &:hover {
     border-color: var(--erj-border-strong);
+    box-shadow: var(--erj-shadow-subtle);
   }
 
   .res-card-top {
@@ -647,16 +652,14 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
   }
 
   .res-content-box {
-    background: var(--erj-canvas);
-    border: 1px solid var(--erj-surface-subtle);
-    border-left: 3px solid var(--erj-accent);
-    padding: 10px 12px;
-    border-radius: var(--erj-radius-sm);
+    background: transparent;
+    border: none;
+    padding: 2px 0;
 
     .res-text {
-      font-size: 13px;
+      font-size: 12.5px;
       line-height: 1.65;
-      color: var(--erj-ink-secondary);
+      color: var(--erj-ink-primary);
       margin: 0;
       white-space: pre-wrap;
       word-break: break-word;

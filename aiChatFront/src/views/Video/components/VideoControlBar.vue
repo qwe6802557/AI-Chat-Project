@@ -22,18 +22,10 @@
           ref="textareaRef"
           v-model="promptText"
           class="prompt-textarea"
-          placeholder="描述你想要生成的动态视频镜头，例如：A cinematic drone shot through misty pine mountains at sunrise..."
+          placeholder="描述你想要生成的动态视频镜头..."
           :rows="2"
           :disabled="props.loading"
           @keydown.enter.exact.prevent="handleKeydown"
-        />
-
-        <StudioSubmitButton
-          :active="canSubmit"
-          :loading="props.loading"
-          :supports-stop="false"
-          :title="props.loading ? '视频生成中...' : (canSubmit ? '生成视频 (Enter)' : '请输入视频描述')"
-          @click="handleSubmit"
         />
       </div>
 
@@ -44,6 +36,7 @@
           <div class="param-capsule model-capsule">
             <VideoCameraOutlined class="param-capsule-icon" />
             <span class="model-name-text">{{ activeModelLabel }}</span>
+            <span class="model-dot-sep" aria-hidden="true">·</span>
             <span class="model-badge-tag">{{ referenceImageUrl ? '图生视频' : '文生视频' }}</span>
           </div>
 
@@ -88,11 +81,15 @@
         </div>
 
         <div class="params-right">
-          <!-- 积分消耗提示 -->
-          <div class="credit-cost-indicator">
-            <ThunderboltFilled class="credit-icon" />
-            <span class="credit-cost-text">单次 200 积分</span>
-          </div>
+          <span class="credit-cost-text">单次 200 积分</span>
+          <StudioSubmitButton
+            shape="square"
+            :active="canSubmit"
+            :loading="props.loading"
+            :supports-stop="false"
+            :title="props.loading ? '视频生成中...' : (canSubmit ? '生成视频 (Enter)' : '请输入视频描述')"
+            @click="handleSubmit"
+          />
         </div>
       </div>
     </div>
@@ -111,7 +108,6 @@ import {
   VideoCameraOutlined,
   PictureOutlined,
   CloseOutlined,
-  ThunderboltFilled,
 } from '@ant-design/icons-vue'
 import StudioSubmitButton from '@/components/common/StudioSubmitButton.vue'
 import type { CreateVideoGenerationParams } from '@/interface/video'
@@ -287,33 +283,27 @@ defineExpose({
 <style scoped lang="scss">
 .video-control-bar-container {
   width: 100%;
-  max-width: 896px;
+  max-width: 960px;
   margin: 0 auto;
-  padding: 12px 20px 24px;
+  padding: 0 28px 22px;
   box-sizing: border-box;
   font-family: var(--erj-font-body);
 }
 
 .control-bar-card {
-  background: rgba(255, 255, 255, 0.96);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: var(--erj-surface);
   border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-xl);
-  box-shadow:
-    0 10px 25px -5px rgba(15, 23, 42, 0.06),
-    0 8px 10px -6px rgba(15, 23, 42, 0.02);
-  padding: 12px 14px;
+  border-radius: 16px;
+  box-shadow: var(--erj-shadow-floating), var(--erj-highlight-inset);
+  padding: 15px 18px 13px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 
   &:focus-within {
-    border-color: var(--erj-accent-border);
-    box-shadow:
-      0 12px 28px -5px rgba(37, 99, 235, 0.1),
-      0 8px 12px -6px rgba(15, 23, 42, 0.04);
+    border-color: var(--erj-accent);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1), var(--erj-shadow-floating);
   }
 }
 
@@ -396,59 +386,56 @@ defineExpose({
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px;
-  padding-top: 6px;
-  border-top: 1px solid var(--erj-surface-subtle);
+  gap: 10px;
+  padding-top: 2px;
 }
 
 .params-left {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
 }
 
 .param-capsule {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: var(--erj-canvas);
+  height: 32px;
+  background: var(--erj-surface);
   border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-md);
-  padding: 3px 8px;
-  font-size: 12px;
-  color: var(--erj-ink-secondary);
+  border-radius: 8px;
+  padding: 0 11px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--erj-ink-primary);
   user-select: none;
   transition: all 0.15s ease;
 
   &.model-capsule {
-    background: var(--erj-accent-soft);
-    border-color: var(--erj-accent-border);
-    color: var(--erj-accent-hover);
-    font-weight: 500;
-
     .model-name-text {
       font-family: var(--erj-font-mono);
       font-variant-numeric: tabular-nums;
-      font-size: 12px;
+      font-size: 12.5px;
+      color: var(--erj-ink-primary);
+    }
+
+    .model-dot-sep {
+      color: var(--erj-ink-subtle);
     }
 
     .model-badge-tag {
-      font-size: 10px;
-      padding: 1px 5px;
-      background: var(--erj-surface);
-      border: 1px solid var(--erj-accent-border);
-      color: var(--erj-accent);
-      border-radius: 4px;
+      font-size: 12px;
+      color: var(--erj-ink-secondary);
+      font-weight: 500;
     }
   }
 
   &.btn-capsule {
     cursor: pointer;
-    border: 1px solid var(--erj-border);
 
     &:hover {
-      background: var(--erj-surface-subtle);
+      background: var(--erj-surface-code);
       border-color: var(--erj-border-strong);
       color: var(--erj-ink-primary);
     }
@@ -462,14 +449,16 @@ defineExpose({
 
   .param-capsule-icon {
     font-size: 13px;
+    color: var(--erj-ink-secondary);
   }
 }
 
 .param-select {
   :deep(.ant-select-selector) {
     padding: 0 !important;
-    font-size: 12px !important;
-    color: var(--erj-ink-secondary) !important;
+    font-size: 12.5px !important;
+    font-weight: 500 !important;
+    color: var(--erj-ink-primary) !important;
     border: none !important;
     box-shadow: none !important;
     background: transparent !important;
@@ -484,25 +473,16 @@ defineExpose({
 .params-right {
   display: flex;
   align-items: center;
+  gap: 12px;
+  margin-left: auto;
 }
 
-.credit-cost-indicator {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+.credit-cost-text {
   font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 12px;
-  color: var(--erj-ink-secondary);
-  background: var(--erj-surface-subtle);
-  border: 1px solid var(--erj-border);
-  padding: 3px 8px;
-  border-radius: var(--erj-radius-sm);
+  font-size: 12.5px;
+  color: var(--erj-ink-muted);
   font-weight: 500;
-
-  .credit-icon {
-    font-size: 12px;
-    color: var(--erj-accent);
-  }
+  white-space: nowrap;
 }
 </style>
