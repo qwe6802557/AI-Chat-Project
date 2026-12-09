@@ -36,6 +36,10 @@
 ### 原生透明 3D 光学主视觉资产 (`aiChatFront/src/assets/visuals/`)
 - `auth-crystal-icosahedron.webp`：登录/注册认证页左侧冷白陶瓷画廊核心雕塑（澄澈水晶二十面体 + 皇家钴蓝阳极氧化铝框架 + 哑光冷白基座，透明通道）。
 - `hero-optical-sculpture.webp`：官网落地页跨端协同展示雕塑（光学水晶棱镜 + 冷白陶瓷圆环 + 钴蓝金属节点，透明通道）。
+- `chat-welcome-core.webp`：`/chat` 对话工作台欢迎屏中央棚拍主视觉（多层光学水晶棱镜球核 + 冷白陶瓷平衡环与浮碟，透明通道）。
+- `models-dual-engine.webp`：`/models` 免费双引擎策展卡 & 落地页多模型支柱雕塑（交错透明水晶双核 + 钴蓝金属桥 + 翡翠绿精密核心销，透明通道）。
+- `landing-rag-vault.webp`：落地页混合知识库支柱 & 知识库雕塑（三层悬浮光学水晶切片矩阵 + 钴蓝校准杆，透明通道）。
+- `landing-dag-nodes.webp`：落地页智能体编排支柱 & DAG 雕塑（四组透明水晶拓扑节点 + 钴蓝精密导轨，透明通道）。
 
 ## 3. Typography Rules
 - **Display / Headings**: `Plus Jakarta Sans`, sans-serif — 字重 `600`，字距 `-0.02em`，`20px–22px` 主标题 / `14px–16px` 区块标题。

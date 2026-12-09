@@ -827,7 +827,7 @@ $font-size-lg: 16px;
 .control-bar-card {
   pointer-events: auto;
   width: 100%;
-  max-width: 840px;
+  max-width: 868px;
   margin: 0 auto;
   background: var(--erj-surface);
   border: 1px solid var(--erj-border);
@@ -1039,7 +1039,7 @@ $font-size-lg: 16px;
 .params-left {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: nowrap;
   min-width: 0;
   overflow-x: auto;

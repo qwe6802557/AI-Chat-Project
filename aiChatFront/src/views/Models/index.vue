@@ -569,7 +569,9 @@ onUnmounted(() => {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  background: var(--erj-canvas);
+  background:
+    radial-gradient(ellipse at 18% 0%, rgba(37, 99, 235, 0.055) 0%, rgba(245, 247, 250, 0) 44%),
+    var(--erj-canvas);
   color: var(--erj-ink-primary);
   font-family: var(--erj-font-body);
 }

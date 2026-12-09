@@ -15,8 +15,31 @@
       </div>
     </div>
 
+    <div class="preview-workbench-bar" aria-hidden="true">
+      <span class="mini-brand">
+        <span class="mini-brand-dot" />
+        <span>ERJ Chat</span>
+      </span>
+      <span class="mini-tabs">
+        <span class="mini-tab is-active">聊天</span>
+        <span class="mini-tab">图片</span>
+        <span class="mini-tab">视频</span>
+        <span class="mini-tab">语音</span>
+        <span class="mini-tab">知识库</span>
+        <span class="mini-tab">智能编排</span>
+        <span class="mini-tab">模型广场</span>
+      </span>
+      <span class="mini-user-cluster">
+        <span class="mini-credits">2,450 积分</span>
+        <span class="mini-avatar">L</span>
+      </span>
+    </div>
+
     <div class="preview-body">
       <aside class="preview-sidebar">
+        <button type="button" class="mini-new-chat-btn" @click="$emit('enter-workspace')">
+          + 新建对话
+        </button>
         <div class="sidebar-caption">最近会话</div>
         <div class="session-stack">
           <button
@@ -274,6 +297,113 @@ const selectSession = (sessionId: string) => {
   50% {
     opacity: 0.45;
     transform: scale(0.82);
+  }
+}
+
+.preview-workbench-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 18px;
+  background: var(--erj-surface);
+  border-bottom: 1px solid var(--erj-border);
+  user-select: none;
+}
+
+.mini-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--erj-font-display);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--erj-ink-primary);
+  flex-shrink: 0;
+}
+
+.mini-brand-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--erj-ink-primary);
+  box-shadow: inset 0 0 0 3px var(--erj-accent);
+}
+
+.mini-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--erj-surface-subtle);
+  border: 1px solid rgba(220, 227, 236, 0.85);
+}
+
+.mini-tab {
+  padding: 3px 9px;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--erj-ink-muted);
+  white-space: nowrap;
+
+  &.is-active {
+    background: var(--erj-surface);
+    color: var(--erj-accent-hover);
+    font-weight: 600;
+    box-shadow: var(--erj-shadow-subtle);
+  }
+}
+
+.mini-user-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.mini-credits {
+  padding: 3px 9px;
+  border-radius: var(--erj-radius-full);
+  background: var(--erj-surface-code);
+  border: 1px solid var(--erj-border);
+  font-family: var(--erj-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--erj-ink-primary);
+}
+
+.mini-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--erj-accent-soft);
+  border: 1px solid var(--erj-accent-border);
+  color: var(--erj-accent);
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mini-new-chat-btn {
+  width: 100%;
+  height: 32px;
+  border: none;
+  border-radius: 8px;
+  background: var(--erj-accent);
+  color: var(--erj-surface);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: var(--erj-shadow-cta);
+  transition: background-color 0.18s ease, box-shadow 0.18s ease;
+
+  &:hover {
+    background: var(--erj-accent-hover);
+    box-shadow: var(--erj-shadow-cta-hover);
   }
 }
 
@@ -551,6 +681,10 @@ const selectSession = (sessionId: string) => {
 }
 
 @media (max-width: 768px) {
+  .preview-workbench-bar {
+    display: none;
+  }
+
   .preview-body {
     grid-template-columns: 1fr;
   }

@@ -2,48 +2,63 @@
   <section class="spotlight-grid" aria-label="精选推荐模型">
     <!-- 左侧 58%：零积分双引擎 -->
     <article class="spotlight-card spotlight-free">
-      <div class="spotlight-top-row">
-        <span class="spotlight-eyebrow is-mint">FREE DUAL-ENGINE · 0 积分畅用</span>
-        <span class="spotlight-metric">2 款零消耗主力已就绪</span>
-      </div>
+      <div class="spotlight-free-layout">
+        <div class="spotlight-free-main">
+          <div class="spotlight-top-row">
+            <span class="spotlight-eyebrow is-mint">FREE DUAL-ENGINE · 0 积分畅用</span>
+            <span class="spotlight-metric">2 款零消耗主力已就绪</span>
+          </div>
 
-      <h2 class="spotlight-title">零积分长上下文与深度推理双引擎</h2>
-      <p class="spotlight-desc">
-        默认直接开启 1M 上下文旗舰 <strong>Conatus Free</strong> 与 550B 深度思考引擎
-        <strong>Nemotron 3 Ultra</strong>，面向全员免费开放，不消耗每日积分。
-      </p>
+          <h2 class="spotlight-title">零积分长上下文与深度推理双引擎</h2>
+          <p class="spotlight-desc">
+            默认直接开启 1M 上下文旗舰 <strong>Conatus Free</strong> 与 550B 深度思考引擎
+            <strong>Nemotron 3 Ultra</strong>，面向全员免费开放，不消耗每日积分。
+          </p>
 
-      <div class="spotlight-chip-row">
-        <button
-          v-for="item in freeFeaturedModels"
-          :key="item.modelId"
-          type="button"
-          class="spotlight-model-chip"
-          @click="emit('inspect', item)"
-        >
-          <span class="chip-dot" />
-          <span class="chip-name">{{ resolveDisplayShortName(item) }}</span>
-          <span class="chip-meta">{{ formatTokenLength(item.contextLength) }}</span>
-        </button>
-      </div>
+          <div class="spotlight-chip-row">
+            <button
+              v-for="item in freeFeaturedModels"
+              :key="item.modelId"
+              type="button"
+              class="spotlight-model-chip"
+              @click="emit('inspect', item)"
+            >
+              <span class="chip-dot" />
+              <span class="chip-name">{{ resolveDisplayShortName(item) }}</span>
+              <span class="chip-meta">{{ formatTokenLength(item.contextLength) }}</span>
+            </button>
+          </div>
 
-      <div class="spotlight-actions">
-        <button
-          type="button"
-          class="btn-primary-cobalt"
-          :disabled="!primaryFreeModel"
-          @click="primaryFreeModel && emit('use', primaryFreeModel)"
-        >
-          <span>使用 Conatus Free 对话</span>
-          <ArrowRightOutlined />
-        </button>
-        <button
-          type="button"
-          class="btn-ghost-slate"
-          @click="emit('filter-free')"
-        >
-          查看全部 0 积分模型
-        </button>
+          <div class="spotlight-actions">
+            <button
+              type="button"
+              class="btn-primary-cobalt"
+              :disabled="!primaryFreeModel"
+              @click="primaryFreeModel && emit('use', primaryFreeModel)"
+            >
+              <span>使用 Conatus Free 对话</span>
+              <ArrowRightOutlined />
+            </button>
+            <button
+              type="button"
+              class="btn-ghost-slate"
+              @click="emit('filter-free')"
+            >
+              查看全部 0 积分模型
+            </button>
+          </div>
+        </div>
+
+        <div class="spotlight-visual-stage" aria-hidden="true">
+          <div class="spotlight-visual-halo" />
+          <img
+            :src="modelsDualEngineSculpture"
+            alt=""
+            class="spotlight-sculpture-img"
+            width="380"
+            height="250"
+          />
+        </div>
       </div>
     </article>
 
@@ -93,6 +108,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { ArrowRightOutlined } from '@ant-design/icons-vue'
+import modelsDualEngineSculpture from '@/assets/visuals/models-dual-engine.webp'
 import type { BackendAiModel } from '@/interface/model'
 import { formatTokenLength, resolveDisplayShortName } from '../utils/modelPlazaFilter'
 
@@ -157,11 +173,67 @@ const enabledPreviewModels = computed(() => props.enabledChatModels.slice(0, 4))
 
 .spotlight-free {
   border-color: var(--erj-accent-border);
-  background: linear-gradient(135deg, #ffffff 0%, #f5f9ff 100%);
+  background: linear-gradient(135deg, #ffffff 0%, #f4f8ff 100%);
+  overflow: hidden;
 
   &:hover {
     border-color: #93c5fd;
+
+    .spotlight-sculpture-img {
+      transform: translateY(-3px) scale(1.02);
+    }
   }
+}
+
+.spotlight-free-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 176px;
+  align-items: center;
+  gap: 18px;
+  height: 100%;
+}
+
+.spotlight-free-main {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  min-width: 0;
+}
+
+.spotlight-visual-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 6px 0;
+  user-select: none;
+}
+
+.spotlight-visual-halo {
+  position: absolute;
+  width: 170px;
+  height: 120px;
+  border-radius: 9999px;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(37, 99, 235, 0.14) 0%,
+    rgba(5, 150, 105, 0.06) 45%,
+    rgba(255, 255, 255, 0) 74%
+  );
+  filter: blur(10px);
+}
+
+.spotlight-sculpture-img {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 176px;
+  height: auto;
+  display: block;
+  filter: drop-shadow(0 14px 20px rgba(11, 18, 32, 0.11));
+  transition: transform 0.4s var(--erj-ease-spring);
 }
 
 .spotlight-top-row {
@@ -390,6 +462,21 @@ const enabledPreviewModels = computed(() => props.enabledChatModels.slice(0, 4))
 @media (max-width: 1024px) {
   .spotlight-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 680px) {
+  .spotlight-free-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .spotlight-visual-stage {
+    order: -1;
+    padding: 0;
+  }
+
+  .spotlight-sculpture-img {
+    max-width: 150px;
   }
 }
 </style>

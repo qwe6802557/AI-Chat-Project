@@ -7,13 +7,29 @@
         key="skeleton"
       />
 
-      <!-- 空会话展示 ERJ Chat 欢迎引导面板 -->
+      <!-- 空会话展示 ERJ Chat 光学画廊欢迎引导面板 -->
       <div v-else-if="messages.length === 0" key="welcome" class="welcome-screen">
+        <div class="welcome-backdrop-grid" aria-hidden="true" />
         <div class="welcome-content">
           <div class="welcome-hero">
-            <BrandLogoMark size="md" />
+            <div class="welcome-sculpture-stage">
+              <div class="welcome-sculpture-aura" aria-hidden="true" />
+              <img
+                :src="chatWelcomeCoreSculpture"
+                alt="ERJ Chat 光学棱镜核心雕塑"
+                class="welcome-sculpture-img"
+                width="390"
+                height="435"
+              />
+              <div class="welcome-sculpture-shadow" aria-hidden="true" />
+            </div>
+
+            <div class="welcome-pill" role="status">
+              <span class="welcome-pill-dot" aria-hidden="true" />
+              <span>ERJ Chat · 免费开放的多模态智能工作台</span>
+            </div>
             <h1 class="welcome-title">今天想探索或构建什么？</h1>
-            <p class="welcome-subtitle">免费开放的多模态智能工作台</p>
+            <p class="welcome-subtitle">直连深度推理模型、混合检索知识库与可视化智能体编排</p>
           </div>
 
           <div class="welcome-suggestions-grid">
@@ -25,6 +41,36 @@
               :disabled="loading"
               @click="handlePromptClick(item.prompt)"
             >
+              <div class="example-card-head">
+                <span class="example-card-icon" aria-hidden="true">
+                  <svg v-if="item.icon === 'architecture'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 3 3 8l9 5 9-5-9-5Z" />
+                    <path d="m3 12.5 9 5 9-5" />
+                    <path d="m3 17 9 5 9-5" />
+                  </svg>
+                  <svg v-else-if="item.icon === 'rag'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+                    <ellipse cx="12" cy="5.5" rx="7.5" ry="3" />
+                    <path d="M4.5 5.5v6c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-6" />
+                    <path d="M4.5 11.5v6c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-6" />
+                  </svg>
+                  <svg v-else-if="item.icon === 'code'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="16 18 22 12 16 6" />
+                    <polyline points="8 6 2 12 8 18" />
+                    <line x1="14" y1="4" x2="10" y2="20" />
+                  </svg>
+                  <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="4" width="6" height="5" rx="1.5" />
+                    <rect x="15" y="4" width="6" height="5" rx="1.5" />
+                    <rect x="9" y="15" width="6" height="5" rx="1.5" />
+                    <path d="M6 9v2.5a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 18 11.5V9" />
+                    <path d="M12 13v2" />
+                  </svg>
+                </span>
+                <span class="example-card-tag">{{ item.tag }}</span>
+                <svg class="example-card-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M7 17 17 7M9 7h8v8" />
+                </svg>
+              </div>
               <span class="example-card-title">{{ item.title }}</span>
               <span class="example-card-desc">{{ item.prompt }}</span>
             </button>
@@ -374,7 +420,7 @@ import {
   CheckOutlined,
 } from '@ant-design/icons-vue'
 import { message } from 'ant-design-vue'
-import BrandLogoMark from '@/components/BrandLogoMark.vue'
+import chatWelcomeCoreSculpture from '@/assets/visuals/chat-welcome-core.webp'
 import { generateTtsApi } from '@/api/voice'
 import { useScrollManager } from '@/hooks/useScrollManager'
 import { useInfiniteScroll } from '@/hooks/useInfiniteScroll'
@@ -473,24 +519,34 @@ const emit = defineEmits<{
 }>()
 
 interface WelcomeSuggestion {
+  icon: 'architecture' | 'rag' | 'code' | 'dag'
+  tag: string
   title: string
   prompt: string
 }
 
 const welcomeSuggestions: WelcomeSuggestion[] = [
   {
+    icon: 'architecture',
+    tag: 'ARCHITECTURE',
     title: '分析系统架构瓶颈',
     prompt: '请帮我梳理高并发 Node.js + PostgreSQL 服务常见的性能瓶颈与排查清单',
   },
   {
+    icon: 'rag',
+    tag: 'HYBRID RAG',
     title: '检索私域知识库',
     prompt: '结合已挂载的知识库文档，总结核心架构设计与关键约束',
   },
   {
+    icon: 'code',
+    tag: 'CODE ENGINE',
     title: '编写并发限流代码',
     prompt: '请用 TypeScript 实现一个支持突发流量的 Redis 滑动窗口限流器',
   },
   {
+    icon: 'dag',
+    tag: 'DAG FLOW',
     title: '配置 DAG 多智能体流',
     prompt: '请帮我设计一套包含检索、条件分流与工具调用的客服 DAG 编排思路',
   },
@@ -884,20 +940,35 @@ $avatar-size: 32px;
 }
 
 .welcome-screen {
+  position: relative;
   flex: 1;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 40px 24px;
+  padding: 24px 24px 20px;
   overflow-y: auto;
+  background:
+    radial-gradient(ellipse at 50% 18%, rgba(255, 255, 255, 0.94) 0%, rgba(239, 246, 255, 0.45) 38%, rgba(245, 247, 250, 0) 68%),
+    var(--erj-canvas);
+
+  .welcome-backdrop-grid {
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(rgba(11, 18, 32, 0.05) 1px, transparent 1px);
+    background-size: 26px 26px;
+    mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0.35) 68%, transparent 100%);
+    pointer-events: none;
+  }
 
   .welcome-content {
+    position: relative;
+    z-index: 1;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 28px;
+    gap: 24px;
     width: 100%;
-    max-width: 720px;
+    max-width: 780px;
 
     .welcome-hero {
       display: flex;
@@ -906,19 +977,88 @@ $avatar-size: 32px;
       gap: 10px;
       text-align: center;
 
-      .welcome-title {
-        margin: 8px 0 0;
-        font-family: var(--erj-font-display);
-        font-size: 24px;
+      .welcome-sculpture-stage {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding-bottom: 6px;
+        user-select: none;
+
+        .welcome-sculpture-aura {
+          position: absolute;
+          width: 220px;
+          height: 160px;
+          border-radius: 9999px;
+          background: radial-gradient(
+            ellipse at center,
+            rgba(37, 99, 235, 0.12) 0%,
+            rgba(255, 255, 255, 0.8) 46%,
+            rgba(255, 255, 255, 0) 74%
+          );
+          filter: blur(10px);
+          pointer-events: none;
+        }
+
+        .welcome-sculpture-img {
+          position: relative;
+          z-index: 1;
+          width: clamp(114px, 11.5vw, 146px);
+          height: auto;
+          display: block;
+          filter: drop-shadow(0 16px 24px rgba(11, 18, 32, 0.11));
+          transition: transform 0.5s var(--erj-ease-spring);
+
+          &:hover {
+            transform: translateY(-4px);
+          }
+        }
+
+        .welcome-sculpture-shadow {
+          position: absolute;
+          bottom: 0;
+          width: 112px;
+          height: 14px;
+          border-radius: 50%;
+          background: radial-gradient(ellipse at center, rgba(11, 18, 32, 0.12) 0%, rgba(11, 18, 32, 0) 72%);
+          pointer-events: none;
+        }
+      }
+
+      .welcome-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 4px 12px;
+        border-radius: var(--erj-radius-full);
+        background: rgba(255, 255, 255, 0.92);
+        border: 1px solid var(--erj-border);
+        box-shadow: var(--erj-shadow-subtle), var(--erj-highlight-inset);
+        font-size: 11.5px;
         font-weight: 600;
-        letter-spacing: -0.02em;
-        line-height: 1.3;
+        color: var(--erj-ink-secondary);
+
+        .welcome-pill-dot {
+          width: 6px;
+          height: 6px;
+          border-radius: 50%;
+          background: var(--erj-mint);
+        }
+      }
+
+      .welcome-title {
+        margin: 2px 0 0;
+        font-family: var(--erj-font-display);
+        font-size: clamp(24px, 2.4vw, 30px);
+        font-weight: 700;
+        letter-spacing: -0.025em;
+        line-height: 1.24;
         color: var(--erj-ink-primary);
       }
 
       .welcome-subtitle {
         margin: 0;
-        font-size: 14px;
+        font-size: 13.5px;
         color: var(--erj-ink-muted);
       }
     }
@@ -926,7 +1066,7 @@ $avatar-size: 32px;
     .welcome-suggestions-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 12px;
+      gap: 14px;
       width: 100%;
 
       @media (max-width: 768px) {
@@ -937,17 +1077,66 @@ $avatar-size: 32px;
         display: flex;
         flex-direction: column;
         align-items: flex-start;
-        gap: 6px;
-        background: var(--erj-surface);
-        padding: 15px 17px;
-        border-radius: 14px;
+        gap: 7px;
+        background: rgba(255, 255, 255, 0.96);
+        padding: 16px 18px;
+        border-radius: 16px;
         border: 1px solid var(--erj-border);
         box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
         color: var(--erj-ink-primary);
-        transition: border-color 0.2s var(--erj-ease-spring), background-color 0.2s var(--erj-ease-spring), box-shadow 0.2s var(--erj-ease-spring), transform 0.2s var(--erj-ease-spring);
+        transition:
+          border-color 0.2s var(--erj-ease-spring),
+          background-color 0.2s var(--erj-ease-spring),
+          box-shadow 0.2s var(--erj-ease-spring),
+          transform 0.2s var(--erj-ease-spring);
         cursor: pointer;
         text-align: left;
         width: 100%;
+
+        .example-card-head {
+          width: 100%;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          margin-bottom: 2px;
+        }
+
+        .example-card-icon {
+          width: 28px;
+          height: 28px;
+          border-radius: 8px;
+          background: var(--erj-surface-code);
+          border: 1px solid var(--erj-border);
+          color: var(--erj-ink-primary);
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+
+          svg {
+            width: 14px;
+            height: 14px;
+          }
+        }
+
+        .example-card-tag {
+          font-family: var(--erj-font-mono);
+          font-size: 10px;
+          font-weight: 700;
+          letter-spacing: 0.06em;
+          color: var(--erj-ink-subtle);
+        }
+
+        .example-card-arrow {
+          margin-left: auto;
+          width: 14px;
+          height: 14px;
+          color: var(--erj-ink-subtle);
+          opacity: 0;
+          transform: translate(-3px, 3px);
+          transition: opacity 0.2s ease, transform 0.2s var(--erj-ease-spring), color 0.2s ease;
+        }
 
         .example-card-title {
           font-size: 14px;
@@ -957,7 +1146,7 @@ $avatar-size: 32px;
 
         .example-card-desc {
           font-size: 12.5px;
-          line-height: 1.5;
+          line-height: 1.52;
           color: var(--erj-ink-muted);
         }
 
@@ -966,6 +1155,18 @@ $avatar-size: 32px;
           border-color: var(--erj-accent-border);
           box-shadow: var(--erj-shadow-card-hover), var(--erj-highlight-inset);
           transform: translateY(-2px);
+
+          .example-card-icon {
+            background: var(--erj-accent-soft);
+            border-color: var(--erj-accent-border);
+            color: var(--erj-accent);
+          }
+
+          .example-card-arrow {
+            opacity: 1;
+            transform: translate(0, 0);
+            color: var(--erj-accent);
+          }
 
           .example-card-title {
             color: var(--erj-accent-hover);
