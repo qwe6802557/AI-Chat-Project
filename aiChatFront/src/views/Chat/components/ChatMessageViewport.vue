@@ -1926,20 +1926,25 @@ $avatar-size: 32px;
     }
 
     &.user {
-      flex-direction: row;
+      flex-direction: row-reverse;
       justify-content: flex-start;
 
       .message-content {
-        justify-content: flex-start;
-        align-items: stretch;
-        max-width: 100%;
+        flex: 0 1 auto;
+        justify-content: flex-end;
+        align-items: flex-end;
+        max-width: min(76%, 38rem);
+
+        .user-message-content {
+          align-items: flex-end;
+        }
 
         .message-text {
           background: var(--erj-surface);
           color: $color-text-primary;
           border: 1px solid var(--erj-border);
-          border-radius: 14px;
-          padding: 13px 18px;
+          border-radius: 16px 4px 16px 16px;
+          padding: 11px 16px;
           box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
         }
       }
