@@ -7,7 +7,10 @@
         class="brand-logo-img"
       />
     </span>
-    <span v-if="showWordmark" class="brand-wordmark">ERJ Chat</span>
+    <span v-if="showWordmark" class="brand-text-stack">
+      <span class="brand-wordmark">ERJ Chat</span>
+      <span v-if="subtitle" class="brand-subtitle">{{ subtitle }}</span>
+    </span>
   </span>
 </template>
 
@@ -22,10 +25,12 @@ withDefaults(
   defineProps<{
     size?: 'sm' | 'md'
     showWordmark?: boolean
+    subtitle?: string
   }>(),
   {
     size: 'md',
     showWordmark: true,
+    subtitle: '',
   },
 )
 </script>
@@ -57,13 +62,27 @@ withDefaults(
     }
   }
 
+  .brand-text-stack {
+    display: inline-flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
   .brand-wordmark {
     font-family: var(--erj-font-display);
     font-size: 16px;
-    font-weight: 600;
+    font-weight: 700;
     letter-spacing: -0.02em;
-    line-height: 1;
+    line-height: 1.05;
     color: var(--erj-ink-primary);
+    white-space: nowrap;
+  }
+
+  .brand-subtitle {
+    font-size: 11px;
+    font-weight: 400;
+    line-height: 1.15;
+    color: var(--erj-ink-muted);
     white-space: nowrap;
   }
 

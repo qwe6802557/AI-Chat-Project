@@ -28,7 +28,7 @@ defineOptions({
 
   .icp-link {
     font-family: var(--erj-font-body);
-    font-size: 13px;
+    font-size: 12px;
     line-height: 20px;
     color: var(--erj-ink-subtle);
     text-decoration: none;

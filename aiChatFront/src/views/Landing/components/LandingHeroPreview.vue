@@ -1,110 +1,110 @@
 <template>
   <div class="hero-preview-shell" aria-label="ERJ Chat 工作台交互演示">
-    <!-- 单行紧凑光学工作台顶栏：合并窗口状态与模式 Tab，省出纵向空间让底部三支柱同屏落版 -->
-    <div class="preview-chrome">
-      <div class="chrome-left">
-        <span class="window-dots" aria-hidden="true">
-          <i />
-          <i />
-          <i />
-        </span>
-        <span class="mini-brand">
-          <img :src="brandLogoUrl" alt="" class="mini-brand-logo" />
-          <span>ERJ Chat</span>
-        </span>
-        <span class="chrome-path">{{ activeSession.workspaceLabel }}</span>
-      </div>
-
-      <span class="mini-tabs" aria-hidden="true">
-        <span class="mini-tab is-active">聊天</span>
-        <span class="mini-tab">图片</span>
-        <span class="mini-tab">视频</span>
-        <span class="mini-tab">语音</span>
-        <span class="mini-tab">知识库</span>
-        <span class="mini-tab">编排</span>
-      </span>
-
-      <div class="mini-user-cluster">
-        <div class="chrome-status" role="status">
-          <span class="status-pulse" aria-hidden="true" />
-          <span>2,450 积分</span>
-        </div>
-        <span class="mini-avatar" aria-hidden="true">L</span>
-      </div>
-    </div>
-
     <div class="preview-body">
       <aside class="preview-sidebar">
-        <button type="button" class="mini-new-chat-btn" @click="$emit('enter-workspace')">
-          <Plus :size="13" :stroke-width="1.75" aria-hidden="true" />
-          <span>新建对话</span>
-        </button>
-        <div class="sidebar-caption">最近会话</div>
+        <div class="sidebar-brand-bar">
+          <img :src="brandLogoUrl" alt="" class="mini-brand-logo" />
+          <span class="mini-brand-name">ERJ Chat</span>
+        </div>
+
         <div class="session-stack">
           <button
-            v-for="session in PREVIEW_SESSIONS"
+            v-for="(session, idx) in PREVIEW_SESSIONS"
             :key="session.id"
             type="button"
             :class="['session-pill', { active: session.id === activeSession.id }]"
             @click="selectSession(session.id)"
           >
+            <component :is="SESSION_ICONS[idx]" class="session-icon" :size="13" :stroke-width="1.5" aria-hidden="true" />
             <span class="session-title">{{ session.title }}</span>
-            <span class="session-model">{{ session.model }}</span>
           </button>
         </div>
-        <div class="kb-mount-box">
-          <span class="kb-mount-label">挂载知识库</span>
-          <span class="kb-mount-tag">{{ activeSession.knowledgeTag }}</span>
+
+        <div class="sidebar-ghost-lines" aria-hidden="true">
+          <span class="ghost-bar w-72" />
+          <span class="ghost-bar w-56" />
         </div>
       </aside>
 
-      <div class="preview-stage">
-        <div class="user-prompt-bubble">
-          {{ activeSession.prompt }}
-        </div>
+      <div class="preview-main">
+        <div class="preview-chrome">
+          <span class="mini-tabs" aria-hidden="true">
+            <span class="mini-tab is-active">聊天</span>
+            <span class="mini-tab">图片</span>
+            <span class="mini-tab">视频</span>
+            <span class="mini-tab">语音</span>
+            <span class="mini-tab">知识库</span>
+            <span class="mini-tab">智能编排</span>
+            <span class="mini-tab">模型广场</span>
+          </span>
 
-        <div class="reasoning-box">
-          <button
-            type="button"
-            class="reasoning-toggle"
-            :aria-expanded="reasoningExpanded"
-            @click="reasoningExpanded = !reasoningExpanded"
-          >
-            <span class="reasoning-label">
-              <Sparkles class="inline-icon" :size="14" :stroke-width="1.6" aria-hidden="true" />
-              <span>深度思考 (DeepSeek / GLM)</span>
+          <div class="mini-user-cluster">
+            <span class="chrome-path">{{ activeSession.workspaceLabel }}</span>
+            <span class="mini-credits">
+              <i class="mini-credits-dot" />
+              2,450 积分
             </span>
-            <span class="reasoning-meta">{{ activeSession.reasoningMeta }}</span>
-          </button>
-          <p v-if="reasoningExpanded" class="reasoning-content">
-            {{ activeSession.reasoningBody }}
-          </p>
-        </div>
-
-        <div class="assistant-answer">
-          <p class="answer-text">
-            {{ activeSession.answerBefore }}
-            <span class="citation-pill" :title="activeSession.citations[0]">[1]</span>
-            {{ activeSession.answerMiddle }}
-            <span class="citation-pill" :title="activeSession.citations[1]">[2]</span>
-            。
-          </p>
-          <div class="citations-row">
-            <span v-for="(citation, idx) in activeSession.citations" :key="citation" class="source-chip">
-              [{{ idx + 1 }}] {{ citation }}
-            </span>
+            <span class="mini-avatar" aria-hidden="true">L</span>
           </div>
         </div>
 
-        <div class="preview-composer">
-          <span class="composer-placeholder">输入指令，或使用 @ 调用知识库与 DAG 工作流...</span>
-          <div class="composer-footer">
-            <div class="composer-tags">
-              <span class="meta-chip">{{ activeSession.model }}</span>
-              <span class="meta-chip">混合检索</span>
+        <div class="preview-stage">
+          <div class="user-prompt-row">
+            <div class="user-prompt-bubble">{{ activeSession.prompt }}</div>
+            <span class="user-mini-badge" aria-hidden="true">L</span>
+          </div>
+
+          <div class="assistant-turn">
+            <img :src="brandLogoUrl" alt="" class="assistant-mini-logo" aria-hidden="true" />
+
+            <div class="assistant-turn-body">
+              <div class="reasoning-box">
+                <button
+                  type="button"
+                  class="reasoning-toggle"
+                  :aria-expanded="reasoningExpanded"
+                  @click="reasoningExpanded = !reasoningExpanded"
+                >
+                  <span class="reasoning-label">
+                    <span>思考过程 ({{ activeSession.reasoningMeta }})</span>
+                    <ChevronDown :size="12" :stroke-width="1.6" :class="{ 'is-open': reasoningExpanded }" aria-hidden="true" />
+                  </span>
+                </button>
+                <p v-if="reasoningExpanded" class="reasoning-content">
+                  {{ activeSession.reasoningBody }}
+                </p>
+              </div>
+
+              <div class="comparison-table-wrap">
+                <table class="comparison-table">
+                  <thead>
+                    <tr>
+                      <th>对比维度</th>
+                      <th>{{ activeSession.colA }}</th>
+                      <th>{{ activeSession.colB }}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="row in activeSession.rows" :key="row.metric">
+                      <td class="metric-col">{{ row.metric }}</td>
+                      <td>{{ row.valA }}</td>
+                      <td>{{ row.valB }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
             </div>
-            <button type="button" class="composer-send-btn" @click="$emit('enter-workspace')">
-              发送指令
+          </div>
+
+          <div class="preview-composer">
+            <div class="composer-tools" aria-hidden="true">
+              <Paperclip :size="13" :stroke-width="1.5" />
+              <Globe :size="13" :stroke-width="1.5" />
+              <Code2 :size="13" :stroke-width="1.5" />
+              <Database :size="13" :stroke-width="1.5" />
+            </div>
+            <button type="button" class="composer-send-icon" aria-label="进入工作台" @click="$emit('enter-workspace')">
+              <SendHorizontal :size="14" :stroke-width="1.6" />
             </button>
           </div>
         </div>
@@ -115,7 +115,17 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Plus, Sparkles } from 'lucide-vue-next'
+import {
+  ChevronDown,
+  Code2,
+  Database,
+  Globe,
+  MessageSquare,
+  Paperclip,
+  SendHorizontal,
+  Sparkles,
+  Workflow,
+} from 'lucide-vue-next'
 import brandLogoUrl from '@/assets/logo.png'
 
 defineOptions({
@@ -126,67 +136,79 @@ defineEmits<{
   'enter-workspace': []
 }>()
 
+interface ComparisonRow {
+  metric: string
+  valA: string
+  valB: string
+}
+
 interface HeroPreviewSession {
   id: string
   workspaceLabel: string
   title: string
-  model: string
-  knowledgeTag: string
   prompt: string
   reasoningMeta: string
   reasoningBody: string
-  answerBefore: string
-  answerMiddle: string
-  citations: [string, string]
+  colA: string
+  colB: string
+  rows: ComparisonRow[]
 }
+
+const SESSION_ICONS = [MessageSquare, Sparkles, Workflow] as const
 
 const PREVIEW_SESSIONS: HeroPreviewSession[] = [
   {
     id: 'session_04',
     workspaceLabel: 'erj-workspace / session_04',
-    title: 'Q4 架构评审 RAG 检索',
-    model: 'DeepSeek-R1',
-    knowledgeTag: 'Arch_Spec_v2',
-    prompt: '结合架构文档，给出多模型网关的熔断降级方案与 RAG 检索延迟优化建议。',
-    reasoningMeta: '1.4s · 312 tokens',
-    reasoningBody:
-      '正在交叉比对 Arch_Spec_v2 中的网关路由表与混合检索引擎配置：主通道超时阈值设定为 2400ms，触发后自动切换至备用推理节点；对向量召回与 BM25 精排采用并行 Pipeline，减少串行等待。',
-    answerBefore: '建议采用两级自适应熔断架构：当主推理节点出现连续首字延迟异常时，网关自动将请求平滑路由至备用模型池',
-    answerMiddle: '；同时在 RAG 召回阶段开启 BM25 与稠密向量的异步并发检索，将重排上下文控制在 Top-6 片段内',
-    citations: ['Arch_Spec_v2.pdf · P14', 'RAG_Pipeline_Guide.md · §3.2'],
+    title: '架构模型评测',
+    prompt: '帮我对比一下 DeepSeek-R1 和 GLM-5.4 的代码生成与推理能力',
+    reasoningMeta: '3.2s',
+    reasoningBody: '已交叉检索架构评测库 Arch_Spec_v2 与长程推理基准，提取四项核心工程指标。',
+    colA: 'DeepSeek-R1',
+    colB: 'GLM-5.4',
+    rows: [
+      { metric: '代码生成能力', valA: '极高 (92.4%)', valB: '顶级 (93.8%)' },
+      { metric: '复杂推理准确率', valA: '88.5% (多轮推理)', valB: '89.2% (深度逻辑)' },
+      { metric: '上下文窗口', valA: '128K Tokens', valB: '200K Tokens' },
+      { metric: '中文理解优化', valA: '原生中文卓越', valB: '工程术语精准' },
+    ],
   },
   {
     id: 'session_05',
     workspaceLabel: 'erj-workspace / session_05',
-    title: '网关限流策略推导',
-    model: 'GLM-5.4',
-    knowledgeTag: 'Gateway_Policy',
-    prompt: '评估动态 OpenAI 兼容供应商接入后的令牌桶限流阈值与积分预占事务边界。',
-    reasoningMeta: '1.1s · 248 tokens',
-    reasoningBody:
-      '核验 ai_providers 加密配置与 CreditsService 行级锁事务：请求前预占最低配额，SSE 结束帧到达后按实际 token 消耗精准核销，异常中断全额退还。',
-    answerBefore: '推荐按租户与模型维度设置双层滑动窗口限流，并在流式建立前完成行级锁预占',
-    answerMiddle: '；当上游网关触发 429 或断流时自动执行事务回滚，确保积分账本零差错',
-    citations: ['Gateway_Policy.md · §2.1', 'Credits_Ledger_Spec.md · §4'],
+    title: '网关限流策略',
+    prompt: '评估动态 OpenAI 兼容网关的限流阈值与积分预占事务边界',
+    reasoningMeta: '1.1s',
+    reasoningBody: '核验 ai_providers 加密配置与 CreditsService 行级锁，对比双层滑动窗口策略。',
+    colA: '滑动窗口',
+    colB: '令牌桶限流',
+    rows: [
+      { metric: '突发流量容忍', valA: '平滑受控', valB: '允许短时突发' },
+      { metric: '积分事务边界', valA: '流前预占 / 完结核销', valB: '失败自动全额退还' },
+      { metric: '首字延迟开销', valA: '< 8ms (Redis)', valB: '< 5ms (内存态)' },
+      { metric: '多租户隔离', valA: '按用户 + 模型', valB: '按网关 Key 维度' },
+    ],
   },
   {
     id: 'session_06',
     workspaceLabel: 'erj-workspace / session_06',
-    title: 'DAG 客服编排节点调试',
-    model: 'Qwen-2.5-Max',
-    knowledgeTag: 'Workflow_Runbook',
-    prompt: '梳理工单意图分类 DAG 中 condition 条件分支与 Trace 瀑布采样字段。',
-    reasoningMeta: '0.9s · 196 tokens',
-    reasoningBody:
-      '检索 WorkflowModule 中 6 类核心节点定义：start -> rag -> condition -> agent -> tool -> end，每个节点写入 AgentSpan 起止毫秒时间戳。',
-    answerBefore: '在 condition 节点中通过结构化变量表达式分流高优先级工单，避免无效 Agent 循环',
-    answerMiddle: '；所有 Span 耗时与脱敏摘要自动汇聚至 Trace 瀑布中心，单链路定位控制在毫秒级',
-    citations: ['Workflow_Runbook.md · §1.4', 'Trace_Schema_v1.json'],
+    title: 'DAG 节点观测',
+    prompt: '梳理客服意图分类 DAG 中条件分支与 Trace 瀑布采样结构',
+    reasoningMeta: '0.9s',
+    reasoningBody: '读取 WorkflowModule 6 类节点定义与 AgentSpan 毫秒级采集字段。',
+    colA: '条件路由节点',
+    colB: 'RAG 检索节点',
+    rows: [
+      { metric: '执行定位', valA: '结构化变量分流', valB: 'BM25 + pgvector' },
+      { metric: '平均耗时 P95', valA: '12 ms', valB: '18 ms 语义召回' },
+      { metric: '可观测粒度', valA: '命中分支记录', valB: 'Top-K 切片溯源' },
+      { metric: '失败处理策略', valA: 'Else 兜底路由', valB: '降级纯模型推理' },
+    ],
   },
 ]
 
 const activeSessionId = ref<string>(PREVIEW_SESSIONS[0]!.id)
-const reasoningExpanded = ref(true)
+const reasoningExpanded = ref(false)
 
 const activeSession = computed<HeroPreviewSession>(() => {
   return PREVIEW_SESSIONS.find((item) => item.id === activeSessionId.value) ?? PREVIEW_SESSIONS[0]!
@@ -201,10 +223,124 @@ const selectSession = (sessionId: string) => {
 <style scoped lang="scss">
 .hero-preview-shell {
   background: var(--erj-surface);
-  border: 1px solid var(--erj-border);
-  border-radius: 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 13px;
   overflow: hidden;
-  box-shadow: 0 2px 10px -2px rgba(15, 23, 42, 0.06);
+  box-shadow: 0 2px 10px -2px rgba(15, 23, 42, 0.05);
+}
+
+.preview-body {
+  display: grid;
+  grid-template-columns: 152px minmax(0, 1fr);
+  min-height: 312px;
+}
+
+.preview-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0 0 64px;
+  border-right: 1px solid #eef2f7;
+  background: #fbfcfe;
+}
+
+.sidebar-brand-bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 40px;
+  padding: 0 14px;
+  border-bottom: 1px solid #eef2f7;
+  box-sizing: border-box;
+}
+
+.mini-brand-logo {
+  width: 17px;
+  height: 17px;
+  border-radius: 4px;
+  object-fit: contain;
+  display: block;
+}
+
+.mini-brand-name {
+  font-family: var(--erj-font-display);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--erj-ink-primary);
+}
+
+.session-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 10px 0;
+}
+
+.session-pill {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 6px 8px;
+  text-align: left;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--erj-ink-muted);
+  cursor: pointer;
+  transition: background-color 0.18s ease, color 0.18s ease;
+
+  &:hover {
+    background: #f1f5f9;
+    color: var(--erj-ink-primary);
+  }
+
+  &.active {
+    background: #eff6ff;
+    color: var(--erj-accent-hover);
+    font-weight: 600;
+  }
+}
+
+.session-icon {
+  flex-shrink: 0;
+  opacity: 0.78;
+}
+
+.session-title {
+  font-size: 11.5px;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sidebar-ghost-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 18px 0;
+}
+
+.ghost-bar {
+  height: 5px;
+  border-radius: 999px;
+  background: #eef2f7;
+
+  &.w-72 {
+    width: 72%;
+  }
+
+  &.w-56 {
+    width: 54%;
+  }
+}
+
+.preview-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--erj-surface);
 }
 
 .preview-chrome {
@@ -212,131 +348,17 @@ const selectSession = (sessionId: string) => {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 0 14px;
-  height: 38px;
-  background: var(--erj-surface);
-  border-bottom: 1px solid var(--erj-border);
-}
-
-.chrome-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.window-dots {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-
-  i {
-    width: 9px;
-    height: 9px;
-    border-radius: var(--erj-radius-full);
-    background: var(--erj-border-strong);
-    display: block;
-
-    &:nth-child(1) {
-      background: #f87171;
-    }
-
-    &:nth-child(2) {
-      background: #fbbf24;
-    }
-
-    &:nth-child(3) {
-      background: #34d399;
-    }
-  }
-}
-
-.chrome-path {
-  padding: 3px 12px;
-  border-radius: var(--erj-radius-full);
-  background: var(--erj-surface-subtle);
-  border: 1px solid var(--erj-border);
-  font-family: var(--erj-font-mono);
-  font-size: 11.5px;
-  color: var(--erj-ink-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.chrome-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 10px;
-  border-radius: var(--erj-radius-full);
-  background: var(--erj-mint-soft);
-  color: var(--erj-mint-ink);
-  font-size: 11px;
-  font-weight: 500;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.status-pulse {
-  width: 6px;
-  height: 6px;
-  border-radius: var(--erj-radius-full);
-  background: var(--erj-mint);
-  animation: mint-pulse 2.2s ease-in-out infinite;
-}
-
-@keyframes mint-pulse {
-  0%,
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.45;
-    transform: scale(0.82);
-  }
-}
-
-.preview-workbench-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 9px 18px;
-  background: var(--erj-surface);
-  border-bottom: 1px solid var(--erj-border);
+  height: 40px;
+  padding: 0 16px;
+  border-bottom: 1px solid #eef2f7;
   user-select: none;
-}
-
-.mini-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-family: var(--erj-font-display);
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--erj-ink-primary);
-  flex-shrink: 0;
-}
-
-.mini-brand-logo {
-  width: 18px;
-  height: 18px;
-  border-radius: 4px;
-  object-fit: contain;
-  display: block;
-  flex-shrink: 0;
 }
 
 .mini-tabs {
   display: inline-flex;
   align-items: center;
-  gap: 12px;
+  gap: 13px;
   height: 100%;
-  padding: 0;
-  background: transparent;
 }
 
 .mini-tab {
@@ -344,14 +366,13 @@ const selectSession = (sessionId: string) => {
   display: inline-flex;
   align-items: center;
   height: 100%;
-  padding: 0 2px;
   font-size: 11px;
   font-weight: 500;
   color: var(--erj-ink-muted);
   white-space: nowrap;
 
   &.is-active {
-    color: var(--erj-accent);
+    color: var(--erj-ink-primary);
     font-weight: 600;
 
     &::after {
@@ -374,15 +395,19 @@ const selectSession = (sessionId: string) => {
   flex-shrink: 0;
 }
 
+.chrome-path {
+  display: none;
+}
+
 .mini-credits {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 9px;
-  border-radius: var(--erj-radius-full);
-  background: var(--erj-surface);
-  border: 1px solid var(--erj-border);
-  font-family: var(--erj-font-mono);
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #f8fafc;
+  border: 1px solid #eef2f7;
+  font-family: var(--erj-font-body);
   font-variant-numeric: tabular-nums;
   font-size: 11px;
   font-weight: 600;
@@ -404,328 +429,218 @@ const selectSession = (sessionId: string) => {
   background: var(--erj-accent-soft);
   border: 1px solid var(--erj-accent-border);
   color: var(--erj-accent);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 
-.mini-new-chat-btn {
-  width: 100%;
-  height: 32px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  border: 1px solid var(--erj-border);
-  border-radius: 8px;
-  background: var(--erj-surface);
-  color: var(--erj-ink-primary);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  box-shadow: var(--erj-shadow-ceramic-btn);
-  transition: border-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
-
-  &:hover {
-    border-color: var(--erj-accent-border);
-    color: var(--erj-accent);
-    box-shadow: var(--erj-shadow-ceramic-btn-hover);
-  }
-}
-
-.preview-body {
-  display: grid;
-  grid-template-columns: 184px minmax(0, 1fr);
-}
-
-.preview-sidebar {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding: 11px 10px;
-  border-right: 1px solid var(--erj-border);
-  background: var(--erj-surface);
-}
-
-.sidebar-caption {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--erj-ink-subtle);
-  padding: 0 6px;
-}
-
-.session-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.session-pill {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  width: 100%;
-  padding: 6px 8px;
-  text-align: left;
-  border-radius: var(--erj-radius-md);
-  border: 1px solid transparent;
-  background: transparent;
-  cursor: pointer;
-  transition: background-color 0.2s var(--erj-ease-spring), border-color 0.2s var(--erj-ease-spring);
-
-  &:hover {
-    background: var(--erj-surface);
-    border-color: var(--erj-border);
-  }
-
-  &.active {
-    background: var(--erj-accent-soft);
-    border-color: var(--erj-accent-border);
-
-    .session-title {
-      color: var(--erj-accent-hover);
-      font-weight: 500;
-    }
-  }
-}
-
-.session-title {
-  font-size: 12px;
-  line-height: 1.35;
-  color: var(--erj-ink-secondary);
-}
-
-.session-model {
-  font-family: var(--erj-font-mono);
-  font-size: 11px;
-  color: var(--erj-ink-muted);
-}
-
-.kb-mount-box {
-  margin-top: auto;
-  padding-top: 10px;
-  border-top: 1px solid var(--erj-border);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.kb-mount-label {
-  font-size: 11px;
-  color: var(--erj-ink-muted);
-}
-
-.kb-mount-tag {
-  display: inline-flex;
-  align-self: flex-start;
-  padding: 3px 8px;
-  border-radius: var(--erj-radius-sm);
-  background: var(--erj-surface);
-  border: 1px solid var(--erj-border);
-  font-family: var(--erj-font-mono);
-  font-size: 11px;
-  color: var(--erj-ink-primary);
-}
-
 .preview-stage {
+  flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  padding: 13px 16px;
-  background: var(--erj-canvas);
+  gap: 11px;
+  padding: 14px 20px;
+  background: var(--erj-surface);
+}
+
+.user-prompt-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 .user-prompt-bubble {
-  align-self: flex-end;
-  max-width: 88%;
-  padding: 7px 12px;
-  border-radius: 14px 4px 14px 14px;
-  background: #edf3fd;
-  border: 1px solid #d3e2fa;
-  box-shadow: var(--erj-shadow-subtle);
-  font-size: 12px;
-  line-height: 1.48;
+  padding: 7px 13px;
+  border-radius: 10px;
+  background: #f1f5f9;
+  font-size: 11.5px;
+  line-height: 1.45;
   color: var(--erj-ink-primary);
 }
 
+.user-mini-badge {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #e2e8f0;
+  color: var(--erj-ink-secondary);
+  font-size: 10px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.assistant-turn {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.assistant-mini-logo {
+  width: 18px;
+  height: 18px;
+  margin-top: 3px;
+  border-radius: 4px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.assistant-turn-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .reasoning-box {
-  border: 1px solid var(--erj-border);
-  border-radius: 9px;
-  background: var(--erj-surface-code);
-  overflow: hidden;
+  align-self: flex-start;
+  max-width: 100%;
 }
 
 .reasoning-toggle {
-  width: 100%;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 10px;
-  background: transparent;
-  border: none;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 7px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: var(--erj-ink-muted);
+  font-size: 11px;
   cursor: pointer;
-  text-align: left;
-  min-height: 30px;
+  transition: border-color 0.16s ease, color 0.16s ease;
+
+  &:hover {
+    border-color: var(--erj-border-strong);
+    color: var(--erj-ink-primary);
+  }
 }
 
 .reasoning-label {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--erj-ink-primary);
-}
+  gap: 4px;
 
-.inline-icon {
-  width: 13px;
-  height: 13px;
-  color: var(--erj-accent);
-  flex-shrink: 0;
-}
+  svg {
+    transition: transform 0.18s ease;
 
-.reasoning-meta {
-  font-family: var(--erj-font-mono);
-  font-size: 10.5px;
-  color: var(--erj-ink-muted);
-  white-space: nowrap;
+    &.is-open {
+      transform: rotate(180deg);
+    }
+  }
 }
 
 .reasoning-content {
-  margin: 0;
-  padding: 0 10px 8px;
-  font-size: 11.5px;
-  line-height: 1.48;
+  margin: 6px 0 0;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: #f8fafc;
+  border: 1px solid #eef2f7;
+  font-size: 11px;
+  line-height: 1.5;
   color: var(--erj-ink-muted);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+}
+
+.comparison-table-wrap {
+  border: 1px solid #eef2f7;
+  border-radius: 9px;
   overflow: hidden;
-}
-
-.assistant-answer {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding: 11px 14px;
-  border-radius: 12px;
   background: var(--erj-surface);
-  border: 1px solid var(--erj-border);
-  box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
 }
 
-.answer-text {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.55;
-  color: var(--erj-ink-secondary);
-}
-
-.citation-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 0 5px;
-  margin: 0 2px;
-  border-radius: 4px;
-  background: var(--erj-accent-soft);
-  color: var(--erj-accent-hover);
-  font-family: var(--erj-font-mono);
+.comparison-table {
+  width: 100%;
+  border-collapse: collapse;
   font-size: 11px;
-  font-weight: 500;
-}
+  text-align: left;
 
-.citations-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
+  th {
+    padding: 6px 10px;
+    background: #f8fafc;
+    color: var(--erj-ink-primary);
+    font-weight: 600;
+    border-bottom: 1px solid #eef2f7;
+  }
 
-.source-chip {
-  padding: 3px 8px;
-  border-radius: var(--erj-radius-sm);
-  background: var(--erj-canvas);
-  border: 1px solid var(--erj-border);
-  font-family: var(--erj-font-mono);
-  font-size: 11px;
-  color: var(--erj-ink-muted);
+  td {
+    padding: 6px 10px;
+    color: var(--erj-ink-secondary);
+    border-bottom: 1px solid #f1f5f9;
+    font-variant-numeric: tabular-nums;
+  }
+
+  tbody tr:last-child td {
+    border-bottom: none;
+  }
+
+  .metric-col {
+    color: var(--erj-ink-primary);
+    font-weight: 500;
+  }
 }
 
 .preview-composer {
-  margin-top: 0;
-  padding: 8px 12px;
-  border-radius: 11px;
-  border: 1px solid var(--erj-border);
+  margin-top: auto;
+  height: 36px;
+  padding: 0 10px 0 12px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
   background: var(--erj-surface);
-  box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-
-.composer-placeholder {
-  font-size: 12px;
-  color: var(--erj-ink-subtle);
-}
-
-.composer-footer {
+  box-shadow: 0 2px 6px -2px rgba(15, 23, 42, 0.04);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
 }
 
-.composer-tags {
-  display: flex;
+.composer-tools {
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
+  gap: 10px;
+  color: var(--erj-ink-subtle);
 }
 
-.meta-chip {
-  padding: 3px 8px;
-  border-radius: var(--erj-radius-sm);
-  background: var(--erj-surface);
-  border: 1px solid var(--erj-border);
-  font-family: var(--erj-font-mono);
-  font-size: 11px;
-  color: var(--erj-ink-secondary);
-}
-
-.composer-send-btn {
-  padding: 6px 14px;
-  border-radius: var(--erj-radius-md);
+.composer-send-icon {
+  width: 26px;
+  height: 26px;
   border: none;
-  background: var(--erj-accent);
-  color: var(--erj-surface);
-  font-size: 12px;
-  font-weight: 600;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--erj-ink-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
-  white-space: nowrap;
-  box-shadow: var(--erj-shadow-cta);
-  transition: background-color 0.2s var(--erj-ease-spring), box-shadow 0.2s var(--erj-ease-spring);
+  transition: background-color 0.16s ease, color 0.16s ease;
 
   &:hover {
-    background: var(--erj-accent-hover);
-    box-shadow: var(--erj-shadow-cta-hover);
+    background: var(--erj-accent-soft);
+    color: var(--erj-accent);
   }
 }
 
 @media (max-width: 768px) {
-  .preview-workbench-bar {
-    display: none;
-  }
-
   .preview-body {
     grid-template-columns: 1fr;
   }
 
   .preview-sidebar {
+    padding-bottom: 12px;
     border-right: none;
-    border-bottom: 1px solid var(--erj-border);
+    border-bottom: 1px solid #eef2f7;
+  }
+
+  .preview-stage {
+    padding: 12px 14px;
+  }
+
+  .mini-tabs {
+    display: none;
   }
 }
 </style>
