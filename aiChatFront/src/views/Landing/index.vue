@@ -43,7 +43,7 @@
 
         <div class="hero-stage-frame">
           <div class="stage-glass-card stage-glass-left" aria-hidden="true">
-            <Share2 class="glass-card-glyph" :size="18" :stroke-width="1.5" />
+            <img :src="landingIconRouting" alt="" class="glass-card-3d-icon" width="28" height="27" />
             <div class="glass-card-copy">
               <span class="glass-card-title">多模型动态路由</span>
               <span class="glass-card-meta">0 积分双引擎</span>
@@ -55,7 +55,7 @@
           </div>
 
           <div class="stage-glass-card stage-glass-right" aria-hidden="true">
-            <Search class="glass-card-glyph" :size="18" :stroke-width="1.5" />
+            <img :src="landingIconRag" alt="" class="glass-card-3d-icon" width="28" height="29" />
             <div class="glass-card-copy">
               <span class="glass-card-title">混合 RAG 检索</span>
               <span class="glass-card-meta">18ms 语义召回</span>
@@ -70,7 +70,7 @@
               <p class="pillar-desc">跨模型联合调度与动态协同，充分释放基础集群最大效能</p>
             </div>
             <div class="pillar-visual-well" aria-hidden="true">
-              <img :src="modelsDualEngineSculpture" alt="" class="pillar-sculpture-img" width="160" height="105" loading="lazy" />
+              <img :src="landingPillarModels" alt="" class="pillar-sculpture-img" width="60" height="68" loading="lazy" />
             </div>
           </a>
 
@@ -80,7 +80,7 @@
               <p class="pillar-desc">混合 RAG 检索与私有向量库结合，实现 18ms 毫秒级语义召回</p>
             </div>
             <div class="pillar-visual-well" aria-hidden="true">
-              <img :src="landingRagVaultSculpture" alt="" class="pillar-sculpture-img is-tall" width="128" height="120" loading="lazy" />
+              <img :src="landingPillarRag" alt="" class="pillar-sculpture-img" width="62" height="67" loading="lazy" />
             </div>
           </a>
 
@@ -90,7 +90,7 @@
               <p class="pillar-desc">可视化 DAG 编排与多智能体工作流，无缝整合工具与 API</p>
             </div>
             <div class="pillar-visual-well" aria-hidden="true">
-              <img :src="landingDagNodesSculpture" alt="" class="pillar-sculpture-img" width="160" height="92" loading="lazy" />
+              <img :src="landingPillarDag" alt="" class="pillar-sculpture-img" width="60" height="68" loading="lazy" />
             </div>
           </a>
         </div>
@@ -167,11 +167,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { ArrowRight, Search, Share2 } from 'lucide-vue-next'
+import { ArrowRight } from 'lucide-vue-next'
 import heroOpticalSculpture from '@/assets/visuals/hero-optical-sculpture.webp'
-import landingDagNodesSculpture from '@/assets/visuals/landing-dag-nodes.webp'
-import landingRagVaultSculpture from '@/assets/visuals/landing-rag-vault.webp'
-import modelsDualEngineSculpture from '@/assets/visuals/models-dual-engine.webp'
+import landingIconRag from '@/assets/visuals/landing-icon-rag.webp'
+import landingIconRouting from '@/assets/visuals/landing-icon-routing.webp'
+import landingPillarDag from '@/assets/visuals/landing-pillar-dag.webp'
+import landingPillarModels from '@/assets/visuals/landing-pillar-models.webp'
+import landingPillarRag from '@/assets/visuals/landing-pillar-rag.webp'
 import BrandLogoMark from '@/components/BrandLogoMark.vue'
 import SiteIcpFooter from '@/components/SiteIcpFooter.vue'
 import { resolveApiAssetUrl } from '@/utils/common'
@@ -223,18 +225,18 @@ const goToWorkspace = () => {
 
 .landing-header-wrap {
   position: sticky;
-  top: 14px;
+  top: 0;
   z-index: 40;
-  padding: 0 24px;
+  padding: 17px 24px 0;
   pointer-events: none;
 }
 
 .landing-header-capsule {
   pointer-events: auto;
-  max-width: clamp(980px, 60vw, 1080px);
-  height: 48px;
+  max-width: 1000px;
+  height: 53px;
   margin: 0 auto;
-  padding: 0 10px 0 18px;
+  padding: 0 11px 0 22px;
   border-radius: 13px;
   background: rgba(255, 255, 255, 0.9);
   backdrop-filter: blur(16px);
@@ -258,13 +260,15 @@ const goToWorkspace = () => {
 .landing-nav {
   display: flex;
   align-items: center;
-  gap: 24px;
+  gap: 36px;
+  margin-left: 28px;
 }
 
 .nav-anchor {
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 500;
-  color: var(--erj-ink-muted);
+  letter-spacing: 0.02em;
+  color: #475569;
   white-space: nowrap;
   transition: color 0.2s var(--erj-ease-spring);
 
@@ -276,13 +280,14 @@ const goToWorkspace = () => {
 .landing-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 14px;
   flex-shrink: 0;
 
   .btn-pill {
-    min-height: 32px;
-    padding: 0 15px;
-    font-size: 12.5px;
+    min-height: 33px;
+    padding: 0 17px;
+    font-size: 13px;
+    letter-spacing: 0.015em;
   }
 }
 
@@ -314,14 +319,16 @@ const goToWorkspace = () => {
 }
 
 .btn-lg {
-  min-height: 38px;
-  padding: 0 20px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 18px;
   border-radius: 10px;
   font-size: 13px;
+  letter-spacing: 0.015em;
 
   &.btn-pill {
     border-radius: var(--erj-radius-full);
-    padding: 0 22px;
+    padding: 0 19px;
   }
 }
 
@@ -379,12 +386,12 @@ const goToWorkspace = () => {
 }
 
 .landing-main {
-  max-width: 1144px;
+  max-width: 1064px;
   margin: 0 auto;
-  padding: 20px 32px 84px;
+  padding: 50px 32px 84px;
   display: flex;
   flex-direction: column;
-  gap: clamp(96px, 13vh, 148px);
+  gap: 144px;
 }
 
 .hero-section {
@@ -392,19 +399,12 @@ const goToWorkspace = () => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 20px;
-}
-
-@media (min-height: 880px) {
-  .hero-section {
-    min-height: calc(100dvh - 104px);
-    justify-content: center;
-  }
+  gap: 0;
 }
 
 .hero-backdrop {
   position: absolute;
-  top: -80px;
+  top: -110px;
   left: 50%;
   transform: translateX(-50%);
   width: 100vw;
@@ -429,20 +429,22 @@ const goToWorkspace = () => {
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 10px;
+  gap: 0;
 }
 
 .hero-badge {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 4px 14px;
+  height: 26px;
+  padding: 0 14px;
   border-radius: var(--erj-radius-full);
   background: #ecfdf5;
   border: 1px solid #a7f3d0;
   box-shadow: 0 2px 8px -4px rgba(5, 150, 105, 0.14);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
+  letter-spacing: 0.025em;
   color: var(--erj-mint-ink);
 }
 
@@ -455,21 +457,22 @@ const goToWorkspace = () => {
 }
 
 .hero-title {
-  margin: 0;
+  margin: 23px 0 0;
   font-family: var(--erj-font-display);
-  font-size: clamp(30px, 2.85vw, 42px);
+  font-size: clamp(32px, 2.75vw, 42px);
   font-weight: 700;
-  line-height: 1.18;
-  letter-spacing: -0.03em;
+  line-height: 1.15;
+  letter-spacing: 0.018em;
   color: var(--erj-ink-primary);
 }
 
 .hero-subtitle {
-  margin: 0;
+  margin: 14px 0 0;
   max-width: 740px;
   font-size: 14.5px;
-  line-height: 1.55;
-  color: var(--erj-ink-muted);
+  line-height: 1.5;
+  letter-spacing: 0.02em;
+  color: #475569;
 }
 
 .hero-cta-row {
@@ -477,21 +480,21 @@ const goToWorkspace = () => {
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 12px;
-  padding-top: 4px;
+  gap: 14px;
+  margin-top: 24px;
 }
 
 .hero-stage-frame {
   position: relative;
   z-index: 1;
   width: 100%;
-  max-width: clamp(760px, 46vw, 860px);
-  margin: 0 auto;
+  max-width: 800px;
+  margin: 39px auto 0;
 }
 
 .hero-optical-bezel {
-  padding: 8px;
-  border-radius: 20px;
+  padding: 9px;
+  border-radius: 18px;
   background: linear-gradient(
     155deg,
     rgba(255, 255, 255, 0.92) 0%,
@@ -512,10 +515,11 @@ const goToWorkspace = () => {
   z-index: 3;
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 15px 10px 13px;
+  gap: 11px;
+  min-width: 171px;
+  padding: 11px 16px 11px 13px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.86);
+  background: rgba(255, 255, 255, 0.88);
   backdrop-filter: blur(18px);
   border: 1px solid rgba(255, 255, 255, 0.98);
   box-shadow:
@@ -526,36 +530,41 @@ const goToWorkspace = () => {
 }
 
 .stage-glass-left {
-  left: -62px;
-  bottom: 26px;
+  left: -79px;
+  bottom: 47px;
 }
 
 .stage-glass-right {
-  right: -70px;
-  top: 96px;
+  right: -79px;
+  top: 118px;
 }
 
-.glass-card-glyph {
-  color: #64748b;
+.glass-card-3d-icon {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  display: block;
   flex-shrink: 0;
 }
 
 .glass-card-copy {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
 
 .glass-card-title {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 700;
+  letter-spacing: 0.015em;
   color: var(--erj-ink-primary);
   white-space: nowrap;
 }
 
 .glass-card-meta {
   font-family: var(--erj-font-body);
-  font-size: 11px;
+  font-size: 11.5px;
+  letter-spacing: 0.01em;
   color: var(--erj-ink-muted);
   white-space: nowrap;
 }
@@ -564,19 +573,20 @@ const goToWorkspace = () => {
   position: relative;
   z-index: 1;
   width: 100%;
-  max-width: clamp(980px, 60vw, 1080px);
-  margin: 0 auto;
+  max-width: 1000px;
+  margin: 40px auto 0;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 20px;
+  gap: 23px;
 }
 
 .pillar-card {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 76px;
+  grid-template-columns: minmax(0, 1fr) 74px;
   align-items: center;
-  gap: 10px;
-  padding: 15px 14px 15px 18px;
+  gap: 12px;
+  min-height: 96px;
+  padding: 13px 16px 13px 22px;
   border-radius: 14px;
   background: var(--erj-surface);
   border: 1px solid var(--erj-border);
@@ -601,7 +611,7 @@ const goToWorkspace = () => {
 .pillar-copy {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
 }
 
@@ -610,19 +620,20 @@ const goToWorkspace = () => {
   font-family: var(--erj-font-display);
   font-size: 15px;
   font-weight: 700;
-  letter-spacing: -0.015em;
+  letter-spacing: 0.015em;
   color: var(--erj-ink-primary);
 }
 
 .pillar-desc {
   margin: 0;
   font-size: 11.5px;
-  line-height: 1.5;
+  line-height: 1.58;
+  letter-spacing: 0.012em;
   color: var(--erj-ink-muted);
 }
 
 .pillar-visual-well {
-  width: 76px;
+  width: 74px;
   height: 68px;
   background: transparent;
   display: flex;
@@ -633,17 +644,12 @@ const goToWorkspace = () => {
 }
 
 .pillar-sculpture-img {
-  width: 100%;
-  max-height: 66px;
+  width: auto;
+  height: 62px;
+  max-width: 68px;
   object-fit: contain;
   display: block;
-  filter: brightness(1.08) contrast(0.9) saturate(0.86) drop-shadow(0 4px 10px rgba(37, 99, 235, 0.06));
   transition: transform 0.35s var(--erj-ease-spring);
-
-  &.is-tall {
-    width: auto;
-    height: 64px;
-  }
 }
 
 .sync-download-section {
@@ -791,6 +797,34 @@ const goToWorkspace = () => {
 
 .footer-icp-reset {
   margin-top: 0;
+}
+
+@media (max-height: 850px) and (min-width: 1025px) {
+  .landing-main {
+    padding-top: 26px;
+    gap: 112px;
+  }
+
+  .hero-title {
+    margin-top: 15px;
+    font-size: 38px;
+  }
+
+  .hero-subtitle {
+    margin-top: 10px;
+  }
+
+  .hero-cta-row {
+    margin-top: 18px;
+  }
+
+  .hero-stage-frame {
+    margin-top: 24px;
+  }
+
+  .hero-pillars-strip {
+    margin-top: 24px;
+  }
 }
 
 @media (max-width: 1200px) {

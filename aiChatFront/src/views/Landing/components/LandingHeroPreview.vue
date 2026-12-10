@@ -231,15 +231,15 @@ const selectSession = (sessionId: string) => {
 
 .preview-body {
   display: grid;
-  grid-template-columns: 152px minmax(0, 1fr);
-  min-height: 312px;
+  grid-template-columns: 153px minmax(0, 1fr);
+  min-height: 341px;
 }
 
 .preview-sidebar {
   display: flex;
   flex-direction: column;
   gap: 0;
-  padding: 0 0 64px;
+  padding: 0 0 68px;
   border-right: 1px solid #eef2f7;
   background: #fbfcfe;
 }
@@ -248,7 +248,7 @@ const selectSession = (sessionId: string) => {
   display: flex;
   align-items: center;
   gap: 7px;
-  height: 40px;
+  height: 39px;
   padding: 0 14px;
   border-bottom: 1px solid #eef2f7;
   box-sizing: border-box;
@@ -296,8 +296,8 @@ const selectSession = (sessionId: string) => {
   }
 
   &.active {
-    background: #eff6ff;
-    color: var(--erj-accent-hover);
+    background: #f1f5f9;
+    color: var(--erj-ink-primary);
     font-weight: 600;
   }
 }
@@ -348,7 +348,7 @@ const selectSession = (sessionId: string) => {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  height: 40px;
+  height: 39px;
   padding: 0 16px;
   border-bottom: 1px solid #eef2f7;
   user-select: none;
@@ -357,7 +357,7 @@ const selectSession = (sessionId: string) => {
 .mini-tabs {
   display: inline-flex;
   align-items: center;
-  gap: 13px;
+  gap: 20px;
   height: 100%;
 }
 
@@ -366,8 +366,9 @@ const selectSession = (sessionId: string) => {
   display: inline-flex;
   align-items: center;
   height: 100%;
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 500;
+  letter-spacing: 0.02em;
   color: var(--erj-ink-muted);
   white-space: nowrap;
 
@@ -440,8 +441,8 @@ const selectSession = (sessionId: string) => {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 11px;
-  padding: 14px 20px;
+  gap: 13px;
+  padding: 18px 46px 13px 26px;
   background: var(--erj-surface);
 }
 
@@ -453,11 +454,12 @@ const selectSession = (sessionId: string) => {
 }
 
 .user-prompt-bubble {
-  padding: 7px 13px;
+  padding: 7px 14px;
   border-radius: 10px;
   background: #f1f5f9;
   font-size: 11.5px;
   line-height: 1.45;
+  letter-spacing: 0.015em;
   color: var(--erj-ink-primary);
 }
 
@@ -495,7 +497,7 @@ const selectSession = (sessionId: string) => {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
 .reasoning-box {
@@ -548,8 +550,8 @@ const selectSession = (sessionId: string) => {
 }
 
 .comparison-table-wrap {
-  border: 1px solid #eef2f7;
-  border-radius: 9px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
   overflow: hidden;
   background: var(--erj-surface);
 }
@@ -558,18 +560,19 @@ const selectSession = (sessionId: string) => {
   width: 100%;
   border-collapse: collapse;
   font-size: 11px;
+  letter-spacing: 0.015em;
   text-align: left;
 
   th {
-    padding: 6px 10px;
+    padding: 6px 12px;
     background: #f8fafc;
     color: var(--erj-ink-primary);
     font-weight: 600;
-    border-bottom: 1px solid #eef2f7;
+    border-bottom: 1px solid #e2e8f0;
   }
 
   td {
-    padding: 6px 10px;
+    padding: 5.5px 12px;
     color: var(--erj-ink-secondary);
     border-bottom: 1px solid #f1f5f9;
     font-variant-numeric: tabular-nums;
@@ -587,9 +590,9 @@ const selectSession = (sessionId: string) => {
 
 .preview-composer {
   margin-top: auto;
-  height: 36px;
+  height: 32px;
   padding: 0 10px 0 12px;
-  border-radius: 10px;
+  border-radius: 8px;
   border: 1px solid #e2e8f0;
   background: var(--erj-surface);
   box-shadow: 0 2px 6px -2px rgba(15, 23, 42, 0.04);
