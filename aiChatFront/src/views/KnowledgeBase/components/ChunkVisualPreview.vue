@@ -12,7 +12,7 @@
     <div class="visual-meta-bar">
       <div class="visual-badges-left">
         <span class="visual-type-badge">
-          <PictureOutlined />
+          <ImageIcon :size="12" :stroke-width="1.8" />
           <span>{{ visualTypeLabel }}</span>
         </span>
         <span v-if="typeof pageNumber === 'number' && pageNumber > 0" class="visual-page-badge font-mono">
@@ -28,7 +28,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { PictureOutlined } from '@ant-design/icons-vue'
+import { Image as ImageIcon } from 'lucide-vue-next'
 import { resolveApiAssetUrl } from '@/utils/common'
 
 defineOptions({

@@ -2,19 +2,29 @@
   <div v-if="node" class="dag-inspector">
     <div class="inspector-header">
       <div class="inspector-title-group">
-        <span class="inspector-node-id">{{ node.id }}</span>
-        <h3 class="inspector-title">{{ node.data.label || '节点配置' }}</h3>
+        <h3 class="inspector-title" :title="node.data.label || nodeMeta.defaultLabel">
+          {{ node.data.label || nodeMeta.defaultLabel }}
+        </h3>
+        <span
+          class="inspector-node-id"
+          :style="{
+            background: nodeMeta.tintBg,
+            borderColor: nodeMeta.tintBorder,
+            color: nodeMeta.deepInk,
+          }"
+        >
+          {{ nodeMeta.shortLabel }} · {{ node.id }}
+        </span>
       </div>
-      <a-button
+      <button
         v-if="node.type !== 'start'"
-        type="text"
-        size="small"
-        danger
+        type="button"
+        class="inspector-del-btn"
         title="移除节点"
         @click="emit('delete-node', node.id)"
       >
-        <template #icon><DeleteOutlined /></template>
-      </a-button>
+        <Trash2 :size="14" :stroke-width="1.9" />
+      </button>
     </div>
 
     <div class="inspector-scroll">
@@ -22,7 +32,6 @@
         <label class="field-label">节点名称</label>
         <a-input
           :value="node.data.label"
-          size="small"
           placeholder="输入清晰直观的节点标题"
           @update:value="(val: string) => patchData({ label: val })"
         />
@@ -32,7 +41,6 @@
         <label class="field-label">职责备注</label>
         <a-input
           :value="node.data.description"
-          size="small"
           placeholder="可选说明"
           @update:value="(val: string) => patchData({ description: val })"
         />
@@ -62,7 +70,6 @@
           </div>
           <a-select
             :value="node.data.roleId || undefined"
-            size="small"
             show-search
             option-filter-prop="label"
             allow-clear
@@ -87,7 +94,6 @@
           <label class="field-label">推理模型 (覆盖角色默认模型)</label>
           <a-select
             :value="node.data.modelId || undefined"
-            size="small"
             allow-clear
             placeholder="默认使用系统激活主模型"
             style="width: 100%"
@@ -103,7 +109,7 @@
           <label class="field-label">系统人设指令 (System Prompt)</label>
           <a-textarea
             :value="node.data.systemPrompt"
-            :rows="3"
+            :rows="2"
             placeholder="约束角色专长、输出结构或分析口径..."
             @update:value="(val: string) => patchData({ systemPrompt: val })"
           />
@@ -127,7 +133,7 @@
           </div>
           <a-textarea
             :value="node.data.promptTemplate"
-            :rows="3"
+            :rows="2"
             placeholder="例如：结合资料 {{rag_1.output}} 回答 {{start.input}}"
             @update:value="(val: string) => patchData({ promptTemplate: val })"
           />
@@ -138,7 +144,6 @@
           <a-select
             :value="node.data.knowledgeBaseIds || []"
             mode="multiple"
-            size="small"
             placeholder="选择直连检索的知识库"
             style="width: 100%"
             @update:value="(val: string[]) => patchData({ knowledgeBaseIds: val })"
@@ -154,7 +159,6 @@
           <a-select
             :value="node.data.enabledTools || []"
             mode="multiple"
-            size="small"
             placeholder="选择内置插件工具"
             style="width: 100%"
             @update:value="(val: string[]) => patchData({ enabledTools: val })"
@@ -173,7 +177,6 @@
           <a-select
             :value="node.data.knowledgeBaseIds || []"
             mode="multiple"
-            size="small"
             placeholder="至少选择一个目标知识库"
             style="width: 100%"
             @update:value="(val: string[]) => patchData({ knowledgeBaseIds: val })"
@@ -199,7 +202,6 @@
           </div>
           <a-input
             :value="node.data.queryTemplate"
-            size="small"
             placeholder="{{start.input}}"
             @update:value="(val: string) => patchData({ queryTemplate: val })"
           />
@@ -211,7 +213,6 @@
             :value="node.data.topK ?? 5"
             :min="1"
             :max="10"
-            size="small"
             style="width: 100%"
             @update:value="(val: number) => patchData({ topK: val })"
           />
@@ -224,7 +225,6 @@
           <label class="field-label">选择内置确定性工具</label>
           <a-select
             :value="node.data.toolName || undefined"
-            size="small"
             placeholder="选择执行插件"
             style="width: 100%"
             @update:value="handleSelectTool"
@@ -245,7 +245,6 @@
             <span class="arg-key">{{ argKey }}</span>
             <a-input
               :value="val"
-              size="small"
               placeholder="输入常量或 {{start.input}}"
               @update:value="(nextVal: string) => patchToolArg(String(argKey), nextVal)"
             />
@@ -355,7 +354,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { DeleteOutlined } from '@ant-design/icons-vue'
+import { Trash2 } from 'lucide-vue-next'
 import type {
   DagConditionRule,
   DagNodeData,
@@ -366,6 +365,7 @@ import type { BackendAiModel } from '@/api/model'
 import type { KnowledgeBaseItem } from '@/interface/knowledge'
 import { DEFAULT_TOOLS } from '@/stores/tools'
 import { deduplicateMigratedRoles } from '@/utils/agentRoleFilter'
+import { WORKFLOW_NODE_META } from '../workflowNodeMeta'
 
 const TOOL_DEFAULT_ARGS: Record<string, Record<string, string>> = {
   calculator: { expression: '{{start.input}}' },
@@ -393,6 +393,10 @@ const emit = defineEmits<{
 }>()
 
 const availableTools = DEFAULT_TOOLS
+
+const nodeMeta = computed(() =>
+  props.node ? WORKFLOW_NODE_META[props.node.type] || WORKFLOW_NODE_META.agent : WORKFLOW_NODE_META.agent,
+)
 
 const dedupRoleResult = computed(() =>
   deduplicateMigratedRoles(props.roleList, props.node?.data?.roleId || null),
@@ -485,26 +489,28 @@ const updateConditionRule = (
 
 .inspector-header {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--erj-border);
+  gap: 10px;
+  padding: 15px 18px;
+  border-bottom: 1px solid #eef2f7;
 }
 
 .inspector-title-group {
   min-width: 0;
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
 }
 
 .inspector-node-id {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
   font-size: 11px;
+  font-weight: 600;
   font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
-  color: var(--erj-ink-secondary);
-  background: var(--erj-surface-subtle);
   border: 1px solid var(--erj-border);
   padding: 2px 8px;
   border-radius: var(--erj-radius-full);
@@ -513,18 +519,44 @@ const updateConditionRule = (
 .inspector-title {
   font-family: var(--erj-font-display);
   margin: 0;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 700;
   color: var(--erj-ink-primary);
+  line-height: 1.3;
+  max-width: 246px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.inspector-del-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--erj-ink-subtle);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+
+.inspector-del-btn:hover {
+  color: var(--erj-coral);
+  background: var(--erj-coral-soft);
+  border-color: #fecaca;
 }
 
 .inspector-scroll {
   flex: 1;
   overflow-y: auto;
-  padding: 14px 16px 24px;
+  padding: 14px 16px 20px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
 .field-block {
@@ -540,8 +572,8 @@ const updateConditionRule = (
 }
 
 .field-label {
-  font-size: 12px;
-  font-weight: 500;
+  font-size: 12.5px;
+  font-weight: 600;
   color: var(--erj-ink-secondary);
 }
 

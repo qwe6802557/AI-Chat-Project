@@ -7,11 +7,11 @@
           <span class="section-title">工作流目录 ({{ workflows.length }})</span>
           <button
             type="button"
-            class="mini-primary-btn"
+            class="mini-ceramic-btn"
             title="新建工作流"
             @click="handleCreateWorkflow"
           >
-            <PlusOutlined />
+            <Plus :size="13" :stroke-width="2" />
             <span>新建</span>
           </button>
         </div>
@@ -31,27 +31,27 @@
             :class="['wf-list-item', { active: activeWorkflow?.id === wf.id }]"
             @click="selectWorkflow(wf.id)"
           >
-            <div class="wf-item-main">
-              <span class="wf-name" :title="wf.name">{{ wf.name }}</span>
+            <span class="wf-name" :title="wf.name">{{ wf.name }}</span>
+            <div class="wf-item-right">
               <span :class="['wf-status-pill', wf.status]">
                 {{ wf.status === 'published' ? `已发布 v${wf.version}` : '草稿' }}
               </span>
-            </div>
-            <a-popconfirm
-              title="确定删除此工作流？"
-              ok-text="删除"
-              cancel-text="取消"
-              @confirm.stop="handleDeleteWorkflow(wf.id)"
-            >
-              <button
-                type="button"
-                class="wf-del-icon"
-                title="删除"
-                @click.stop
+              <a-popconfirm
+                title="确定删除此工作流？"
+                ok-text="删除"
+                cancel-text="取消"
+                @confirm.stop="handleDeleteWorkflow(wf.id)"
               >
-                <DeleteOutlined />
-              </button>
-            </a-popconfirm>
+                <button
+                  type="button"
+                  class="wf-del-icon"
+                  title="删除"
+                  @click.stop
+                >
+                  <Trash2 :size="13" :stroke-width="1.8" />
+                </button>
+              </a-popconfirm>
+            </div>
           </div>
         </div>
       </div>
@@ -71,7 +71,16 @@
             :disabled="!activeWorkflow || (item.type === 'start' && hasStartNode) || flowNodes.length >= 20"
             @click="handleAddNode(item.type)"
           >
-            <span class="palette-dot" :style="{ backgroundColor: item.color }" />
+            <span
+              class="palette-icon-badge"
+              :style="{
+                background: item.badgeGrad,
+                borderColor: item.tintBorder,
+                color: item.deepInk,
+              }"
+            >
+              <component :is="item.icon" :size="15" :stroke-width="1.9" />
+            </span>
             <div class="palette-text">
               <span class="palette-name">{{ item.label }}</span>
               <span class="palette-desc">{{ item.hint }}</span>
@@ -88,7 +97,6 @@
           <template v-if="activeWorkflow">
             <a-input
               v-model:value="editableName"
-              size="small"
               class="wf-title-input"
               placeholder="输入工作流名称"
             />
@@ -109,7 +117,7 @@
             class="stitch-tool-btn danger"
             @click="handleRemoveSelectedEdge"
           >
-            <DisconnectOutlined />
+            <Unlink2 :size="14" :stroke-width="1.9" />
             <span>断开连线</span>
           </button>
 
@@ -119,7 +127,7 @@
             :disabled="saving"
             @click="handleSaveDraft"
           >
-            <SaveOutlined />
+            <Save :size="14" :stroke-width="1.9" />
             <span>{{ saving ? '保存中...' : '保存草稿' }}</span>
           </button>
 
@@ -129,7 +137,7 @@
             :disabled="debugging"
             @click="openDebugDrawer"
           >
-            <PlayCircleOutlined />
+            <Play :size="14" :stroke-width="1.9" />
             <span>{{ debugging ? '运行中...' : '调试运行' }}</span>
           </button>
 
@@ -139,7 +147,7 @@
             :disabled="publishing || saving"
             @click="handlePublish"
           >
-            <CloudUploadOutlined />
+            <CloudUpload :size="14" :stroke-width="1.9" />
             <span>{{ publishing ? '发布中...' : '发布快照' }}</span>
           </button>
         </div>
@@ -197,15 +205,23 @@
         </VueFlow>
 
         <div v-else class="canvas-placeholder">
-          <ApartmentOutlined class="placeholder-icon" />
-          <p>点击左侧「新建」或选择已有工作流进入可视化 DAG 编排</p>
+          <div class="placeholder-icon-badge">
+            <Workflow :size="26" :stroke-width="1.6" />
+          </div>
+          <p class="placeholder-title">点击左侧「新建」或选择已有工作流进入可视化 DAG 编排</p>
+          <p class="placeholder-sub">支持 6 类节点自由连线、条件分支路由与实时 SSE 链路调试</p>
         </div>
 
         <div v-if="activeWorkflow" class="canvas-zoom-bar">
-          <button type="button" class="zoom-btn" title="放大" @click="zoomIn()">+</button>
-          <button type="button" class="zoom-btn" title="缩小" @click="zoomOut()">-</button>
-          <button type="button" class="zoom-btn fit" title="自适应视图" @click="fitView({ padding: 0.2 })">
-            适配画布
+          <button type="button" class="zoom-btn" title="放大" @click="zoomIn()">
+            <Plus :size="14" :stroke-width="2" />
+          </button>
+          <button type="button" class="zoom-btn" title="缩小" @click="zoomOut()">
+            <Minus :size="14" :stroke-width="2" />
+          </button>
+          <button type="button" class="zoom-btn fit" title="自适应视图" @click="fitView({ padding: 0.24, maxZoom: 1.05 })">
+            <Maximize2 :size="13" :stroke-width="1.9" />
+            <span>适配画布</span>
           </button>
         </div>
       </div>
@@ -264,23 +280,25 @@
             :disabled="debugging"
           />
           <div class="debug-action-row">
-            <a-button
+            <button
               v-if="debugging"
-              danger
-              size="small"
+              type="button"
+              class="debug-run-btn danger"
               @click="stopDebugRun"
             >
-              停止运行
-            </a-button>
-            <a-button
+              <Square :size="13" :stroke-width="2" />
+              <span>停止运行</span>
+            </button>
+            <button
               v-else
-              type="primary"
-              size="small"
+              type="button"
+              class="debug-run-btn primary"
               :disabled="!debugInput.trim()"
               @click="runDebugWorkflow"
             >
-              执行工作流试跑
-            </a-button>
+              <Play :size="13" :stroke-width="2" />
+              <span>执行工作流试跑</span>
+            </button>
 
             <button
               v-if="lastDebugTraceId"
@@ -289,7 +307,7 @@
               @click="emit('open-trace', lastDebugTraceId)"
             >
               <span>Trace: {{ lastDebugTraceId.slice(0, 12) }}</span>
-              <ArrowRightOutlined />
+              <ArrowUpRight :size="12" :stroke-width="2" />
             </button>
           </div>
         </div>
@@ -329,18 +347,22 @@ import {
   type Node,
 } from '@vue-flow/core'
 import {
-  PlusOutlined,
-  DeleteOutlined,
-  SaveOutlined,
-  PlayCircleOutlined,
-  CloudUploadOutlined,
-  DisconnectOutlined,
-  ApartmentOutlined,
-  ArrowRightOutlined,
-} from '@ant-design/icons-vue'
+  ArrowUpRight,
+  CloudUpload,
+  Maximize2,
+  Minus,
+  Play,
+  Plus,
+  Save,
+  Square,
+  Trash2,
+  Unlink2,
+  Workflow,
+} from 'lucide-vue-next'
 import DagNodeCard from './DagNodeCard.vue'
 import DagNodeEmptyInspector from './DagNodeEmptyInspector.vue'
 import DagNodeInspector from './DagNodeInspector.vue'
+import { WORKFLOW_PALETTE_LIST } from '../workflowNodeMeta'
 import AgentCollaborationTimeline from '@/views/Chat/components/AgentCollaborationTimeline.vue'
 import {
   createWorkflow,
@@ -370,19 +392,7 @@ const emit = defineEmits<{
   (e: 'open-trace', traceId: string): void
 }>()
 
-const PALETTE_ITEMS: Array<{
-  type: DagNodeType
-  label: string
-  hint: string
-  color: string
-}> = [
-  { type: 'start', label: '开始 Start', hint: '唯一触发入口', color: '#059669' },
-  { type: 'rag', label: '知识检索 RAG', hint: '混合双路召回', color: '#2563eb' },
-  { type: 'condition', label: '条件分支 Condition', hint: '多路规则分支', color: '#d97706' },
-  { type: 'agent', label: '智能体 Agent', hint: '模型/角色/Swarm', color: '#6366f1' },
-  { type: 'tool', label: '工具调用 Tool', hint: '确定性插件', color: '#0d9488' },
-  { type: 'end', label: '结束 End', hint: '结果收敛输出', color: '#dc2626' },
-]
+const PALETTE_ITEMS = WORKFLOW_PALETTE_LIST
 
 const { fitView, zoomIn, zoomOut } = useVueFlow()
 
@@ -445,15 +455,41 @@ const selectedNode = computed<DagWorkflowNode | null>(() => {
   return serializedNodes.value.find((n) => n.id === selectedNodeId.value) || null
 })
 
-const buildEdgeStyle = (animated = false) => ({
-  type: 'default',
-  animated,
-  markerEnd: MarkerType.ArrowClosed,
-  style: {
-    stroke: '#2563eb',
-    strokeWidth: animated ? 2.2 : 1.75,
-  },
-})
+// 默认静态连线为银灰，选中、关联当前选中节点或调试流经时动态高亮为钴蓝
+const buildEdgeStyle = (highlighted = false, animated = false) => {
+  const stroke = highlighted || animated ? '#2563EB' : '#94A3B8'
+  return {
+    type: 'default',
+    animated,
+    markerEnd: {
+      type: MarkerType.ArrowClosed,
+      color: stroke,
+    },
+    style: {
+      stroke,
+      strokeWidth: highlighted || animated ? 2.25 : 1.75,
+    },
+  }
+}
+
+const syncEdgeHighlights = () => {
+  if (flowEdges.value.length === 0) return
+  const activeNodeId = selectedNodeId.value
+  const activeEdgeId = selectedEdgeId.value
+  const isRunning = debugging.value
+  flowEdges.value = flowEdges.value.map((edge) => {
+    const isHighlighted =
+      isRunning ||
+      edge.id === activeEdgeId ||
+      (Boolean(activeNodeId) && (edge.source === activeNodeId || edge.target === activeNodeId))
+    return {
+      ...edge,
+      ...buildEdgeStyle(isHighlighted, isRunning),
+    }
+  })
+}
+
+watch([selectedNodeId, selectedEdgeId, debugging], syncEdgeHighlights)
 
 const hydrateGraphIntoCanvas = async (graph: DagWorkflowGraph) => {
   flowNodes.value = (graph.nodes || []).map((n) => ({
@@ -462,19 +498,27 @@ const hydrateGraphIntoCanvas = async (graph: DagWorkflowGraph) => {
     position: n.position || { x: 100, y: 160 },
     data: { ...(n.data || {}) },
   }))
-  flowEdges.value = (graph.edges || []).map((e) => ({
-    id: e.id,
-    source: e.source,
-    target: e.target,
-    sourceHandle: e.sourceHandle || undefined,
-    targetHandle: e.targetHandle || undefined,
-    label: e.label || (e.sourceHandle && e.sourceHandle !== 'else' ? e.sourceHandle : undefined),
-    ...buildEdgeStyle(false),
-  }))
 
   const startNode = flowNodes.value.find((n) => n.type === 'start')
-  selectedNodeId.value = flowNodes.value[0]?.id || null
+  const defaultSelectedId = flowNodes.value[0]?.id || null
+  selectedNodeId.value = defaultSelectedId
   selectedEdgeId.value = null
+
+  flowEdges.value = (graph.edges || []).map((e) => {
+    const isIncident =
+      Boolean(defaultSelectedId) &&
+      (e.source === defaultSelectedId || e.target === defaultSelectedId)
+    return {
+      id: e.id,
+      source: e.source,
+      target: e.target,
+      sourceHandle: e.sourceHandle || undefined,
+      targetHandle: e.targetHandle || undefined,
+      label: e.label || (e.sourceHandle && e.sourceHandle !== 'else' ? e.sourceHandle : undefined),
+      ...buildEdgeStyle(isIncident, false),
+    }
+  })
+
   debugInput.value =
     (startNode?.data as DagNodeData)?.defaultInput ||
     '请帮我总结近期重点数据与执行建议'
@@ -484,7 +528,7 @@ const hydrateGraphIntoCanvas = async (graph: DagWorkflowGraph) => {
   runtimeErrorMap.value = {}
 
   await nextTick()
-  void fitView({ padding: 0.22 })
+  void fitView({ padding: 0.24, maxZoom: 1.05 })
 }
 
 const selectWorkflow = async (id: string) => {
@@ -632,6 +676,35 @@ const handlePublish = async () => {
   }
 }
 
+// 碰撞检测式网格排布，避免连续新增节点互相叠压遮挡
+const findNextNodePosition = (): { x: number; y: number } => {
+  const nodes = flowNodes.value
+  if (nodes.length === 0) return { x: 80, y: 160 }
+
+  const CLEARANCE_X = 256
+  const CLEARANCE_Y = 188
+  const isOccupied = (cx: number, cy: number) =>
+    nodes.some(
+      (n) => Math.abs(n.position.x - cx) < CLEARANCE_X && Math.abs(n.position.y - cy) < CLEARANCE_Y,
+    )
+
+  const baseY = Math.round(nodes[0]?.position.y ?? 160)
+  const minX = nodes.reduce((acc, n) => Math.min(acc, n.position.x), 80)
+
+  for (let row = 0; row < 5; row++) {
+    const cy = baseY + row * 204
+    for (let col = 0; col < 6; col++) {
+      const cx = minX + col * 276
+      if (!isOccupied(cx, cy)) {
+        return { x: cx, y: cy }
+      }
+    }
+  }
+
+  const maxX = nodes.reduce((acc, n) => Math.max(acc, n.position.x), 80)
+  return { x: maxX + 276, y: baseY }
+}
+
 const handleAddNode = (type: DagNodeType) => {
   if (!activeWorkflow.value || flowNodes.value.length >= 20) return
   const index = flowNodes.value.length + 1
@@ -663,15 +736,18 @@ const handleAddNode = (type: DagNodeType) => {
     extraData.promptTemplate = '{{start.input}}'
   }
 
-  const maxX = flowNodes.value.reduce((acc, n) => Math.max(acc, n.position.x), 80)
+  const position = findNextNodePosition()
   flowNodes.value.push({
     id,
     type,
-    position: { x: Math.min(920, maxX + 120), y: 120 + (index % 3) * 110 },
+    position,
     data: { label: defaultLabels[type], ...extraData },
   })
   selectedNodeId.value = id
   drawerMode.value = 'config'
+  void nextTick(() => {
+    void fitView({ padding: 0.24, maxZoom: 1.05 })
+  })
 }
 
 const handleConnect = (connection: Connection) => {
@@ -698,7 +774,10 @@ const handleConnect = (connection: Connection) => {
         : connection.sourceHandle === 'else'
           ? 'Else'
           : undefined,
-    ...buildEdgeStyle(false),
+    ...buildEdgeStyle(
+      connection.source === selectedNodeId.value || connection.target === selectedNodeId.value,
+      false,
+    ),
   })
 }
 
@@ -758,7 +837,7 @@ const stopDebugRun = () => {
   debugStreamController?.close()
   debugStreamController = null
   debugging.value = false
-  flowEdges.value = flowEdges.value.map((e) => ({ ...e, ...buildEdgeStyle(false) }))
+  syncEdgeHighlights()
 }
 
 const runDebugWorkflow = async () => {
@@ -776,7 +855,7 @@ const runDebugWorkflow = async () => {
   runtimeStatusMap.value = {}
   runtimeDurationMap.value = {}
   runtimeErrorMap.value = {}
-  flowEdges.value = flowEdges.value.map((e) => ({ ...e, ...buildEdgeStyle(true) }))
+  flowEdges.value = flowEdges.value.map((e) => ({ ...e, ...buildEdgeStyle(true, true) }))
 
   debugStreamController = debugRunWorkflowStream(
     activeWorkflow.value.id,
@@ -827,28 +906,19 @@ const runDebugWorkflow = async () => {
               chargedCredits: evt.chargedCredits || 0,
             }
             debugging.value = false
-            flowEdges.value = flowEdges.value.map((e) => ({
-              ...e,
-              ...buildEdgeStyle(false),
-            }))
+            syncEdgeHighlights()
             break
           case 'error':
             debugError.value = evt.error || '运行异常'
             debugging.value = false
-            flowEdges.value = flowEdges.value.map((e) => ({
-              ...e,
-              ...buildEdgeStyle(false),
-            }))
+            syncEdgeHighlights()
             break
         }
       },
       onError: (errMsg) => {
         debugError.value = errMsg
         debugging.value = false
-        flowEdges.value = flowEdges.value.map((e) => ({
-          ...e,
-          ...buildEdgeStyle(false),
-        }))
+        syncEdgeHighlights()
       },
     },
   )
@@ -873,21 +943,17 @@ onBeforeUnmount(() => {
   display: flex;
   flex: 1;
   min-height: calc(100vh - 100px);
-  background-color: var(--erj-canvas);
-  background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
-  background-size: 16px 16px;
+  background-color: #eff3f8;
   overflow: hidden;
   font-family: var(--erj-font-body);
 }
 
 .canvas-left-rail {
-  width: 252px;
+  width: 260px;
   flex-shrink: 0;
-  margin: 16px 0 16px 16px;
-  border: 1px solid var(--erj-border);
-  border-radius: 12px;
-  background: var(--erj-surface);
-  box-shadow: var(--erj-shadow-card);
+  margin: 0;
+  border-right: 1px solid var(--erj-border);
+  background: #fafbfd;
   display: flex;
   flex-direction: column;
   overflow-y: auto;
@@ -895,7 +961,7 @@ onBeforeUnmount(() => {
 
 .rail-section {
   padding: 16px;
-  border-bottom: 1px solid var(--erj-border);
+  border-bottom: 1px solid #e6ecf4;
 }
 
 .rail-section:last-child {
@@ -911,7 +977,7 @@ onBeforeUnmount(() => {
 
 .section-title {
   font-family: var(--erj-font-display);
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 700;
   color: var(--erj-ink-primary);
 }
@@ -923,25 +989,27 @@ onBeforeUnmount(() => {
   font-variant-numeric: tabular-nums;
 }
 
-.mini-primary-btn {
+.mini-ceramic-btn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 26px;
+  height: 28px;
   padding: 0 10px;
-  border-radius: 6px;
-  border: none;
-  background: var(--erj-accent);
-  color: var(--erj-surface);
+  border-radius: 7px;
+  border: 1px solid #cbd5e1;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  color: var(--erj-ink-secondary);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
-  box-shadow: var(--erj-shadow-cta);
-  transition: background 0.15s ease;
+  box-shadow: var(--erj-shadow-ceramic-btn);
+  transition: all 0.15s ease;
 }
 
-.mini-primary-btn:hover {
-  background: var(--erj-accent-hover);
+.mini-ceramic-btn:hover {
+  border-color: var(--erj-accent-border);
+  color: var(--erj-accent);
+  box-shadow: var(--erj-shadow-ceramic-btn-hover);
 }
 
 .skeleton-stack {
@@ -951,8 +1019,8 @@ onBeforeUnmount(() => {
 }
 
 .wf-skeleton-row {
-  height: 44px;
-  border-radius: var(--erj-radius-md);
+  height: 38px;
+  border-radius: 8px;
   background: var(--erj-surface-subtle);
   animation: wf-pulse 1.4s infinite ease-in-out;
 }
@@ -964,14 +1032,14 @@ onBeforeUnmount(() => {
 
 .rail-empty {
   font-size: 12px;
-  color: var(--erj-ink-subtle);
+  color: var(--erj-ink-muted);
   padding: 12px 4px;
 }
 
 .wf-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
   max-height: 240px;
   overflow-y: auto;
 }
@@ -980,8 +1048,9 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding: 9px 12px;
+  gap: 8px;
+  min-height: 38px;
+  padding: 7px 10px 7px 12px;
   border-radius: 8px;
   border: 1px solid transparent;
   background: transparent;
@@ -990,23 +1059,24 @@ onBeforeUnmount(() => {
 }
 
 .wf-list-item:hover {
-  background: var(--erj-surface-code);
+  background: #ffffff;
+  border-color: #e6ecf4;
+}
+
+.wf-list-item:hover .wf-del-icon {
+  opacity: 1;
 }
 
 .wf-list-item.active {
-  background: var(--erj-accent-soft);
+  background: #eaf1fc;
+  border-color: #d4e3fa;
   box-shadow: inset 3px 0 0 var(--erj-accent);
 }
 
-.wf-item-main {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
 .wf-name {
-  font-size: 12px;
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--erj-ink-primary);
   white-space: nowrap;
@@ -1014,12 +1084,19 @@ onBeforeUnmount(() => {
   text-overflow: ellipsis;
 }
 
+.wf-item-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
 .wf-status-pill {
-  align-self: flex-start;
   font-size: 10px;
+  font-weight: 600;
   padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--erj-border);
+  border-radius: 5px;
+  background: #e2e8f0;
   color: var(--erj-ink-secondary);
   font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
@@ -1028,24 +1105,33 @@ onBeforeUnmount(() => {
 .wf-status-pill.published {
   background: var(--erj-mint-soft);
   color: var(--erj-mint-ink);
+  border: 1px solid #bbf7d0;
 }
 
 .wf-del-icon {
+  opacity: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
   border: none;
   background: transparent;
   color: var(--erj-ink-subtle);
   cursor: pointer;
-  padding: 2px;
+  transition: opacity 0.14s ease, color 0.14s ease, background-color 0.14s ease;
 }
 
 .wf-del-icon:hover {
   color: var(--erj-coral);
+  background: var(--erj-coral-soft);
 }
 
 .palette-grid {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
 }
 
 .palette-item {
@@ -1053,18 +1139,22 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 10px;
   width: 100%;
+  min-height: 44px;
   text-align: left;
-  padding: 8px 10px;
-  border-radius: var(--erj-radius-md);
-  border: 1px solid var(--erj-border);
-  background: var(--erj-surface);
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), var(--erj-highlight-inset);
   cursor: pointer;
-  transition: border-color 0.15s ease, transform 0.15s ease;
+  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
 }
 
 .palette-item:hover:not(:disabled) {
-  border-color: var(--erj-accent);
+  border-color: #93c5fd;
+  background: #f8fbff;
   transform: translateX(2px);
+  box-shadow: 0 4px 12px -2px rgba(37, 99, 235, 0.12);
 }
 
 .palette-item:disabled {
@@ -1072,27 +1162,36 @@ onBeforeUnmount(() => {
   cursor: not-allowed;
 }
 
-.palette-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
+.palette-icon-badge {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88), 0 1px 2px rgba(15, 23, 42, 0.06);
 }
 
 .palette-text {
+  min-width: 0;
   display: flex;
   flex-direction: column;
+  gap: 1px;
 }
 
 .palette-name {
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--erj-ink-primary);
+  line-height: 1.25;
 }
 
 .palette-desc {
   font-size: 11px;
   color: var(--erj-ink-muted);
+  line-height: 1.25;
 }
 
 .canvas-center-stage {
@@ -1100,6 +1199,9 @@ onBeforeUnmount(() => {
   min-width: 0;
   display: flex;
   flex-direction: column;
+  background-color: #eff3f8;
+  background-image: radial-gradient(rgba(148, 163, 184, 0.38) 1.1px, transparent 1.1px);
+  background-size: 16px 16px;
 }
 
 .stage-toolbar {
@@ -1107,12 +1209,14 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin: 16px 16px 0;
-  padding: 10px 16px;
-  border: 1px solid var(--erj-border);
+  min-height: 50px;
+  margin: 16px 20px 0;
+  padding: 8px 16px;
+  border: 1px solid #dfe6f0;
   border-radius: 12px;
-  background: var(--erj-surface);
-  box-shadow: var(--erj-shadow-card);
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05), var(--erj-highlight-inset);
   flex-wrap: wrap;
 }
 
@@ -1120,18 +1224,40 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
 }
 
 .wf-title-input {
-  width: 210px;
-  font-weight: 600;
+  width: 184px;
+  font-family: var(--erj-font-display);
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--erj-ink-primary);
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  padding: 2px 8px;
+  border-radius: 7px;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.wf-title-input:hover {
+  border-color: #dbe3ee;
+  background: #f8fafc;
+}
+
+.wf-title-input:focus {
+  border-color: var(--erj-accent);
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
 }
 
 .stage-badge {
   font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
   font-size: 11px;
-  padding: 2px 8px;
+  font-weight: 600;
+  padding: 3px 9px;
   border-radius: var(--erj-radius-full);
   background: var(--erj-surface-subtle);
   color: var(--erj-ink-secondary);
@@ -1139,18 +1265,14 @@ onBeforeUnmount(() => {
 
 .stage-badge.published {
   background: var(--erj-mint-soft);
-  color: var(--erj-mint-ink);
-  border: 1px solid #a7f3d0;
+  color: var(--erj-mint);
+  border: 1px solid #bbf7d0;
 }
 
 .stage-topology-pill {
   font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 11px;
-  padding: 2px 8px;
-  border-radius: var(--erj-radius-full);
-  background: var(--erj-canvas);
-  border: 1px solid var(--erj-border);
+  font-size: 12px;
   color: var(--erj-ink-muted);
 }
 
@@ -1169,33 +1291,36 @@ onBeforeUnmount(() => {
 .stitch-tool-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  height: 32px;
-  padding: 0 13px;
-  font-size: 12.5px;
-  font-weight: 500;
+  height: 34px;
+  padding: 0 14px;
+  font-size: 13px;
+  font-weight: 600;
   border-radius: 8px;
-  border: 1px solid var(--erj-border-strong);
-  background: var(--erj-surface);
-  color: var(--erj-ink-primary);
+  border: 1px solid #cbd5e1;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  color: var(--erj-ink-secondary);
+  box-shadow: var(--erj-shadow-ceramic-btn);
   cursor: pointer;
   transition: all 0.16s var(--erj-ease-spring);
 }
 
 .stitch-tool-btn:hover:not(:disabled) {
-  border-color: var(--erj-accent-border);
-  background: var(--erj-surface-code);
+  border-color: #94a3b8;
+  background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%);
+  box-shadow: var(--erj-shadow-ceramic-btn-hover);
 }
 
 .stitch-tool-btn.primary {
-  background: var(--erj-accent);
-  border-color: var(--erj-accent);
-  color: var(--erj-surface);
+  background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
+  border-color: #1d4ed8;
+  color: #ffffff;
   box-shadow: var(--erj-shadow-cta);
 }
 
 .stitch-tool-btn.primary:hover:not(:disabled) {
-  background: var(--erj-accent-hover);
+  background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%);
   box-shadow: var(--erj-shadow-cta-hover);
 }
 
@@ -1203,6 +1328,7 @@ onBeforeUnmount(() => {
   color: var(--erj-coral);
   border-color: #fecaca;
   background: var(--erj-coral-soft);
+  box-shadow: none;
 }
 
 .stitch-tool-btn:disabled {
@@ -1224,38 +1350,68 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  color: var(--erj-ink-muted);
-  font-size: 13px;
+  padding: 32px;
+  text-align: center;
 }
 
-.placeholder-icon {
-  font-size: 30px;
-  color: var(--erj-ink-subtle);
+.placeholder-icon-badge {
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid #d8e2f0;
+  color: var(--erj-accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
+}
+
+.placeholder-title {
+  margin: 0;
+  font-family: var(--erj-font-display);
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--erj-ink-primary);
+}
+
+.placeholder-sub {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--erj-ink-muted);
 }
 
 .canvas-zoom-bar {
   position: absolute;
-  left: 14px;
-  bottom: 14px;
+  left: 20px;
+  bottom: 18px;
+  height: 34px;
   display: inline-flex;
-  background: var(--erj-surface);
-  border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-md);
+  align-items: stretch;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(8px);
+  border: 1px solid #dfe6f0;
+  border-radius: 10px;
   overflow: hidden;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
+  box-shadow: var(--erj-shadow-card);
   z-index: 5;
 }
 
 .zoom-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   border: none;
-  border-right: 1px solid var(--erj-border);
-  background: var(--erj-surface);
+  border-right: 1px solid #e6ecf4;
+  background: transparent;
   color: var(--erj-ink-secondary);
-  font-family: var(--erj-font-mono);
-  font-variant-numeric: tabular-nums;
-  padding: 4px 10px;
+  font-family: var(--erj-font-body);
+  padding: 0 11px;
   font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 
 .zoom-btn:last-child {
@@ -1263,18 +1419,16 @@ onBeforeUnmount(() => {
 }
 
 .zoom-btn:hover {
-  background: var(--erj-canvas);
+  background: #f1f5f9;
   color: var(--erj-accent);
 }
 
 .canvas-right-drawer {
-  width: 316px;
+  width: 328px;
   flex-shrink: 0;
-  margin: 16px 16px 16px 0;
-  border: 1px solid var(--erj-border);
-  border-radius: 12px;
+  margin: 0;
+  border-left: 1px solid var(--erj-border);
   background: var(--erj-surface);
-  box-shadow: var(--erj-shadow-card);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -1283,23 +1437,28 @@ onBeforeUnmount(() => {
 .drawer-tab-strip {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  border-bottom: 1px solid var(--erj-border);
-  background: var(--erj-canvas);
+  border-bottom: 1px solid #e6ecf4;
+  background: #f8fafc;
 }
 
 .drawer-tab {
   border: none;
   background: transparent;
-  padding: 10px;
-  font-size: 12px;
+  padding: 11px 10px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--erj-ink-muted);
   cursor: pointer;
   border-bottom: 2px solid transparent;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.drawer-tab:hover {
+  color: var(--erj-ink-primary);
 }
 
 .drawer-tab.active {
-  background: var(--erj-surface);
+  background: #ffffff;
   color: var(--erj-accent);
   border-bottom-color: var(--erj-accent);
 }
@@ -1322,10 +1481,10 @@ onBeforeUnmount(() => {
 }
 
 .debug-console {
-  padding: 14px 16px;
+  padding: 16px 18px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 
 .debug-input-group {
@@ -1335,7 +1494,7 @@ onBeforeUnmount(() => {
 }
 
 .debug-label {
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--erj-ink-secondary);
 }
@@ -1348,24 +1507,69 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
 }
 
+.debug-run-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.debug-run-btn.primary {
+  background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
+  border-color: #1d4ed8;
+  color: #ffffff;
+  box-shadow: var(--erj-shadow-cta);
+}
+
+.debug-run-btn.primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%);
+  box-shadow: var(--erj-shadow-cta-hover);
+}
+
+.debug-run-btn.danger {
+  background: var(--erj-coral-soft);
+  border-color: #fecaca;
+  color: var(--erj-coral);
+}
+
+.debug-run-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
 .trace-jump-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 9px;
-  border-radius: var(--erj-radius-sm);
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 7px;
   border: 1px solid var(--erj-accent-border);
   background: var(--erj-accent-soft);
   color: var(--erj-accent);
   font-size: 11px;
+  font-weight: 600;
   font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+
+.trace-jump-chip:hover {
+  background: #dbeafe;
 }
 
 .debug-error-box {
-  padding: 10px;
-  border-radius: var(--erj-radius-md);
+  padding: 10px 12px;
+  border-radius: 10px;
   background: var(--erj-coral-soft);
   border: 1px solid #fecaca;
   color: var(--erj-error);
@@ -1373,9 +1577,9 @@ onBeforeUnmount(() => {
 }
 
 .debug-output-card {
-  border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-md);
-  background: var(--erj-canvas);
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #f8fafc;
   overflow: hidden;
 }
 
@@ -1384,9 +1588,9 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 10px;
-  background: var(--erj-surface);
-  border-bottom: 1px solid var(--erj-border);
+  padding: 9px 12px;
+  background: #ffffff;
+  border-bottom: 1px solid #eef2f7;
   font-size: 12px;
   font-weight: 600;
   color: var(--erj-ink-primary);

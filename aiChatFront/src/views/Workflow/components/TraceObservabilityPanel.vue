@@ -1,35 +1,113 @@
 <template>
   <div class="trace-hub">
-    <!-- 顶部真实聚合遥测 KPI -->
+    <!-- 顶部真实聚合遥测 KPI + 微图表 -->
     <div class="kpi-strip">
       <div class="kpi-card">
-        <span class="kpi-label">追踪链路总数</span>
-        <span class="kpi-value">{{ stats?.totalTraces ?? 0 }}</span>
+        <div class="kpi-copy">
+          <span class="kpi-label">追踪链路总数</span>
+          <span class="kpi-value">{{ (stats?.totalTraces ?? 0).toLocaleString() }}</span>
+        </div>
+        <div class="kpi-visual">
+          <MiniSparkline
+            :values="traceVolumeSeries"
+            :width="88"
+            :height="38"
+            stroke-start="#3B82F6"
+            stroke-end="#1D4ED8"
+            :stroke-width="2.2"
+            :show-dots="false"
+            :show-area="true"
+            aria-label="追踪链路数量趋势"
+          />
+        </div>
       </div>
+
       <div class="kpi-card">
-        <span class="kpi-label">执行成功率</span>
-        <span class="kpi-value is-success">{{ (stats?.successRate ?? 0).toFixed(1) }}%</span>
+        <div class="kpi-copy">
+          <span class="kpi-label">执行成功率</span>
+          <span class="kpi-value is-success">{{ (stats?.successRate ?? 0).toFixed(1) }}%</span>
+        </div>
+        <div class="kpi-visual">
+          <svg width="42" height="42" viewBox="0 0 42 42" class="kpi-donut-svg" role="img" aria-label="执行成功率占比">
+            <circle
+              cx="21"
+              cy="21"
+              r="16"
+              fill="none"
+              stroke="#E2E8F0"
+              stroke-width="4.5"
+            />
+            <circle
+              cx="21"
+              cy="21"
+              r="16"
+              fill="none"
+              stroke="#059669"
+              stroke-width="4.5"
+              stroke-linecap="round"
+              :stroke-dasharray="DONUT_CIRCUMFERENCE"
+              :stroke-dashoffset="successDonutOffset"
+              transform="rotate(-90 21 21)"
+            />
+          </svg>
+        </div>
       </div>
+
       <div class="kpi-card">
-        <span class="kpi-label">P95 链路耗时</span>
-        <span class="kpi-value">{{ (stats?.p95DurationMs ?? 0).toLocaleString() }} ms</span>
+        <div class="kpi-copy">
+          <span class="kpi-label">P95 链路耗时</span>
+          <span class="kpi-value">
+            {{ (stats?.p95DurationMs ?? 0).toLocaleString() }}
+            <span class="kpi-unit">ms</span>
+          </span>
+        </div>
+        <div class="kpi-visual">
+          <svg width="88" height="38" viewBox="0 0 88 38" class="kpi-hist-svg" role="img" aria-label="链路延迟分布">
+            <rect
+              v-for="(bar, idx) in latencyHistogramBars"
+              :key="idx"
+              :x="4 + idx * 9"
+              :y="36 - bar.height"
+              width="5.5"
+              :height="bar.height"
+              rx="2"
+              :fill="bar.fill"
+            />
+          </svg>
+        </div>
       </div>
+
       <div class="kpi-card">
-        <span class="kpi-label">累计消耗 Token / 积分</span>
-        <span class="kpi-value">
-          {{ (stats?.totalTokens ?? 0).toLocaleString() }}
-          <span class="kpi-sub">/ {{ stats?.totalCredits ?? 0 }} 积分</span>
-        </span>
+        <div class="kpi-copy">
+          <span class="kpi-label">累计消耗 Token / 积分</span>
+          <span class="kpi-value is-compact">
+            {{ (stats?.totalTokens ?? 0).toLocaleString() }}
+            <span class="kpi-sub">/ {{ (stats?.totalCredits ?? 0).toLocaleString() }} 积分</span>
+          </span>
+        </div>
+        <div class="kpi-visual">
+          <MiniSparkline
+            :values="tokenUsageSeries"
+            :width="88"
+            :height="38"
+            stroke-start="#93C5FD"
+            stroke-end="#2563EB"
+            :stroke-width="2"
+            :show-dots="false"
+            :show-area="true"
+            aria-label="Token 消耗趋势"
+          />
+        </div>
       </div>
     </div>
 
-    <!-- 过滤工具条 -->
+    <!-- 统一 36px 白瓷微浮雕过滤工具条 -->
     <div class="filter-bar">
       <div class="filter-controls">
         <a-select
           v-model:value="filters.source"
-          size="small"
-          style="width: 132px"
+          class="ceramic-filter-select"
+          style="width: 140px"
           @change="handleFilterChange"
         >
           <a-select-option value="">全部来源</a-select-option>
@@ -41,8 +119,8 @@
 
         <a-select
           v-model:value="filters.status"
-          size="small"
-          style="width: 112px"
+          class="ceramic-filter-select"
+          style="width: 120px"
           @change="handleFilterChange"
         >
           <a-select-option value="">全部状态</a-select-option>
@@ -54,8 +132,8 @@
 
         <a-select
           v-model:value="filters.days"
-          size="small"
-          style="width: 108px"
+          class="ceramic-filter-select"
+          style="width: 116px"
           @change="handleFilterChange"
         >
           <a-select-option :value="1">近 24 小时</a-select-option>
@@ -63,18 +141,30 @@
           <a-select-option :value="30">近 30 天</a-select-option>
         </a-select>
 
-        <a-input-search
-          v-model:value="filters.traceId"
-          size="small"
-          placeholder="按 Trace ID 检索..."
-          style="width: 210px"
-          allow-clear
-          @search="handleFilterChange"
-        />
+        <div class="trace-search-shell">
+          <Search :size="14" :stroke-width="1.8" class="trace-search-icon" />
+          <input
+            v-model="filters.traceId"
+            type="text"
+            class="trace-search-input"
+            placeholder="按 Trace ID 回车检索..."
+            aria-label="按 Trace ID 检索"
+            @keydown.enter="handleFilterChange"
+          />
+          <button
+            v-if="filters.traceId"
+            type="button"
+            class="trace-search-clear"
+            title="清空检索"
+            @click="clearTraceIdFilter"
+          >
+            <X :size="13" :stroke-width="2" />
+          </button>
+        </div>
       </div>
 
       <button type="button" class="refresh-btn" :disabled="loadingList" @click="loadAll">
-        <ReloadOutlined :spin="loadingList" />
+        <RefreshCw :size="14" :stroke-width="1.9" :class="{ 'is-spinning': loadingList }" />
         <span>刷新数据</span>
       </button>
     </div>
@@ -82,13 +172,19 @@
     <!-- 主从列表与详情双栏 -->
     <div class="trace-split-body">
       <aside class="trace-list-pane">
-        <div class="list-pane-header">链路列表 ({{ traces.length }})</div>
+        <div class="list-pane-header">
+          <span>链路列表</span>
+          <span class="list-count-badge font-mono">{{ traces.length }}</span>
+        </div>
         <div v-if="loadingList && traces.length === 0" class="skeleton-list">
           <div v-for="i in 5" :key="i" class="trace-skeleton-row" />
         </div>
 
         <div v-else-if="traces.length === 0" class="trace-empty-box">
-          暂无匹配的 Trace 追踪记录
+          <div class="empty-icon-badge">
+            <Activity :size="20" :stroke-width="1.6" />
+          </div>
+          <p>暂无匹配的 Trace 追踪记录</p>
         </div>
 
         <div v-else class="trace-cards">
@@ -103,7 +199,8 @@
                 <span :class="['trace-status-dot', item.status]" />
                 <span>{{ getStatusText(item.status) }}</span>
               </span>
-              <span class="mono-id">{{ item.traceId }}</span>
+              <span class="meta-dot">·</span>
+              <span class="mono-id" :title="item.traceId">{{ item.traceId }}</span>
             </div>
 
             <div class="trace-title" :title="item.title || item.traceId">
@@ -111,11 +208,11 @@
             </div>
 
             <div class="trace-row-meta">
-              <span class="trace-duration">{{ item.durationMs }} ms</span>
-              <span class="source-pill">{{ getSourceText(item.source) }}</span>
-              <span class="tok-pill">
-                {{ item.totalPromptTokens + item.totalCompletionTokens }} tok
-              </span>
+              <span>{{ item.durationMs.toLocaleString() }} ms</span>
+              <span class="meta-dot">·</span>
+              <span>{{ getSourceText(item.source) }}</span>
+              <span class="meta-dot">·</span>
+              <span>{{ (item.totalPromptTokens + item.totalCompletionTokens).toLocaleString() }} tok</span>
             </div>
           </div>
         </div>
@@ -127,7 +224,11 @@
         </div>
 
         <div v-else-if="!selectedTrace" class="detail-empty">
-          选择左侧任意 Trace 记录查看全链路拓扑回放与 Span 耗时瀑布流
+          <div class="empty-icon-badge">
+            <Activity :size="22" :stroke-width="1.5" />
+          </div>
+          <p class="detail-empty-title">选择左侧任意 Trace 记录查看全链路观测详情</p>
+          <p class="detail-empty-sub">支持水平拓扑回放、节点级联过滤与毫秒级 Span 耗时瀑布流</p>
         </div>
 
         <template v-else>
@@ -139,14 +240,18 @@
                 </span>
                 <span class="detail-trace-id">{{ selectedTrace.traceId }}</span>
                 <button type="button" class="copy-id-btn" @click="copyTraceId(selectedTrace.traceId)">
-                  <CopyOutlined /> 复制
+                  <Copy :size="12" :stroke-width="1.9" />
+                  <span>复制</span>
                 </button>
               </div>
               <div class="header-metrics">
-                <span>总耗时 {{ selectedTrace.durationMs }} ms</span>
-                <span>Prompt {{ selectedTrace.totalPromptTokens }}</span>
-                <span>Completion {{ selectedTrace.totalCompletionTokens }}</span>
-                <span>积分 {{ Number(selectedTrace.totalCredits).toFixed(2) }}</span>
+                <span>总耗时 <strong>{{ selectedTrace.durationMs.toLocaleString() }} ms</strong></span>
+                <span class="metric-sep">·</span>
+                <span>Prompt <strong>{{ selectedTrace.totalPromptTokens.toLocaleString() }}</strong></span>
+                <span class="metric-sep">·</span>
+                <span>Completion <strong>{{ selectedTrace.totalCompletionTokens.toLocaleString() }}</strong></span>
+                <span class="metric-sep">·</span>
+                <span>积分 <strong>{{ Number(selectedTrace.totalCredits).toFixed(2) }}</strong></span>
               </div>
             </div>
 
@@ -155,14 +260,17 @@
             </div>
           </div>
 
-          <!-- 上半区：只读拓扑图回放 -->
+          <!-- 上半区：紧凑水平 LR 只读拓扑图回放 -->
           <div class="topology-replay-box">
-            <div class="box-caption">
-              <span>全链路拓扑回放（点击节点联动高亮下方 Span）</span>
-              <span v-if="highlightedNodeId" class="clear-filter-link" @click="highlightedNodeId = null">
-                清除节点高亮
-              </span>
-            </div>
+            <button
+              v-if="highlightedNodeId"
+              type="button"
+              class="clear-filter-pill"
+              @click="highlightedNodeId = null"
+            >
+              <X :size="12" :stroke-width="2" />
+              <span>清除节点过滤</span>
+            </button>
             <div class="replay-flow-container">
               <VueFlow
                 v-model:nodes="replayNodes"
@@ -170,27 +278,27 @@
                 :nodes-draggable="false"
                 :nodes-connectable="false"
                 :min-zoom="0.35"
-                :max-zoom="1.5"
+                :max-zoom="1.2"
                 fit-view-on-init
                 @node-click="handleReplayNodeClick"
               >
                 <template #node-start="nodeProps">
-                  <DagNodeCard v-bind="nodeProps" type="start" />
+                  <TraceReplayNode v-bind="nodeProps" type="start" />
                 </template>
                 <template #node-agent="nodeProps">
-                  <DagNodeCard v-bind="nodeProps" type="agent" />
+                  <TraceReplayNode v-bind="nodeProps" type="agent" />
                 </template>
                 <template #node-rag="nodeProps">
-                  <DagNodeCard v-bind="nodeProps" type="rag" />
+                  <TraceReplayNode v-bind="nodeProps" type="rag" />
                 </template>
                 <template #node-tool="nodeProps">
-                  <DagNodeCard v-bind="nodeProps" type="tool" />
+                  <TraceReplayNode v-bind="nodeProps" type="tool" />
                 </template>
                 <template #node-condition="nodeProps">
-                  <DagNodeCard v-bind="nodeProps" type="condition" />
+                  <TraceReplayNode v-bind="nodeProps" type="condition" />
                 </template>
                 <template #node-end="nodeProps">
-                  <DagNodeCard v-bind="nodeProps" type="end" />
+                  <TraceReplayNode v-bind="nodeProps" type="end" />
                 </template>
               </VueFlow>
             </div>
@@ -198,7 +306,7 @@
 
           <!-- 下半区：Span 时间瀑布流 -->
           <div class="waterfall-section">
-            <div class="waterfall-section-title">Span 耗时瀑布流 / Span Duration Waterfall</div>
+            <div class="waterfall-section-title">Span 耗时瀑布流 (Waterfall)</div>
             <TraceWaterfallView
               :spans="selectedSpans"
               :trace-duration-ms="selectedTrace.durationMs"
@@ -213,11 +321,12 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onMounted, provide, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, provide, reactive, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
-import { ReloadOutlined, CopyOutlined } from '@ant-design/icons-vue'
+import { Activity, Copy, RefreshCw, Search, X } from 'lucide-vue-next'
 import { MarkerType, VueFlow, useVueFlow, type Edge, type Node } from '@vue-flow/core'
-import DagNodeCard from './DagNodeCard.vue'
+import MiniSparkline from '@/components/common/MiniSparkline.vue'
+import TraceReplayNode from './TraceReplayNode.vue'
 import TraceWaterfallView from './TraceWaterfallView.vue'
 import {
   getTraceDetail,
@@ -273,6 +382,79 @@ provide('dagRuntimeState', {
   durationMap: replayDurationMap,
   errorMap: replayErrorMap,
 })
+provide('traceReplayHighlightId', highlightedNodeId)
+
+const DONUT_CIRCUMFERENCE = 2 * Math.PI * 16
+
+const successDonutOffset = computed(() => {
+  const pct = Math.min(100, Math.max(0, stats.value?.successRate ?? 0))
+  return Number((DONUT_CIRCUMFERENCE * (1 - pct / 100)).toFixed(2))
+})
+
+// 按时间序将当前窗口内的 Trace 分 8 桶，用于顶部链路数量 Sparkline
+const traceVolumeSeries = computed<number[]>(() => {
+  const list = traces.value
+  if (list.length === 0) return [1, 1, 1, 1, 1, 1, 1, 1]
+  const sorted = [...list].sort(
+    (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+  )
+  const buckets = new Array<number>(8).fill(0)
+  const firstTs = new Date(sorted[0]!.createdAt).getTime()
+  const lastTs = new Date(sorted[sorted.length - 1]!.createdAt).getTime()
+  const span = Math.max(1, lastTs - firstTs)
+  sorted.forEach((item, idx) => {
+    const bucketIdx =
+      lastTs === firstTs
+        ? Math.min(7, Math.floor((idx * 8) / sorted.length))
+        : Math.min(7, Math.floor(((new Date(item.createdAt).getTime() - firstTs) / span) * 7.99))
+    buckets[bucketIdx] = (buckets[bucketIdx] || 0) + 1
+  })
+  return buckets
+})
+
+// 基于真实 Trace 耗时分布生成 9 柱延迟 Histogram
+const latencyHistogramBars = computed<Array<{ height: number; fill: string }>>(() => {
+  const list = traces.value
+  if (list.length === 0) {
+    return Array.from({ length: 9 }, () => ({ height: 6, fill: '#E2E8F0' }))
+  }
+  const durations = list.map((t) => Math.max(1, Number(t.durationMs || 0)))
+  const minD = Math.min(...durations)
+  const maxD = Math.max(...durations)
+  const counts = new Array<number>(9).fill(0)
+  if (maxD === minD) {
+    counts[4] = durations.length
+  } else {
+    for (const d of durations) {
+      const idx = Math.min(8, Math.floor(((d - minD) / (maxD - minD)) * 8.99))
+      counts[idx] = (counts[idx] || 0) + 1
+    }
+  }
+  const maxCount = Math.max(1, ...counts)
+  return counts.map((count) => {
+    const ratio = count / maxCount
+    const height = count === 0 ? 4 : Math.max(7, Math.round(ratio * 32))
+    const fill =
+      count === 0 ? '#E2E8F0' : ratio >= 0.75 ? '#3B82F6' : ratio >= 0.4 ? '#60A5FA' : '#BFDBFE'
+    return { height, fill }
+  })
+})
+
+// 按时间序生成 Token 消耗折线序列
+const tokenUsageSeries = computed<number[]>(() => {
+  const list = traces.value
+  if (list.length === 0) return [1, 1, 1, 1, 1, 1, 1, 1]
+  const sorted = [...list]
+    .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
+    .slice(-12)
+  const series = sorted.map((t) => (t.totalPromptTokens || 0) + (t.totalCompletionTokens || 0))
+  return series.length >= 2 ? series : [0, series[0] ?? 0]
+})
+
+const clearTraceIdFilter = () => {
+  filters.traceId = ''
+  handleFilterChange()
+}
 
 const getSourceText = (source: AgentTraceSource) => {
   switch (source) {
@@ -318,6 +500,74 @@ const mapSpanTypeToNodeType = (spanType: AgentSpanItem['spanType']): DagNodeType
   }
 }
 
+// 将工作流拓扑按分层横向（LR）自动重排，确保 170px 矮回放画布清晰可读
+const layoutReplayGraphLR = (
+  rawNodes: Array<{ id: string }>,
+  rawEdges: Array<{ source: string; target: string }>,
+): Map<string, { x: number; y: number }> => {
+  const inDegree = new Map<string, number>()
+  const adj = new Map<string, string[]>()
+  for (const n of rawNodes) {
+    inDegree.set(n.id, 0)
+    adj.set(n.id, [])
+  }
+  for (const e of rawEdges) {
+    if (adj.has(e.source) && inDegree.has(e.target)) {
+      adj.get(e.source)!.push(e.target)
+      inDegree.set(e.target, (inDegree.get(e.target) || 0) + 1)
+    }
+  }
+
+  const rankMap = new Map<string, number>()
+  const queue: string[] = []
+  for (const n of rawNodes) {
+    if ((inDegree.get(n.id) || 0) === 0) {
+      rankMap.set(n.id, 0)
+      queue.push(n.id)
+    }
+  }
+  while (queue.length > 0) {
+    const cur = queue.shift()!
+    const curRank = rankMap.get(cur) || 0
+    for (const next of adj.get(cur) || []) {
+      rankMap.set(next, Math.max(rankMap.get(next) || 0, curRank + 1))
+      const deg = (inDegree.get(next) || 1) - 1
+      inDegree.set(next, deg)
+      if (deg === 0) queue.push(next)
+    }
+  }
+
+  // 未参与连线的孤立节点单独排到最末列之后，避免挤压主干垂直高度
+  const connectedMaxRank = Math.max(0, ...Array.from(rankMap.values()))
+  let orphanRank = connectedMaxRank + 1
+  for (const n of rawNodes) {
+    if (!rankMap.has(n.id)) {
+      rankMap.set(n.id, orphanRank++)
+    }
+  }
+
+  const columns = new Map<number, string[]>()
+  for (const n of rawNodes) {
+    const r = rankMap.get(n.id) || 0
+    const list = columns.get(r) || []
+    list.push(n.id)
+    columns.set(r, list)
+  }
+
+  const posMap = new Map<string, { x: number; y: number }>()
+  for (const [col, ids] of columns.entries()) {
+    const rowStep = 74
+    const totalH = (ids.length - 1) * rowStep
+    ids.forEach((id, rowIdx) => {
+      posMap.set(id, {
+        x: 24 + col * 204,
+        y: Math.round(56 - totalH / 2 + rowIdx * rowStep),
+      })
+    })
+  }
+  return posMap
+}
+
 const buildReplayTopology = async (trace: AgentTraceItem, spans: AgentSpanItem[]) => {
   const statusMap: Record<string, DagNodeRuntimeStatus> = {}
   const durationMap: Record<string, number> = {}
@@ -340,29 +590,37 @@ const buildReplayTopology = async (trace: AgentTraceItem, spans: AgentSpanItem[]
       const wfRes = await getWorkflowDetail(trace.workflowId)
       const graph = wfRes.data?.publishedGraph || wfRes.data?.draftGraph
       if (graph && graph.nodes?.length > 0) {
+        const edgeList = graph.edges || []
+        const posMap = layoutReplayGraphLR(graph.nodes, edgeList)
         replayNodes.value = graph.nodes.map((n) => ({
           id: n.id,
           type: n.type,
-          position: n.position,
+          position: posMap.get(n.id) || n.position,
           data: { ...n.data },
         }))
-        replayEdges.value = (graph.edges || []).map((e) => ({
+        replayEdges.value = edgeList.map((e) => ({
           id: e.id,
           source: e.source,
           target: e.target,
           sourceHandle: e.sourceHandle || undefined,
           targetHandle: e.targetHandle || undefined,
-          markerEnd: MarkerType.ArrowClosed,
+          markerEnd: {
+            type: MarkerType.ArrowClosed,
+            color:
+              statusMap[e.source] === 'skipped' || statusMap[e.target] === 'skipped'
+                ? '#cbd5e1'
+                : '#94a3b8',
+          },
           style: {
             stroke:
               statusMap[e.source] === 'skipped' || statusMap[e.target] === 'skipped'
                 ? '#cbd5e1'
-                : '#2563eb',
+                : '#94a3b8',
             strokeWidth: 1.5,
           },
         }))
         await nextTick()
-        void fitView({ padding: 0.2 })
+        void fitView({ padding: 0.24, maxZoom: 1.05 })
         return
       }
     } catch {
@@ -370,7 +628,7 @@ const buildReplayTopology = async (trace: AgentTraceItem, spans: AgentSpanItem[]
     }
   }
 
-  // 按时间序横向排布执行拓扑，避免窄高画布中纵向堆叠导致节点被缩放过小
+  // 按时间序横向排布执行拓扑，保证 170px 紧凑回放画布清晰舒展
   const orderedSpans = [...spans].sort((a, b) => Number(a.startedAt || 0) - Number(b.startedAt || 0))
   const nodes: Node[] = []
   const edges: Edge[] = []
@@ -382,7 +640,7 @@ const buildReplayTopology = async (trace: AgentTraceItem, spans: AgentSpanItem[]
     nodes.push({
       id: s.spanId,
       type: mapSpanTypeToNodeType(s.spanType),
-      position: { x: 32 + col * 244, y: row === 0 ? 58 : 168 },
+      position: { x: 24 + col * 204, y: row === 0 ? 48 : 124 },
       data: {
         label: s.name,
         modelId: s.modelId || undefined,
@@ -395,12 +653,13 @@ const buildReplayTopology = async (trace: AgentTraceItem, spans: AgentSpanItem[]
         ? s.parentSpanId
         : prevSpan?.spanId
     if (edgeSource && edgeSource !== s.spanId) {
+      const edgeColor = s.status === 'failed' ? '#ef4444' : '#94a3b8'
       edges.push({
         id: `e-${edgeSource}-${s.spanId}`,
         source: edgeSource,
         target: s.spanId,
-        markerEnd: MarkerType.ArrowClosed,
-        style: { stroke: s.status === 'failed' ? '#ef4444' : '#2563eb', strokeWidth: 1.75 },
+        markerEnd: { type: MarkerType.ArrowClosed, color: edgeColor },
+        style: { stroke: edgeColor, strokeWidth: 1.6 },
       })
     }
   })
@@ -408,7 +667,7 @@ const buildReplayTopology = async (trace: AgentTraceItem, spans: AgentSpanItem[]
   replayNodes.value = nodes
   replayEdges.value = edges
   await nextTick()
-  void fitView({ padding: 0.18 })
+  void fitView({ padding: 0.24, maxZoom: 1.05 })
 }
 
 const selectTrace = async (traceId: string) => {
@@ -501,6 +760,19 @@ onMounted(() => {
 </script>
 
 <style scoped>
+@keyframes trace-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.is-spinning {
+  animation: trace-spin 0.9s linear infinite;
+}
+
 .trace-hub {
   display: flex;
   flex-direction: column;
@@ -518,38 +790,73 @@ onMounted(() => {
 
 .kpi-card {
   display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 100px;
+  padding: 18px 20px;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(226, 232, 240, 0.92);
+  border-radius: 14px;
+  box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
+}
+
+.kpi-copy {
+  display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 16px 20px;
-  background: var(--erj-surface);
-  border: 1px solid var(--erj-border);
-  border-radius: 12px;
-  box-shadow: var(--erj-shadow-card);
+  gap: 8px;
+  min-width: 0;
 }
 
 .kpi-label {
   font-size: 13px;
-  color: var(--erj-ink-secondary);
+  font-weight: 500;
+  color: var(--erj-ink-muted);
 }
 
 .kpi-value {
-  font-size: 24px;
+  font-size: 26px;
   font-weight: 700;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
   color: var(--erj-ink-primary);
   font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
-  line-height: 1.2;
+  line-height: 1.15;
+  white-space: nowrap;
 }
 
 .kpi-value.is-success {
   color: var(--erj-mint);
 }
 
+.kpi-value.is-compact {
+  font-size: 22px;
+}
+
+.kpi-unit {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #334155;
+  margin-left: 2px;
+}
+
 .kpi-sub {
   font-size: 12.5px;
   font-weight: 500;
   color: var(--erj-ink-muted);
+}
+
+.kpi-visual {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.kpi-donut-svg,
+.kpi-hist-svg {
+  display: block;
 }
 
 .filter-bar {
@@ -563,58 +870,149 @@ onMounted(() => {
 .filter-controls {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   flex-wrap: wrap;
+}
+
+.ceramic-filter-select :deep(.ant-select-selector) {
+  height: 36px !important;
+  border-radius: 9px !important;
+  border-color: #d8e1ee !important;
+  background: #ffffff !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+  align-items: center;
+}
+
+.ceramic-filter-select :deep(.ant-select-selection-item) {
+  line-height: 34px !important;
+  font-size: 13px;
+}
+
+.trace-search-shell {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 232px;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 9px;
+  border: 1px solid #d8e1ee;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.trace-search-shell:focus-within {
+  border-color: var(--erj-accent);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+}
+
+.trace-search-icon {
+  color: var(--erj-ink-subtle);
+  flex-shrink: 0;
+}
+
+.trace-search-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 13px;
+  color: var(--erj-ink-primary);
+}
+
+.trace-search-input::placeholder {
+  color: var(--erj-ink-subtle);
+}
+
+.trace-search-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: none;
+  background: transparent;
+  color: var(--erj-ink-subtle);
+  cursor: pointer;
+  border-radius: 50%;
+}
+
+.trace-search-clear:hover {
+  background: #f1f5f9;
+  color: var(--erj-ink-primary);
 }
 
 .refresh-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  height: 32px;
-  padding: 0 14px;
-  border-radius: 8px;
-  border: 1px solid var(--erj-border-strong);
-  background: var(--erj-surface);
+  height: 36px;
+  padding: 0 15px;
+  border-radius: 9px;
+  border: 1px solid #cbd5e1;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
   color: var(--erj-ink-primary);
-  font-size: 12.5px;
-  font-weight: 500;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: var(--erj-shadow-ceramic-btn);
   cursor: pointer;
-  transition: border-color 0.16s ease, color 0.16s ease;
+  transition: all 0.16s ease;
 }
 
 .refresh-btn:hover:not(:disabled) {
-  border-color: var(--erj-accent);
+  border-color: #94a3b8;
   color: var(--erj-accent);
+  box-shadow: var(--erj-shadow-ceramic-btn-hover);
+}
+
+.refresh-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .trace-split-body {
   display: grid;
-  grid-template-columns: 332px minmax(0, 1fr);
-  gap: 16px;
+  grid-template-columns: 336px minmax(0, 1fr);
+  gap: 18px;
   flex: 1;
-  min-height: 520px;
-  align-items: start;
+  min-height: 0;
+  align-items: stretch;
 }
 
 .trace-list-pane {
-  background: var(--erj-surface);
-  border: 1px solid var(--erj-border);
-  border-radius: 12px;
-  box-shadow: var(--erj-shadow-card);
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid #dfe6f0;
+  border-radius: 14px;
+  box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  max-height: 680px;
+  min-height: 520px;
+  max-height: calc(100vh - 310px);
 }
 
 .list-pane-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   padding: 14px 16px;
-  border-bottom: 1px solid var(--erj-border);
+  border-bottom: 1px solid #eef2f7;
   font-family: var(--erj-font-display);
   font-size: 14px;
   font-weight: 700;
   color: var(--erj-ink-primary);
+}
+
+.list-count-badge {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: var(--erj-ink-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
 }
 
 .skeleton-list {
@@ -625,9 +1023,9 @@ onMounted(() => {
 }
 
 .trace-skeleton-row {
-  height: 58px;
-  border-radius: var(--erj-radius-md);
-  background: var(--erj-border);
+  height: 76px;
+  border-radius: 10px;
+  background: #eef2f7;
   animation: to-pulse 1.4s infinite ease-in-out;
 }
 
@@ -636,57 +1034,81 @@ onMounted(() => {
   50% { opacity: 0.9; }
 }
 
-.trace-empty-box {
-  padding: 36px 12px;
-  text-align: center;
+.empty-icon-badge {
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
   color: var(--erj-ink-subtle);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.trace-empty-box {
+  flex: 1;
+  padding: 48px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
+  color: var(--erj-ink-muted);
   font-size: 13px;
+}
+
+.trace-empty-box p {
+  margin: 0;
 }
 
 .trace-cards {
   display: flex;
   flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 12px;
   overflow-y: auto;
 }
 
 .trace-row-card {
-  padding: 12px 16px;
-  border-bottom: 1px solid #f1f5f9;
-  background: var(--erj-surface);
+  padding: 11px 13px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  transition: background-color 0.15s ease;
-}
-
-.trace-row-card:last-child {
-  border-bottom: none;
+  gap: 5px;
+  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .trace-row-card:hover {
-  background: var(--erj-surface-code);
+  border-color: #cbd5e1;
+  background: #f8fafc;
 }
 
 .trace-row-card.active {
-  background: var(--erj-accent-soft);
-  box-shadow: inset 3px 0 0 var(--erj-accent);
+  background: #edf4ff;
+  border-color: #bfdbfe;
+  box-shadow: inset 3.5px 0 0 var(--erj-accent);
 }
 
 .trace-row-status-line {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
+  min-width: 0;
 }
 
 .trace-status-label {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   font-size: 12px;
   font-weight: 600;
   color: var(--erj-ink-secondary);
+  flex-shrink: 0;
 }
 
 .trace-status-label.completed {
@@ -703,15 +1125,15 @@ onMounted(() => {
 }
 
 .trace-status-dot {
-  width: 7px;
-  height: 7px;
+  width: 6.5px;
+  height: 6.5px;
   border-radius: 50%;
   flex-shrink: 0;
   background: var(--erj-ink-subtle);
 }
 
 .trace-status-dot.completed {
-  background: var(--erj-mint);
+  background: var(--erj-mint-bright);
 }
 
 .trace-status-dot.failed,
@@ -723,27 +1145,30 @@ onMounted(() => {
   background: var(--erj-accent);
 }
 
+.meta-dot {
+  color: #cbd5e1;
+  flex-shrink: 0;
+}
+
 .trace-title {
-  font-size: 13px;
-  font-weight: 600;
+  font-family: var(--erj-font-display);
+  font-size: 13.5px;
+  font-weight: 700;
   color: var(--erj-ink-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.trace-duration {
-  font-size: 11.5px;
-  color: var(--erj-ink-secondary);
-  font-family: var(--erj-font-mono);
-  font-variant-numeric: tabular-nums;
-}
-
 .trace-row-meta {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--erj-ink-muted);
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .mono-id {
@@ -756,23 +1181,14 @@ onMounted(() => {
   text-overflow: ellipsis;
 }
 
-.source-pill,
-.tok-pill {
-  font-family: var(--erj-font-mono);
-  font-size: 11px;
-  padding: 2px 7px;
-  border-radius: 4px;
-  background: var(--erj-surface-subtle);
-  color: var(--erj-ink-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
 .trace-detail-pane {
   min-width: 0;
-  background: var(--erj-surface);
-  border: 1px solid var(--erj-border);
-  border-radius: 12px;
-  box-shadow: var(--erj-shadow-card);
+  min-height: 520px;
+  max-height: calc(100vh - 310px);
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid #dfe6f0;
+  border-radius: 14px;
+  box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -780,12 +1196,29 @@ onMounted(() => {
 
 .detail-loading,
 .detail-empty {
-  min-height: 460px;
+  flex: 1;
+  min-height: 480px;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  color: var(--erj-ink-subtle);
-  font-size: 13px;
+  gap: 8px;
+  padding: 40px 24px;
+  text-align: center;
+}
+
+.detail-empty-title {
+  margin: 4px 0 0;
+  font-family: var(--erj-font-display);
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--erj-ink-primary);
+}
+
+.detail-empty-sub {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--erj-ink-muted);
 }
 
 .detail-summary-header {
@@ -793,7 +1226,8 @@ onMounted(() => {
   flex-direction: column;
   gap: 8px;
   padding: 14px 20px;
-  border-bottom: 1px solid var(--erj-border);
+  border-bottom: 1px solid #eef2f7;
+  flex-shrink: 0;
 }
 
 .header-top-line {
@@ -811,9 +1245,9 @@ onMounted(() => {
 }
 
 .status-pill {
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
-  padding: 2px 8px;
+  padding: 2px 9px;
   border-radius: var(--erj-radius-full);
   background: var(--erj-surface-subtle);
   color: var(--erj-ink-secondary);
@@ -821,8 +1255,8 @@ onMounted(() => {
 
 .status-pill.completed {
   background: var(--erj-mint-soft);
-  color: var(--erj-mint-ink);
-  border: 1px solid #a7f3d0;
+  color: var(--erj-mint);
+  border: 1px solid #bbf7d0;
 }
 
 .status-pill.failed,
@@ -841,23 +1275,44 @@ onMounted(() => {
 }
 
 .copy-id-btn {
-  border: 1px solid var(--erj-border);
-  background: var(--erj-canvas);
-  border-radius: 5px;
-  padding: 2px 7px;
-  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid #dbe3ee;
+  background: #f8fafc;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 11.5px;
+  font-weight: 500;
   color: var(--erj-ink-secondary);
   cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.copy-id-btn:hover {
+  border-color: var(--erj-accent-border);
+  color: var(--erj-accent);
+  background: var(--erj-accent-soft);
 }
 
 .header-metrics {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 8px;
   font-size: 12px;
-  color: var(--erj-ink-secondary);
+  color: var(--erj-ink-muted);
   font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
+}
+
+.header-metrics strong {
+  color: var(--erj-ink-primary);
+  font-weight: 600;
+}
+
+.metric-sep {
+  color: #cbd5e1;
 }
 
 .trace-error-banner {
@@ -870,51 +1325,70 @@ onMounted(() => {
 }
 
 .topology-replay-box {
-  border-bottom: 1px solid var(--erj-border);
-  background: #fafbfc;
+  position: relative;
+  border-bottom: 1px solid #eef2f7;
+  background: #f5f8fc;
+  flex-shrink: 0;
 }
 
-.box-caption {
-  display: flex;
+.clear-filter-pill {
+  position: absolute;
+  top: 10px;
+  right: 14px;
+  z-index: 6;
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 12px 20px 8px;
-  background: transparent;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--erj-ink-primary);
-}
-
-.clear-filter-link {
-  font-size: 11.5px;
-  font-weight: 500;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--erj-accent-border);
+  background: rgba(255, 255, 255, 0.94);
   color: var(--erj-accent);
+  font-size: 11.5px;
+  font-weight: 600;
   cursor: pointer;
+  box-shadow: var(--erj-shadow-subtle);
 }
 
 .replay-flow-container {
-  height: 220px;
-  background-color: #fafbfc;
-  background-image:
-    linear-gradient(to right, #f1f5f9 1px, transparent 1px),
-    linear-gradient(to bottom, #f1f5f9 1px, transparent 1px);
-  background-size: 16px 16px;
+  height: 170px;
+  background: #f5f8fc;
 }
 
 .waterfall-section {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
   padding: 16px 20px 20px;
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
 
+.waterfall-section::-webkit-scrollbar {
+  width: 5px;
+}
+
+.waterfall-section::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 999px;
+}
+
 .waterfall-section-title {
-  font-size: 13.5px;
+  font-family: var(--erj-font-display);
+  font-size: 15px;
   font-weight: 700;
   color: var(--erj-ink-primary);
 }
 
-@media (max-width: 960px) {
+.font-mono {
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 1100px) {
   .kpi-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

@@ -9,8 +9,10 @@
         <div class="col-name">执行阶段 / Span 层级</div>
         <div class="col-timeline">
           <span>0 ms</span>
-          <span>{{ Math.round(totalWindowMs * 0.5) }} ms</span>
-          <span>{{ totalWindowMs }} ms</span>
+          <span>{{ Math.round(totalWindowMs * 0.25).toLocaleString() }} ms</span>
+          <span>{{ Math.round(totalWindowMs * 0.5).toLocaleString() }} ms</span>
+          <span>{{ Math.round(totalWindowMs * 0.75).toLocaleString() }} ms</span>
+          <span>{{ totalWindowMs.toLocaleString() }} ms</span>
         </div>
         <div class="col-metrics">耗时 · Token</div>
       </div>
@@ -28,7 +30,7 @@
           ]"
           @click="handleSelectRow(row.span)"
         >
-          <div class="col-name" :style="{ paddingLeft: `${10 + row.depth * 16}px` }">
+          <div class="col-name" :style="{ paddingLeft: `${8 + row.depth * 14}px` }">
             <span v-if="row.depth > 0" class="tree-elbow" aria-hidden="true" />
             <span :class="['span-kind-tag', row.span.spanType]">
               {{ getSpanBadge(row.span.spanType) }}
@@ -38,6 +40,9 @@
 
           <div class="col-timeline">
             <div class="bar-track">
+              <span class="grid-tick tick-25" aria-hidden="true" />
+              <span class="grid-tick tick-50" aria-hidden="true" />
+              <span class="grid-tick tick-75" aria-hidden="true" />
               <div
                 :class="['bar-fill', `status-${row.span.status}`, `kind-${row.span.spanType}`]"
                 :style="{
@@ -49,7 +54,7 @@
           </div>
 
           <div class="col-metrics">
-            <span class="metric-ms">{{ row.span.durationMs }} ms</span>
+            <span class="metric-ms">{{ row.span.durationMs.toLocaleString() }} ms</span>
             <span
               v-if="row.span.promptTokens + row.span.completionTokens > 0"
               class="metric-tok"
@@ -72,7 +77,7 @@
           </div>
           <div class="detail-telemetry">
             <span>Span: {{ selectedSpan.spanId }}</span>
-            <span>耗时: {{ selectedSpan.durationMs }} ms</span>
+            <span>耗时: {{ selectedSpan.durationMs.toLocaleString() }} ms</span>
             <span v-if="selectedSpan.estimatedCredits > 0">
               估算积分: {{ Number(selectedSpan.estimatedCredits).toFixed(4) }}
             </span>
@@ -247,15 +252,14 @@ const handleSelectRow = (span: AgentSpanItem) => {
 
 .waterfall-ruler {
   display: grid;
-  grid-template-columns: 280px minmax(180px, 1fr) 150px;
+  grid-template-columns: 232px minmax(200px, 1fr) 168px;
   gap: 12px;
-  padding: 9px 14px;
-  background: var(--erj-surface-code);
-  border: 1px solid var(--erj-border);
-  border-radius: 10px 10px 0 0;
-  font-size: 12px;
+  padding: 6px 12px 8px;
+  background: transparent;
+  border-bottom: 1px solid #e6ecf4;
+  font-size: 11.5px;
   font-weight: 600;
-  color: var(--erj-ink-secondary);
+  color: var(--erj-ink-muted);
 }
 
 .waterfall-ruler .col-timeline {
@@ -263,6 +267,7 @@ const handleSelectRow = (span: AgentSpanItem) => {
   justify-content: space-between;
   font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
+  font-weight: 500;
 }
 
 .waterfall-ruler .col-metrics {
@@ -270,19 +275,18 @@ const handleSelectRow = (span: AgentSpanItem) => {
 }
 
 .waterfall-rows {
-  border: 1px solid var(--erj-border);
-  border-top: none;
-  border-radius: 0 0 10px 10px;
+  border-bottom: 1px solid #eef2f7;
   background: var(--erj-surface);
   overflow: hidden;
 }
 
 .waterfall-row {
   display: grid;
-  grid-template-columns: 280px minmax(180px, 1fr) 150px;
+  grid-template-columns: 232px minmax(200px, 1fr) 168px;
   gap: 12px;
   align-items: center;
-  padding: 9px 14px;
+  min-height: 40px;
+  padding: 6px 12px;
   border-bottom: 1px solid #f1f5f9;
   cursor: pointer;
   transition: background-color 0.14s ease;
@@ -293,11 +297,16 @@ const handleSelectRow = (span: AgentSpanItem) => {
 }
 
 .waterfall-row:hover {
-  background: var(--erj-canvas);
+  background: #f8fafc;
 }
 
 .waterfall-row.is-active {
-  background: var(--erj-accent-soft);
+  background: #eff6ff;
+  box-shadow: inset 3px 0 0 var(--erj-accent);
+}
+
+.waterfall-row.is-active .bar-fill {
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
 .waterfall-row.is-node-highlight:not(.is-active) {
@@ -343,8 +352,8 @@ const handleSelectRow = (span: AgentSpanItem) => {
 }
 
 .span-kind-tag.tool {
-  background: var(--erj-surface-subtle);
-  color: var(--erj-ink-primary);
+  background: #ecfeff;
+  color: #0e7490;
 }
 
 .span-kind-tag.dag_node,
@@ -359,7 +368,8 @@ const handleSelectRow = (span: AgentSpanItem) => {
 }
 
 .span-name {
-  font-size: 12px;
+  font-size: 12.5px;
+  font-weight: 500;
   color: var(--erj-ink-primary);
   white-space: nowrap;
   overflow: hidden;
@@ -368,71 +378,110 @@ const handleSelectRow = (span: AgentSpanItem) => {
 
 .bar-track {
   position: relative;
-  height: 14px;
-  background: var(--erj-surface-subtle);
-  border-radius: 4px;
-  overflow: hidden;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  border-left: 1px dashed #e2e8f0;
+  border-right: 1px dashed #e2e8f0;
+}
+
+.grid-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1px dashed #e2e8f0;
+  pointer-events: none;
+}
+
+.grid-tick.tick-25 {
+  left: 25%;
+}
+
+.grid-tick.tick-50 {
+  left: 50%;
+}
+
+.grid-tick.tick-75 {
+  left: 75%;
 }
 
 .bar-fill {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  border-radius: 4px;
-  background: var(--erj-accent);
+  top: 4px;
+  height: 18px;
+  border-radius: 5px;
+  background: linear-gradient(180deg, #e2e8f0 0%, #cbd5e1 100%);
+  border: 1px solid #94a3b8;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78), 0 1px 2px rgba(15, 23, 42, 0.05);
+  box-sizing: border-box;
 }
 
-.bar-fill.kind-workflow,
-.bar-fill.kind-dag_node,
-.bar-fill.kind-tool {
-  background: var(--erj-mint);
-}
-
-.bar-fill.kind-rag,
 .bar-fill.kind-llm {
-  background: var(--erj-accent);
+  background: linear-gradient(180deg, #dbeafe 0%, #bfdbfe 100%);
+  border-color: #60a5fa;
+}
+
+.bar-fill.kind-rag {
+  background: linear-gradient(180deg, #d1fae5 0%, #a7f3d0 100%);
+  border-color: #34d399;
+}
+
+.bar-fill.kind-tool {
+  background: linear-gradient(180deg, #cffafe 0%, #a5f3fc 100%);
+  border-color: #22d3ee;
 }
 
 .bar-fill.kind-swarm_handoff {
-  background: var(--erj-amber);
+  background: linear-gradient(180deg, #fef3c7 0%, #fde68a 100%);
+  border-color: #f59e0b;
 }
 
 .bar-fill.status-failed {
-  background: var(--erj-coral);
+  background: linear-gradient(180deg, #fee2e2 0%, #fecaca 100%);
+  border-color: #f87171;
 }
 
 .bar-fill.status-skipped {
-  background: var(--erj-ink-subtle);
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  border-style: dashed;
 }
 
 .col-metrics {
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  flex-wrap: nowrap;
+  white-space: nowrap;
   gap: 8px;
   font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 11px;
+  font-size: 11.5px;
 }
 
 .metric-ms {
   color: var(--erj-ink-primary);
-  font-weight: 500;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .metric-tok {
   color: var(--erj-ink-muted);
-  background: var(--erj-surface-subtle);
+  background: #f1f5f9;
   padding: 1px 5px;
   border-radius: 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .span-detail-card {
-  margin-top: 4px;
-  padding: 12px 14px;
-  background: var(--erj-surface);
-  border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-md);
+  margin-top: 8px;
+  padding: 14px 16px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
 }
 
 .detail-head {
@@ -442,7 +491,7 @@ const handleSelectRow = (span: AgentSpanItem) => {
   justify-content: space-between;
   gap: 8px;
   padding-bottom: 10px;
-  border-bottom: 1px solid var(--erj-surface-subtle);
+  border-bottom: 1px solid #e6ecf4;
 }
 
 .detail-title-line {
@@ -460,7 +509,7 @@ const handleSelectRow = (span: AgentSpanItem) => {
   font-size: 11px;
   font-family: var(--erj-font-mono);
   color: var(--erj-ink-secondary);
-  background: var(--erj-canvas);
+  background: #ffffff;
   border: 1px solid var(--erj-border);
   padding: 1px 6px;
   border-radius: 4px;
@@ -486,27 +535,27 @@ const handleSelectRow = (span: AgentSpanItem) => {
 .io-box {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
 }
 
 .io-label {
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
-  color: var(--erj-ink-muted);
+  color: var(--erj-ink-secondary);
 }
 
 .io-pre {
   margin: 0;
-  padding: 8px 10px;
+  padding: 10px 12px;
   max-height: 140px;
   overflow: auto;
   font-size: 11px;
   line-height: 1.5;
   font-family: var(--erj-font-mono);
   color: var(--erj-ink-secondary);
-  background: var(--erj-canvas);
-  border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-sm);
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
   white-space: pre-wrap;
   word-break: break-word;
 }

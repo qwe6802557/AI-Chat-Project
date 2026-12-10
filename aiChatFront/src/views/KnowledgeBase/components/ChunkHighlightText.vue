@@ -102,10 +102,10 @@ const segments = computed<TextSegment[]>(() => {
 }
 
 .chunk-highlight-mark {
-  background: rgba(251, 191, 36, 0.32);
-  color: #78350f;
-  border-radius: 3px;
-  padding: 0 2px;
+  background: rgba(59, 130, 246, 0.14);
+  color: #1d4ed8;
+  border-radius: 4px;
+  padding: 1px 4px;
   font-weight: 600;
 }
 </style>

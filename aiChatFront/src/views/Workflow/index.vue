@@ -1,5 +1,5 @@
 <template>
-  <div class="workflow-workbench-layout">
+  <div :class="['workflow-workbench-layout', `mode-${activeTab}`]">
     <div class="workflow-main-container">
       <header class="workflow-subbar">
         <div class="header-tab-switcher" role="tablist" aria-label="编排与观测视图">
@@ -12,6 +12,7 @@
           >
             <span>编排画布</span>
           </button>
+          <span class="tab-divider" aria-hidden="true" />
           <button
             type="button"
             role="tab"
@@ -23,8 +24,8 @@
           </button>
         </div>
 
-        <span class="subbar-telemetry-note">
-          {{ activeTab === 'canvas' ? '智能编排 / 工作流编排' : '全链路追踪观测中心 /workflow?tab=traces' }}
+        <span :class="['subbar-telemetry-note', { 'is-route-chip': activeTab === 'traces' }]">
+          {{ activeTab === 'canvas' ? '智能编排 / 工作流编排' : '/workflow?tab=traces' }}
         </span>
       </header>
 
@@ -115,6 +116,12 @@ watch(
   font-family: var(--erj-font-body);
 }
 
+.workflow-workbench-layout.mode-traces {
+  background-color: #eff3f8;
+  background-image: var(--erj-canvas-skylight-strong);
+  background-repeat: no-repeat;
+}
+
 .workflow-main-container {
   flex: 1;
   width: 100%;
@@ -130,22 +137,30 @@ watch(
   gap: 16px;
   height: 44px;
   padding: 0 24px;
-  background: var(--erj-surface);
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--erj-border);
   flex-shrink: 0;
 }
 
 .header-tab-switcher {
   display: inline-flex;
-  align-items: stretch;
+  align-items: center;
   height: 100%;
-  gap: 24px;
+  gap: 18px;
+}
+
+.tab-divider {
+  width: 1px;
+  height: 14px;
+  background: #e2e8f0;
 }
 
 .view-tab-btn {
   position: relative;
   display: inline-flex;
   align-items: center;
+  height: 100%;
   padding: 0 2px;
   border: none;
   background: transparent;
@@ -171,7 +186,7 @@ watch(
   left: 0;
   right: 0;
   bottom: 0;
-  height: 2px;
+  height: 2.5px;
   background: var(--erj-accent);
   border-radius: 2px 2px 0 0;
 }
@@ -180,6 +195,15 @@ watch(
   font-size: 12px;
   color: var(--erj-ink-muted);
   font-family: var(--erj-font-mono);
+}
+
+.subbar-telemetry-note.is-route-chip {
+  padding: 3px 10px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  font-size: 11.5px;
+  color: #475569;
 }
 
 .workflow-body-host {
@@ -191,9 +215,9 @@ watch(
 
 .workflow-body-host.mode-traces {
   width: 100%;
-  max-width: 1400px;
+  max-width: 1520px;
   margin: 0 auto;
-  padding: 20px 32px 28px;
+  padding: 20px 28px 28px;
   box-sizing: border-box;
 }
 

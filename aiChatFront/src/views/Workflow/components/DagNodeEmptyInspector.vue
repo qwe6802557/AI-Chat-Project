@@ -52,7 +52,7 @@
             <span class="node-title">{{ node.data?.label || getNodeTypeLabel(node.type) }}</span>
             <span class="node-id-mono">{{ node.id }} · {{ getNodeTypeLabel(node.type) }}</span>
           </div>
-          <RightOutlined class="row-arrow" />
+          <ChevronRight :size="13" :stroke-width="2" class="row-arrow" />
         </button>
       </div>
     </div>
@@ -69,7 +69,7 @@
           data-quick-add="agent"
           @click="emit('add-node', 'agent')"
         >
-          <PlusOutlined />
+          <Plus :size="13" :stroke-width="2" />
           <span>添加智能体</span>
         </button>
         <button
@@ -79,7 +79,7 @@
           data-quick-add="rag"
           @click="emit('add-node', 'rag')"
         >
-          <PlusOutlined />
+          <Plus :size="13" :stroke-width="2" />
           <span>添加知识检索</span>
         </button>
       </div>
@@ -89,7 +89,7 @@
         data-quick-debug
         @click="emit('open-debug')"
       >
-        <PlayCircleOutlined />
+        <Play :size="13" :stroke-width="2" />
         <span>切换到调试试跑控制台</span>
       </button>
     </div>
@@ -98,12 +98,9 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import {
-  PlayCircleOutlined,
-  PlusOutlined,
-  RightOutlined,
-} from '@ant-design/icons-vue'
+import { ChevronRight, Play, Plus } from 'lucide-vue-next'
 import type { DagNodeType, DagWorkflowNode } from '@/api/workflow'
+import { WORKFLOW_NODE_META } from '../workflowNodeMeta'
 
 defineOptions({
   name: 'DagNodeEmptyInspector',
@@ -123,17 +120,8 @@ const emit = defineEmits<{
   'open-debug': []
 }>()
 
-const NODE_TYPE_META: Record<DagNodeType, { label: string; color: string }> = {
-  start: { label: '开始触发', color: '#10b981' },
-  agent: { label: '智能体推理', color: '#2563eb' },
-  rag: { label: '知识库检索', color: '#0284c7' },
-  tool: { label: '插件工具', color: '#d97706' },
-  condition: { label: '条件路由', color: '#475569' },
-  end: { label: '汇聚输出', color: '#0f172a' },
-}
-
-const getNodeColor = (type: DagNodeType): string => NODE_TYPE_META[type]?.color || '#64748b'
-const getNodeTypeLabel = (type: DagNodeType): string => NODE_TYPE_META[type]?.label || type
+const getNodeColor = (type: DagNodeType): string => WORKFLOW_NODE_META[type]?.accent || '#64748b'
+const getNodeTypeLabel = (type: DagNodeType): string => WORKFLOW_NODE_META[type]?.shortLabel || type
 
 const editableNodeCount = computed(
   () => props.nodes.filter((n) => n.type !== 'start').length,
@@ -150,10 +138,11 @@ const editableNodeCount = computed(
 }
 
 .empty-header-card {
-  padding: 14px;
-  border-radius: var(--erj-radius-md, 10px);
-  background: var(--erj-canvas, #f8fafc);
-  border: 1px solid var(--erj-border, #e2e8f0);
+  padding: 15px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  box-shadow: var(--erj-highlight-inset);
 }
 
 .empty-eyebrow-row {
@@ -286,12 +275,13 @@ const editableNodeCount = computed(
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 8px 10px;
-  border-radius: var(--erj-radius-sm, 6px);
+  padding: 9px 11px;
+  border-radius: 9px;
   border: 1px solid var(--erj-border, #e2e8f0);
   background: var(--erj-surface, #ffffff);
   text-align: left;
   cursor: pointer;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.02);
   transition: all 0.15s ease;
 
   &:hover {
@@ -356,14 +346,15 @@ const editableNodeCount = computed(
   align-items: center;
   justify-content: center;
   gap: 5px;
-  height: 32px;
+  height: 34px;
   padding: 0 10px;
-  border-radius: var(--erj-radius-sm, 6px);
-  border: 1px solid var(--erj-border, #e2e8f0);
-  background: var(--erj-surface, #ffffff);
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
   color: var(--erj-ink-primary, #0f172a);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
+  box-shadow: var(--erj-shadow-ceramic-btn);
   cursor: pointer;
   transition: all 0.15s ease;
 
@@ -385,8 +376,8 @@ const editableNodeCount = computed(
   justify-content: center;
   gap: 6px;
   width: 100%;
-  height: 34px;
-  border-radius: var(--erj-radius-sm, 6px);
+  height: 36px;
+  border-radius: 9px;
   border: 1px solid var(--erj-accent-border, #dbeafe);
   background: var(--erj-accent-soft, #eff6ff);
   color: var(--erj-accent, #2563eb);
