@@ -309,7 +309,7 @@ const handleGoToRegister = () => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: -2px 0 18px;
+  margin: 0 0 20px;
 
   :deep(.ant-checkbox-wrapper) {
     font-size: 13px;

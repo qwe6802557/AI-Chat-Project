@@ -17,27 +17,30 @@
         </header>
 
         <div class="brand-sculpture-stage">
-          <svg class="brand-pane-blueprint" viewBox="0 0 640 520" fill="none" aria-hidden="true">
-            <g stroke="rgba(148,163,184,0.22)" stroke-width="1">
-              <line x1="120" y1="60" x2="120" y2="460" />
-              <line x1="255" y1="40" x2="255" y2="480" />
-              <line x1="390" y1="40" x2="390" y2="480" />
-              <line x1="525" y1="60" x2="525" y2="460" />
-              <line x1="70" y1="130" x2="575" y2="130" />
-              <line x1="60" y1="260" x2="585" y2="260" />
-              <line x1="70" y1="390" x2="575" y2="390" />
+          <svg class="brand-pane-blueprint" viewBox="0 0 800 500" fill="none" aria-hidden="true">
+            <g stroke="rgba(148,163,184,0.2)" stroke-width="1">
+              <line x1="100" y1="30" x2="100" y2="470" />
+              <line x1="250" y1="20" x2="250" y2="480" />
+              <line x1="400" y1="15" x2="400" y2="485" />
+              <line x1="550" y1="20" x2="550" y2="480" />
+              <line x1="700" y1="30" x2="700" y2="470" />
+              <line x1="20" y1="115" x2="780" y2="115" />
+              <line x1="10" y1="250" x2="790" y2="250" />
+              <line x1="20" y1="385" x2="780" y2="385" />
             </g>
-            <g stroke="rgba(100,116,139,0.42)" stroke-width="1.2" stroke-linecap="round">
-              <path d="M115 130h10M120 125v10" />
-              <path d="M250 130h10M255 125v10" />
-              <path d="M385 130h10M390 125v10" />
-              <path d="M520 130h10M525 125v10" />
-              <path d="M115 260h10M120 255v10" />
-              <path d="M520 260h10M525 255v10" />
-              <path d="M115 390h10M120 385v10" />
-              <path d="M250 390h10M255 385v10" />
-              <path d="M385 390h10M390 385v10" />
-              <path d="M520 390h10M525 385v10" />
+            <g stroke="rgba(100,116,139,0.4)" stroke-width="1.2" stroke-linecap="round">
+              <path d="M94 115h12M100 109v12" />
+              <path d="M244 115h12M250 109v12" />
+              <path d="M394 115h12M400 109v12" />
+              <path d="M544 115h12M550 109v12" />
+              <path d="M694 115h12M700 109v12" />
+              <path d="M94 250h12M100 244v12" />
+              <path d="M694 250h12M700 244v12" />
+              <path d="M94 385h12M100 379v12" />
+              <path d="M244 385h12M250 379v12" />
+              <path d="M394 385h12M400 379v12" />
+              <path d="M544 385h12M550 379v12" />
+              <path d="M694 385h12M700 379v12" />
             </g>
           </svg>
           <div class="sculpture-aura" aria-hidden="true" />
@@ -52,8 +55,8 @@
               :src="authCrystalSculpture"
               alt="ERJ Chat 光学晶体几何雕塑"
               class="brand-sculpture-img"
-              width="330"
-              height="374"
+              width="320"
+              height="365"
             />
 
             <div class="floating-glass-pill pill-bottom-left" aria-hidden="true">
@@ -62,46 +65,15 @@
             </div>
           </div>
 
-          <!-- 11 点钟冷光穿透水晶投射的宽幅菱形折射焦散光网 -->
+          <!-- 原生 2K 光学折射焦散与建筑冷阴影层，随晶体悬浮呼吸联动 -->
           <div class="sculpture-caustics-stage" aria-hidden="true">
-            <svg class="caustics-svg" viewBox="0 0 480 120" fill="none">
-              <defs>
-                <radialGradient id="auth-caustic-ambient" cx="55%" cy="48%" r="48%">
-                  <stop offset="0%" stop-color="#6A9AD8" stop-opacity="0.38" />
-                  <stop offset="48%" stop-color="#98BBE0" stop-opacity="0.22" />
-                  <stop offset="100%" stop-color="#C8D8E8" stop-opacity="0" />
-                </radialGradient>
-                <radialGradient id="auth-caustic-core" cx="56%" cy="50%" r="36%">
-                  <stop offset="0%" stop-color="#FFFFFF" stop-opacity="1" />
-                  <stop offset="32%" stop-color="#E6F7FF" stop-opacity="0.9" />
-                  <stop offset="68%" stop-color="#7DD3FC" stop-opacity="0.32" />
-                  <stop offset="100%" stop-color="#38BDF8" stop-opacity="0" />
-                </radialGradient>
-                <linearGradient id="auth-caustic-beam" x1="120" y1="30" x2="395" y2="95" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stop-color="#7EA9DC" stop-opacity="0.06" />
-                  <stop offset="45%" stop-color="#E0F2FE" stop-opacity="0.72" />
-                  <stop offset="72%" stop-color="#FFFFFF" stop-opacity="0.92" />
-                  <stop offset="100%" stop-color="#93C5FD" stop-opacity="0" />
-                </linearGradient>
-                <filter id="auth-caustic-blur" x="-20%" y="-20%" width="140%" height="140%">
-                  <feGaussianBlur stdDeviation="1.4" />
-                </filter>
-                <filter id="auth-caustic-soft" x="-20%" y="-20%" width="140%" height="140%">
-                  <feGaussianBlur stdDeviation="5.5" />
-                </filter>
-              </defs>
-              <ellipse cx="260" cy="58" rx="205" ry="40" fill="url(#auth-caustic-ambient)" filter="url(#auth-caustic-soft)" />
-              <polygon points="168,36 312,26 410,72 246,94 114,66" fill="url(#auth-caustic-beam)" filter="url(#auth-caustic-blur)" />
-              <g filter="url(#auth-caustic-blur)" stroke="#60A5FA" stroke-opacity="0.48" stroke-width="1.4">
-                <path d="M132 62 L322 36 M168 42 L352 78 M208 32 L298 90 M154 74 L378 56" />
-              </g>
-              <ellipse cx="268" cy="58" rx="76" ry="18" fill="url(#auth-caustic-core)" />
-              <g stroke="#FFFFFF" stroke-opacity="0.88" stroke-width="1.5" stroke-linecap="round" filter="url(#auth-caustic-blur)">
-                <line x1="216" y1="58" x2="322" y2="58" />
-                <line x1="242" y1="45" x2="296" y2="71" />
-                <line x1="296" y1="45" x2="242" y2="71" />
-              </g>
-            </svg>
+            <img
+              :src="authCrystalCaustics"
+              alt=""
+              class="caustics-img"
+              width="480"
+              height="115"
+            />
           </div>
         </div>
 
@@ -111,7 +83,7 @@
           <ul class="capability-index">
             <li class="capability-row">
               <span class="capability-icon" aria-hidden="true">
-                <Box :size="19" :stroke-width="1.5" />
+                <img :src="authCapModels" alt="" class="capability-icon-img" width="24" height="26" />
               </span>
               <span class="capability-copy">
                 <span class="capability-title">多模态模型集群</span>
@@ -120,7 +92,7 @@
             </li>
             <li class="capability-row has-divider">
               <span class="capability-icon" aria-hidden="true">
-                <Database :size="19" :stroke-width="1.5" />
+                <img :src="authCapRag" alt="" class="capability-icon-img" width="24" height="25" />
               </span>
               <span class="capability-copy">
                 <span class="capability-title">混合检索知识库与记忆工坊</span>
@@ -129,7 +101,7 @@
             </li>
             <li class="capability-row has-divider">
               <span class="capability-icon" aria-hidden="true">
-                <GitBranch :size="19" :stroke-width="1.5" />
+                <img :src="authCapDag" alt="" class="capability-icon-img" width="24" height="25" />
               </span>
               <span class="capability-copy">
                 <span class="capability-title">敏捷智能体编排与全端同步</span>
@@ -211,7 +183,11 @@
 
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
-import { ArrowLeft, Box, Database, GitBranch } from 'lucide-vue-next'
+import { ArrowLeft } from 'lucide-vue-next'
+import authCapDag from '@/assets/visuals/auth-cap-dag.webp'
+import authCapModels from '@/assets/visuals/auth-cap-models.webp'
+import authCapRag from '@/assets/visuals/auth-cap-rag.webp'
+import authCrystalCaustics from '@/assets/visuals/auth-crystal-caustics.webp'
 import authCrystalSculpture from '@/assets/visuals/auth-crystal-icosahedron.webp'
 import BrandLogoMark from '@/components/BrandLogoMark.vue'
 import SiteIcpFooter from '@/components/SiteIcpFooter.vue'
@@ -276,11 +252,11 @@ const switchMode = (target: 'login' | 'register') => {
   position: absolute;
   top: 50%;
   left: 50%;
-  transform: translate(-50%, -52%);
-  width: min(640px, 112%);
+  transform: translate(-50%, -53%);
+  width: min(760px, 118%);
   height: auto;
-  mask-image: radial-gradient(ellipse 72% 70% at 50% 48%, #000 35%, transparent 86%);
-  -webkit-mask-image: radial-gradient(ellipse 72% 70% at 50% 48%, #000 35%, transparent 86%);
+  mask-image: radial-gradient(ellipse 76% 74% at 50% 48%, #000 38%, transparent 88%);
+  -webkit-mask-image: radial-gradient(ellipse 76% 74% at 50% 48%, #000 38%, transparent 88%);
   pointer-events: none;
 }
 
@@ -288,9 +264,9 @@ const switchMode = (target: 'login' | 'register') => {
   position: relative;
   z-index: 1;
   width: 100%;
-  max-width: 920px;
+  max-width: 100%;
   margin: 0 auto;
-  padding: clamp(24px, 3vh, 36px) clamp(40px, 3.5vw, 64px) clamp(20px, 2.4vh, 28px);
+  padding: clamp(28px, 5.1vh, 48px) clamp(36px, 2.7vw, 48px) clamp(22px, 4.4vh, 42px);
   display: flex;
   flex-direction: column;
   gap: 0;
@@ -331,12 +307,12 @@ const switchMode = (target: 'login' | 'register') => {
 .brand-sculpture-stage {
   position: relative;
   flex: 1;
-  min-height: 360px;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 16px 0 38px;
+  padding: clamp(32px, 9.6vh, 92px) 0 0;
   user-select: none;
 }
 
@@ -370,24 +346,24 @@ const switchMode = (target: 'login' | 'register') => {
 .brand-sculpture-img {
   position: relative;
   z-index: 2;
-  width: clamp(272px, 21.5vw, 376px);
+  width: clamp(260px, min(20vw, 35.5vh), 376px);
   height: auto;
   display: block;
-  filter: drop-shadow(0 22px 34px rgba(37, 99, 235, 0.14));
+  filter: drop-shadow(0 18px 28px rgba(37, 99, 235, 0.1));
   animation: crystal-levitate 5.8s ease-in-out infinite;
 }
 
 .sculpture-caustics-stage {
   position: relative;
-  margin-top: -30px;
-  transform: translateX(20px);
-  width: clamp(320px, 32vw, 450px);
+  margin-top: -16px;
+  transform: translateX(clamp(68px, min(6vw, 10.6vh), 108px));
+  width: clamp(380px, min(30vw, 53.5vh), 540px);
   z-index: 1;
   pointer-events: none;
   animation: caustic-breathe 5.8s ease-in-out infinite;
 }
 
-.caustics-svg {
+.caustics-img {
   width: 100%;
   height: auto;
   display: block;
@@ -399,40 +375,42 @@ const switchMode = (target: 'login' | 'register') => {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 14px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.9);
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(16px);
   border: 1px solid rgba(255, 255, 255, 0.98);
   box-shadow:
-    0 0 0 1px rgba(203, 213, 225, 0.5),
-    0 12px 28px -8px rgba(15, 23, 42, 0.13),
+    0 0 0 1px rgba(203, 213, 225, 0.45),
+    0 14px 30px -10px rgba(15, 23, 42, 0.13),
     inset 0 1px 0 rgba(255, 255, 255, 1);
   pointer-events: none;
 }
 
 .pill-top-right {
-  top: 30px;
-  right: -96px;
+  top: 24px;
+  right: -148px;
 }
 
 .pill-bottom-left {
-  bottom: 26px;
-  left: -94px;
+  bottom: 22px;
+  left: -162px;
 }
 
 .floating-pill-dot {
-  width: 6px;
-  height: 6px;
+  width: 6.5px;
+  height: 6.5px;
   border-radius: 50%;
   background: var(--erj-accent);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
   flex-shrink: 0;
 }
 
 .floating-pill-text {
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
+  letter-spacing: 0.015em;
   color: var(--erj-ink-primary);
   white-space: nowrap;
 }
@@ -450,12 +428,12 @@ const switchMode = (target: 'login' | 'register') => {
 @keyframes caustic-breathe {
   0%,
   100% {
-    transform: translateX(20px) scale(1);
-    opacity: 0.96;
+    transform: translateX(clamp(68px, min(6vw, 10.6vh), 108px)) scale(1);
+    opacity: 0.98;
   }
   50% {
-    transform: translateX(20px) scale(0.94);
-    opacity: 0.78;
+    transform: translateX(clamp(68px, min(6vw, 10.6vh), 108px)) scale(0.95);
+    opacity: 0.84;
   }
 }
 
@@ -470,66 +448,77 @@ const switchMode = (target: 'login' | 'register') => {
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 0;
 }
 
 .brand-headline {
   margin: 0;
   font-family: var(--erj-font-display);
-  font-size: clamp(21px, 1.65vw, 25px);
+  font-size: clamp(23px, 1.8vw, 30px);
   font-weight: 700;
   line-height: 1.24;
-  letter-spacing: -0.025em;
+  letter-spacing: 0.015em;
   color: var(--erj-ink-primary);
 }
 
 .capability-index {
   list-style: none;
-  margin: 0;
+  margin: 20px 0 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 18px;
+  grid-template-columns: 0.92fr 1.04fr 1.04fr;
+  gap: 0;
 }
 
 .capability-row {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 9px;
+  gap: 10px;
+  padding-right: 16px;
 
   &.has-divider {
-    padding-left: 18px;
-    border-left: 1px solid rgba(203, 213, 225, 0.76);
+    padding-left: clamp(18px, 1.75vw, 28px);
+    border-left: 1px solid rgba(203, 213, 225, 0.78);
   }
 }
 
 .capability-icon {
-  color: #334155;
+  width: 24px;
+  height: 24px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
 }
 
+.capability-icon-img {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  display: block;
+}
+
 .capability-copy {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 5px;
   min-width: 0;
 }
 
 .capability-title {
-  font-size: 13px;
+  font-size: clamp(13.5px, 0.92vw, 15.5px);
   font-weight: 700;
   line-height: 1.35;
+  letter-spacing: 0.015em;
   color: var(--erj-ink-primary);
   white-space: nowrap;
 }
 
 .capability-desc {
-  font-size: 11.5px;
-  line-height: 1.5;
+  font-size: clamp(11.5px, 0.78vw, 13px);
+  line-height: 1.52;
+  letter-spacing: 0.01em;
   color: var(--erj-ink-muted);
 }
 
@@ -538,12 +527,12 @@ const switchMode = (target: 'login' | 'register') => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-top: 4px;
-  padding-top: 14px;
+  margin-top: clamp(24px, 4.2vh, 40px);
+  padding-top: 16px;
   border-top: 1px solid rgba(203, 213, 225, 0.72);
   font-family: var(--erj-font-body);
-  font-size: 11px;
-  letter-spacing: 0.01em;
+  font-size: 12px;
+  letter-spacing: 0.015em;
   color: var(--erj-ink-muted);
 }
 
@@ -583,7 +572,7 @@ const switchMode = (target: 'login' | 'register') => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 36px 28px 56px;
+  padding: 36px 28px 36px;
   background:
     radial-gradient(circle at 86% 10%, rgba(59, 130, 246, 0.06), transparent 44%),
     #f8fafc;
@@ -594,7 +583,7 @@ const switchMode = (target: 'login' | 'register') => {
     position: absolute;
     left: 0;
     right: 0;
-    bottom: 24px;
+    bottom: 26px;
     margin-top: 0;
   }
 }
@@ -626,18 +615,18 @@ const switchMode = (target: 'login' | 'register') => {
 
 .auth-card-column {
   width: 100%;
-  max-width: clamp(372px, 22vw, 408px);
+  max-width: 400px;
 }
 
 .auth-card {
   width: 100%;
   background: var(--erj-surface);
   border: 1px solid #e6ecf5;
-  border-radius: 18px;
-  padding: 24px 28px;
+  border-radius: 20px;
+  padding: 22px 22px 28px;
   box-shadow:
     0 2px 6px rgba(15, 23, 42, 0.04),
-    0 20px 48px -14px rgba(15, 23, 42, 0.11),
+    0 22px 52px -14px rgba(15, 23, 42, 0.11),
     var(--erj-highlight-inset);
 }
 
@@ -645,22 +634,23 @@ const switchMode = (target: 'login' | 'register') => {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
-  padding: 3px;
-  margin-bottom: 20px;
+  padding: 4px;
+  margin-bottom: 24px;
   border-radius: 10px;
   background: #f1f5f9;
   border: 1px solid rgba(226, 232, 240, 0.7);
 }
 
 .mode-tab-btn {
-  height: 32px;
+  height: 36px;
   border: none;
   border-radius: var(--erj-radius-md);
   background: transparent;
   color: var(--erj-ink-muted);
   font-family: var(--erj-font-body);
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 500;
+  letter-spacing: 0.02em;
   cursor: pointer;
   transition: background 0.2s var(--erj-ease-spring), color 0.2s var(--erj-ease-spring),
     box-shadow 0.2s var(--erj-ease-spring);
@@ -696,29 +686,30 @@ const switchMode = (target: 'login' | 'register') => {
 }
 
 .card-header {
-  margin-bottom: 20px;
+  margin-bottom: 24px;
   text-align: center;
 }
 
 .card-title {
-  margin: 0 0 5px;
+  margin: 0 0 6px;
   font-family: var(--erj-font-display);
-  font-size: 21px;
+  font-size: 23px;
   font-weight: 700;
   line-height: 1.3;
-  letter-spacing: -0.02em;
+  letter-spacing: 0.015em;
   color: var(--erj-ink-primary);
 }
 
 .card-subtitle {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.5;
+  letter-spacing: 0.015em;
   color: var(--erj-ink-muted);
 }
 
 .card-footer {
-  margin-top: 14px;
+  margin-top: 18px;
   padding-top: 2px;
   border-top: none;
   display: flex;
@@ -746,16 +737,17 @@ const switchMode = (target: 'login' | 'register') => {
 
 :deep(.auth-form) {
   .ant-form-item {
-    margin-bottom: 13px;
+    margin-bottom: 16px;
   }
 
   .ant-form-item-label {
-    padding-bottom: 5px;
+    padding-bottom: 6px;
 
     > label {
       height: auto;
-      font-size: 12px;
+      font-size: 12.5px;
       font-weight: 600;
+      letter-spacing: 0.015em;
       color: #334155;
 
       &.ant-form-item-required::before {
@@ -779,6 +771,7 @@ const switchMode = (target: 'login' | 'register') => {
     background: var(--erj-surface);
     font-family: var(--erj-font-body);
     font-size: 13.5px;
+    letter-spacing: 0.015em;
     color: var(--erj-ink-primary);
     box-shadow: none;
     transition: border-color 0.2s var(--erj-ease-spring), box-shadow 0.2s var(--erj-ease-spring);
@@ -817,7 +810,7 @@ const switchMode = (target: 'login' | 'register') => {
 
   .auth-submit-btn {
     width: 100%;
-    height: 42px;
+    height: 40px;
     border: 1px solid #1d4ed8;
     border-radius: var(--erj-radius-md);
     background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%);
@@ -825,6 +818,7 @@ const switchMode = (target: 'login' | 'register') => {
     font-family: var(--erj-font-body);
     font-size: 14px;
     font-weight: 600;
+    letter-spacing: 0.02em;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -885,7 +879,7 @@ const switchMode = (target: 'login' | 'register') => {
   display: flex;
   align-items: center;
   gap: 12px;
-  margin: 20px 0 14px;
+  margin: 20px 0 16px;
   color: var(--erj-ink-subtle);
   font-size: 12px;
 
@@ -933,6 +927,26 @@ const switchMode = (target: 'login' | 'register') => {
   &:disabled {
     opacity: 0.6;
     cursor: not-allowed;
+  }
+}
+
+@media (max-height: 880px) and (min-width: 1025px) {
+  .brand-pane-inner {
+    padding-top: 28px;
+    padding-bottom: 24px;
+  }
+
+  .brand-sculpture-stage {
+    padding-top: 28px;
+  }
+
+  .capability-index {
+    margin-top: 14px;
+  }
+
+  .brand-pane-footer {
+    margin-top: 18px;
+    padding-top: 12px;
   }
 }
 
