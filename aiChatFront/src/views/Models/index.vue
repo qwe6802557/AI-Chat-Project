@@ -85,7 +85,7 @@
                 v-model="keyword"
                 type="text"
                 class="search-input"
-                placeholder="搜索模型名称、厂商、功能或模型 ID..."
+                placeholder="搜索模型名称、厂商或能力标签..."
                 aria-label="搜索模型广场"
               />
               <button
@@ -719,8 +719,13 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
+  padding: 8px 10px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  box-shadow: var(--erj-shadow-subtle), var(--erj-highlight-inset);
 }
 
 .toolbar-search {

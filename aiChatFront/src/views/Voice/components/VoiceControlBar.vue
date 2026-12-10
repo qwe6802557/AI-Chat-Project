@@ -83,7 +83,7 @@
                       :key="v.voice_id"
                       :value="v.voice_id"
                     >
-                      {{ v.name }}
+                      {{ formatVoiceOptionLabel(v) }}
                     </a-select-option>
                   </a-select-opt-group>
                 </template>
@@ -93,7 +93,7 @@
                     :key="v.voice_id"
                     :value="v.voice_id"
                   >
-                    {{ v.name }}
+                    {{ formatVoiceOptionLabel(v) }}
                   </a-select-option>
                 </template>
               </a-select>
@@ -398,6 +398,23 @@ const emit = defineEmits<{
   'model-change': [model: string]
   'stop': []
 }>()
+
+const RAW_VOICE_ZH_DESCRIPTORS: Record<string, string> = {
+  eve: 'Eve · 自然女声',
+  ara: 'Ara · 温暖女声',
+  rex: 'Rex · 沉稳男声',
+  sal: 'Sal · 磁性男声',
+  leo: 'Leo · 清晰男声',
+  una: 'Una · 温柔女声',
+}
+
+const formatVoiceOptionLabel = (voice: VoiceInfo): string => {
+  if (/[\u4e00-\u9fa5]/.test(voice.name)) {
+    return voice.name
+  }
+  const key = voice.voice_id.toLowerCase()
+  return RAW_VOICE_ZH_DESCRIPTORS[key] || voice.name
+}
 
 const effectiveVoices = computed<VoiceInfo[]>(() => {
   if (props.voices && props.voices.length > 0) {

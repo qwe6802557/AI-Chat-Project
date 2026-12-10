@@ -4,25 +4,27 @@
     <article class="spotlight-card spotlight-free">
       <div class="spotlight-free-layout">
         <div class="spotlight-copy">
-          <span class="spotlight-eyebrow is-free-eyebrow">免费双引擎 · 0 积分默认启用</span>
+          <span class="spotlight-eyebrow is-free-eyebrow">免费旗舰双引擎</span>
           <h2 class="spotlight-title">Conatus Free &amp; Nemotron 3 Ultra</h2>
           <div class="spotlight-chip-row">
             <button
-              v-for="item in freeFeaturedModels"
-              :key="item.modelId"
               type="button"
               class="spotlight-pill-chip is-emerald"
-              @click="emit('inspect', item)"
+              @click="emit('filter-free')"
             >
-              <span>{{ resolveDisplayShortName(item) }}</span>
-              <span class="chip-meta">{{ formatTokenLength(item.contextLength) }}</span>
+              <span>0 积分免费</span>
             </button>
-            <button type="button" class="spotlight-pill-chip" @click="emit('filter-free')">
-              全部 0 积分模型
+            <button
+              v-if="primaryFreeModel"
+              type="button"
+              class="spotlight-pill-chip is-emerald"
+              @click="emit('inspect', primaryFreeModel)"
+            >
+              <span>{{ formatTokenLength(primaryFreeModel.contextLength) }} 上下文</span>
             </button>
           </div>
           <p class="spotlight-desc">
-            企业级多模态基础大模型与高吞吐长文本引擎，支持全功能免费调用
+            企业级多模态与高吞吐长文本引擎，全功能免费调用
           </p>
           <div class="spotlight-cta-row">
             <button
@@ -42,8 +44,8 @@
             :src="modelsDualEngineSculpture"
             alt=""
             class="spotlight-sculpture-img"
-            width="148"
-            height="140"
+            width="455"
+            height="460"
           />
         </div>
       </div>
@@ -267,8 +269,8 @@ const enabledPreviewModels = computed(() => props.enabledChatModels.slice(0, 3))
 }
 
 .spotlight-sculpture-well {
-  width: 140px;
-  height: 136px;
+  width: 168px;
+  height: 158px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -276,7 +278,7 @@ const enabledPreviewModels = computed(() => props.enabledChatModels.slice(0, 3))
 }
 
 .spotlight-sculpture-img {
-  width: 136px;
+  width: 162px;
   height: auto;
   object-fit: contain;
   display: block;
@@ -291,8 +293,8 @@ const enabledPreviewModels = computed(() => props.enabledChatModels.slice(0, 3))
 .spotlight-stack {
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  gap: 12px;
+  justify-content: flex-start;
+  gap: 14px;
 }
 
 .stack-header-row {

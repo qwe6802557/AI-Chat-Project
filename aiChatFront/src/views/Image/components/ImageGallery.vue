@@ -280,7 +280,7 @@ onBeforeUnmount(() => {
 })
 
 const samplePrompts = [
-  'A minimal red chair in a bright studio',
+  '亮白影棚中的极简红色设计椅，柔和自然漫反射光影，建筑摄影质感',
   '赛博朋克风格的雨夜霓虹街头，超高清细节，电影光影',
   '山间清晨的云雾缭绕，水墨意境，东方美学',
   '可爱的毛茸茸小橘猫坐在窗台晒太阳，微距特写',
@@ -942,11 +942,12 @@ const handleDownload = async (url: string, prompt: string, index: number) => {
 }
 
 .prompt-suggestions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
   gap: 10px;
-  max-width: 640px;
+  width: 100%;
+  max-width: 720px;
 }
 
 .suggestion-pill {
@@ -954,9 +955,11 @@ const handleDownload = async (url: string, prompt: string, index: number) => {
   color: var(--erj-ink-secondary);
   background: var(--erj-surface);
   border: 1px solid var(--erj-border);
-  padding: 8px 14px;
-  border-radius: var(--erj-radius-full);
+  padding: 10px 16px;
+  border-radius: 12px;
+  text-align: left;
   cursor: pointer;
+  box-shadow: var(--erj-shadow-subtle);
   transition: all 0.2s var(--erj-ease-spring);
 }
 

@@ -805,17 +805,17 @@ $font-size-lg: 16px;
 
 .input-area-container {
   width: 100%;
-  position: sticky;
+  position: absolute;
   bottom: 0;
   left: 0;
   right: 0;
   background: linear-gradient(
     180deg,
     rgba(244, 247, 250, 0) 0%,
-    rgba(244, 247, 250, 0.88) 36%,
-    #f4f7fa 100%
+    rgba(244, 247, 250, 0.94) 22%,
+    #f4f7fa 28%
   );
-  padding: 4px 16px 20px;
+  padding: 40px 16px 20px;
   pointer-events: none;
   z-index: 10;
 }
@@ -905,11 +905,11 @@ $font-size-lg: 16px;
 }
 
 .submit-btn {
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
   border: 1px solid transparent;
-  background: linear-gradient(180deg, rgba(59, 130, 246, 0.46) 0%, rgba(37, 99, 235, 0.5) 100%);
+  background: linear-gradient(180deg, rgba(59, 130, 246, 0.54) 0%, rgba(37, 99, 235, 0.58) 100%);
   color: #ffffff;
   display: flex;
   align-items: center;

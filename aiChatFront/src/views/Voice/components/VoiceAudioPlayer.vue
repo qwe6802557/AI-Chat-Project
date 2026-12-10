@@ -57,16 +57,16 @@
         </div>
       </div>
 
-      <!-- 行内时间刻度 -->
-      <div class="time-display">
+      <!-- 行内时间刻度（非紧凑模式显示） -->
+      <div v-if="!props.compactActions" class="time-display">
         <span class="current-time">{{ formatDuration(currentTime) }}</span>
         <span class="divider">/</span>
         <span class="total-time">{{ formatDuration(totalDuration) }}</span>
       </div>
     </div>
 
-    <!-- 静音与下载控制区 -->
-    <div class="actions-area">
+    <!-- 静音与下载控制区（非紧凑模式显示，卡片流中由顶栏承载） -->
+    <div v-if="!props.compactActions" class="actions-area">
       <button type="button" class="volume-btn" @click="toggleMute" :title="isMuted || volume === 0 ? '取消静音' : '静音'">
         <VolumeX v-if="isMuted || volume === 0" :size="15" :stroke-width="1.65" />
         <Volume1 v-else-if="volume < 0.5" :size="15" :stroke-width="1.65" />
@@ -96,11 +96,17 @@ defineOptions({
   name: 'VoiceAudioPlayer',
 })
 
-const props = defineProps<{
-  src: string
-  duration?: number | null
-  title?: string
-}>()
+const props = withDefaults(
+  defineProps<{
+    src: string
+    duration?: number | null
+    title?: string
+    compactActions?: boolean
+  }>(),
+  {
+    compactActions: false,
+  },
+)
 
 const audioRef = ref<HTMLAudioElement | null>(null)
 const isPlaying = ref(false)

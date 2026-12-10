@@ -4,7 +4,7 @@
     <header class="stream-header">
       <div class="studio-title-group">
         <h1 class="studio-title">语音工坊</h1>
-        <span class="studio-subtitle">语音合成 TTS · 语音识别 STT</span>
+        <span class="studio-subtitle">神经语音合成 (TTS) · 高精度语音识别 (STT)</span>
       </div>
 
       <div class="filter-pills">
@@ -73,18 +73,42 @@
         class="task-card"
         :class="[`type-${task.type}`, `status-${task.status}`]"
       >
-        <!-- 头部元数据行 -->
+        <!-- 头部语义胶囊与操作栏（对齐 flow_07） -->
         <div class="card-header">
-          <span v-if="task.type === 'tts'" class="type-tag tts-tag">TTS 合成</span>
-          <span v-else class="type-tag stt-tag">STT 转写</span>
+          <div class="header-badges">
+            <span v-if="task.type === 'tts'" class="type-tag tts-tag">
+              {{ formatVoicePillLabel(task) }}
+            </span>
+            <span v-else class="type-tag stt-tag">
+              <span class="status-dot is-emerald" aria-hidden="true" />
+              <span>STT 识别完成</span>
+            </span>
 
-          <span class="meta-summary-line">{{ formatTaskMeta(task) }}</span>
+            <span v-if="task.model" class="ceramic-meta-pill">
+              {{ formatEngineLabel(task.model) }}
+            </span>
 
-          <div
-            v-if="!(task.status === 'success' && task.audioUrl) && task.status !== 'failed'"
-            class="header-inline-actions"
-          >
-            <a-tooltip title="复制文本">
+            <span v-if="task.type === 'tts' && task.status === 'success'" class="status-pill is-done">
+              <span class="status-dot is-cobalt" aria-hidden="true" />
+              <span>合成完成</span>
+            </span>
+          </div>
+
+          <div class="header-inline-actions">
+            <span v-if="task.duration" class="header-duration-text">
+              {{ formatSeconds(Math.round(task.duration)) }}
+            </span>
+            <a-tooltip v-if="task.status === 'success' && task.audioUrl" title="下载音频">
+              <button
+                type="button"
+                class="icon-action-btn"
+                aria-label="下载音频"
+                @click="handleDownloadAudio(task)"
+              >
+                <Download :size="14" :stroke-width="1.6" />
+              </button>
+            </a-tooltip>
+            <a-tooltip v-if="task.status !== 'failed'" title="复制文本">
               <button
                 type="button"
                 class="icon-action-btn"
@@ -94,7 +118,7 @@
                 <Copy :size="14" :stroke-width="1.6" />
               </button>
             </a-tooltip>
-            <a-tooltip v-if="task.type === 'tts'" title="复用参数">
+            <a-tooltip v-if="task.type === 'tts' && task.status !== 'failed'" title="复用参数">
               <button
                 type="button"
                 class="icon-action-btn"
@@ -104,52 +128,30 @@
                 <RotateCcw :size="14" :stroke-width="1.6" />
               </button>
             </a-tooltip>
+          </div>
+        </div>
+
+        <!-- TTS 核心通栏声波播放器（对齐 flow_07，位于正文上方最大化波形延展） -->
+        <div v-if="task.type === 'tts' && task.status === 'success' && task.audioUrl" class="card-player-row">
+          <div class="player-host">
+            <VoiceAudioPlayer
+              :src="task.audioUrl"
+              :duration="task.duration"
+              :title="task.text.slice(0, 20)"
+              compact-actions
+            />
           </div>
         </div>
 
         <!-- 文本内容区域 -->
         <div class="card-content">
           <p class="content-text">
-            {{ task.type === 'stt' && task.text ? `「${task.text}」` : (task.text || '(无文字内容)') }}
+            {{ task.text || '(无文字内容)' }}
           </p>
         </div>
 
-        <!-- 音频波形播放器与快捷动作统一行 -->
-        <div v-if="task.status === 'success' && task.audioUrl" class="card-player-row">
-          <div class="player-host">
-            <VoiceAudioPlayer
-              :src="task.audioUrl"
-              :duration="task.duration"
-              :title="task.text.slice(0, 20)"
-            />
-          </div>
-
-          <div class="card-inline-actions">
-            <a-tooltip title="复制文本">
-              <button
-                type="button"
-                class="icon-action-btn"
-                aria-label="复制文本"
-                @click="handleCopyText(task.text)"
-              >
-                <Copy :size="14" :stroke-width="1.6" />
-              </button>
-            </a-tooltip>
-            <a-tooltip v-if="task.type === 'tts'" title="复用参数">
-              <button
-                type="button"
-                class="icon-action-btn"
-                aria-label="复用参数"
-                @click="emit('reuse', task)"
-              >
-                <RotateCcw :size="14" :stroke-width="1.6" />
-              </button>
-            </a-tooltip>
-          </div>
-        </div>
-
         <!-- 失败提示 -->
-        <div v-else-if="task.status === 'failed'" class="card-error">
+        <div v-if="task.status === 'failed'" class="card-error">
           <AlertCircle class="err-icon" :size="15" :stroke-width="1.75" />
           <span>任务处理失败：{{ task.errorMessage || '未知异常，已自动为您返还积分' }}</span>
         </div>
@@ -186,8 +188,9 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { AlertCircle, AudioLines, Copy, Loader2, RotateCcw } from 'lucide-vue-next'
+import { AlertCircle, AudioLines, Copy, Download, Loader2, RotateCcw } from 'lucide-vue-next'
 import { message } from 'ant-design-vue'
+import { getApiBaseUrl } from '@/utils/common'
 import VoiceAudioPlayer from './VoiceAudioPlayer.vue'
 import type { VoiceTask } from '@/interface/voice'
 
@@ -224,7 +227,7 @@ const emit = defineEmits<{
 const samplePrompts = [
   '你好！欢迎使用 ERJ Chat，体验前沿神经语音生成技术。',
   '人工智能正在重塑人机交互，让声音更有温度、更懂人心。',
-  'Welcome to ERJ Chat! Experience the natural and expressive voice generation.',
+  '夜色温柔，微风轻拂，此刻正是开启灵感创作的最佳时机。',
   '明月出天山，苍茫云海间。长风几万里，吹度玉门关。',
 ]
 
@@ -248,20 +251,9 @@ const formatSeconds = (sec: number = 0): string => {
   return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
 }
 
-const formatDateTime = (dateStr: string): string => {
-  if (!dateStr) return ''
-  const d = new Date(dateStr)
-  return d.toLocaleString([], {
-    month: 'numeric',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
-
 const VOICE_DISPLAY_LABELS: Record<string, string> = {
-  'zh-CN-XiaoxiaoNeural': '晓晓 · 普通话女声',
-  'zh-CN-YunxiNeural': '云希 · 普通话男声',
+  'zh-CN-XiaoxiaoNeural': '晓晓 · 中文普通话',
+  'zh-CN-YunxiNeural': '云希 · 中文普通话',
   'zh-CN-YunjianNeural': '云健 · 浑厚男声',
   'zh-CN-XiaoyiNeural': '晓伊 · 活泼女声',
   'zh-CN-YunyangNeural': '云扬 · 专业播报',
@@ -269,25 +261,49 @@ const VOICE_DISPLAY_LABELS: Record<string, string> = {
   'en-US-AndrewMultilingualNeural': 'Andrew · 多语种男声',
   'x4_xiaoyan': '小燕 · 讯飞女声',
   'x4_yezi': '小露 · 讯飞主播',
+  eve: 'Eve · 自然女声',
+  ara: 'Ara · 温暖女声',
 }
 
-const formatTaskMeta = (task: VoiceTask): string => {
-  const parts: string[] = []
+const formatVoicePillLabel = (task: VoiceTask): string => {
   if (task.voiceId) {
-    parts.push(VOICE_DISPLAY_LABELS[task.voiceId] || task.voiceId)
-  } else if (task.model) {
-    parts.push(task.model)
+    return VOICE_DISPLAY_LABELS[task.voiceId] || task.voiceId
   }
-  if (task.speed) {
-    parts.push(`${task.speed}x`)
+  return 'TTS 合成'
+}
+
+const formatEngineLabel = (model: string): string => {
+  if (model === 'edge-tts') return 'Edge TTS'
+  if (model === 'xfyun-tts') return '讯飞语音'
+  if (model === 'xfyun-iat') return '讯飞听写'
+  return model
+}
+
+const resolveAudioUrl = (url: string): string => {
+  if (url.startsWith('http://') || url.startsWith('https://')) return url
+  const baseURL = getApiBaseUrl()
+  if (!baseURL) return url.startsWith('/') ? url : `/${url}`
+  return `${baseURL.replace(/\/+$/, '')}${url.startsWith('/') ? '' : '/'}${url}`
+}
+
+const handleDownloadAudio = async (task: VoiceTask) => {
+  if (!task.audioUrl) return
+  const directUrl = resolveAudioUrl(task.audioUrl)
+  try {
+    const res = await fetch(directUrl)
+    const blob = await res.blob()
+    const blobUrl = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = blobUrl
+    a.download = `${task.text.slice(0, 16).trim() || 'audio'}.mp3`
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(blobUrl)
+    message.success('音频已开始下载')
+  } catch {
+    window.open(directUrl, '_blank')
   }
-  if (task.language) {
-    parts.push(task.language === 'en' ? 'English' : '中文')
-  }
-  if (task.createdAt) {
-    parts.push(formatDateTime(task.createdAt))
-  }
-  return parts.join(' · ')
 }
 
 const handleCopyText = async (text: string) => {
@@ -523,40 +539,93 @@ const handleCopyText = async (text: string) => {
       .card-header {
         display: flex;
         align-items: center;
+        justify-content: space-between;
         flex-wrap: wrap;
         gap: 10px;
+
+        .header-badges {
+          display: inline-flex;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 8px;
+        }
 
         .type-tag {
           display: inline-flex;
           align-items: center;
+          gap: 6px;
           font-size: 12px;
           font-weight: 600;
-          padding: 3px 9px;
-          border-radius: 6px;
-          line-height: 1.2;
+          padding: 3px 10px;
+          border-radius: 999px;
+          line-height: 1.25;
 
           &.tts-tag {
             background: var(--erj-accent-soft);
-            color: var(--erj-accent);
+            color: var(--erj-accent-hover);
+            border: 1px solid rgba(191, 219, 254, 0.8);
           }
 
           &.stt-tag {
             background: var(--erj-mint-soft);
-            color: var(--erj-mint);
+            color: var(--erj-mint-ink);
+            border: 1px solid #a7f3d0;
           }
         }
 
-        .meta-summary-line {
-          font-size: 13px;
-          color: var(--erj-ink-muted);
-          font-variant-numeric: tabular-nums;
+        .ceramic-meta-pill {
+          display: inline-flex;
+          align-items: center;
+          font-size: 11.5px;
+          font-weight: 500;
+          padding: 3px 9px;
+          border-radius: 999px;
+          background: var(--erj-surface-code);
+          border: 1px solid var(--erj-border);
+          color: var(--erj-ink-secondary);
+          line-height: 1.2;
+        }
+
+        .status-pill.is-done {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          font-size: 11.5px;
+          font-weight: 500;
+          padding: 3px 9px;
+          border-radius: 999px;
+          background: var(--erj-accent-soft);
+          color: var(--erj-accent);
+          line-height: 1.2;
+        }
+
+        .status-dot {
+          width: 6px;
+          height: 6px;
+          border-radius: 50%;
+
+          &.is-cobalt {
+            background: var(--erj-accent);
+          }
+
+          &.is-emerald {
+            background: var(--erj-mint-bright);
+          }
         }
 
         .header-inline-actions {
           margin-left: auto;
           display: inline-flex;
           align-items: center;
-          gap: 4px;
+          gap: 6px;
+        }
+
+        .header-duration-text {
+          font-family: var(--erj-font-mono);
+          font-variant-numeric: tabular-nums;
+          font-size: 12px;
+          color: var(--erj-ink-muted);
+          margin-right: 4px;
         }
       }
 
@@ -670,8 +739,9 @@ const handleCopyText = async (text: string) => {
     .empty-desc {
       font-size: 14px;
       color: var(--erj-ink-muted);
-      max-width: 440px;
+      max-width: 520px;
       margin: 0;
+      line-height: 1.55;
     }
 
     .preset-suggestions {
@@ -680,6 +750,7 @@ const handleCopyText = async (text: string) => {
       flex-direction: column;
       align-items: center;
       gap: 10px;
+      width: 100%;
 
       .suggest-label {
         font-size: 12px;
@@ -687,18 +758,20 @@ const handleCopyText = async (text: string) => {
       }
 
       .pills-grid {
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: center;
-        gap: 8px;
-        max-width: 620px;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-auto-rows: 1fr;
+        gap: 10px;
+        width: 100%;
+        max-width: 740px;
 
         .preset-pill {
           border: 1px solid var(--erj-border);
           background: var(--erj-surface-subtle);
-          border-radius: var(--erj-radius-full);
-          padding: 6px 14px;
+          border-radius: 12px;
+          padding: 10px 14px;
           font-size: 13px;
+          text-align: left;
           color: var(--erj-ink-secondary);
           cursor: pointer;
           transition: all 0.2s var(--erj-ease-spring);

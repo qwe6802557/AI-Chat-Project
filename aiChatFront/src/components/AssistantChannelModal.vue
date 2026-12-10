@@ -350,7 +350,7 @@ watch(
 }
 
 .assistant-segmented :deep(.ant-segmented-item-label) {
-  padding: 0 18px;
+  padding: 0 32px;
 }
 
 .cobalt-add-btn {
@@ -415,9 +415,10 @@ watch(
   display: flex;
   flex-direction: column;
   gap: 10px;
-  max-height: min(560px, calc(100vh - 255px));
+  max-height: min(620px, calc(100vh - 220px));
   overflow-y: auto;
   overflow-x: hidden;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
   padding-right: 6px;
   padding-bottom: 4px;

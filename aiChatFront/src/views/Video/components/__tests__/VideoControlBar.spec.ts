@@ -38,7 +38,8 @@ describe('VideoControlBar', () => {
       },
     })
 
-    expect(wrapper.find('.model-name-text').text()).toBe('Wan2.2-T2V-A14B')
+    expect(wrapper.find('.model-name-text').text()).toBe('Wan 2.2')
+    expect(wrapper.find('.model-capsule').attributes('title')).toBe('Wan2.2-T2V-A14B')
     expect(wrapper.find('.model-badge-tag').text()).toBe('文生视频')
 
     const textarea = wrapper.find('.prompt-textarea')
@@ -72,7 +73,8 @@ describe('VideoControlBar', () => {
     })
     await wrapper.vm.$nextTick()
 
-    expect(wrapper.find('.model-name-text').text()).toBe('Wan2.2-I2V-A14B')
+    expect(wrapper.find('.model-name-text').text()).toBe('Wan 2.2')
+    expect(wrapper.find('.model-capsule').attributes('title')).toBe('Wan2.2-I2V-A14B')
     expect(wrapper.find('.model-badge-tag').text()).toBe('图生视频')
     expect(wrapper.find('.reference-image-chip').exists()).toBe(true)
 

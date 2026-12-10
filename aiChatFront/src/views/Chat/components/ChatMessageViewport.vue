@@ -17,8 +17,8 @@
                 :src="chatWelcomeCoreSculpture"
                 alt="ERJ Chat 光学棱镜核心雕塑"
                 class="welcome-sculpture-img"
-                width="295"
-                height="204"
+                width="517"
+                height="371"
               />
               <div class="welcome-sculpture-shadow" aria-hidden="true" />
             </div>
@@ -44,7 +44,7 @@
               </span>
               <span class="example-card-copy">
                 <span class="example-card-title">{{ item.title }}</span>
-                <span class="example-card-desc">{{ item.prompt }}</span>
+                <span class="example-card-desc">{{ item.subtitle }}</span>
               </span>
             </button>
           </div>
@@ -124,15 +124,105 @@
               :key="art.identifier"
               :artifact="art"
             />
-            <MarkdownMessage
+            <div
               v-if="shouldRenderAssistantMarkdown(message)"
-              class="markdown-content"
-              :message-id="message.id"
-              :content="message.content"
-              :streaming="message.streaming"
-              :sources="message.sources || []"
-              @open-source="handleOpenKnowledgeSource"
-            />
+              class="assistant-response-card"
+            >
+              <MarkdownMessage
+                class="markdown-content"
+                :message-id="message.id"
+                :content="message.content"
+                :streaming="message.streaming"
+                :sources="message.sources || []"
+                @open-source="handleOpenKnowledgeSource"
+              />
+              <div
+                v-if="!message.streaming && (hasVisibleContent(message) || message.model || message.usage || message.durationMs)"
+                class="assistant-footer-bar is-in-card"
+              >
+                <div
+                  v-if="hasVisibleContent(message)"
+                  class="assistant-actions-bar"
+                >
+                  <span v-if="message.stopped" class="stopped-inline-chip">
+                    <Square class="stopped-inline-icon" :size="11" :stroke-width="1.8" />
+                    <span>已停止生成</span>
+                  </span>
+                  <button
+                    type="button"
+                    class="action-btn read-aloud-btn"
+                    :class="{
+                      'is-playing': playingMessageId === message.id,
+                      'is-loading': audioLoadingMessageId === message.id,
+                    }"
+                    :disabled="audioLoadingMessageId === message.id"
+                    :title="getReadAloudTitle(message.id)"
+                    @click="handleToggleReadAloud(message)"
+                  >
+                    <Loader2 v-if="audioLoadingMessageId === message.id" class="action-icon is-spinning" :size="14" :stroke-width="1.7" />
+                    <span v-else-if="playingMessageId === message.id" class="sound-wave-bars">
+                      <span class="bar bar-1"></span>
+                      <span class="bar bar-2"></span>
+                      <span class="bar bar-3"></span>
+                    </span>
+                    <Volume2 v-else class="action-icon" :size="14" :stroke-width="1.55" />
+                    <span class="action-text">{{ getReadAloudLabel(message.id) }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="action-btn copy-btn"
+                    :title="copiedMessageId === message.id ? '已复制' : '复制内容'"
+                    @click="handleCopyMessage(message)"
+                  >
+                    <Check v-if="copiedMessageId === message.id" class="action-icon check-icon" :size="14" :stroke-width="1.8" />
+                    <Copy v-else class="action-icon" :size="14" :stroke-width="1.55" />
+                    <span class="action-text">{{ copiedMessageId === message.id ? '已复制' : '复制' }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="action-btn retry-btn"
+                    title="重新生成此回答"
+                    :disabled="loading"
+                    @click="emit('retry-message', message.id)"
+                  >
+                    <RefreshCw class="action-icon" :size="14" :stroke-width="1.55" />
+                    <span class="action-text">重新生成</span>
+                  </button>
+                </div>
+                <span
+                  v-if="message.content && (message.model || message.usage || message.durationMs)"
+                  class="footer-sep"
+                  aria-hidden="true"
+                />
+                <div
+                  v-if="message.model || message.usage || message.durationMs"
+                  class="assistant-meta"
+                >
+                  <span v-if="message.failover" class="meta-chip failover-chip">
+                    <Zap class="failover-chip-icon" :size="11" :stroke-width="1.7" /> 高可用备用通道
+                  </span>
+                  <span v-if="message.model" class="meta-item meta-model" :title="message.model">{{ formatModelDisplayName(message.model) }}</span>
+                  <span v-if="message.usage" class="meta-item">
+                    <a-tooltip :title="formatUsageTooltip(message.usage)" placement="top">
+                      <span class="meta-tokens">{{ message.usage.totalTokens }} tok</span>
+                    </a-tooltip>
+                  </span>
+                  <span v-else-if="message.model" class="meta-item">Token 待统计</span>
+                  <span v-if="formatDuration(message.durationMs)" class="meta-item">
+                    {{ formatDuration(message.durationMs) }}
+                  </span>
+                  <button
+                    v-if="message.traceId"
+                    type="button"
+                    class="meta-trace-btn"
+                    title="查看全链路分布式 Trace 拓扑与瀑布流"
+                    @click="handleOpenTrace(message.traceId)"
+                  >
+                    Trace #{{ message.traceId.slice(-8) }}
+                  </button>
+                </div>
+              </div>
+            </div>
             <div
               v-if="isStoppedWithoutContent(message)"
               class="assistant-status-bar is-stopped"
@@ -192,7 +282,7 @@
               </button>
             </div>
             <div
-              v-if="message.role === 'assistant' && !message.streaming && (hasVisibleContent(message) || message.model || message.usage || message.durationMs)"
+              v-if="message.role === 'assistant' && !shouldRenderAssistantMarkdown(message) && !message.streaming && (hasVisibleContent(message) || message.model || message.usage || message.durationMs)"
               class="assistant-footer-bar"
             >
               <!-- AI 消息操作工具栏：语音朗读、复制、重新生成 -->
@@ -492,6 +582,7 @@ interface WelcomeSuggestion {
   icon: 'architecture' | 'rag' | 'code' | 'dag'
   tag: string
   title: string
+  subtitle: string
   prompt: string
 }
 
@@ -500,24 +591,28 @@ const welcomeSuggestions: WelcomeSuggestion[] = [
     icon: 'architecture',
     tag: 'ARCHITECTURE',
     title: '分析系统架构瓶颈',
+    subtitle: '定位高并发 Node.js 与数据库性能瓶颈',
     prompt: '请帮我梳理高并发 Node.js + PostgreSQL 服务常见的性能瓶颈与排查清单',
   },
   {
     icon: 'rag',
     tag: 'HYBRID RAG',
     title: '检索私域知识库',
+    subtitle: '混合检索快速汇总文档核心架构与约束',
     prompt: '结合已挂载的知识库文档，总结核心架构设计与关键约束',
   },
   {
     icon: 'code',
     tag: 'CODE ENGINE',
     title: '编写并发限流代码',
+    subtitle: '生成支持突发流量的 Redis 滑动窗口限流',
     prompt: '请用 TypeScript 实现一个支持突发流量的 Redis 滑动窗口限流器',
   },
   {
     icon: 'dag',
     tag: 'DAG FLOW',
     title: '配置 DAG 多智能体流',
+    subtitle: '编排检索、条件分流与工具调用工作流',
     prompt: '请帮我设计一套包含检索、条件分流与工具调用的客服 DAG 编排思路',
   },
 ]
@@ -915,7 +1010,7 @@ $avatar-size: 32px;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 28px 24px 20px;
+  padding: 28px 24px 148px;
   overflow-y: auto;
   background: transparent;
 
@@ -927,7 +1022,7 @@ $avatar-size: 32px;
     align-items: center;
     gap: 28px;
     width: 100%;
-    max-width: 758px;
+    max-width: 790px;
 
     .welcome-hero {
       display: flex;
@@ -1099,9 +1194,10 @@ $avatar-size: 32px;
   flex: 1;
   overflow-y: auto;
   overflow-x: hidden;
+  scrollbar-gutter: stable both-edges;
   width: 100%;
   margin: 0 auto;
-  padding: 24px 20px 24px;
+  padding: 24px 20px 152px;
   scroll-behavior: smooth;
 
   @media (max-width: 768px) {
@@ -1282,6 +1378,23 @@ $avatar-size: 32px;
               }
             }
           }
+        }
+      }
+
+      .assistant-response-card {
+        width: 100%;
+        border-radius: 16px;
+        background: var(--erj-surface);
+        border: 1px solid var(--erj-border);
+        box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
+        overflow: hidden;
+
+        .markdown-content {
+          border: none;
+          border-radius: 0;
+          box-shadow: none;
+          background: transparent;
+          padding: 16px 20px 14px;
         }
       }
 
@@ -1606,6 +1719,13 @@ $avatar-size: 32px;
         gap: 6px 12px;
         margin-top: 8px;
         padding-top: 4px;
+
+        &.is-in-card {
+          margin-top: 0;
+          padding: 10px 18px;
+          border-top: 1px solid #eef2f6;
+          background: rgba(248, 250, 252, 0.52);
+        }
 
         .footer-sep {
           display: none;

@@ -33,7 +33,7 @@
           :class="`aspect-${task.aspectRatio.replace(':', '-')}`"
           @click="handleCardClick(task)"
         >
-          <!-- 成功且有视频流 -->
+          <!-- 成功且有视频流：对齐 flow_10 16:9 全出血白瓷外框影院卡 -->
           <template v-if="task.status === 'success' && task.videoUrl">
             <video
               :ref="(el) => setVideoRef(task.id, el)"
@@ -52,10 +52,77 @@
                 <Play class="play-caret-icon" :size="20" :stroke-width="1.8" fill="currentColor" />
               </div>
             </div>
-            <!-- 左上角深色毛玻璃完成态徽章（对齐 #07 2K 母版） -->
+            <!-- 左上角浅白毛玻璃 + 翠绿圆点状态签 -->
             <div class="media-status-pill is-done">
               <span class="status-pill-dot" aria-hidden="true" />
-              <span>已完成</span>
+              <span>已完成 · {{ formatVideoModelName(task.modelId) }}</span>
+            </div>
+            <!-- 右上角悬停快捷操作（复用 / 删除） -->
+            <div class="media-top-actions" @click.stop>
+              <a-tooltip title="复用参数">
+                <button
+                  type="button"
+                  class="overlay-glass-btn"
+                  aria-label="复用参数"
+                  @click.stop="emit('reuse', task)"
+                >
+                  <RotateCcw :size="13" :stroke-width="1.75" />
+                </button>
+              </a-tooltip>
+              <a-popconfirm
+                title="确定要删除该条视频记录及本地视频文件吗？此操作不可恢复。"
+                ok-text="删除"
+                cancel-text="取消"
+                ok-type="danger"
+                :disabled="props.deletingTaskId === task.id"
+                @confirm="emit('delete', task.id)"
+              >
+                <a-tooltip title="删除记录">
+                  <button
+                    type="button"
+                    class="overlay-glass-btn danger-btn"
+                    aria-label="删除记录"
+                    :disabled="props.deletingTaskId === task.id"
+                    @click.stop
+                  >
+                    <Loader2 v-if="props.deletingTaskId === task.id" class="is-spinning" :size="13" :stroke-width="1.75" />
+                    <Trash2 v-else :size="13" :stroke-width="1.75" />
+                  </button>
+                </a-tooltip>
+              </a-popconfirm>
+            </div>
+            <!-- 底部全出血暗角叠字与下载/全屏控制栏 -->
+            <div class="video-cinema-overlay" @click.stop>
+              <div class="cinema-meta-copy" @click="handleCardClick(task)">
+                <a-tooltip :title="task.prompt" placement="topLeft" :mouse-enter-delay="0.1">
+                  <span class="cinema-title">{{ task.prompt }}</span>
+                </a-tooltip>
+                <span class="cinema-subtitle">
+                  {{ formatVideoModelName(task.modelId) }} · {{ task.aspectRatio }} · {{ task.duration || 5 }}s
+                </span>
+              </div>
+              <div class="cinema-actions">
+                <a-tooltip title="下载 MP4 原画">
+                  <button
+                    type="button"
+                    class="cinema-icon-btn"
+                    aria-label="下载 MP4 原画"
+                    @click.stop="handleDownloadVideo(task)"
+                  >
+                    <Download :size="15" :stroke-width="1.75" />
+                  </button>
+                </a-tooltip>
+                <a-tooltip title="全屏预览">
+                  <button
+                    type="button"
+                    class="cinema-icon-btn"
+                    aria-label="全屏预览"
+                    @click.stop="handleCardClick(task)"
+                  >
+                    <Maximize2 :size="14" :stroke-width="1.75" />
+                  </button>
+                </a-tooltip>
+              </div>
             </div>
           </template>
 
@@ -90,8 +157,8 @@
           </template>
         </div>
 
-        <!-- 任务信息与控制脚标 -->
-        <div class="task-info-bar">
+        <!-- 渲染中或失败状态的底部信息栏 -->
+        <div v-if="!(task.status === 'success' && task.videoUrl)" class="task-info-bar">
           <a-tooltip :title="task.prompt" placement="topLeft" :mouse-enter-delay="0.1">
             <div class="prompt-text-container">
               <span class="task-prompt">{{ task.prompt }}</span>
@@ -184,6 +251,7 @@ import {
   Download,
   Film,
   Loader2,
+  Maximize2,
   Play,
   RotateCcw,
   Trash2,
@@ -249,11 +317,18 @@ const setVideoRef = (id: string, el: any) => {
 }
 
 const samplePrompts = [
-  'A cinematic drone shot through foggy pine mountains at sunrise, 4k ultra-realistic',
+  '清晨薄雾松林航拍穿越，金色丁达尔光束洒落山谷，电影级 4K 质感',
   '赛博朋克雨夜街道，霓虹灯光在积水路面上泛起倒影，行人撑伞穿梭',
   '一滴晶莹露珠从清晨翠绿的叶尖滑落，超微距慢动作特写，清澈透亮',
   '宇航员在荒芜火星表面缓缓行走，红色尘埃随脚步微扬，宏伟苍凉',
 ]
+
+const formatVideoModelName = (modelId?: string): string => {
+  if (!modelId) return 'Wan 2.2'
+  if (/wan[\w.-]*2\.2/i.test(modelId)) return 'Wan 2.2'
+  if (/wan[\w.-]*2\.1/i.test(modelId)) return 'Wan 2.1'
+  return modelId.replace(/^Wan-AI\//i, '')
+}
 
 const formatTime = (seconds: number = 0): string => {
   const m = Math.floor(seconds / 60)
@@ -441,10 +516,13 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
 
 .video-task-card {
   background: var(--erj-surface);
-  border: 1px solid #e5e9f0;
-  border-radius: 16px;
+  border: 1.5px solid #ffffff;
+  border-radius: 15px;
   overflow: hidden;
-  box-shadow: 0 8px 24px -8px rgba(15, 23, 42, 0.1), var(--erj-highlight-inset);
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.05),
+    0 10px 26px -8px rgba(15, 23, 42, 0.12),
+    0 0 0 1px rgba(226, 232, 240, 0.85);
   transition: box-shadow 0.22s var(--erj-ease-spring), border-color 0.2s ease, transform 0.2s var(--erj-ease-spring);
   display: flex;
   flex-direction: column;
@@ -510,20 +588,20 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
 }
 
 .play-indicator-btn {
-  width: 54px;
-  height: 54px;
+  width: 56px;
+  height: 56px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.82);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.55);
-  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  color: #1e293b;
   display: flex;
   align-items: center;
   justify-content: center;
   box-shadow:
-    0 8px 24px rgba(11, 18, 32, 0.24),
-    inset 0 1px 0 rgba(255, 255, 255, 0.6);
+    0 10px 26px rgba(11, 18, 32, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
   transition: transform 0.2s var(--erj-ease-spring), background-color 0.2s ease;
 
   .play-caret-icon {
@@ -531,8 +609,8 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
   }
 
   .video-media-wrapper:hover & {
-    background: rgba(255, 255, 255, 0.42);
-    transform: scale(1.07);
+    background: rgba(255, 255, 255, 0.94);
+    transform: scale(1.06);
   }
 }
 
@@ -544,25 +622,26 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 10px;
+  padding: 4px 11px;
   border-radius: var(--erj-radius-full);
   font-size: 11.5px;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 1.2;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
 
   &.is-done {
-    background: rgba(30, 41, 59, 0.48);
-    border: 1px solid rgba(255, 255, 255, 0.22);
-    color: #ffffff;
+    background: rgba(255, 255, 255, 0.86);
+    border: 1px solid rgba(255, 255, 255, 0.92);
+    color: #0f172a;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.12);
 
     .status-pill-dot {
       width: 6px;
       height: 6px;
       border-radius: 50%;
-      background: #ffffff;
-      box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25);
+      background: #10b981;
+      box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.22);
     }
   }
 
@@ -573,6 +652,124 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
     .pill-spin-icon {
       color: var(--erj-accent);
     }
+  }
+}
+
+.media-top-actions {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+
+  .video-media-wrapper:hover &,
+  &:focus-within {
+    opacity: 1;
+  }
+}
+
+.overlay-glass-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  background: rgba(15, 23, 42, 0.48);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.16s ease, transform 0.16s ease;
+
+  &:hover:not(:disabled) {
+    background: rgba(15, 23, 42, 0.72);
+    transform: translateY(-1px);
+  }
+
+  &.danger-btn:hover:not(:disabled) {
+    background: rgba(220, 38, 38, 0.85);
+  }
+}
+
+.video-cinema-overlay {
+  position: absolute;
+  inset: auto 0 0 0;
+  z-index: 3;
+  padding: 28px 14px 12px;
+  background: linear-gradient(
+    to top,
+    rgba(11, 18, 32, 0.78) 0%,
+    rgba(11, 18, 32, 0.32) 56%,
+    rgba(11, 18, 32, 0) 100%
+  );
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cinema-meta-copy {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  cursor: pointer;
+}
+
+.cinema-title {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.cinema-subtitle {
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.78);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cinema-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.cinema-icon-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.26);
+    border-color: rgba(255, 255, 255, 0.45);
   }
 }
 
@@ -805,9 +1002,9 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
 .empty-subtext {
   font-size: 13.5px;
   color: var(--erj-ink-muted);
-  max-width: 520px;
+  max-width: 580px;
   margin: 0 0 28px 0;
-  line-height: 1.5;
+  line-height: 1.55;
 }
 
 .sample-prompts-container {
@@ -826,18 +1023,20 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
 }
 
 .prompts-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  justify-content: center;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
 }
 
 .sample-prompt-pill {
-  padding: 6px 14px;
+  padding: 10px 16px;
   background: var(--erj-surface);
   border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-full);
+  border-radius: 12px;
+  text-align: left;
   cursor: pointer;
+  box-shadow: var(--erj-shadow-subtle);
   transition: all 0.2s ease;
 
   &:hover {

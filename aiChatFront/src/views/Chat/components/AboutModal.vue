@@ -122,7 +122,7 @@ const handleVisitRepo = () => {
 .about-skylight-backdrop {
   position: absolute;
   inset: 0 0 auto 0;
-  height: 220px;
+  height: 250px;
   background: radial-gradient(
     ellipse 86% 68% at 50% 0%,
     rgba(59, 130, 246, 0.115) 0%,
@@ -136,7 +136,7 @@ const handleVisitRepo = () => {
 .about-dot-matrix {
   position: absolute;
   inset: 0 0 auto 0;
-  height: 210px;
+  height: 240px;
   background-image: radial-gradient(rgba(59, 130, 246, 0.22) 1px, transparent 1px);
   background-size: 14px 14px;
   -webkit-mask-image: radial-gradient(ellipse 72% 76% at 50% 8%, #000 0%, rgba(0, 0, 0, 0.45) 48%, transparent 82%);

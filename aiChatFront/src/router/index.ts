@@ -116,7 +116,7 @@ export const createAppRouter = (history?: RouterHistory): Router => {
             name: 'video',
             component: WORKBENCH_VIEW_LOADERS.video,
             meta: {
-              title: 'AI 视频控制台',
+              title: '视频创作',
               requiresAuth: true,
             },
           },
@@ -125,7 +125,7 @@ export const createAppRouter = (history?: RouterHistory): Router => {
             name: 'voice',
             component: WORKBENCH_VIEW_LOADERS.voice,
             meta: {
-              title: 'AI 语音控制台',
+              title: '语音工坊',
               requiresAuth: true,
             },
           },

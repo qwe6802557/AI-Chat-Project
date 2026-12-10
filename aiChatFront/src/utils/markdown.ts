@@ -178,6 +178,19 @@ function injectCitationBadges(rawHtml: string): string {
 }
 
 /**
+ * 规避 CommonMark 对全角标点结尾加粗片段的 flanking 边界限制（如 `当前的**思考强度（Level）**为`）
+ */
+function normalizeCjkBoldDelimiters(markdown: string): string {
+  return markdown.replace(
+    /(```[\s\S]*?```|`[^`\n]+`)|\*\*([^*\n]+?[）」「』】》！？：；，。])\*\*(?=[^\s*])/g,
+    (match, protectedCode: string | undefined, inner: string | undefined) => {
+      if (protectedCode) return protectedCode
+      return `<strong>${inner}</strong>`
+    },
+  )
+}
+
+/**
  * 渲染 Markdown 为 HTML
  */
 export function renderMarkdown(
@@ -188,7 +201,8 @@ export function renderMarkdown(
 
   try {
     const renderer = options.highlightCode === false ? rendererPlain : rendererWithHighlight
-    const rawHtml = marked.parse(content, { renderer }) as string
+    const normalizedContent = normalizeCjkBoldDelimiters(content)
+    const rawHtml = marked.parse(normalizedContent, { renderer }) as string
     const htmlWithCitations = injectCitationBadges(rawHtml)
     return DOMPurify.sanitize(htmlWithCitations, {
       ADD_ATTR: ['data-citation', 'target'],

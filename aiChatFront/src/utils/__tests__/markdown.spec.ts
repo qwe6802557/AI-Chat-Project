@@ -67,4 +67,12 @@ describe('markdown.ts 引用角标与渲染解析', () => {
     expect(html).toContain('<del>旧方案</del>')
     expect(html).toContain('<del>A</del>')
   })
+
+  it('兼容中文全角括号结尾加粗语法且不误伤代码块', () => {
+    const md = '当前的**思考强度（Thinking Effort Level）**为：中等。\n行内代码 `**示例（）**`'
+    const html = renderMarkdown(md)
+    expect(html).toContain('<strong>思考强度（Thinking Effort Level）</strong>')
+    expect(html).not.toContain('当前的**思考强度')
+    expect(html).toContain('<code class="inline-code">**示例（）**</code>')
+  })
 })

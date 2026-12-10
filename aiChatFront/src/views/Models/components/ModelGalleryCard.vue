@@ -139,7 +139,10 @@ const shortName = computed(() => resolveDisplayShortName(props.model))
 const vendorName = computed(() => resolveDisplayVendor(props.model))
 const vendorVisual = computed(() => resolveVendorVisual(vendorName.value))
 const isFree = computed(() => Number(props.model.creditCost ?? 10) === 0)
-const visibleTags = computed(() => resolveCapabilityTags(props.model).slice(0, 2))
+const visibleTags = computed(() => {
+  const maxExtraTags = props.enabled ? 1 : 2
+  return resolveCapabilityTags(props.model).slice(0, maxExtraTags)
+})
 const routeMeta = computed(() => resolveModelRouteMeta(props.model, props.enabled))
 
 const handleToggle = (checked: boolean | string | number) => {
@@ -260,7 +263,7 @@ const handleCopyId = async () => {
 .card-toggle-inline {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
   padding-top: 2px;
 }
@@ -325,8 +328,9 @@ const handleCopyId = async () => {
 
 .card-tags-row {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
+  overflow: hidden;
 }
 
 .tag-chip {
@@ -338,6 +342,8 @@ const handleCopyId = async () => {
   padding: 1px 8px;
   border-radius: var(--erj-radius-full);
   line-height: 19px;
+  white-space: nowrap;
+  flex-shrink: 0;
 
   &.is-free-badge {
     color: #1a6048;

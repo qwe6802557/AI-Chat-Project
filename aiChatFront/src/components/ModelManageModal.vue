@@ -102,7 +102,7 @@
           row-key="id"
           size="middle"
           class="console-ceramic-table"
-          :scroll="{ y: 420 }"
+          :scroll="{ y: 472 }"
           :pagination="{ pageSize: 7, showTotal: (total: number) => `共 ${total} 个模型` }"
         >
           <template #bodyCell="{ column, record }">
@@ -880,6 +880,10 @@ watch(
   background: transparent;
 }
 
+.console-ceramic-table :deep(.ant-table-body) {
+  overflow-y: auto !important;
+}
+
 .console-ceramic-table :deep(.ant-table-thead > tr > th) {
   background: #f8fafc;
   color: var(--erj-ink-muted);
@@ -895,8 +899,22 @@ watch(
 
 .console-ceramic-table :deep(.ant-table-tbody > tr > td) {
   border-bottom: 1px solid #f1f5f9;
-  padding: 9px 14px;
+  padding: 8px 14px;
   background: #ffffff;
+}
+
+.console-ceramic-table :deep(.ant-table-pagination.ant-pagination) {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  margin: 14px 0 0 !important;
+}
+
+.console-ceramic-table :deep(.ant-pagination-total-text) {
+  margin-right: auto;
+  color: var(--erj-ink-muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
 }
 
 .console-ceramic-table :deep(.ant-table-tbody > tr:hover > td) {

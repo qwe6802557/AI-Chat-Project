@@ -33,7 +33,7 @@
       <div class="params-row">
         <div class="params-left">
           <!-- 模型类型指示胶囊（自动根据是否有参考图切换 T2V / I2V） -->
-          <div class="param-capsule model-capsule">
+          <div class="param-capsule model-capsule" :title="rawModelId">
             <Film class="param-capsule-icon" :size="13" :stroke-width="1.65" />
             <span class="model-name-text">{{ activeModelLabel }}</span>
             <span class="model-dot-sep" aria-hidden="true">·</span>
@@ -165,7 +165,7 @@ onMounted(() => {
   loadActiveVideoModels()
 })
 
-const activeModelLabel = computed(() => {
+const rawModelId = computed(() => {
   const isImageMode = Boolean(referenceImageUrl.value)
   if (activeVideoModels.value.length > 0) {
     const matched = activeVideoModels.value.find(m =>
@@ -178,6 +178,13 @@ const activeModelLabel = computed(() => {
     }
   }
   return isImageMode ? 'Wan2.2-I2V-A14B' : 'Wan2.2-T2V-A14B'
+})
+
+const activeModelLabel = computed(() => {
+  const raw = rawModelId.value
+  if (/^Wan2\.2/i.test(raw)) return 'Wan 2.2'
+  if (/^Wan2\.1/i.test(raw)) return 'Wan 2.1'
+  return raw
 })
 
 const resolveMediaUrl = (url?: string | null): string => {
@@ -279,9 +286,9 @@ defineExpose({
 <style scoped lang="scss">
 .video-control-bar-container {
   width: 100%;
-  max-width: 960px;
+  max-width: 760px;
   margin: 0 auto;
-  padding: 0 28px 22px;
+  padding: 0 24px 22px;
   box-sizing: border-box;
   font-family: var(--erj-font-body);
 }
@@ -410,9 +417,9 @@ defineExpose({
 
   &.model-capsule {
     .model-name-text {
-      font-family: var(--erj-font-mono);
-      font-variant-numeric: tabular-nums;
+      font-family: var(--erj-font-body);
       font-size: 12.5px;
+      font-weight: 600;
       color: var(--erj-ink-primary);
     }
 
