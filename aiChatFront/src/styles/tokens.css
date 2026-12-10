@@ -88,3 +88,51 @@
   --color-text: var(--erj-ink-secondary);
   --color-text-secondary: var(--erj-ink-muted);
 }
+
+/* 瑞士光学陶瓷系统弹窗公共壳层（匹配浅色轻雾遮罩与顶部高光白瓷面板） */
+.erj-ceramic-modal .ant-modal-content {
+  background: var(--erj-surface);
+  border: 1px solid #e6eaf2;
+  border-radius: 16px;
+  box-shadow: var(--erj-shadow-modal), inset 0 1px 0 rgba(255, 255, 255, 0.96);
+  overflow: hidden;
+  padding: 0;
+}
+
+.erj-ceramic-modal .ant-modal-header {
+  background: var(--erj-surface);
+  border-bottom: 1px solid #eef2f7;
+  padding: 16px 24px;
+  margin-bottom: 0;
+}
+
+.erj-ceramic-modal .ant-modal-title {
+  font-family: var(--erj-font-display);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--erj-ink-primary);
+  letter-spacing: -0.01em;
+}
+
+.erj-ceramic-modal .ant-modal-body {
+  padding: 18px 24px 22px;
+}
+
+.erj-ceramic-modal .ant-modal-close {
+  top: 14px;
+  right: 16px;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--erj-ink-muted);
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.erj-ceramic-modal .ant-modal-close:hover {
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-primary);
+}
+
+.erj-ceramic-modal.erj-about-modal .ant-modal-body {
+  padding: 0;
+}

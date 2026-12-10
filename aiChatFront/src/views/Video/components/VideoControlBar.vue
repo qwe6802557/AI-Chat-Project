@@ -14,7 +14,7 @@
             :disabled="props.loading"
             @click="handleRemoveImage"
           >
-            <CloseOutlined />
+            <X :size="12" :stroke-width="1.9" />
           </button>
         </div>
 
@@ -34,7 +34,7 @@
         <div class="params-left">
           <!-- 模型类型指示胶囊（自动根据是否有参考图切换 T2V / I2V） -->
           <div class="param-capsule model-capsule">
-            <VideoCameraOutlined class="param-capsule-icon" />
+            <Film class="param-capsule-icon" :size="13" :stroke-width="1.65" />
             <span class="model-name-text">{{ activeModelLabel }}</span>
             <span class="model-dot-sep" aria-hidden="true">·</span>
             <span class="model-badge-tag">{{ referenceImageUrl ? '图生视频' : '文生视频' }}</span>
@@ -56,8 +56,8 @@
               :disabled="props.loading || uploadingImage"
               @click="triggerFileInput"
             >
-              <LoadingOutlined v-if="uploadingImage" class="param-capsule-icon" />
-              <PictureOutlined v-else class="param-capsule-icon" />
+              <Loader2 v-if="uploadingImage" class="param-capsule-icon is-spinning" :size="13" :stroke-width="1.8" />
+              <ImagePlus v-else class="param-capsule-icon" :size="13" :stroke-width="1.65" />
               <span>{{ referenceImageUrl ? '更换参考图' : '添加参考图' }}</span>
             </button>
           </a-tooltip>
@@ -103,12 +103,7 @@ import { getActiveModels } from '@/api/model'
 import { useModelPreferencesStore } from '@/stores'
 import type { BackendAiModel } from '@/interface/model'
 import { message } from 'ant-design-vue'
-import {
-  LoadingOutlined,
-  VideoCameraOutlined,
-  PictureOutlined,
-  CloseOutlined,
-} from '@ant-design/icons-vue'
+import { Film, ImagePlus, Loader2, X } from 'lucide-vue-next'
 import StudioSubmitButton from '@/components/common/StudioSubmitButton.vue'
 import type { CreateVideoGenerationParams } from '@/interface/video'
 import { uploadFiles } from '@/api/chat'
@@ -485,5 +480,18 @@ defineExpose({
   color: var(--erj-ink-muted);
   font-weight: 500;
   white-space: nowrap;
+}
+
+.is-spinning {
+  animation: video-lucide-spin 1s linear infinite;
+}
+
+@keyframes video-lucide-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
 }
 </style>

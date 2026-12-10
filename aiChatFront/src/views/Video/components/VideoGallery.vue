@@ -38,6 +38,7 @@
             <video
               :ref="(el) => setVideoRef(task.id, el)"
               :src="resolveMediaUrl(task.videoUrl)"
+              :poster="task.imageUrl ? resolveMediaUrl(task.imageUrl) : undefined"
               class="preview-video"
               muted
               loop
@@ -48,23 +49,26 @@
             />
             <div class="video-play-center">
               <div class="play-indicator-btn">
-                <CaretRightOutlined class="play-caret-icon" />
+                <Play class="play-caret-icon" :size="20" :stroke-width="1.8" fill="currentColor" />
               </div>
             </div>
-            <!-- 左上角极简完成态徽章 -->
-            <div class="media-status-pill is-done">已完成</div>
+            <!-- 左上角深色毛玻璃完成态徽章（对齐 #07 2K 母版） -->
+            <div class="media-status-pill is-done">
+              <span class="status-pill-dot" aria-hidden="true" />
+              <span>已完成</span>
+            </div>
           </template>
 
           <!-- 异步生成排队中：原地流式卡片 -->
           <template v-else-if="task.status === 'processing' || task.status === 'pending'">
             <div class="processing-placeholder">
               <div class="media-status-pill is-rendering">
-                <LoadingOutlined class="pill-spin-icon" />
+                <Loader2 class="pill-spin-icon is-spinning" :size="12" :stroke-width="1.8" />
                 <span>渲染中</span>
               </div>
               <div class="shimmer-effect"></div>
               <div class="breathing-ring">
-                <LoadingOutlined class="spinner-icon" />
+                <Loader2 class="spinner-icon is-spinning" :size="20" :stroke-width="1.8" />
               </div>
               <span class="processing-title">
                 {{ props.isGenerating && index === 0
@@ -78,7 +82,7 @@
           <!-- 失败状态 -->
           <template v-else>
             <div class="failed-placeholder">
-              <CloseCircleOutlined class="failed-icon" />
+              <XCircle class="failed-icon" :size="28" :stroke-width="1.5" />
               <span class="failed-title">生成未能完成</span>
               <span class="failed-reason">{{ task.errorMessage || '未知异常' }}</span>
               <span class="failed-refund-tag">200 积分已全额退还</span>
@@ -106,7 +110,7 @@
                   class="action-icon-btn"
                   @click.stop="handleDownloadVideo(task)"
                 >
-                  <DownloadOutlined />
+                  <Download :size="14" :stroke-width="1.65" />
                 </button>
               </a-tooltip>
 
@@ -116,7 +120,7 @@
                   class="action-icon-btn"
                   @click.stop="emit('reuse', task)"
                 >
-                  <RedoOutlined />
+                  <RotateCcw :size="14" :stroke-width="1.65" />
                 </button>
               </a-tooltip>
 
@@ -135,8 +139,8 @@
                     :disabled="props.deletingTaskId === task.id"
                     @click.stop
                   >
-                    <LoadingOutlined v-if="props.deletingTaskId === task.id" />
-                    <DeleteOutlined v-else />
+                    <Loader2 v-if="props.deletingTaskId === task.id" class="is-spinning" :size="14" :stroke-width="1.75" />
+                    <Trash2 v-else :size="14" :stroke-width="1.65" />
                   </button>
                 </a-tooltip>
               </a-popconfirm>
@@ -149,7 +153,7 @@
     <!-- 空状态提示与灵感引导 -->
     <div v-else class="empty-video-gallery">
       <div class="empty-icon-wrapper">
-        <VideoCameraOutlined class="empty-icon" />
+        <Film class="empty-icon" :size="28" :stroke-width="1.5" />
       </div>
       <h3 class="empty-headline">开启你的 AI 视频创意工坊</h3>
       <p class="empty-subtext">
@@ -177,14 +181,14 @@
 import { onDeactivated, onUnmounted, ref } from 'vue'
 import { message } from 'ant-design-vue'
 import {
-  LoadingOutlined,
-  CaretRightOutlined,
-  CloseCircleOutlined,
-  DownloadOutlined,
-  RedoOutlined,
-  DeleteOutlined,
-  VideoCameraOutlined,
-} from '@ant-design/icons-vue'
+  Download,
+  Film,
+  Loader2,
+  Play,
+  RotateCcw,
+  Trash2,
+  XCircle,
+} from 'lucide-vue-next'
 import type { VideoGenerationTask } from '@/interface/video'
 import { getApiBaseUrl } from '@/utils/common'
 
@@ -337,12 +341,12 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
   width: 100%;
   max-width: 960px;
   margin: 0 auto;
-  padding: 28px 28px 136px;
+  padding: 20px 28px 128px;
   box-sizing: border-box;
   font-family: var(--erj-font-body);
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
 }
 
 .studio-page-header {
@@ -437,17 +441,18 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
 
 .video-task-card {
   background: var(--erj-surface);
-  border: 1px solid var(--erj-border);
-  border-radius: 14px;
+  border: 1px solid #e5e9f0;
+  border-radius: 16px;
   overflow: hidden;
-  box-shadow: var(--erj-shadow-card);
-  transition: box-shadow 0.22s var(--erj-ease-spring), border-color 0.2s ease;
+  box-shadow: 0 8px 24px -8px rgba(15, 23, 42, 0.1), var(--erj-highlight-inset);
+  transition: box-shadow 0.22s var(--erj-ease-spring), border-color 0.2s ease, transform 0.2s var(--erj-ease-spring);
   display: flex;
   flex-direction: column;
 
   &:hover {
-    box-shadow: var(--erj-shadow-card-hover);
+    box-shadow: 0 14px 32px -10px rgba(15, 23, 42, 0.14);
     border-color: var(--erj-border-strong);
+    transform: translateY(-2px);
   }
 
   &.is-failed {
@@ -505,18 +510,20 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
 }
 
 .play-indicator-btn {
-  width: 48px;
-  height: 48px;
+  width: 54px;
+  height: 54px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.86);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  color: #334155;
+  background: rgba(255, 255, 255, 0.28);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  color: #ffffff;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 20px;
-  box-shadow: 0 4px 14px rgba(11, 18, 32, 0.18);
+  box-shadow:
+    0 8px 24px rgba(11, 18, 32, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6);
   transition: transform 0.2s var(--erj-ease-spring), background-color 0.2s ease;
 
   .play-caret-icon {
@@ -524,7 +531,7 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
   }
 
   .video-media-wrapper:hover & {
-    background: rgba(255, 255, 255, 0.96);
+    background: rgba(255, 255, 255, 0.42);
     transform: scale(1.07);
   }
 }
@@ -536,18 +543,27 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
   z-index: 3;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   padding: 4px 10px;
   border-radius: var(--erj-radius-full);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
   line-height: 1.2;
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 
   &.is-done {
-    background: rgba(236, 253, 245, 0.92);
-    color: var(--erj-mint);
+    background: rgba(30, 41, 59, 0.48);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    color: #ffffff;
+
+    .status-pill-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25);
+    }
   }
 
   &.is-rendering {
@@ -555,9 +571,18 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
     color: #1e40af;
 
     .pill-spin-icon {
-      font-size: 12px;
       color: var(--erj-accent);
     }
+  }
+}
+
+.is-spinning {
+  animation: video-lucide-spin 1s linear infinite;
+}
+
+@keyframes video-lucide-spin {
+  to {
+    transform: rotate(360deg);
   }
 }
 
@@ -657,10 +682,10 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
 }
 
 .task-info-bar {
-  padding: 13px 16px;
+  padding: 10px 14px;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 6px;
   flex: 1;
 }
 

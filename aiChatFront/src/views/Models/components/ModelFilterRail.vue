@@ -191,7 +191,7 @@ const toggleVendor = (vendor: string) => {
 
 <style scoped lang="scss">
 .filter-rail {
-  width: 232px;
+  width: 218px;
   flex-shrink: 0;
   position: sticky;
   top: 16px;
@@ -201,9 +201,9 @@ const toggleVendor = (vendor: string) => {
   gap: 18px;
   padding: 18px 16px;
   background: var(--erj-surface);
-  border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-xl);
-  box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
+  border: 1px solid #e0e2e6;
+  border-radius: 12px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04), var(--erj-highlight-inset);
 }
 
 .filter-section {

@@ -22,7 +22,7 @@
         <div class="skeleton-image-wrapper">
           <div class="shimmer-effect"></div>
           <div class="generating-overlay">
-            <LoadingOutlined class="spinner-icon" />
+            <Loader2 class="spinner-icon is-spinning" :size="28" :stroke-width="1.65" />
             <span class="timer-text">正在绘制中 · 已耗时 {{ formatTime(props.generatingElapsedSeconds) }}</span>
           </div>
         </div>
@@ -61,7 +61,7 @@
               >
                 <template #previewMask>
                   <div class="custom-preview-mask">
-                    <EyeOutlined />
+                    <Eye :size="15" :stroke-width="1.65" />
                     <span>预览</span>
                   </div>
                 </template>
@@ -73,7 +73,7 @@
                     class="action-icon-btn"
                     @click.stop="handleDownload(resolveImageUrl(url), task.prompt, idx)"
                   >
-                    <DownloadOutlined />
+                    <Download :size="14" :stroke-width="1.7" />
                   </button>
                 </a-tooltip>
               </div>
@@ -94,7 +94,7 @@
           class="failed-placeholder"
           :class="`aspect-${task.aspectRatio.replace(':', '-')}`"
         >
-          <CloseCircleOutlined class="failed-icon" />
+          <XCircle class="failed-icon" :size="28" :stroke-width="1.5" />
           <span class="failed-title">生成未能完成</span>
           <span class="failed-reason">{{ task.errorMessage || '未知异常' }}</span>
           <span class="failed-refund-tag">{{ task.costCredits }} 积分已全额退还</span>
@@ -124,7 +124,7 @@
                 aria-label="复用参数"
                 @click="emit('reuse', task)"
               >
-                <RedoOutlined />
+                <RotateCcw :size="14" :stroke-width="1.6" />
                 <span class="sr-only">复用参数</span>
               </button>
             </a-tooltip>
@@ -136,7 +136,7 @@
                 aria-label="复制提示词"
                 @click="handleCopyPrompt(task.prompt)"
               >
-                <CopyOutlined />
+                <Copy :size="14" :stroke-width="1.6" />
                 <span class="sr-only">复制词</span>
               </button>
             </a-tooltip>
@@ -156,8 +156,8 @@
                   aria-label="删除记录"
                   :disabled="props.deletingTaskId === task.id"
                 >
-                  <LoadingOutlined v-if="props.deletingTaskId === task.id" />
-                  <DeleteOutlined v-else />
+                  <Loader2 v-if="props.deletingTaskId === task.id" class="is-spinning" :size="14" :stroke-width="1.7" />
+                  <Trash2 v-else :size="14" :stroke-width="1.6" />
                   <span class="sr-only">删除记录</span>
                 </button>
               </a-tooltip>
@@ -170,7 +170,7 @@
     <!-- 空状态 -->
     <div v-else class="empty-gallery">
       <div class="empty-icon-box">
-        <PictureOutlined class="empty-icon" />
+        <ImageIcon class="empty-icon" :size="28" :stroke-width="1.5" />
       </div>
       <h3 class="empty-title">开启你的创意画作</h3>
       <p class="empty-desc">
@@ -194,15 +194,15 @@
 <script setup lang="ts">
 import { onBeforeUnmount, reactive } from 'vue'
 import {
-  LoadingOutlined,
-  PictureOutlined,
-  DownloadOutlined,
-  CopyOutlined,
-  RedoOutlined,
-  EyeOutlined,
-  DeleteOutlined,
-  CloseCircleOutlined,
-} from '@ant-design/icons-vue'
+  Copy,
+  Download,
+  Eye,
+  Image as ImageIcon,
+  Loader2,
+  RotateCcw,
+  Trash2,
+  XCircle,
+} from 'lucide-vue-next'
 import { message } from 'ant-design-vue'
 import { getApiBaseUrl } from '@/utils/common'
 import type { ImageGenerationTask } from '@/interface/image'
@@ -490,11 +490,22 @@ const handleDownload = async (url: string, prompt: string, index: number) => {
   font-weight: 500;
 }
 
+.is-spinning {
+  animation: studio-spin 1s linear infinite;
+}
+
+@keyframes studio-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* 2 列建筑画廊 */
 .tasks-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
+  column-gap: 20px;
+  row-gap: 26px;
   align-items: start;
 }
 
@@ -506,10 +517,10 @@ const handleDownload = async (url: string, prompt: string, index: number) => {
 
 .task-card {
   background: var(--erj-surface);
-  border: 1px solid var(--erj-border);
+  border: 1px solid #e2e8f0;
   border-radius: 14px;
   overflow: hidden;
-  box-shadow: var(--erj-shadow-card);
+  box-shadow: 0 8px 24px -8px rgba(15, 23, 42, 0.08), var(--erj-highlight-inset);
   transition: transform 0.2s var(--erj-ease-spring), box-shadow 0.2s var(--erj-ease-spring), border-color 0.2s ease;
 }
 

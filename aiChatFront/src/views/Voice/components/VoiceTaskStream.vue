@@ -46,7 +46,7 @@
       </div>
       <div class="generating-info">
         <div class="generating-title">
-          <LoadingOutlined class="spinner" />
+          <Loader2 class="spinner is-spinning" :size="15" :stroke-width="1.8" />
           <span>{{ props.generatingType === 'tts' ? '正在合成高保真语音' : '正在解析音频转写文字' }} · 已耗时 {{ formatSeconds(props.generatingElapsedSeconds) }}</span>
         </div>
         <p v-if="props.generatingText" class="generating-preview">
@@ -79,6 +79,32 @@
           <span v-else class="type-tag stt-tag">STT 转写</span>
 
           <span class="meta-summary-line">{{ formatTaskMeta(task) }}</span>
+
+          <div
+            v-if="!(task.status === 'success' && task.audioUrl) && task.status !== 'failed'"
+            class="header-inline-actions"
+          >
+            <a-tooltip title="复制文本">
+              <button
+                type="button"
+                class="icon-action-btn"
+                aria-label="复制文本"
+                @click="handleCopyText(task.text)"
+              >
+                <Copy :size="14" :stroke-width="1.6" />
+              </button>
+            </a-tooltip>
+            <a-tooltip v-if="task.type === 'tts'" title="复用参数">
+              <button
+                type="button"
+                class="icon-action-btn"
+                aria-label="复用参数"
+                @click="emit('reuse', task)"
+              >
+                <RotateCcw :size="14" :stroke-width="1.6" />
+              </button>
+            </a-tooltip>
+          </div>
         </div>
 
         <!-- 文本内容区域 -->
@@ -106,7 +132,7 @@
                 aria-label="复制文本"
                 @click="handleCopyText(task.text)"
               >
-                <CopyOutlined />
+                <Copy :size="14" :stroke-width="1.6" />
               </button>
             </a-tooltip>
             <a-tooltip v-if="task.type === 'tts'" title="复用参数">
@@ -116,7 +142,7 @@
                 aria-label="复用参数"
                 @click="emit('reuse', task)"
               >
-                <RedoOutlined />
+                <RotateCcw :size="14" :stroke-width="1.6" />
               </button>
             </a-tooltip>
           </div>
@@ -124,29 +150,8 @@
 
         <!-- 失败提示 -->
         <div v-else-if="task.status === 'failed'" class="card-error">
-          <ExclamationCircleOutlined class="err-icon" />
+          <AlertCircle class="err-icon" :size="15" :stroke-width="1.75" />
           <span>任务处理失败：{{ task.errorMessage || '未知异常，已自动为您返还积分' }}</span>
-        </div>
-
-        <!-- 无音频条目时保留轻量快捷动作 -->
-        <div v-else class="card-fallback-actions">
-          <button
-            type="button"
-            class="icon-action-btn"
-            title="复制文本"
-            @click="handleCopyText(task.text)"
-          >
-            <CopyOutlined />
-          </button>
-          <button
-            v-if="task.type === 'tts'"
-            type="button"
-            class="icon-action-btn"
-            title="复用此条配置"
-            @click="emit('reuse', task)"
-          >
-            <RedoOutlined />
-          </button>
         </div>
       </div>
     </div>
@@ -154,7 +159,7 @@
     <!-- 空状态提示 -->
     <div v-else-if="!props.isGenerating" class="empty-state">
       <div class="empty-icon-circle">
-        <CustomerServiceOutlined />
+        <AudioLines :size="28" :stroke-width="1.5" />
       </div>
       <h3 class="empty-title">开启您的 AI 语音创作</h3>
       <p class="empty-desc">
@@ -181,13 +186,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import {
-  LoadingOutlined,
-  CopyOutlined,
-  RedoOutlined,
-  CustomerServiceOutlined,
-  ExclamationCircleOutlined,
-} from '@ant-design/icons-vue'
+import { AlertCircle, AudioLines, Copy, Loader2, RotateCcw } from 'lucide-vue-next'
 import { message } from 'ant-design-vue'
 import VoiceAudioPlayer from './VoiceAudioPlayer.vue'
 import type { VoiceTask } from '@/interface/voice'
@@ -260,10 +259,22 @@ const formatDateTime = (dateStr: string): string => {
   })
 }
 
+const VOICE_DISPLAY_LABELS: Record<string, string> = {
+  'zh-CN-XiaoxiaoNeural': '晓晓 · 普通话女声',
+  'zh-CN-YunxiNeural': '云希 · 普通话男声',
+  'zh-CN-YunjianNeural': '云健 · 浑厚男声',
+  'zh-CN-XiaoyiNeural': '晓伊 · 活泼女声',
+  'zh-CN-YunyangNeural': '云扬 · 专业播报',
+  'en-US-AvaMultilingualNeural': 'Ava · 多语种女声',
+  'en-US-AndrewMultilingualNeural': 'Andrew · 多语种男声',
+  'x4_xiaoyan': '小燕 · 讯飞女声',
+  'x4_yezi': '小露 · 讯飞主播',
+}
+
 const formatTaskMeta = (task: VoiceTask): string => {
   const parts: string[] = []
   if (task.voiceId) {
-    parts.push(task.voiceId)
+    parts.push(VOICE_DISPLAY_LABELS[task.voiceId] || task.voiceId)
   } else if (task.model) {
     parts.push(task.model)
   }
@@ -338,6 +349,16 @@ const handleCopyText = async (text: string) => {
   display: flex;
   flex-direction: column;
   gap: 20px;
+
+  .is-spinning {
+    animation: voice-lucide-spin 1s linear infinite;
+  }
+
+  :deep(.task-card:has(.play-toggle-btn.playing)),
+  .task-card:has(.play-toggle-btn.playing) {
+    border-color: #93c5fd;
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12), var(--erj-shadow-card);
+  }
 
   .stream-header {
     display: flex;
@@ -530,6 +551,13 @@ const handleCopyText = async (text: string) => {
           color: var(--erj-ink-muted);
           font-variant-numeric: tabular-nums;
         }
+
+        .header-inline-actions {
+          margin-left: auto;
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+        }
       }
 
       .card-content {
@@ -690,5 +718,14 @@ const handleCopyText = async (text: string) => {
 @keyframes eqPulse {
   0% { transform: scaleY(0.4); }
   100% { transform: scaleY(1.2); }
+}
+
+@keyframes voice-lucide-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
 }
 </style>

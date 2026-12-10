@@ -8,7 +8,7 @@
     <transition name="fade">
       <div v-if="isDragging" class="drag-overlay">
         <div class="drag-content">
-          <CloudUploadOutlined class="drag-icon" />
+          <CloudUpload class="drag-icon" :size="44" :stroke-width="1.5" />
           <p>释放以上传文件</p>
           <span>支持 PDF / DOCX / Markdown / 代码与图片附件</span>
         </div>
@@ -114,7 +114,7 @@
               :title="canSend ? '发送 (Enter)' : '请输入内容'"
               @click="handleButtonClick"
             >
-              <ArrowUpOutlined class="btn-icon" />
+              <ArrowUp class="btn-icon" :size="16" :stroke-width="1.9" />
             </button>
           </div>
         </div>
@@ -139,7 +139,7 @@
                 @click="triggerFileInput"
                 @keydown.enter="triggerFileInput"
               >
-                <PaperClipOutlined class="upload-icon" />
+                <Paperclip class="upload-icon" :size="13" :stroke-width="1.6" />
                 <span class="upload-label">上传文件</span>
               </div>
             </a-tooltip>
@@ -183,7 +183,7 @@
 
           <div class="params-right">
             <span class="cost-estimate">
-              <ThunderboltFilled class="cost-icon" />
+              <Zap class="cost-icon" :size="12" :stroke-width="1.8" />
               每次消耗 {{ selectedModelReserveCredits }} 积分
             </span>
             <span
@@ -212,12 +212,7 @@
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { storeToRefs } from 'pinia'
 import { message } from 'ant-design-vue'
-import {
-  CloudUploadOutlined,
-  PaperClipOutlined,
-  ArrowUpOutlined,
-  ThunderboltFilled,
-} from '@ant-design/icons-vue'
+import { ArrowUp, CloudUpload, Paperclip, Zap } from 'lucide-vue-next'
 import { getActivePinia } from 'pinia'
 import { IMAGE_UPLOAD_ACCEPT, useFileUpload } from '@/hooks/useFileUpload'
 import { useConversationStore } from '@/stores'
@@ -762,7 +757,8 @@ $font-size-lg: 16px;
 
 .chat-area {
   flex: 1;
-  background: $color-bg-primary;
+  background:
+    radial-gradient(64% 40% at 50% 0%, rgba(203, 224, 252, 0.56) 0%, rgba(235, 243, 253, 0.32) 46%, #f4f7fa 100%);
   display: flex;
   flex-direction: column;
   position: relative;
@@ -815,9 +811,9 @@ $font-size-lg: 16px;
   right: 0;
   background: linear-gradient(
     180deg,
-    rgba(245, 247, 250, 0) 0%,
-    rgba(245, 247, 250, 0.92) 32%,
-    #f5f7fa 100%
+    rgba(244, 247, 250, 0) 0%,
+    rgba(244, 247, 250, 0.88) 36%,
+    #f4f7fa 100%
   );
   padding: 4px 16px 20px;
   pointer-events: none;
@@ -827,13 +823,16 @@ $font-size-lg: 16px;
 .control-bar-card {
   pointer-events: auto;
   width: 100%;
-  max-width: 868px;
+  max-width: 790px;
   margin: 0 auto;
   background: var(--erj-surface);
-  border: 1px solid var(--erj-border);
-  border-radius: 18px;
-  box-shadow: var(--erj-shadow-floating), var(--erj-highlight-inset);
-  padding: 13px 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  box-shadow:
+    0 14px 36px -8px rgba(15, 23, 42, 0.09),
+    0 2px 6px rgba(15, 23, 42, 0.03),
+    var(--erj-highlight-inset);
+  padding: 13px 16px 11px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -843,7 +842,9 @@ $font-size-lg: 16px;
 
   &:focus-within {
     border-color: var(--erj-accent);
-    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1), var(--erj-shadow-floating);
+    box-shadow:
+      0 0 0 3px rgba(37, 99, 235, 0.1),
+      0 14px 36px -8px rgba(15, 23, 42, 0.1);
   }
 }
 
@@ -904,12 +905,12 @@ $font-size-lg: 16px;
 }
 
 .submit-btn {
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
-  border: 1px solid var(--erj-border);
-  background: var(--erj-surface-subtle);
-  color: var(--erj-ink-subtle);
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid transparent;
+  background: linear-gradient(180deg, rgba(59, 130, 246, 0.46) 0%, rgba(37, 99, 235, 0.5) 100%);
+  color: #ffffff;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -919,15 +920,15 @@ $font-size-lg: 16px;
   margin-bottom: 2px;
 
   &.active {
-    background: var(--erj-accent);
+    background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%);
     border-color: transparent;
     color: var(--erj-surface);
     cursor: pointer;
-    box-shadow: var(--erj-shadow-cta);
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.22);
 
     &:hover {
-      background: var(--erj-accent-hover);
-      box-shadow: var(--erj-shadow-cta-hover);
+      background: linear-gradient(180deg, #1d4ed8 0%, #1e40af 100%);
+      box-shadow: 0 6px 16px rgba(37, 99, 235, 0.36);
       transform: translateY(-1px);
     }
 
@@ -1090,14 +1091,15 @@ $font-size-lg: 16px;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 28px;
-  padding: 0 9px;
-  border-radius: var(--erj-radius-sm);
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--erj-radius-full);
   font-size: 12px;
   font-weight: 500;
   color: var(--erj-ink-secondary);
   background: var(--erj-surface);
-  border: 1px solid var(--erj-border);
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
   cursor: pointer;
   user-select: none;
   white-space: nowrap !important;

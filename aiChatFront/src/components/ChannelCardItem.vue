@@ -3,38 +3,19 @@
     <div class="card-main">
       <div class="left-section">
         <div class="channel-avatar" :class="channel.channelType">
-          <!-- 微信 -->
-          <svg v-if="channel.channelType === 'weixin'" viewBox="0 0 24 24" class="channel-svg-icon" fill="currentColor">
-            <path d="M8.5 2C4.36 2 1 4.91 1 8.5c0 1.98.92 3.75 2.39 4.98L2.5 17.5l4.31-1.44c.54.12 1.1.19 1.69.19.26 0 .52-.02.77-.05-.28-.7-.44-1.47-.44-2.27 0-3.87 3.58-7 8-7 .26 0 .51.02.76.05C16.92 4.14 13.06 2 8.5 2zm-2.25 4a1.25 1.25 0 110 2.5 1.25 1.25 0 010-2.5zm4.5 0a1.25 1.25 0 110 2.5 1.25 1.25 0 010-2.5zm6.42 4c-3.73 0-6.75 2.57-6.75 5.75 0 3.18 3.02 5.75 6.75 5.75.52 0 1.02-.05 1.5-.16L21.5 22.5l-.79-3.15C21.49 18.29 22 17.07 22 15.75c0-3.18-3.02-5.75-6.75-5.75zm-2.17 3.5a1 1 0 110 2 1 1 0 010-2zm4.34 0a1 1 0 110 2 1 1 0 010-2z" />
-          </svg>
-          <!-- QQ -->
-          <svg v-else-if="channel.channelType === 'qq'" viewBox="0 0 24 24" class="channel-svg-icon" fill="currentColor">
-            <path d="M12 2C6.48 2 2 6.48 2 12c0 2.85 1.2 5.41 3.12 7.24-.13.84-.52 2.15-1.12 2.76.85 0 2.54-.7 3.51-1.37.78.24 1.62.37 2.49.37 5.52 0 10-4.48 10-10S17.52 2 12 2zm0 3c2.76 0 5 2.01 5 4.5S14.76 14 12 14s-5-2.01-5-4.5S9.24 5 12 5zm-3.5 11c1.1 0 2 .9 2 2s-.9 2-2 2-2-.9-2-2 .9-2 2-2zm7 0c1.1 0 2 .9 2 2s-.9 2-2 2-2-.9-2-2 .9-2 2-2z" />
-          </svg>
-          <!-- 飞书 -->
-          <svg v-else-if="channel.channelType === 'feishu'" viewBox="0 0 24 24" class="channel-svg-icon" fill="currentColor">
-            <path d="M2.5 12.5L20.5 3l-6 18-4-6.5-8-2z" />
-          </svg>
-          <!-- 钉钉 -->
-          <svg v-else-if="channel.channelType === 'dingtalk'" viewBox="0 0 24 24" class="channel-svg-icon" fill="currentColor">
-            <path d="M19.5 4.5l-15 8 6 2 2 6 7-16zm-7.8 8.6l4.8-5.3-6.1 4.1.3 2.7 1-1.5z" />
-          </svg>
-          <!-- 企微机器人 -->
-          <svg v-else viewBox="0 0 24 24" class="channel-svg-icon" fill="currentColor">
-            <path d="M12 2a2 2 0 012 2v1h4a2 2 0 012 2v9a2 2 0 01-2 2H6a2 2 0 01-2-2V7a2 2 0 012-2h4V4a2 2 0 012-2zm-4 8a1.5 1.5 0 100 3 1.5 1.5 0 000-3zm8 0a1.5 1.5 0 100 3 1.5 1.5 0 000-3zm-6.5 6a.5.5 0 000 1h5a.5.5 0 000-1h-5z" />
-          </svg>
+          <BrandIcon :name="brandIconName" variant="color" :size="34" />
         </div>
 
         <div class="channel-meta">
           <div class="name-row">
             <span class="channel-name">{{ channel.instanceName || channel.name }}</span>
-            <span v-if="boundWorkflowName" class="role-tag">
+            <span v-if="boundWorkflowName" class="meta-chip meta-chip-role">
               工作流: {{ boundWorkflowName }}
             </span>
-            <span v-else-if="channel.roleName" class="role-tag">
+            <span v-else-if="channel.roleName" class="meta-chip meta-chip-role">
               角色: {{ channel.roleName }}
             </span>
-            <span v-if="channel.boundModelId" class="bound-tag">
+            <span v-if="channel.boundModelId" class="meta-chip meta-chip-model">
               模型: {{ channel.boundModelId }}
             </span>
           </div>
@@ -47,19 +28,19 @@
 
       <div class="right-actions">
         <a-button size="small" class="subtle-btn" @click="showAuditModal = true">
-          <template #icon><HistoryOutlined /></template>
+          <template #icon><History :size="13" :stroke-width="1.7" /></template>
           对话日志
         </a-button>
 
         <a-button size="small" class="subtle-btn" @click="showConfig = !showConfig">
-          <template #icon><SettingOutlined /></template>
+          <template #icon><Settings :size="13" :stroke-width="1.7" /></template>
           配置
         </a-button>
 
         <a-button
           v-if="isConnected"
           size="small"
-          danger
+          class="disconnect-btn"
           :loading="loadingAction"
           @click="handleDisconnect"
         >
@@ -67,9 +48,10 @@
         </a-button>
 
         <a-button
-          v-else
+          v-else-if="!isQrPanelOpen"
           size="small"
           type="primary"
+          class="connect-btn"
           :loading="loadingAction"
           @click="handleConnect"
         >
@@ -80,12 +62,12 @@
 
     <!-- 微信内嵌平滑展开扫码区域 -->
     <transition name="fold">
-      <div v-if="isWeixin && (isExpandingQr || channel.loginStatus === 'waiting_scan' || channel.loginStatus === 'scanned')" class="inline-qr-panel">
+      <div v-if="isQrPanelOpen" class="inline-qr-panel">
         <div class="qr-content-wrapper">
           <div class="qr-frame">
             <template v-if="qrCodeImg">
               <img v-if="isBase64Image" :src="qrCodeImg" alt="微信授权二维码" class="qr-image" />
-              <a-qrcode v-else :value="qrCodeImg" :size="124" :bordered="false" />
+              <a-qrcode v-else :value="qrCodeImg" :size="108" :bordered="false" />
             </template>
             <div v-else class="qr-loading-box">
               <a-spin tip="生成专属二维码中..." />
@@ -97,10 +79,13 @@
               <span class="pulse-beacon"></span>
               {{ channel.loginStatus === 'scanned' ? '已扫码，请在手机上点击确认' : '请使用手机微信扫描二维码授权' }}
             </div>
-            <p class="qr-desc">采用腾讯微信官方iLink智能体协议</p>
+            <p class="qr-desc">采用腾讯微信官方 iLink 智能体协议，授权仅作用于当前实例</p>
             <div class="qr-action-bar">
-              <a-button size="small" :loading="loadingQr" @click="refreshQr">刷新二维码</a-button>
-              <a-button size="small" type="text" @click="isExpandingQr = false">收起</a-button>
+              <a-button size="small" class="qr-refresh-btn" :loading="loadingQr" @click="refreshQr">
+                <template #icon><RefreshCw :size="12" :stroke-width="1.8" /></template>
+                刷新二维码
+              </a-button>
+              <a-button size="small" class="subtle-btn" @click="isExpandingQr = false">收起</a-button>
             </div>
           </div>
         </div>
@@ -240,7 +225,7 @@
               @confirm="handleDeleteInstance"
             >
               <a-button size="small" class="del-btn">
-                <template #icon><DeleteOutlined /></template>
+                <template #icon><Trash2 :size="13" :stroke-width="1.7" /></template>
                 删除实例
               </a-button>
             </a-popconfirm>
@@ -267,7 +252,8 @@
 <script setup lang="ts">
 import { ref, computed, watch, onUnmounted } from 'vue'
 import { message } from 'ant-design-vue'
-import { SettingOutlined, DeleteOutlined, HistoryOutlined } from '@ant-design/icons-vue'
+import { History, RefreshCw, Settings, Trash2 } from 'lucide-vue-next'
+import BrandIcon, { type BrandIconName } from '@/components/common/BrandIcon.vue'
 import ChannelAuditModal from './ChannelAuditModal.vue'
 import type { ChannelInfo, AgentRole } from '@/api/channel'
 import {
@@ -335,12 +321,33 @@ const wecomBotId = ref('')
 const wecomSecret = ref('')
 
 const isWeixin = computed(() => props.channel.channelType === 'weixin')
+const brandIconName = computed<BrandIconName>(() => {
+  switch (props.channel.channelType) {
+    case 'weixin':
+      return 'wechat'
+    case 'qq':
+      return 'qq'
+    case 'feishu':
+      return 'feishu'
+    case 'dingtalk':
+      return 'dingtalk'
+    default:
+      return 'wecom'
+  }
+})
 const isConnected = computed(() => props.channel.status === 'connected')
 const isConnecting = computed(
   () =>
     props.channel.status === 'connecting' ||
     props.channel.loginStatus === 'waiting_scan' ||
     props.channel.loginStatus === 'scanned',
+)
+const isQrPanelOpen = computed(
+  () =>
+    isWeixin.value &&
+    (isExpandingQr.value ||
+      props.channel.loginStatus === 'waiting_scan' ||
+      props.channel.loginStatus === 'scanned'),
 )
 const isBase64Image = computed(() => qrCodeImg.value?.startsWith('data:image/') || false)
 
@@ -368,7 +375,7 @@ const statusText = computed(() => {
   if (props.channel.loginStatus === 'scanned') return '已扫码待确认'
   if (isConnected.value) return '已连接'
   if (isConnecting.value) return '连接中'
-  return '未创建'
+  return '未接入'
 })
 
 const handleConnect = async () => {
@@ -520,23 +527,23 @@ const handleSaveSettings = async () => {
 
 <style scoped>
 .channel-card-item {
-  border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-lg);
+  border: 1px solid #e5e9f0;
+  border-radius: 12px;
   background: var(--erj-surface);
-  margin-bottom: 12px;
-  transition: all 0.25s var(--erj-ease-spring);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
   overflow: hidden;
   flex-shrink: 0;
   font-family: var(--erj-font-body);
 }
 
 .channel-card-item:hover {
-  border-color: var(--erj-border-strong);
-  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
+  border-color: #cbd5e1;
+  box-shadow: 0 6px 18px -6px rgba(15, 23, 42, 0.08);
 }
 
 .channel-card-item.is-active {
-  border-color: #a7f3d0;
+  border-color: #d1fae5;
   background: var(--erj-surface);
 }
 
@@ -544,52 +551,33 @@ const handleSaveSettings = async () => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px 20px;
+  padding: 13px 18px;
+  gap: 16px;
 }
 
 .left-section {
   display: flex;
   align-items: center;
   gap: 14px;
+  min-width: 0;
 }
 
 .channel-avatar {
-  width: 42px;
-  height: 42px;
-  border-radius: 10px;
+  width: 38px;
+  height: 38px;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--erj-surface-subtle);
-  color: var(--erj-ink-secondary);
-  border: 1px solid var(--erj-border);
+  background: transparent;
+  border: none;
   flex-shrink: 0;
-}
-
-.channel-avatar.weixin,
-.channel-avatar.feishu,
-.channel-avatar.wecom_bot {
-  background: var(--erj-mint-soft);
-  color: var(--erj-mint-ink);
-  border-color: #a7f3d0;
-}
-
-.channel-avatar.qq,
-.channel-avatar.dingtalk {
-  background: var(--erj-accent-soft);
-  color: var(--erj-accent);
-  border-color: var(--erj-accent-border);
-}
-
-.channel-svg-icon {
-  width: 24px;
-  height: 24px;
 }
 
 .channel-meta {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
+  min-width: 0;
 }
 
 .name-row {
@@ -601,35 +589,30 @@ const handleSaveSettings = async () => {
 
 .channel-name {
   font-family: var(--erj-font-display);
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 14.5px;
+  font-weight: 650;
   color: var(--erj-ink-primary);
 }
 
-.role-tag {
+.meta-chip {
   font-size: 11px;
-  padding: 1px 7px;
-  border-radius: 4px;
-  background: var(--erj-accent-soft);
-  border: 1px solid var(--erj-accent-border);
-  color: var(--erj-accent-hover);
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  color: #475569;
   font-weight: 500;
+  line-height: 1.4;
 }
 
-.bound-tag {
+.meta-chip-model {
   font-family: var(--erj-font-mono);
-  font-size: 11px;
-  padding: 1px 7px;
-  border-radius: 4px;
-  background: var(--erj-canvas);
-  color: var(--erj-ink-muted);
-  border: 1px solid var(--erj-border);
+  font-variant-numeric: tabular-nums;
 }
 
 .status-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
 }
 
 .status-dot {
@@ -637,21 +620,22 @@ const handleSaveSettings = async () => {
   height: 7px;
   border-radius: 50%;
   display: inline-block;
+  flex-shrink: 0;
 }
 
 .dot-connected {
-  background: var(--erj-mint);
-  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2);
+  background: #10b981;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
 }
 
 .dot-connecting {
-  background: var(--erj-amber);
-  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.2);
+  background: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.22);
   animation: pulse 1.5s infinite;
 }
 
 .dot-disconnected {
-  background: var(--erj-ink-subtle);
+  background: #94a3b8;
 }
 
 .status-text {
@@ -663,39 +647,102 @@ const handleSaveSettings = async () => {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .subtle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  border-radius: 8px;
+  border-color: #e2e8f0;
+  background: #ffffff;
   color: var(--erj-ink-secondary);
+  box-shadow: var(--erj-shadow-ceramic-btn);
+}
+
+.subtle-btn:hover {
+  border-color: #cbd5e1 !important;
+  color: var(--erj-ink-primary) !important;
+  background: #f8fafc !important;
+}
+
+.disconnect-btn {
+  height: 30px;
+  border-radius: 8px;
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #dc2626;
+  font-weight: 500;
+}
+
+.disconnect-btn:hover {
+  background: #fee2e2 !important;
+  border-color: #fca5a5 !important;
+  color: #b91c1c !important;
+}
+
+.connect-btn {
+  height: 30px;
+  border-radius: 8px;
+  border: none;
+  background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
+  box-shadow: var(--erj-shadow-cta);
+  font-weight: 500;
+}
+
+.connect-btn:hover {
+  background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%) !important;
 }
 
 .inline-qr-panel {
-  border-top: 1px dashed var(--erj-border);
-  background: var(--erj-canvas);
-  padding: 16px 20px;
+  margin: 0 18px 13px;
+  border: 1px solid #e6ecf5;
+  border-radius: 10px;
+  background: #f8fafc;
+  padding: 12px 16px;
 }
 
 .qr-content-wrapper {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 18px;
 }
 
 .qr-frame {
-  width: 136px;
-  height: 136px;
-  background: var(--erj-surface);
-  border: 1px solid var(--erj-border);
-  border-radius: 10px;
+  width: 120px;
+  height: 120px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  box-shadow: 0 4px 12px -4px rgba(15, 23, 42, 0.08);
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
 }
 
 .qr-image {
-  width: 124px;
-  height: 124px;
+  width: 108px;
+  height: 108px;
   object-fit: contain;
+}
+
+.qr-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  border-radius: 8px;
+  border-color: #bfdbfe;
+  background: #ffffff;
+  color: var(--erj-accent);
+}
+
+.qr-refresh-btn:hover {
+  border-color: var(--erj-accent) !important;
+  background: var(--erj-accent-soft) !important;
 }
 
 .qr-loading-box {

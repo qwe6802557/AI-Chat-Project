@@ -1,18 +1,29 @@
 <template>
   <a-modal
     :open="open"
-    title="AI 模型运行控制台"
-    width="1060px"
+    width="1180px"
+    :centered="true"
     :footer="null"
     destroy-on-close
+    wrap-class-name="erj-ceramic-modal erj-model-manage-modal"
+    :mask-style="modalMaskStyle"
     @update:open="emit('update:open', $event)"
   >
+    <template #title>
+      <div class="console-modal-title">
+        <SlidersHorizontal class="console-title-icon" :size="18" :stroke-width="1.8" />
+        <span>AI 模型运行控制台</span>
+        <span class="admin-scope-pill">管理员专属</span>
+      </div>
+    </template>
+
     <div class="model-manage-container">
       <div class="workbench-header-bar">
         <a-segmented
           v-model:value="activeTab"
           :options="tabOptions"
           size="middle"
+          class="console-segmented"
         />
         <span class="workbench-caption">
           {{
@@ -26,48 +37,59 @@
       <template v-if="activeTab === 'models'">
         <div class="toolbar">
           <div class="filter-group">
-            <a-radio-group v-model:value="selectedCategory" button-style="solid" size="small">
+            <a-radio-group
+              v-model:value="selectedCategory"
+              button-style="solid"
+              size="small"
+              class="category-filter-pills"
+            >
               <a-radio-button value="all">全部 ({{ modelList.length }})</a-radio-button>
               <a-radio-button value="chat">对话 ({{ chatCount }})</a-radio-button>
               <a-radio-button value="image">图像 ({{ imageCount }})</a-radio-button>
               <a-radio-button value="video">视频 ({{ videoCount }})</a-radio-button>
               <a-radio-button value="voice">语音 ({{ voiceCount }})</a-radio-button>
             </a-radio-group>
-
-            <a-input-search
-              v-model:value="searchKeyword"
-              placeholder="搜索模型名称或标识..."
-              size="small"
-              style="width: 210px;"
-              allow-clear
-            />
           </div>
 
           <div class="action-group">
+            <a-input
+              v-model:value="searchKeyword"
+              placeholder="搜索模型名称或标识..."
+              class="console-search-input"
+              allow-clear
+            >
+              <template #prefix>
+                <Search class="search-prefix-icon" :size="14" :stroke-width="1.75" />
+              </template>
+            </a-input>
+
             <a-button
               size="small"
+              class="ceramic-tool-btn"
               @click="openCreateModelModal"
             >
-              <template #icon><PlusOutlined /></template>
+              <template #icon><Plus :size="14" :stroke-width="1.8" /></template>
               新增模型
             </a-button>
 
             <a-button
               type="primary"
               size="small"
+              class="cobalt-primary-btn"
               :loading="batchTesting"
               @click="handleBatchTest"
             >
-              <template #icon><ThunderboltOutlined /></template>
+              <template #icon><Zap :size="14" :stroke-width="1.8" /></template>
               {{ batchTesting ? `批量测速中 (${testedCount}/${filteredModels.length})...` : '一键全测所有模型' }}
             </a-button>
 
             <a-button
               size="small"
+              class="ceramic-tool-btn"
               :loading="loading"
               @click="fetchModels"
             >
-              <template #icon><ReloadOutlined /></template>
+              <template #icon><RefreshCw :size="13" :stroke-width="1.8" /></template>
               刷新列表
             </a-button>
           </div>
@@ -79,7 +101,9 @@
           :loading="loading"
           row-key="id"
           size="middle"
-          :pagination="{ pageSize: 8, showTotal: (total: number) => `共 ${total} 个模型` }"
+          class="console-ceramic-table"
+          :scroll="{ y: 420 }"
+          :pagination="{ pageSize: 7, showTotal: (total: number) => `共 ${total} 个模型` }"
         >
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'modelName'">
@@ -87,7 +111,7 @@
                 <div class="model-title-line">
                   <span class="model-display-name">{{ record.modelName }}</span>
                   <span v-if="record.isDefault" class="erj-pill erj-pill-mint default-badge">
-                    <StarFilled /> 默认
+                    <Star :size="11" :stroke-width="2" fill="currentColor" /> 默认
                   </span>
                 </div>
                 <code class="model-id-code">{{ record.modelId }}</code>
@@ -140,8 +164,9 @@
               />
               <span
                 v-else-if="record.reasoningCapability && record.reasoningCapability !== 'none'"
-                class="erj-pill erj-pill-accent reasoning-readonly-tag"
+                class="erj-pill erj-pill-mint reasoning-readonly-tag"
               >
+                <CheckCircle2 :size="12" :stroke-width="2" />
                 内置支持
               </span>
               <span v-else class="untested-text">-</span>
@@ -181,9 +206,9 @@
                 <template v-else-if="latencyMap[record.id]">
                   <a-tag
                     :color="getLatencyTagColor(latencyMap[record.id])"
-                    class="latency-tag"
+                    :class="['latency-tag', `latency-${getLatencyTier(latencyMap[record.id])}`]"
                   >
-                    <ThunderboltFilled v-if="latencyMap[record.id]?.status === 'healthy'" />
+                    <Zap v-if="getLatencyTier(latencyMap[record.id]) === 'fast'" :size="11" :stroke-width="2.1" />
                     {{ formatLatencyTag(latencyMap[record.id]) }}
                   </a-tag>
                 </template>
@@ -208,6 +233,7 @@
                 <span v-else class="erj-pill erj-pill-mint current-default-tag">
                   当前默认
                 </span>
+                <span class="action-sep" aria-hidden="true">·</span>
 
                 <a-button
                   type="link"
@@ -219,15 +245,18 @@
                   测试
                 </a-button>
 
-                <a-button
-                  v-if="latencyMap[record.id]"
-                  type="link"
-                  size="small"
-                  @click="handleViewDetail(record)"
-                >
-                  详情
-                </a-button>
+                <template v-if="latencyMap[record.id]">
+                  <span class="action-sep" aria-hidden="true">·</span>
+                  <a-button
+                    type="link"
+                    size="small"
+                    @click="handleViewDetail(record)"
+                  >
+                    详情
+                  </a-button>
+                </template>
 
+                <span class="action-sep" aria-hidden="true">·</span>
                 <a-button
                   type="link"
                   size="small"
@@ -236,6 +265,7 @@
                   编辑
                 </a-button>
 
+                <span class="action-sep" aria-hidden="true">·</span>
                 <a-popconfirm
                   title="确认删除该模型？"
                   ok-text="删除"
@@ -276,12 +306,14 @@
 import { ref, computed, watch, reactive } from 'vue'
 import { message } from 'ant-design-vue'
 import {
-  PlusOutlined,
-  ReloadOutlined,
-  StarFilled,
-  ThunderboltFilled,
-  ThunderboltOutlined,
-} from '@ant-design/icons-vue'
+  CheckCircle2,
+  Plus,
+  RefreshCw,
+  Search,
+  SlidersHorizontal,
+  Star,
+  Zap,
+} from 'lucide-vue-next'
 import {
   deleteModel,
   getAdminProviders,
@@ -312,6 +344,12 @@ const tabOptions = [
   { label: '供应商管理', value: 'providers' },
 ]
 
+const modalMaskStyle = {
+  backgroundColor: 'rgba(241, 245, 249, 0.56)',
+  backdropFilter: 'blur(8px)',
+  WebkitBackdropFilter: 'blur(8px)',
+}
+
 const activeTab = ref<'models' | 'providers'>('models')
 
 const columns = [
@@ -334,7 +372,7 @@ const columns = [
   {
     title: '思考',
     key: 'supportsReasoning',
-    width: 78,
+    width: 108,
     align: 'center' as const,
   },
   {
@@ -650,10 +688,19 @@ const formatLatencyTag = (result?: ModelLatencyResult): string => {
   return `${(result.totalTimeMs / 1000).toFixed(2)}s`
 }
 
+/** 按响应时延阈值分级着色：<300ms 翠绿，300-500ms 琥珀，>500ms 或异常红 */
+const getLatencyTier = (result?: ModelLatencyResult): 'fast' | 'medium' | 'slow' => {
+  if (!result || result.status === 'timeout' || result.status === 'error') return 'slow'
+  if (result.totalTimeMs > 500) return 'slow'
+  if (result.status === 'slow' || result.totalTimeMs >= 300) return 'medium'
+  return 'fast'
+}
+
 const getLatencyTagColor = (result?: ModelLatencyResult): string => {
   if (!result) return 'default'
-  if (result.status === 'healthy') return 'success'
-  if (result.status === 'slow') return 'warning'
+  const tier = getLatencyTier(result)
+  if (tier === 'fast') return 'success'
+  if (tier === 'medium') return 'warning'
   return 'error'
 }
 
@@ -672,6 +719,29 @@ watch(
 </script>
 
 <style scoped>
+.console-modal-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.console-title-icon {
+  color: var(--erj-accent);
+}
+
+.admin-scope-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 9px;
+  border-radius: var(--erj-radius-full);
+  background: var(--erj-accent-soft);
+  border: 1px solid var(--erj-accent-border);
+  color: var(--erj-accent-hover);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
 .model-manage-container {
   display: flex;
   flex-direction: column;
@@ -685,8 +755,14 @@ watch(
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--erj-border);
+  padding-bottom: 12px;
+  border-bottom: 1px solid #eef2f7;
+}
+
+.console-segmented {
+  background: #f1f5f9;
+  border-radius: 9px;
+  padding: 2px;
 }
 
 .workbench-caption {
@@ -707,12 +783,124 @@ watch(
   display: flex;
   align-items: center;
   gap: 12px;
+  flex-wrap: wrap;
+}
+
+.category-filter-pills {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.category-filter-pills :deep(.ant-radio-button-wrapper) {
+  height: 30px;
+  line-height: 28px;
+  padding: 0 12px;
+  border-radius: 999px !important;
+  border: 1px solid #e2e8f0 !important;
+  background: #ffffff;
+  color: var(--erj-ink-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+  transition: all 0.16s ease;
+}
+
+.category-filter-pills :deep(.ant-radio-button-wrapper::before) {
+  display: none !important;
+}
+
+.category-filter-pills :deep(.ant-radio-button-wrapper:hover) {
+  border-color: #cbd5e1 !important;
+  color: var(--erj-ink-primary);
+}
+
+.category-filter-pills :deep(.ant-radio-button-wrapper-checked) {
+  background: #0f172a !important;
+  border-color: #0f172a !important;
+  color: #ffffff !important;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16);
 }
 
 .action-group {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.console-search-input {
+  width: 218px;
+  height: 30px;
+  border-radius: 8px;
+  border-color: #e2e8f0;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+.console-search-input :deep(.ant-input) {
+  font-size: 12.5px;
+}
+
+.search-prefix-icon {
+  color: var(--erj-ink-subtle);
+}
+
+.ceramic-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  border-radius: 8px;
+  border-color: #e2e8f0;
+  background: #ffffff;
+  color: var(--erj-ink-primary);
+  box-shadow: var(--erj-shadow-ceramic-btn);
+}
+
+.ceramic-tool-btn:hover {
+  border-color: #cbd5e1 !important;
+  color: var(--erj-accent) !important;
+}
+
+.cobalt-primary-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  border-radius: 8px;
+  border: none;
+  background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
+  box-shadow: var(--erj-shadow-cta);
+}
+
+.cobalt-primary-btn:hover {
+  background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%) !important;
+}
+
+.console-ceramic-table :deep(.ant-table) {
+  background: transparent;
+}
+
+.console-ceramic-table :deep(.ant-table-thead > tr > th) {
+  background: #f8fafc;
+  color: var(--erj-ink-muted);
+  font-size: 12px;
+  font-weight: 600;
+  border-bottom: 1px solid #e6eaf2;
+  padding: 11px 14px;
+}
+
+.console-ceramic-table :deep(.ant-table-thead > tr > th::before) {
+  display: none !important;
+}
+
+.console-ceramic-table :deep(.ant-table-tbody > tr > td) {
+  border-bottom: 1px solid #f1f5f9;
+  padding: 9px 14px;
+  background: #ffffff;
+}
+
+.console-ceramic-table :deep(.ant-table-tbody > tr:hover > td) {
+  background: #f8fafc;
 }
 
 .model-title-line {
@@ -805,6 +993,8 @@ watch(
 .reasoning-readonly-tag {
   font-size: 11px;
   margin: 0;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .speed-cell {
@@ -831,14 +1021,48 @@ watch(
   gap: 4px;
   font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
   font-weight: 600;
+  border-radius: 999px;
+  padding: 0 9px;
+  margin-inline-end: 0;
+}
+
+.latency-fast {
+  background: #ecfdf5 !important;
+  border-color: #a7f3d0 !important;
+  color: #047857 !important;
+}
+
+.latency-medium {
+  background: #fffbeb !important;
+  border-color: #fde68a !important;
+  color: #b45309 !important;
+}
+
+.latency-slow {
+  background: #fef2f2 !important;
+  border-color: #fecaca !important;
+  color: #dc2626 !important;
 }
 
 .action-cell {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 2px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+}
+
+.action-cell :deep(.ant-btn-link) {
+  padding: 0 4px;
+  height: 22px;
+  font-size: 12.5px;
+}
+
+.action-sep {
+  color: #94a3b8;
+  font-size: 12px;
+  user-select: none;
 }
 </style>

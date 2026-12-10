@@ -9,7 +9,6 @@
 
       <!-- 空会话展示 ERJ Chat 光学画廊欢迎引导面板 -->
       <div v-else-if="messages.length === 0" key="welcome" class="welcome-screen">
-        <div class="welcome-backdrop-grid" aria-hidden="true" />
         <div class="welcome-content">
           <div class="welcome-hero">
             <div class="welcome-sculpture-stage">
@@ -18,8 +17,8 @@
                 :src="chatWelcomeCoreSculpture"
                 alt="ERJ Chat 光学棱镜核心雕塑"
                 class="welcome-sculpture-img"
-                width="390"
-                height="435"
+                width="295"
+                height="204"
               />
               <div class="welcome-sculpture-shadow" aria-hidden="true" />
             </div>
@@ -38,28 +37,10 @@
               @click="handlePromptClick(item.prompt)"
             >
               <span class="example-card-icon" aria-hidden="true">
-                <svg v-if="item.icon === 'architecture'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M12 3 3 8l9 5 9-5-9-5Z" />
-                  <path d="m3 12.5 9 5 9-5" />
-                  <path d="m3 17 9 5 9-5" />
-                </svg>
-                <svg v-else-if="item.icon === 'rag'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
-                  <ellipse cx="12" cy="5.5" rx="7.5" ry="3" />
-                  <path d="M4.5 5.5v6c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-6" />
-                  <path d="M4.5 11.5v6c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-6" />
-                </svg>
-                <svg v-else-if="item.icon === 'code'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
-                  <polyline points="16 18 22 12 16 6" />
-                  <polyline points="8 6 2 12 8 18" />
-                  <line x1="14" y1="4" x2="10" y2="20" />
-                </svg>
-                <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
-                  <rect x="3" y="4" width="6" height="5" rx="1.5" />
-                  <rect x="15" y="4" width="6" height="5" rx="1.5" />
-                  <rect x="9" y="15" width="6" height="5" rx="1.5" />
-                  <path d="M6 9v2.5a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 18 11.5V9" />
-                  <path d="M12 13v2" />
-                </svg>
+                <Layers v-if="item.icon === 'architecture'" :size="18" :stroke-width="1.6" />
+                <Database v-else-if="item.icon === 'rag'" :size="18" :stroke-width="1.6" />
+                <Code2 v-else-if="item.icon === 'code'" :size="18" :stroke-width="1.6" />
+                <Workflow v-else :size="18" :stroke-width="1.6" />
               </span>
               <span class="example-card-copy">
                 <span class="example-card-title">{{ item.title }}</span>
@@ -74,7 +55,7 @@
       <div v-else key="messages" ref="messagesListRef" class="messages-list">
       <div ref="messagesContentRef" class="messages-content-wrapper">
         <div v-if="isLoadingMore" class="loading-more-indicator">
-          <LoadingOutlined class="loading-icon" spin />
+          <Loader2 class="loading-icon is-spinning" :size="14" :stroke-width="1.75" />
           <span class="loading-text">加载历史消息...</span>
         </div>
 
@@ -85,15 +66,11 @@
               :size="32"
               class="user-avatar"
             >
-              <template #icon><UserOutlined /></template>
+              <template #icon><User :size="15" :stroke-width="1.7" /></template>
             </a-avatar>
-            <a-avatar
-              v-else
-              :size="32"
-              class="assistant-avatar"
-            >
-              <template #icon><RobotOutlined /></template>
-            </a-avatar>
+            <div v-else class="assistant-brand-avatar" aria-hidden="true">
+              <img :src="brandLogoUrl" alt="ERJ Chat" class="assistant-brand-img" />
+            </div>
           </div>
           <div class="message-content">
             <div
@@ -101,7 +78,7 @@
               class="failover-notice-bar"
               :class="{ 'is-pending': message.streaming && !message.content }"
             >
-              <ThunderboltOutlined class="failover-icon" />
+              <Zap class="failover-icon" :size="13" :stroke-width="1.7" />
               <span>{{ (message.streaming && !message.content) ? '主服务繁忙，正在无缝切换备用通道...' : '主服务繁忙，已自动无感接入高可用备用通道' }}</span>
             </div>
             <SearchSourceGallery
@@ -161,7 +138,7 @@
               class="assistant-status-bar is-stopped"
             >
               <span class="status-bar-label">
-                <StopOutlined class="status-bar-icon" />
+                <Square class="status-bar-icon" :size="12" :stroke-width="1.8" />
                 <span>已停止生成</span>
               </span>
               <button
@@ -171,7 +148,7 @@
                 title="重新生成此回答"
                 @click="emit('retry-message', message.id)"
               >
-                <ReloadOutlined class="retry-icon" />
+                <RefreshCw class="retry-icon" :size="12" :stroke-width="1.65" />
                 <span>重新生成</span>
               </button>
             </div>
@@ -180,7 +157,7 @@
               class="assistant-status-bar is-empty"
             >
               <span class="status-bar-label">
-                <InfoCircleOutlined class="status-bar-icon" />
+                <Info class="status-bar-icon" :size="13" :stroke-width="1.7" />
                 <span>模型本次未返回正文内容</span>
               </span>
               <button
@@ -190,7 +167,7 @@
                 title="重新生成此回答"
                 @click="emit('retry-message', message.id)"
               >
-                <ReloadOutlined class="retry-icon" />
+                <RefreshCw class="retry-icon" :size="12" :stroke-width="1.65" />
                 <span>重新生成</span>
               </button>
             </div>
@@ -199,7 +176,7 @@
               class="assistant-error-card"
             >
               <div class="error-badge-row">
-                <ExclamationCircleFilled class="error-badge-icon" />
+                <AlertCircle class="error-badge-icon" :size="14" :stroke-width="1.75" />
                 <span class="error-title">生成遇到问题</span>
               </div>
               <div class="error-desc">{{ message.error }}</div>
@@ -210,7 +187,7 @@
                 title="重新发送此提问"
                 @click="emit('retry-message', message.id)"
               >
-                <ReloadOutlined class="retry-icon" />
+                <RefreshCw class="retry-icon" :size="12" :stroke-width="1.65" />
                 <span>重新生成</span>
               </button>
             </div>
@@ -224,7 +201,7 @@
                 class="assistant-actions-bar"
               >
                 <span v-if="message.stopped" class="stopped-inline-chip">
-                  <StopOutlined class="stopped-inline-icon" />
+                  <Square class="stopped-inline-icon" :size="11" :stroke-width="1.8" />
                   <span>已停止生成</span>
                 </span>
                 <!-- 语音朗读按钮 -->
@@ -239,13 +216,13 @@
                   :title="getReadAloudTitle(message.id)"
                   @click="handleToggleReadAloud(message)"
                 >
-                  <LoadingOutlined v-if="audioLoadingMessageId === message.id" class="action-icon" spin />
+                  <Loader2 v-if="audioLoadingMessageId === message.id" class="action-icon is-spinning" :size="14" :stroke-width="1.7" />
                   <span v-else-if="playingMessageId === message.id" class="sound-wave-bars">
                     <span class="bar bar-1"></span>
                     <span class="bar bar-2"></span>
                     <span class="bar bar-3"></span>
                   </span>
-                  <SoundOutlined v-else class="action-icon" />
+                  <Volume2 v-else class="action-icon" :size="14" :stroke-width="1.55" />
                   <span class="action-text">{{ getReadAloudLabel(message.id) }}</span>
                 </button>
 
@@ -256,8 +233,8 @@
                   :title="copiedMessageId === message.id ? '已复制' : '复制内容'"
                   @click="handleCopyMessage(message)"
                 >
-                  <CheckOutlined v-if="copiedMessageId === message.id" class="action-icon check-icon" />
-                  <CopyOutlined v-else class="action-icon" />
+                  <Check v-if="copiedMessageId === message.id" class="action-icon check-icon" :size="14" :stroke-width="1.8" />
+                  <Copy v-else class="action-icon" :size="14" :stroke-width="1.55" />
                   <span class="action-text">{{ copiedMessageId === message.id ? '已复制' : '复制' }}</span>
                 </button>
 
@@ -269,7 +246,7 @@
                   :disabled="loading"
                   @click="emit('retry-message', message.id)"
                 >
-                  <ReloadOutlined class="action-icon" />
+                  <RefreshCw class="action-icon" :size="14" :stroke-width="1.55" />
                   <span class="action-text">重新生成</span>
                 </button>
               </div>
@@ -285,7 +262,7 @@
                 class="assistant-meta"
               >
                 <span v-if="message.failover" class="meta-chip failover-chip">
-                  <ThunderboltOutlined class="failover-chip-icon" /> 高可用备用通道
+                  <Zap class="failover-chip-icon" :size="11" :stroke-width="1.7" /> 高可用备用通道
                 </span>
                 <span v-if="message.model" class="meta-item meta-model" :title="message.model">{{ formatModelDisplayName(message.model) }}</span>
                 <span v-if="message.usage" class="meta-item">
@@ -351,12 +328,9 @@
 
         <div v-if="loading && !hasStreamingAssistantMessage" class="message-item assistant">
           <div class="message-avatar">
-            <a-avatar
-              :size="32"
-              class="assistant-avatar"
-            >
-              <template #icon><RobotOutlined /></template>
-            </a-avatar>
+            <div class="assistant-brand-avatar" aria-hidden="true">
+              <img :src="brandLogoUrl" alt="ERJ Chat" class="assistant-brand-img" />
+            </div>
           </div>
           <div class="message-content">
             <div class="typing-indicator">
@@ -374,7 +348,7 @@
           title="回到底部"
           @click="scrollToBottom(true)"
         >
-          <DownOutlined />
+          <ChevronDown :size="16" :stroke-width="1.8" />
         </button>
       </transition>
     </div>
@@ -398,20 +372,24 @@
 import { computed, inject, ref, toRef, watch, onBeforeUnmount } from 'vue'
 import { routerKey } from 'vue-router'
 import {
-  ThunderboltOutlined,
-  UserOutlined,
-  RobotOutlined,
-  DownOutlined,
-  LoadingOutlined,
-  ExclamationCircleFilled,
-  InfoCircleOutlined,
-  StopOutlined,
-  ReloadOutlined,
-  SoundOutlined,
-  CopyOutlined,
-  CheckOutlined,
-} from '@ant-design/icons-vue'
+  AlertCircle,
+  Check,
+  ChevronDown,
+  Code2,
+  Copy,
+  Database,
+  Info,
+  Layers,
+  Loader2,
+  RefreshCw,
+  Square,
+  User,
+  Volume2,
+  Workflow,
+  Zap,
+} from 'lucide-vue-next'
 import { message } from 'ant-design-vue'
+import brandLogoUrl from '@/assets/logo.png'
 import chatWelcomeCoreSculpture from '@/assets/visuals/chat-welcome-core.webp'
 import { generateTtsApi } from '@/api/voice'
 import { useScrollManager } from '@/hooks/useScrollManager'
@@ -937,20 +915,9 @@ $avatar-size: 32px;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px 24px 20px;
+  padding: 28px 24px 20px;
   overflow-y: auto;
-  background:
-    radial-gradient(ellipse at 50% 18%, rgba(255, 255, 255, 0.94) 0%, rgba(239, 246, 255, 0.45) 38%, rgba(245, 247, 250, 0) 68%),
-    var(--erj-canvas);
-
-  .welcome-backdrop-grid {
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(rgba(11, 18, 32, 0.05) 1px, transparent 1px);
-    background-size: 26px 26px;
-    mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0.35) 68%, transparent 100%);
-    pointer-events: none;
-  }
+  background: transparent;
 
   .welcome-content {
     position: relative;
@@ -958,15 +925,15 @@ $avatar-size: 32px;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 24px;
+    gap: 28px;
     width: 100%;
-    max-width: 780px;
+    max-width: 758px;
 
     .welcome-hero {
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 10px;
+      gap: 12px;
       text-align: center;
 
       .welcome-sculpture-stage {
@@ -974,83 +941,59 @@ $avatar-size: 32px;
         display: flex;
         align-items: center;
         justify-content: center;
-        padding-bottom: 6px;
+        padding-bottom: 14px;
         user-select: none;
 
         .welcome-sculpture-aura {
           position: absolute;
-          width: 220px;
-          height: 160px;
+          width: 240px;
+          height: 165px;
           border-radius: 9999px;
           background: radial-gradient(
             ellipse at center,
-            rgba(37, 99, 235, 0.12) 0%,
-            rgba(255, 255, 255, 0.8) 46%,
-            rgba(255, 255, 255, 0) 74%
+            rgba(37, 99, 235, 0.14) 0%,
+            rgba(255, 255, 255, 0.82) 48%,
+            rgba(255, 255, 255, 0) 76%
           );
-          filter: blur(10px);
+          filter: blur(12px);
           pointer-events: none;
         }
 
         .welcome-sculpture-img {
           position: relative;
           z-index: 1;
-          width: clamp(114px, 11.5vw, 146px);
+          width: clamp(148px, 11.5vw, 178px);
           height: auto;
           display: block;
-          filter: drop-shadow(0 16px 24px rgba(11, 18, 32, 0.11));
-          transition: transform 0.5s var(--erj-ease-spring);
-
-          &:hover {
-            transform: translateY(-4px);
-          }
+          filter: drop-shadow(0 16px 24px rgba(15, 23, 42, 0.08));
+          animation: welcome-float 5.6s ease-in-out infinite;
         }
 
         .welcome-sculpture-shadow {
           position: absolute;
           bottom: 0;
-          width: 112px;
-          height: 14px;
+          width: 118px;
+          height: 15px;
           border-radius: 50%;
-          background: radial-gradient(ellipse at center, rgba(11, 18, 32, 0.12) 0%, rgba(11, 18, 32, 0) 72%);
+          background: radial-gradient(ellipse at center, rgba(147, 197, 253, 0.34) 0%, rgba(147, 197, 253, 0) 72%);
           pointer-events: none;
         }
       }
 
-      .welcome-pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 7px;
-        padding: 4px 12px;
-        border-radius: var(--erj-radius-full);
-        background: rgba(255, 255, 255, 0.92);
-        border: 1px solid var(--erj-border);
-        box-shadow: var(--erj-shadow-subtle), var(--erj-highlight-inset);
-        font-size: 11.5px;
-        font-weight: 600;
-        color: var(--erj-ink-secondary);
-
-        .welcome-pill-dot {
-          width: 6px;
-          height: 6px;
-          border-radius: 50%;
-          background: var(--erj-mint);
-        }
-      }
-
       .welcome-title {
-        margin: 2px 0 0;
+        margin: 4px 0 0;
         font-family: var(--erj-font-display);
-        font-size: clamp(24px, 2.4vw, 30px);
+        font-size: clamp(26px, 2vw, 32px);
         font-weight: 700;
-        letter-spacing: -0.025em;
+        letter-spacing: 0.015em;
         line-height: 1.24;
         color: var(--erj-ink-primary);
       }
 
       .welcome-subtitle {
         margin: 0;
-        font-size: 13.5px;
+        font-size: 14px;
+        letter-spacing: 0.01em;
         color: var(--erj-ink-muted);
       }
     }
@@ -1058,7 +1001,7 @@ $avatar-size: 32px;
     .welcome-suggestions-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 14px;
+      gap: 18px;
       width: 100%;
 
       @media (max-width: 768px) {
@@ -1070,11 +1013,12 @@ $avatar-size: 32px;
         flex-direction: row;
         align-items: center;
         gap: 14px;
-        background: rgba(255, 255, 255, 0.96);
-        padding: 15px 18px;
-        border-radius: 14px;
-        border: 1px solid var(--erj-border);
-        box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
+        min-height: 80px;
+        background: var(--erj-surface);
+        padding: 16px 18px;
+        border-radius: 12px;
+        border: 1px solid #e2e6e9;
+        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04), var(--erj-highlight-inset);
         color: var(--erj-ink-primary);
         transition:
           border-color 0.2s var(--erj-ease-spring),
@@ -1088,26 +1032,21 @@ $avatar-size: 32px;
         .example-card-icon {
           width: 36px;
           height: 36px;
-          border-radius: 10px;
-          background: var(--erj-surface-code);
-          border: 1px solid var(--erj-border);
-          color: var(--erj-ink-primary);
+          border-radius: 8px;
+          background: #eef4ff;
+          border: 1px solid rgba(191, 219, 254, 0.65);
+          color: var(--erj-accent);
           display: inline-flex;
           align-items: center;
           justify-content: center;
           flex-shrink: 0;
           transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
-
-          svg {
-            width: 17px;
-            height: 17px;
-          }
         }
 
         .example-card-copy {
           display: flex;
           flex-direction: column;
-          gap: 3px;
+          gap: 4px;
           min-width: 0;
           flex: 1;
         }
@@ -1115,12 +1054,13 @@ $avatar-size: 32px;
         .example-card-title {
           font-size: 14px;
           font-weight: 600;
+          letter-spacing: 0.015em;
           color: var(--erj-ink-primary);
         }
 
         .example-card-desc {
           font-size: 12px;
-          line-height: 1.45;
+          line-height: 1.48;
           color: var(--erj-ink-muted);
           display: -webkit-box;
           -webkit-line-clamp: 1;
@@ -1135,9 +1075,9 @@ $avatar-size: 32px;
           transform: translateY(-2px);
 
           .example-card-icon {
-            background: var(--erj-accent-soft);
-            border-color: var(--erj-accent-border);
-            color: var(--erj-accent);
+            background: #dbeafe;
+            border-color: #93c5fd;
+            color: var(--erj-accent-hover);
           }
 
           .example-card-title {
@@ -1199,7 +1139,7 @@ $avatar-size: 32px;
     display: flex;
     gap: $spacing-md;
     margin-bottom: $spacing-lg;
-    max-width: 840px;
+    max-width: 790px;
     margin-left: auto;
     margin-right: auto;
     width: 100%;
@@ -1228,11 +1168,26 @@ $avatar-size: 32px;
         flex-shrink: 0;
       }
 
-      .assistant-avatar {
-        background: var(--erj-accent-soft);
-        color: var(--erj-accent);
-        border: 1px solid var(--erj-accent-border);
+      .assistant-brand-avatar {
+        width: $avatar-size;
+        height: $avatar-size;
+        border-radius: 10px;
+        background: var(--erj-surface);
+        border: 1px solid #e4e8f0;
+        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
         flex-shrink: 0;
+
+        .assistant-brand-img {
+          width: 22px;
+          height: 22px;
+          border-radius: 5px;
+          object-fit: contain;
+          display: block;
+        }
       }
     }
 
@@ -1502,12 +1457,12 @@ $avatar-size: 32px;
         }
 
         :deep(blockquote) {
-          border-left: 3px solid var(--erj-border-strong, #cbd5e1);
+          border-left: 3px solid var(--erj-accent);
           margin: 12px 0;
-          padding: 8px 12px;
-          color: var(--erj-ink-muted, #64748b);
-          background: var(--erj-canvas, #f8fafc);
-          border-radius: 0 6px 6px 0;
+          padding: 10px 14px;
+          color: var(--erj-ink-primary);
+          background: #f1f5fd;
+          border-radius: 0 8px 8px 0;
 
           p {
             margin: 4px 0;
@@ -1540,25 +1495,31 @@ $avatar-size: 32px;
 
         :deep(.markdown-table) {
           width: 100%;
-          border-collapse: collapse;
+          border-collapse: separate;
           border-spacing: 0;
-          font-size: 14px;
+          border: 1px solid #e2e8f0;
+          border-radius: 10px;
+          overflow: hidden;
+          font-size: 13.5px;
+          font-variant-numeric: tabular-nums;
 
           th,
           td {
-            border: 1px solid var(--erj-border, #e2e8f0);
-            padding: 8px 12px;
+            border: none;
+            border-bottom: 1px solid #eef2f7;
+            padding: 10px 14px;
             text-align: left;
           }
 
           th {
-            background: var(--erj-surface-code);
+            background: #f8fafc;
             font-weight: 600;
             color: $color-text-primary;
+            border-bottom: 1px solid #e2e8f0;
           }
 
-          tr:nth-child(even) {
-            background: rgba(245, 247, 250, 0.65);
+          tbody tr:last-child td {
+            border-bottom: none;
           }
         }
 
@@ -1640,15 +1601,14 @@ $avatar-size: 32px;
         display: flex;
         flex-wrap: wrap;
         align-items: center;
+        justify-content: space-between;
+        width: 100%;
         gap: 6px 12px;
-        margin-top: 6px;
-        padding-top: 2px;
+        margin-top: 8px;
+        padding-top: 4px;
 
         .footer-sep {
-          width: 1px;
-          height: 12px;
-          background: var(--erj-border);
-          flex-shrink: 0;
+          display: none;
         }
       }
 
@@ -1940,12 +1900,12 @@ $avatar-size: 32px;
         }
 
         .message-text {
-          background: var(--erj-surface);
+          background: #edf3fd;
           color: $color-text-primary;
-          border: 1px solid var(--erj-border);
-          border-radius: 16px 4px 16px 16px;
+          border: 1px solid #d3e2fa;
+          border-radius: 14px 4px 14px 14px;
           padding: 11px 16px;
-          box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
+          box-shadow: 0 2px 8px -2px rgba(37, 99, 235, 0.08);
         }
       }
     }
@@ -1966,6 +1926,26 @@ $avatar-size: 32px;
     &:hover {
       background: rgba(0, 0, 0, 0.2);
     }
+  }
+}
+
+.is-spinning {
+  animation: lucide-spin 1s linear infinite;
+}
+
+@keyframes lucide-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes welcome-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
   }
 }
 

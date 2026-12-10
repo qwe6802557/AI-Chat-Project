@@ -1,16 +1,25 @@
 <template>
   <a-modal
     :open="open"
-    title="智能助理接入平台"
-    width="920px"
+    width="1040px"
+    :centered="true"
     :footer="null"
     destroy-on-close
-    style="top: 40px; margin-bottom: 24px;"
+    wrap-class-name="erj-ceramic-modal erj-assistant-modal"
+    :mask-style="modalMaskStyle"
     class="assistant-channel-modal"
     @update:open="emit('update:open', $event)"
   >
+    <template #title>
+      <div class="assistant-modal-title">
+        <Network class="assistant-title-icon" :size="20" :stroke-width="1.8" />
+        <span class="title-main">智能助理接入平台</span>
+        <span class="title-divider" aria-hidden="true" />
+        <span class="title-sub">多平台 IM 通道实例与智能体角色编排</span>
+      </div>
+    </template>
+
     <div class="assistant-modal-body">
-      <!-- 顶部双 Tab 切换 (Stitch 质感胶囊切换) -->
       <div class="modal-tab-nav">
         <a-segmented
           v-model:value="activeTab"
@@ -19,6 +28,7 @@
             { label: '智能体角色库', value: 'roles' },
           ]"
           size="middle"
+          class="assistant-segmented"
         />
       </div>
 
@@ -27,15 +37,15 @@
         <div class="header-intro">
           <div class="intro-left">
             <p class="intro-title">接入通道与机器人实例</p>
-            <p class="intro-desc">支持同一平台接入多个机器人实例，每个实例可独立绑定不同的智能体人设角色。</p>
+            <p class="intro-desc">支持同一平台接入多个机器人实例，每个实例可独立绑定不同的智能体人设角色或已发布工作流。</p>
           </div>
           <div class="intro-right">
-            <a-button type="primary" size="small" @click="openCreateInstanceModal">
-              <template #icon><PlusOutlined /></template>
+            <a-button type="primary" size="small" class="cobalt-add-btn" @click="openCreateInstanceModal">
+              <template #icon><Plus :size="14" :stroke-width="1.9" /></template>
               添加新实例
             </a-button>
-            <a-button size="small" :loading="loading" @click="fetchChannels">
-              <template #icon><ReloadOutlined /></template>
+            <a-button size="small" class="ceramic-refresh-btn" :loading="loading" @click="fetchChannels">
+              <template #icon><RefreshCw :size="13" :stroke-width="1.8" /></template>
               刷新
             </a-button>
           </div>
@@ -130,7 +140,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
-import { ReloadOutlined, PlusOutlined } from '@ant-design/icons-vue'
+import { Network, Plus, RefreshCw } from 'lucide-vue-next'
 import ChannelCardItem from './ChannelCardItem.vue'
 import AgentRoleManager from './AgentRoleManager.vue'
 import { deduplicateMigratedRoles } from '@/utils/agentRoleFilter'
@@ -153,6 +163,11 @@ const emit = defineEmits<{
 }>()
 
 const activeTab = ref<'channels' | 'roles'>('channels')
+const modalMaskStyle = {
+  backgroundColor: 'rgba(241, 245, 249, 0.56)',
+  backdropFilter: 'blur(8px)',
+  WebkitBackdropFilter: 'blur(8px)',
+}
 const loading = ref(false)
 const channels = ref<ChannelInfo[]>([])
 const roleList = ref<AgentRole[]>([])
@@ -281,36 +296,84 @@ watch(
 </script>
 
 <style scoped>
-:deep(.ant-modal-content) {
-  border-radius: var(--erj-radius-xl);
-  overflow: hidden;
-  max-height: calc(100vh - 80px);
-  display: flex;
-  flex-direction: column;
+.assistant-modal-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
 }
 
-:deep(.ant-modal-body) {
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  padding: 14px 20px 20px;
+.assistant-title-icon {
+  color: var(--erj-accent);
+  flex-shrink: 0;
+}
+
+.title-main {
+  font-family: var(--erj-font-display);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--erj-ink-primary);
+}
+
+.title-divider {
+  width: 1px;
+  height: 14px;
+  background: #dce3ec;
+}
+
+.title-sub {
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--erj-ink-muted);
 }
 
 .assistant-modal-body {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  max-height: 100%;
+  max-height: calc(100vh - 150px);
   font-family: var(--erj-font-body);
 }
 
 .modal-tab-nav {
   display: flex;
   justify-content: center;
-  margin-bottom: 14px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--erj-surface-subtle);
+  margin-bottom: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #eef2f7;
   flex-shrink: 0;
+}
+
+.assistant-segmented {
+  background: #f1f5f9;
+  border-radius: 10px;
+  padding: 3px;
+}
+
+.assistant-segmented :deep(.ant-segmented-item-label) {
+  padding: 0 18px;
+}
+
+.cobalt-add-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  border-radius: 8px;
+  border: none;
+  background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
+  box-shadow: var(--erj-shadow-cta);
+}
+
+.ceramic-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  border-radius: 8px;
+  border-color: #e2e8f0;
+  background: #ffffff;
+  color: var(--erj-ink-secondary);
+  box-shadow: var(--erj-shadow-ceramic-btn);
 }
 
 .header-intro {
@@ -351,8 +414,8 @@ watch(
 .channels-stack {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  max-height: min(660px, calc(100vh - 270px));
+  gap: 10px;
+  max-height: min(560px, calc(100vh - 255px));
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;

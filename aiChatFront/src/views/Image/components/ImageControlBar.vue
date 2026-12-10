@@ -17,7 +17,7 @@
         <div class="params-left">
           <!-- 模型选择 -->
           <div class="param-capsule model-select-wrapper">
-            <ThunderboltOutlined class="param-capsule-icon" />
+            <Sparkles class="param-capsule-icon" :size="13" :stroke-width="1.65" />
             <a-select
               v-model:value="selectedModel"
               size="small"
@@ -86,8 +86,8 @@
               :dropdown-style="{ minWidth: '64px' }"
               :disabled="props.loading"
             >
-              <a-select-option value="1k">1k</a-select-option>
-              <a-select-option value="2k">2k</a-select-option>
+              <a-select-option value="1k">1K</a-select-option>
+              <a-select-option value="2k">2K</a-select-option>
             </a-select>
           </div>
 
@@ -102,8 +102,8 @@
               :dropdown-style="{ minWidth: '100px' }"
               :disabled="props.loading"
             >
-              <a-select-option value="medium">medium</a-select-option>
-              <a-select-option value="low">low</a-select-option>
+              <a-select-option value="medium">画质 均衡</a-select-option>
+              <a-select-option value="low">画质 快速</a-select-option>
             </a-select>
           </div>
         </div>
@@ -116,7 +116,7 @@
             消耗 {{ estimatedCost }} 积分
           </span>
           <StudioSubmitButton
-            shape="square"
+            shape="circle"
             :active="canSubmit"
             :loading="props.loading"
             :title="props.loading ? '停止生成' : (canSubmit ? '生成图片 (Enter)' : '请输入画面描述')"
@@ -131,9 +131,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, getCurrentInstance } from 'vue'
 import { getActivePinia } from 'pinia'
-import {
-  ThunderboltOutlined,
-} from '@ant-design/icons-vue'
+import { Sparkles } from 'lucide-vue-next'
 import StudioSubmitButton from '@/components/common/StudioSubmitButton.vue'
 import { getActiveModels } from '@/api/model'
 import { useModelPreferencesStore } from '@/stores'

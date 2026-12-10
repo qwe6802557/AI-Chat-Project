@@ -40,7 +40,7 @@
             class="admin-manage-btn"
             @click="openAdminModelManage"
           >
-            <ControlOutlined />
+            <SlidersHorizontal :size="14" :stroke-width="1.65" />
             <span>广场上架管理</span>
           </button>
         </div>
@@ -80,7 +80,7 @@
           <!-- 搜索与高频快捷筛选胶囊行 -->
           <div class="catalog-toolbar">
             <div class="toolbar-search">
-              <SearchOutlined class="search-icon" />
+              <Search class="search-icon" :size="14" :stroke-width="1.65" />
               <input
                 v-model="keyword"
                 type="text"
@@ -95,7 +95,7 @@
                 aria-label="清空搜索"
                 @click="keyword = ''"
               >
-                <CloseCircleFilled />
+                <X :size="13" :stroke-width="1.8" />
               </button>
             </div>
 
@@ -125,7 +125,7 @@
                   title="画廊卡片视图"
                   @click="viewMode = 'grid'"
                 >
-                  <AppstoreOutlined />
+                  <LayoutGrid :size="15" :stroke-width="1.65" />
                 </button>
                 <button
                   type="button"
@@ -133,7 +133,7 @@
                   title="工程表格与排序视图"
                   @click="viewMode = 'table'"
                 >
-                  <UnorderedListOutlined />
+                  <List :size="15" :stroke-width="1.65" />
                 </button>
               </div>
             </div>
@@ -272,13 +272,7 @@
 import { computed, onActivated, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
-import {
-  AppstoreOutlined,
-  CloseCircleFilled,
-  ControlOutlined,
-  SearchOutlined,
-  UnorderedListOutlined,
-} from '@ant-design/icons-vue'
+import { LayoutGrid, List, Search, SlidersHorizontal, X } from 'lucide-vue-next'
 import { getActiveModels } from '@/api/model'
 import type { BackendAiModel } from '@/interface/model'
 import { useAuthStore, useModelPreferencesStore } from '@/stores'
@@ -590,16 +584,16 @@ onUnmounted(() => {
   min-height: 0;
   overflow-y: auto;
   background:
-    radial-gradient(ellipse at 18% 0%, rgba(37, 99, 235, 0.055) 0%, rgba(245, 247, 250, 0) 44%),
-    var(--erj-canvas);
+    radial-gradient(64% 38% at 50% 0%, rgba(212, 227, 247, 0.72) 0%, rgba(245, 247, 251, 0) 70%),
+    #f5f7fb;
   color: var(--erj-ink-primary);
   font-family: var(--erj-font-body);
 }
 
 .plaza-container {
-  max-width: 1400px;
+  max-width: 1196px;
   margin: 0 auto;
-  padding: 24px 28px 84px;
+  padding: 26px 28px 92px;
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -623,10 +617,10 @@ onUnmounted(() => {
 .hero-title {
   margin: 0;
   font-family: var(--erj-font-display);
-  font-size: 24px;
+  font-size: 26px;
   font-weight: 700;
-  letter-spacing: -0.025em;
-  line-height: 1.2;
+  letter-spacing: 0.01em;
+  line-height: 1.22;
   color: var(--erj-ink-primary);
 }
 
@@ -876,8 +870,8 @@ onUnmounted(() => {
 .plaza-card-grid,
 .plaza-loading-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 18px;
 }
 
 .skeleton-card {

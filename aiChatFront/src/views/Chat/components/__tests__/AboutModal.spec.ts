@@ -25,11 +25,11 @@ describe('AboutModal', () => {
     vi.restoreAllMocks()
   })
 
-  it('renders ERJ Chat brand, v1.4.1 version pill, and ICP footer', () => {
+  it('renders ERJ Chat brand, v1.5.0 version pill, and ICP footer', () => {
     const wrapper = mountAboutModal(true)
 
     expect(wrapper.text()).toContain('ERJ Chat')
-    expect(wrapper.text()).toContain('v1.4.1')
+    expect(wrapper.text()).toContain('v1.5.0')
     expect(wrapper.text()).toContain('蜀ICP备2026054363号-1')
     expect(wrapper.text()).not.toContain('v1.0.0')
   })

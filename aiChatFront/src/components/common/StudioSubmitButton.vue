@@ -17,14 +17,14 @@
     @click="emit('click')"
   >
     <span v-if="isStopMode" class="stop-square-icon" aria-hidden="true" />
-    <LoadingOutlined v-else-if="isNonStopLoading" class="btn-icon" />
-    <ArrowUpOutlined v-else class="btn-icon" />
+    <Loader2 v-else-if="isNonStopLoading" class="btn-icon is-spinning" :size="16" :stroke-width="1.9" />
+    <ArrowUp v-else class="btn-icon" :size="16" :stroke-width="2" />
   </button>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ArrowUpOutlined, LoadingOutlined } from '@ant-design/icons-vue'
+import { ArrowUp, Loader2 } from 'lucide-vue-next'
 
 defineOptions({
   name: 'StudioSubmitButton',
@@ -72,9 +72,9 @@ const isButtonDisabled = computed(() => {
   width: 34px;
   height: 34px;
   border-radius: 8px;
-  border: 1px solid var(--erj-border, #dce3ec);
-  background: var(--erj-surface-subtle, #f1f5f9);
-  color: var(--erj-ink-subtle, #94a3b8);
+  border: 1px solid transparent;
+  background: linear-gradient(180deg, rgba(59, 130, 246, 0.46) 0%, rgba(37, 99, 235, 0.5) 100%);
+  color: #ffffff;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -92,15 +92,15 @@ const isButtonDisabled = computed(() => {
   }
 
   &.active {
-    background: var(--erj-accent, #2563eb);
+    background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
     border-color: transparent;
     color: var(--erj-surface, #ffffff);
     cursor: pointer;
-    box-shadow: var(--erj-shadow-cta, 0 2px 8px rgba(37, 99, 235, 0.24));
+    box-shadow: var(--erj-shadow-cta, 0 2px 8px rgba(37, 99, 235, 0.28));
 
     &:hover:not(:disabled) {
-      background: var(--erj-accent-hover, #1d4ed8);
-      box-shadow: var(--erj-shadow-cta-hover, 0 4px 12px rgba(37, 99, 235, 0.32));
+      background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%);
+      box-shadow: var(--erj-shadow-cta-hover, 0 4px 12px rgba(37, 99, 235, 0.36));
       transform: translateY(-1px);
     }
 
@@ -148,6 +148,19 @@ const isButtonDisabled = computed(() => {
 }
 
 .btn-icon {
-  font-size: 16px;
+  flex-shrink: 0;
+}
+
+.is-spinning {
+  animation: studio-submit-spin 1s linear infinite;
+}
+
+@keyframes studio-submit-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
 }
 </style>

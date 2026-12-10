@@ -30,23 +30,31 @@
       </svg>
     </button>
 
-    <!-- 动态波形 / 进度控制条 -->
+    <!-- 动态对称精密声波与时间刻尺（Dieter Rams 硬件风格，对齐 #08 2K 母版） -->
     <div class="waveform-progress-area">
-      <div class="track-wrapper" @click="handleSeek">
-        <div class="waveform-bars">
-          <div
-            v-for="(bar, idx) in barHeights"
-            :key="bar.id"
-            class="wave-bar"
-            :class="{ active: isPlaying, filled: isBarFilled(idx) }"
-            :style="{ height: `${bar.height}px` }"
-          ></div>
+      <div class="waveform-column">
+        <div class="track-wrapper" @click="handleSeek">
+          <div class="waveform-bars">
+            <div
+              v-for="(bar, idx) in barHeights"
+              :key="bar.id"
+              class="wave-bar"
+              :class="{ active: isPlaying, filled: isBarFilled(idx) }"
+              :style="{ height: `${bar.height}px` }"
+            ></div>
+          </div>
+          <span
+            class="scrubber-thumb"
+            :style="{ left: `${progressPercent}%` }"
+            aria-hidden="true"
+          />
         </div>
-        <span
-          class="scrubber-thumb"
-          :style="{ left: `${progressPercent}%` }"
-          aria-hidden="true"
-        />
+        <div class="waveform-ruler" aria-hidden="true">
+          <span>00:00</span>
+          <span>{{ formatDuration(totalDuration / 3) }}</span>
+          <span>{{ formatDuration((totalDuration * 2) / 3) }}</span>
+          <span>{{ formatDuration(totalDuration) }}</span>
+        </div>
       </div>
 
       <!-- 行内时间刻度 -->
@@ -60,19 +68,9 @@
     <!-- 静音与下载控制区 -->
     <div class="actions-area">
       <button type="button" class="volume-btn" @click="toggleMute" :title="isMuted || volume === 0 ? '取消静音' : '静音'">
-        <svg v-if="isMuted || volume === 0" class="volume-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M9 5.5 5.5 8.5H3v3h2.5L9 14.5v-9z" />
-          <path d="M13 8l4 4m0-4-4 4" />
-        </svg>
-        <svg v-else-if="volume < 0.5" class="volume-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M9 5.5 5.5 8.5H3v3h2.5L9 14.5v-9z" />
-          <path d="M12.5 8a3 3 0 0 1 0 4" />
-        </svg>
-        <svg v-else class="volume-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M9 5.5 5.5 8.5H3v3h2.5L9 14.5v-9z" />
-          <path d="M12.5 8a3 3 0 0 1 0 4" />
-          <path d="M14.8 5.8a6 6 0 0 1 0 8.4" />
-        </svg>
+        <VolumeX v-if="isMuted || volume === 0" :size="15" :stroke-width="1.65" />
+        <Volume1 v-else-if="volume < 0.5" :size="15" :stroke-width="1.65" />
+        <Volume2 v-else :size="15" :stroke-width="1.65" />
       </button>
 
       <button
@@ -82,7 +80,7 @@
         @click="handleDownload"
         title="下载音频文件"
       >
-        <DownloadOutlined />
+        <Download :size="15" :stroke-width="1.65" />
       </button>
     </div>
   </div>
@@ -90,7 +88,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
-import { DownloadOutlined } from '@ant-design/icons-vue'
+import { Download, Volume1, Volume2, VolumeX } from 'lucide-vue-next'
 import { message } from 'ant-design-vue'
 import { getApiBaseUrl } from '@/utils/common'
 
@@ -112,11 +110,13 @@ const volume = ref(0.85)
 const isMuted = ref(false)
 const hasError = ref(false)
 
-// 28 根伪波形柱数据，配合播放进度按比例着色点亮
-const barHeights = Array.from({ length: 28 }, (_, i) => ({
-  id: i,
-  height: Math.max(6, Math.min(22, Math.floor(Math.sin(i * 0.55) * 9 + 13 + ((i % 3) * 2)))),
-}))
+// 104 根精密对称圆头声波柱，模拟高密度声学包络并随进度条渐变点亮
+const barHeights = Array.from({ length: 104 }, (_, i) => {
+  const envelope = Math.sin((i / 103) * Math.PI)
+  const harmonic = Math.abs(Math.sin(i * 0.42) * 0.65 + Math.cos(i * 0.91) * 0.35)
+  const height = Math.round(5 + envelope * (8 + harmonic * 18))
+  return { id: i, height: Math.max(5, Math.min(30, height)) }
+})
 
 // 完整音频地址
 const resolvedSrc = computed(() => {
@@ -249,29 +249,36 @@ onUnmounted(() => {
   padding: 2px 0;
 
   .play-toggle-btn {
-    width: 32px;
-    height: 32px;
+    width: 42px;
+    height: 42px;
     border-radius: 50%;
-    background: var(--erj-accent);
-    color: var(--erj-surface);
-    border: none;
+    background: var(--erj-surface);
+    color: var(--erj-accent);
+    border: 1px solid #e2e8f0;
     cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
     transition: all 0.18s var(--erj-ease-spring);
-    box-shadow: var(--erj-shadow-cta);
+    box-shadow:
+      0 3px 10px rgba(15, 23, 42, 0.08),
+      inset 0 1px 0 rgba(255, 255, 255, 0.95);
 
     .play-svg,
     .pause-svg {
-      width: 13px;
-      height: 13px;
+      width: 15px;
+      height: 15px;
+    }
+
+    .play-svg {
+      margin-left: 2px;
     }
 
     &:hover:not(:disabled) {
-      background: var(--erj-accent-hover);
-      transform: scale(1.05);
+      border-color: var(--erj-accent-border);
+      background: #f8fbff;
+      transform: scale(1.04);
     }
 
     &:active:not(:disabled) {
@@ -279,12 +286,17 @@ onUnmounted(() => {
     }
 
     &.playing {
-      background: var(--erj-accent-hover);
-      box-shadow: 0 0 0 3px var(--erj-accent-soft);
+      background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%);
+      border-color: transparent;
+      color: var(--erj-surface);
+      box-shadow:
+        0 0 0 5px rgba(37, 99, 235, 0.18),
+        0 4px 14px rgba(37, 99, 235, 0.28);
     }
 
     &.disabled {
-      background: var(--erj-border-strong);
+      background: var(--erj-surface-subtle);
+      border-color: var(--erj-border);
       color: var(--erj-ink-subtle);
       cursor: not-allowed;
       box-shadow: none;
@@ -298,10 +310,18 @@ onUnmounted(() => {
     gap: 14px;
     min-width: 0;
 
-    .track-wrapper {
+    .waveform-column {
       flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .track-wrapper {
+      width: 100%;
       position: relative;
-      height: 28px;
+      height: 32px;
       cursor: pointer;
       display: flex;
       align-items: center;
@@ -311,18 +331,19 @@ onUnmounted(() => {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 3px;
+        gap: 2px;
         pointer-events: none;
 
         .wave-bar {
           flex: 1;
-          max-width: 3px;
-          background: #dbe3ee;
+          min-width: 1.5px;
+          max-width: 2.2px;
+          background: #cbd5e1;
           border-radius: 999px;
           transition: background-color 0.15s ease, transform 0.2s ease;
 
           &.filled {
-            background: var(--erj-accent);
+            background: linear-gradient(180deg, #3b82f6 0%, #1d4ed8 100%);
           }
 
           &.active.filled {
@@ -340,8 +361,20 @@ onUnmounted(() => {
         background: var(--erj-accent);
         transform: translate(-50%, -50%);
         pointer-events: none;
-        box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9);
+        box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.95);
       }
+    }
+
+    .waveform-ruler {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--erj-font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 10px;
+      line-height: 1;
+      color: var(--erj-ink-subtle);
+      user-select: none;
     }
 
     .time-display {

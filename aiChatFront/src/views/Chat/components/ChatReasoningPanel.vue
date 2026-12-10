@@ -21,9 +21,9 @@
           class="reasoning-badge"
           :class="{ 'is-thinking': isWorking, 'is-issue': panelHasIssue }"
         >
-          <LoadingOutlined v-if="toolSummary.isRunning" spin />
-          <ExclamationCircleFilled v-else-if="panelHasIssue" />
-          <BulbOutlined v-else />
+          <Loader2 v-if="toolSummary.isRunning" class="is-spinning" :size="13" :stroke-width="1.8" />
+          <AlertCircle v-else-if="panelHasIssue" :size="13" :stroke-width="1.8" />
+          <CheckCircle2 v-else :size="13" :stroke-width="1.8" />
         </span>
         <span :class="['reasoning-label', { 'is-shimmer': isWorking }]">
           {{ isWorking ? '深度思考中' : '已深度思考' }}
@@ -48,7 +48,7 @@
 
       <div class="reasoning-trailing">
         <span v-if="toolTrailingMeta" class="reasoning-tool-meta">{{ toolTrailingMeta }}</span>
-        <RightOutlined :class="['reasoning-chevron', { rotated: expanded }]" />
+        <ChevronRight :class="['reasoning-chevron', { rotated: expanded }]" :size="14" :stroke-width="1.65" />
       </div>
     </button>
 
@@ -95,12 +95,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import {
-  BulbOutlined,
-  ExclamationCircleFilled,
-  LoadingOutlined,
-  RightOutlined,
-} from '@ant-design/icons-vue'
+import { AlertCircle, CheckCircle2, ChevronRight, Loader2 } from 'lucide-vue-next'
 import type { ToolCallItem } from '@/interface/chat'
 import type { MessageReasoning } from '@/interface/conversation'
 import { partitionToolCalls, summarizeRegularToolCalls } from '../utils/toolCallSummary'
@@ -237,9 +232,9 @@ onBeforeUnmount(() => {
   max-width: 100%;
   box-sizing: border-box;
   margin-bottom: 10px;
-  border-radius: 12px;
-  background: var(--erj-surface-code);
-  border: 1px solid var(--erj-border);
+  border-radius: 8px;
+  background: #f3f5f9;
+  border: 1px solid #e4e8f0;
   box-shadow: var(--erj-shadow-subtle);
   overflow: hidden;
   transition:
@@ -554,6 +549,19 @@ onBeforeUnmount(() => {
   40% {
     transform: scale(1.15);
     opacity: 1;
+  }
+}
+
+.is-spinning {
+  animation: reasoning-lucide-spin 1s linear infinite;
+}
+
+@keyframes reasoning-lucide-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
   }
 }
 </style>

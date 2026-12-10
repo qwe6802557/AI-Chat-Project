@@ -10,7 +10,7 @@
             :class="{ active: currentMode === 'tts' }"
             @click="currentMode = 'tts'"
           >
-            <SoundOutlined class="pill-icon" />
+            <span class="mode-dot" aria-hidden="true" />
             <span>合成语音 (TTS)</span>
           </button>
           <button
@@ -19,7 +19,7 @@
             :class="{ active: currentMode === 'stt' }"
             @click="currentMode = 'stt'"
           >
-            <AudioOutlined class="pill-icon" />
+            <span class="mode-dot" aria-hidden="true" />
             <span>识别语音 (STT)</span>
           </button>
         </div>
@@ -55,7 +55,7 @@
 
         <!-- 纯外语发音人输入中文时的友好提示 -->
         <div v-if="showVoiceTip" class="voice-foreign-tip-row">
-          <InfoCircleOutlined class="tip-icon" />
+          <Info class="tip-icon" :size="14" :stroke-width="1.7" />
           <span>提示：当前发音人属于纯外语模型，朗读中文将由系统自动调度晓晓（中文普通话）平滑发音</span>
         </div>
 
@@ -168,7 +168,7 @@
           <div v-if="sttMethod === 'record'" class="record-area">
             <div v-if="!isRecording && !recordedBlob" class="record-idle">
               <button type="button" class="mic-round-btn mic-circle-btn" @click="startRecording" :disabled="props.loading">
-                <AudioOutlined />
+                <Mic :size="16" :stroke-width="1.8" />
               </button>
               <span class="record-hint">点击麦克风开始录音</span>
             </div>
@@ -187,7 +187,7 @@
             <div v-else-if="recordedBlob" class="record-preview">
               <audio :src="recordedBlobUrl" controls class="stt-preview-audio" />
               <button type="button" class="re-record-pill" @click="resetRecording" :disabled="props.loading">
-                <ReloadOutlined />
+                <RotateCw :size="12" :stroke-width="1.7" />
                 <span>重录</span>
               </button>
             </div>
@@ -210,13 +210,13 @@
               @dragover.prevent
               @drop.prevent="onFileDrop"
             >
-              <InboxOutlined class="upload-icon" />
+              <Inbox class="upload-icon" :size="18" :stroke-width="1.6" />
               <span class="upload-main-text">点击或将音频文件拖拽至此处</span>
               <span class="upload-sub-text">支持 MP3、WAV、M4A、WEBM 等格式，单个文件不超过 50MB</span>
             </div>
 
             <div v-else class="file-chosen-pill">
-              <FileDoneOutlined class="file-icon" />
+              <FileCheck2 class="file-icon" :size="14" :stroke-width="1.7" />
               <span class="file-name">{{ selectedFile.name }}</span>
               <span class="file-size">({{ formatFileSize(selectedFile.size) }})</span>
               <button type="button" class="remove-file-btn" @click="selectedFile = null" :disabled="props.loading">
@@ -245,7 +245,7 @@
                 :class="{ selected: sttMethod === 'record' }"
                 @click="sttMethod = 'record'"
               >
-                <AudioOutlined />
+                <Mic :size="12" :stroke-width="1.7" />
                 <span>录音</span>
               </button>
               <button
@@ -254,7 +254,7 @@
                 :class="{ selected: sttMethod === 'upload' }"
                 @click="sttMethod = 'upload'"
               >
-                <UploadOutlined />
+                <Upload :size="12" :stroke-width="1.7" />
                 <span>上传</span>
               </button>
             </div>
@@ -276,7 +276,7 @@
 
             <!-- 识别模型 -->
             <div class="param-capsule model-select-wrapper">
-              <ThunderboltOutlined class="param-capsule-icon" />
+              <Zap class="param-capsule-icon" :size="13" :stroke-width="1.7" />
               <a-select
                 v-model:value="sttModel"
                 size="small"
@@ -312,15 +312,14 @@ import { getActivePinia } from 'pinia'
 import { useModelPreferencesStore } from '@/stores'
 import type { BackendAiModel } from '@/interface/model'
 import {
-  SoundOutlined,
-  AudioOutlined,
-  ThunderboltOutlined,
-  UploadOutlined,
-  InboxOutlined,
-  FileDoneOutlined,
-  ReloadOutlined,
-  InfoCircleOutlined,
-} from '@ant-design/icons-vue'
+  Mic,
+  Zap,
+  Upload,
+  Inbox,
+  FileCheck2,
+  RotateCw,
+  Info,
+} from 'lucide-vue-next'
 import { message } from 'ant-design-vue'
 import StudioSubmitButton from '@/components/common/StudioSubmitButton.vue'
 import type { VoiceInfo, CreateTtsParams } from '@/interface/voice'
@@ -839,8 +838,16 @@ onUnmounted(() => {
       gap: 5px;
       transition: all 0.18s ease;
 
+      .mode-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: transparent;
+        transition: background-color 0.18s ease, box-shadow 0.18s ease;
+      }
+
       .pill-icon {
-        font-size: 13px;
+        flex-shrink: 0;
       }
 
       &:hover {
@@ -849,9 +856,18 @@ onUnmounted(() => {
 
       &.active {
         background: var(--erj-surface);
-        color: var(--erj-accent);
+        color: var(--erj-ink-primary);
         font-weight: 600;
-        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+
+        .mode-dot {
+          background: var(--erj-accent);
+          box-shadow: 0 0 0 2.5px rgba(37, 99, 235, 0.18);
+        }
+
+        .pill-icon {
+          color: var(--erj-accent);
+        }
       }
     }
   }
@@ -905,18 +921,28 @@ onUnmounted(() => {
 .params-left {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
 .param-inline {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 26px;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  border-radius: 8px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+
+  &:hover {
+    border-color: var(--erj-border-strong);
+  }
 
   .param-label {
-    font-size: 12.5px;
+    font-size: 12px;
     color: var(--erj-ink-muted);
     white-space: nowrap;
   }

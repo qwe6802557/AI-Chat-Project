@@ -214,6 +214,7 @@ describe('ModelManageModal 双视图与动态能力开关展示', () => {
           'a-segmented': ASegmentedStub,
           'a-radio-group': { template: '<div><slot /></div>' },
           'a-radio-button': { template: '<div><slot /></div>' },
+          'a-input': true,
           'a-input-search': true,
           'a-button': { template: '<button><slot /></button>' },
           'a-tag': { template: '<span><slot /></span>' },

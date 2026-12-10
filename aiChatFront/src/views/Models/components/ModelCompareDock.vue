@@ -12,7 +12,7 @@
               :aria-label="`移除对比 ${resolveDisplayShortName(item)}`"
               @click="emit('remove', item.modelId)"
             >
-              <CloseOutlined />
+              <X :size="12" :stroke-width="1.9" />
             </button>
           </span>
         </div>
@@ -27,7 +27,7 @@
           @click="emit('open-compare')"
         >
           <span>开始参数对比</span>
-          <ArrowRightOutlined />
+          <ArrowRight :size="14" :stroke-width="1.8" />
         </button>
       </div>
     </div>
@@ -35,7 +35,7 @@
 </template>
 
 <script setup lang="ts">
-import { ArrowRightOutlined, CloseOutlined } from '@ant-design/icons-vue'
+import { ArrowRight, X } from 'lucide-vue-next'
 import type { BackendAiModel } from '@/interface/model'
 import { resolveDisplayShortName } from '../utils/modelPlazaFilter'
 
@@ -66,11 +66,12 @@ const emit = defineEmits<{
   justify-content: space-between;
   gap: 16px;
   max-width: calc(100vw - 32px);
-  padding: 11px 16px;
+  min-height: 52px;
+  padding: 9px 16px;
   background: var(--erj-surface);
-  border: 1px solid var(--erj-border);
-  border-radius: var(--erj-radius-xl);
-  box-shadow: var(--erj-shadow-floating), var(--erj-highlight-inset);
+  border: 1px solid #e0e2e6;
+  border-radius: 14px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.1), var(--erj-highlight-inset);
 }
 
 .dock-left {

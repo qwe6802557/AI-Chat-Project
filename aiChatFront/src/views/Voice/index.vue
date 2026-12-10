@@ -4,7 +4,7 @@
     <div class="voice-main-container">
       <Sidebar
         :conversations="conversations"
-        :current-conversation-id="currentConversationId"
+        current-conversation-id=""
         @new-chat="handleNewChatFromVoice"
         @select-conversation="handleSelectConversationFromVoice"
         @rename-conversation="handleRenameConversation"
@@ -69,7 +69,7 @@ defineOptions({
 const router = useRouter()
 const authStore = useAuthStore()
 const conversationStore = useConversationStore()
-const { conversations, currentConversationId } = storeToRefs(conversationStore)
+const { conversations } = storeToRefs(conversationStore)
 
 const controlBarRef = ref<InstanceType<typeof VoiceControlBar> | null>(null)
 const mainScrollRef = ref<HTMLElement | null>(null)
@@ -415,7 +415,8 @@ onUnmounted(() => {
   min-width: 0;
   position: relative;
   overflow: hidden;
-  background-color: var(--erj-canvas);
+  background:
+    radial-gradient(66% 42% at 50% 0%, rgba(203, 224, 252, 0.52) 0%, rgba(235, 243, 253, 0.26) 46%, #f4f7fa 100%);
 
   .voice-workbench-main {
     flex: 1;
@@ -428,9 +429,9 @@ onUnmounted(() => {
     width: 100%;
     background: linear-gradient(
       180deg,
-      rgba(245, 247, 250, 0) 0%,
-      rgba(245, 247, 250, 0.92) 32%,
-      var(--erj-canvas) 100%
+      rgba(243, 246, 250, 0) 0%,
+      rgba(243, 246, 250, 0.92) 34%,
+      #f3f6fa 100%
     );
     pointer-events: none;
     z-index: 10;

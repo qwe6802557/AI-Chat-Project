@@ -29,8 +29,8 @@
               :aria-label="`复制模型 ID ${model.modelId}`"
               @click="handleCopyId"
             >
-              <CheckOutlined v-if="copied" class="copied-icon" />
-              <CopyOutlined v-else />
+              <Check v-if="copied" class="copied-icon" :size="12" :stroke-width="2" />
+              <Copy v-else :size="12" :stroke-width="1.65" />
             </button>
           </div>
         </div>
@@ -73,10 +73,6 @@
           {{ formatTokenLength(model.contextLength) }} 上下文
         </span>
         <span v-else class="meta-item">{{ routeMeta.categoryLabel }}</span>
-        <span class="meta-divider">·</span>
-        <span :class="['meta-item', { 'is-free-text': isFree }]">
-          {{ isFree ? '0 积分' : `${model.creditCost ?? 10} 积分` }}
-        </span>
       </div>
 
       <div class="footer-actions" @click.stop>
@@ -96,7 +92,7 @@
           @click="emit('use', model)"
         >
           <span>{{ routeMeta.primaryLabel }}</span>
-          <ArrowRightOutlined />
+          <ArrowRight :size="13" :stroke-width="1.8" />
         </button>
       </div>
     </div>
@@ -106,7 +102,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { message } from 'ant-design-vue'
-import { ArrowRightOutlined, CheckOutlined, CopyOutlined } from '@ant-design/icons-vue'
+import { ArrowRight, Check, Copy } from 'lucide-vue-next'
 import type { BackendAiModel } from '@/interface/model'
 import {
   formatTokenLength,
@@ -168,12 +164,12 @@ const handleCopyId = async () => {
 .plaza-card {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 18px 20px;
+  gap: 11px;
+  padding: 16px 18px;
   background: var(--erj-surface);
-  border: 1px solid var(--erj-border);
-  border-radius: 14px;
-  box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
+  border: 1px solid #e0e2e6;
+  border-radius: 12px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04), var(--erj-highlight-inset);
   cursor: pointer;
   transition:
     border-color 0.2s var(--erj-ease-spring),
@@ -321,10 +317,9 @@ const handleCopyId = async () => {
   font-size: 12.5px;
   line-height: 1.5;
   color: var(--erj-ink-muted);
-  display: -webkit-box;
-  -webkit-line-clamp: 1;
-  -webkit-box-orient: vertical;
+  white-space: nowrap;
   overflow: hidden;
+  text-overflow: ellipsis;
   min-height: 19px;
 }
 
@@ -345,9 +340,9 @@ const handleCopyId = async () => {
   line-height: 19px;
 
   &.is-free-badge {
-    color: var(--erj-accent-hover);
-    background: var(--erj-accent-soft);
-    border-color: var(--erj-accent-border);
+    color: #1a6048;
+    background: #ebf7f3;
+    border-color: rgba(167, 243, 208, 0.85);
     font-weight: 600;
   }
 
@@ -385,16 +380,16 @@ const handleCopyId = async () => {
   font-size: 11.5px;
   color: var(--erj-ink-muted);
   min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.meta-divider {
-  color: var(--erj-border-strong);
-}
-
-.is-free-text {
-  color: var(--erj-mint-ink);
-  font-weight: 600;
+.meta-item {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .footer-actions {

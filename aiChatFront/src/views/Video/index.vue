@@ -4,7 +4,7 @@
     <div class="video-main-container">
       <Sidebar
         :conversations="conversations"
-        :current-conversation-id="currentConversationId"
+        current-conversation-id=""
         @new-chat="handleNewChatFromVideo"
         @select-conversation="handleSelectConversationFromVideo"
         @rename-conversation="handleRenameConversation"
@@ -76,7 +76,7 @@ defineOptions({
 const router = useRouter()
 const authStore = useAuthStore()
 const conversationStore = useConversationStore()
-const { conversations, currentConversationId } = storeToRefs(conversationStore)
+const { conversations } = storeToRefs(conversationStore)
 
 const controlBarRef = ref<InstanceType<typeof VideoControlBar> | null>(null)
 const videoGalleryRef = ref<InstanceType<typeof VideoGallery> | null>(null)
@@ -398,7 +398,8 @@ onUnmounted(() => {
   height: 100%;
   position: relative;
   overflow: hidden;
-  background: var(--erj-canvas);
+  background:
+    radial-gradient(66% 42% at 50% 0%, rgba(203, 224, 252, 0.52) 0%, rgba(235, 243, 253, 0.26) 46%, #f4f7fa 100%);
 }
 
 .video-workbench-main {
@@ -415,9 +416,9 @@ onUnmounted(() => {
   right: 0;
   background: linear-gradient(
     180deg,
-    rgba(245, 247, 250, 0) 0%,
-    rgba(245, 247, 250, 0.92) 32%,
-    #f5f7fa 100%
+    rgba(243, 246, 250, 0) 0%,
+    rgba(243, 246, 250, 0.92) 34%,
+    #f3f6fa 100%
   );
   pointer-events: none;
   z-index: 10;
