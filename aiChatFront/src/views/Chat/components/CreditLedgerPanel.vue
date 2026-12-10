@@ -1,5 +1,5 @@
 <template>
-  <section class="credit-ledger-panel">
+  <section :class="['credit-ledger-panel', { 'is-swiss-variant': variant === 'swiss' }]">
     <div class="ledger-toolbar">
       <div class="filter-group">
         <a-radio-group v-model:value="filterType" button-style="solid" size="small">
@@ -36,9 +36,14 @@
         </template>
 
         <template v-else-if="column.key === 'title'">
-          <div class="summary-cell">
-            <span class="summary-title">{{ record.title }}</span>
-            <span v-if="record.description" class="summary-desc">{{ record.description }}</span>
+          <div class="summary-cell-wrap">
+            <span class="summary-biz-icon" aria-hidden="true">
+              <component :is="resolveLedgerBizIcon(record)" :size="15" :stroke-width="1.5" />
+            </span>
+            <div class="summary-cell">
+              <span class="summary-title">{{ record.title }}</span>
+              <span v-if="record.description" class="summary-desc mono-tag-subtle">{{ record.description }}</span>
+            </div>
           </div>
         </template>
 
@@ -59,7 +64,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, type Component } from 'vue'
+import { Image as ImageIcon, MessageSquare, Mic, Sparkles, Video } from 'lucide-vue-next'
 import type { TablePaginationConfig } from 'ant-design-vue'
 import type { RecentCreditLedgerItem } from '@/types/user'
 
@@ -67,13 +73,19 @@ defineOptions({
   name: 'CreditLedgerPanel',
 })
 
-const props = defineProps<{
-  items: RecentCreditLedgerItem[]
-  loading: boolean
-  total: number
-  page: number
-  pageSize: number
-}>()
+const props = withDefaults(
+  defineProps<{
+    items: RecentCreditLedgerItem[]
+    loading: boolean
+    total: number
+    page: number
+    pageSize: number
+    variant?: 'default' | 'swiss'
+  }>(),
+  {
+    variant: 'default',
+  },
+)
 
 const emit = defineEmits<{
   'page-change': [page: number]
@@ -143,6 +155,23 @@ const LEDGER_TYPE_META: Record<string, { label: string; tone: 'mint' | 'accent' 
   release: { label: '预占释放', tone: 'slate' },
   refund: { label: '退款返还', tone: 'mint' },
   adjust: { label: '余额调整', tone: 'slate' },
+}
+
+const resolveLedgerBizIcon = (record: RecentCreditLedgerItem): Component => {
+  const combined = `${record.title || ''} ${record.description || ''}`.toLowerCase()
+  if (combined.includes('图') || combined.includes('image') || combined.includes('画')) {
+    return ImageIcon
+  }
+  if (combined.includes('视频') || combined.includes('video')) {
+    return Video
+  }
+  if (combined.includes('语音') || combined.includes('tts') || combined.includes('stt') || combined.includes('voice')) {
+    return Mic
+  }
+  if (record.type === 'grant' || record.type === 'refund' || record.amount > 0) {
+    return Sparkles
+  }
+  return MessageSquare
 }
 
 const getLedgerTypeMeta = (type: string) => {
@@ -220,13 +249,14 @@ const handleTableChange = (pagination: TablePaginationConfig) => {
 }
 
 .mono-text {
-  font-family: var(--erj-font-mono);
+  font-family: var(--erj-font-body);
   font-variant-numeric: tabular-nums;
 }
 
 .time-text {
   font-size: 12px;
-  color: var(--erj-ink-secondary);
+  color: var(--erj-ink-muted);
+  white-space: nowrap;
 }
 
 .ledger-type-pill {
@@ -236,6 +266,7 @@ const handleTableChange = (pagination: TablePaginationConfig) => {
   border-radius: var(--erj-radius-full);
   font-size: 11px;
   font-weight: 500;
+  white-space: nowrap;
   border: 1px solid var(--erj-border);
 
   &.tone-mint {
@@ -263,10 +294,31 @@ const handleTableChange = (pagination: TablePaginationConfig) => {
   }
 }
 
+.summary-cell-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.summary-biz-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--erj-surface-code);
+  border: 1px solid var(--erj-border);
+  color: var(--erj-ink-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
 .summary-cell {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
 }
 
 .summary-title {
@@ -276,8 +328,13 @@ const handleTableChange = (pagination: TablePaginationConfig) => {
 }
 
 .summary-desc {
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--erj-ink-muted);
+}
+
+.mono-tag-subtle {
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .amount-text {
@@ -314,6 +371,66 @@ const handleTableChange = (pagination: TablePaginationConfig) => {
 
   :deep(.ant-table-tbody > tr > td) {
     border-bottom: 1px solid #f1f5f9;
+  }
+
+  &.is-swiss-variant {
+    gap: 8px;
+
+    .summary-cell {
+      flex-direction: row;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: nowrap;
+      overflow: hidden;
+    }
+
+    .summary-title {
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .summary-desc {
+      padding: 1px 7px;
+      border-radius: 5px;
+      background: var(--erj-surface-subtle);
+      color: var(--erj-ink-muted);
+      font-size: 11px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .summary-biz-icon {
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+    }
+
+    :deep(.ant-table-thead) {
+      display: none;
+    }
+
+    :deep(.ant-table-tbody > tr > td) {
+      padding: 9px 10px;
+      border-bottom: 1px solid #f1f5f9;
+    }
+
+    :deep(.ant-table-tbody > tr:hover > td) {
+      background: #f8fafc;
+    }
+
+    :deep(.ant-pagination-item),
+    :deep(.ant-pagination-prev .ant-pagination-item-link),
+    :deep(.ant-pagination-next .ant-pagination-item-link) {
+      border-color: transparent;
+      background: transparent;
+    }
+
+    :deep(.ant-pagination-item-active) {
+      border-color: var(--erj-border);
+      background: var(--erj-surface);
+      box-shadow: var(--erj-shadow-subtle);
+    }
   }
 
   :deep(.ant-table-pagination.ant-pagination) {

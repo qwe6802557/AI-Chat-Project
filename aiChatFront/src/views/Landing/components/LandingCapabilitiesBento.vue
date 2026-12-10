@@ -37,20 +37,20 @@
         <div class="ledger-card">
           <div class="ledger-summary">
             <span class="ledger-label">当前可用配额</span>
-            <span class="ledger-balance">24,800 PTS</span>
+            <span class="ledger-balance">24,800 积分</span>
           </div>
           <div class="ledger-rows">
             <div class="ledger-row">
               <span>每日基础免费发放</span>
-              <span class="ledger-delta positive">+10,000 PTS</span>
+              <span class="ledger-delta positive">+10,000 积分</span>
             </div>
             <div class="ledger-row">
               <span>DeepSeek-R1 推理会话</span>
-              <span class="ledger-delta">-184 PTS</span>
+              <span class="ledger-delta">-184 积分</span>
             </div>
             <div class="ledger-row">
               <span>RAG 向量索引构建</span>
-              <span class="ledger-delta">-42 PTS</span>
+              <span class="ledger-delta">-42 积分</span>
             </div>
           </div>
         </div>
@@ -123,32 +123,23 @@
           </p>
           <div class="modality-row">
             <span class="modality-chip">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-                <rect x="3" y="4" width="18" height="16" rx="2" />
-                <circle cx="8.5" cy="9.5" r="1.5" />
-                <path d="M21 15l-5-5L5 20" />
-              </svg>
+              <ImageIcon :size="15" :stroke-width="1.5" aria-hidden="true" />
               灵感生图
             </span>
             <span class="modality-chip">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-                <rect x="3" y="5" width="18" height="14" rx="2" />
-                <path d="M10 9l5 3-5 3V9z" />
-              </svg>
+              <Video :size="15" :stroke-width="1.5" aria-hidden="true" />
               视频生成
             </span>
             <span class="modality-chip">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-                <path d="M12 4v16M8 8v8M16 7v10M4 11v2M20 10v4" />
-              </svg>
+              <AudioWaveform :size="15" :stroke-width="1.5" aria-hidden="true" />
               语音合成
             </span>
           </div>
         </div>
         <div class="im-channels-grid">
-          <span v-for="channel in IM_CHANNELS" :key="channel" class="channel-badge">
-            <span class="channel-dot" aria-hidden="true" />
-            <span>{{ channel }}</span>
+          <span v-for="channel in IM_CHANNELS" :key="channel.key" class="channel-badge">
+            <BrandIcon :name="channel.key" variant="color" :size="16" />
+            <span>{{ channel.label }}</span>
           </span>
         </div>
       </article>
@@ -157,6 +148,9 @@
 </template>
 
 <script setup lang="ts">
+import { AudioWaveform, Image as ImageIcon, Video } from 'lucide-vue-next'
+import BrandIcon, { type BrandIconName } from '@/components/common/BrandIcon.vue'
+
 defineOptions({
   name: 'LandingCapabilitiesBento',
 })
@@ -177,7 +171,13 @@ const TRACE_SPANS = [
   { name: 'schema.validate', ms: '130ms', width: '16%' },
 ] as const
 
-const IM_CHANNELS = ['企业微信', '飞书', '钉钉', 'QQ'] as const
+const IM_CHANNELS: ReadonlyArray<{ key: BrandIconName; label: string }> = [
+  { key: 'wecom', label: '企业微信' },
+  { key: 'feishu', label: '飞书' },
+  { key: 'dingtalk', label: '钉钉' },
+  { key: 'qq', label: 'QQ' },
+  { key: 'wechat', label: '微信' },
+]
 </script>
 
 <style scoped lang="scss">
@@ -533,7 +533,8 @@ const IM_CHANNELS = ['企业微信', '飞书', '钉钉', 'QQ'] as const
   display: block;
   height: 100%;
   border-radius: var(--erj-radius-full);
-  background: var(--erj-accent);
+  background: linear-gradient(90deg, #dbeafe 0%, #93c5fd 55%, #3b82f6 100%);
+  border: 1px solid rgba(59, 130, 246, 0.25);
 }
 
 .trace-ms {
@@ -596,18 +597,12 @@ const IM_CHANNELS = ['企业微信', '飞书', '钉钉', 'QQ'] as const
   gap: 8px;
   padding: 10px 14px;
   border-radius: var(--erj-radius-md);
-  background: var(--erj-canvas);
+  background: var(--erj-surface);
   border: 1px solid var(--erj-border);
+  box-shadow: var(--erj-shadow-subtle);
   font-size: 13px;
   font-weight: 500;
   color: var(--erj-ink-primary);
-}
-
-.channel-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: var(--erj-radius-full);
-  background: var(--erj-mint);
 }
 
 @media (max-width: 960px) {

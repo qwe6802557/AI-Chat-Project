@@ -21,7 +21,7 @@
           autocomplete="off"
         >
           <template #prefix>
-            <UserOutlined />
+            <User :size="16" :stroke-width="1.5" aria-hidden="true" />
           </template>
         </a-input>
       </a-form-item>
@@ -35,7 +35,7 @@
           @input="handleEmailInput"
         >
           <template #prefix>
-            <MailOutlined />
+            <Mail :size="16" :stroke-width="1.5" aria-hidden="true" />
           </template>
         </a-input>
       </a-form-item>
@@ -51,7 +51,7 @@
             :maxlength="6"
           >
             <template #prefix>
-              <SafetyOutlined />
+              <ShieldCheck :size="16" :stroke-width="1.5" aria-hidden="true" />
             </template>
           </a-input>
 
@@ -75,7 +75,7 @@
           autocomplete="new-password"
         >
           <template #prefix>
-            <LockOutlined />
+            <Lock :size="16" :stroke-width="1.5" aria-hidden="true" />
           </template>
         </a-input-password>
       </a-form-item>
@@ -89,7 +89,7 @@
           class="auth-submit-btn"
         >
           <span>立即注册</span>
-          <RightOutlined />
+          <ArrowRight :size="15" :stroke-width="1.75" aria-hidden="true" />
         </a-button>
       </a-form-item>
     </a-form>
@@ -105,7 +105,7 @@
         :disabled="Boolean(oauthLoadingPlatform)"
         @click="handleSocialLogin('wechat')"
       >
-        <WechatOutlined />
+        <BrandIcon name="wechat" variant="mono" :size="17" />
         <span>微信扫码</span>
       </button>
       <button
@@ -114,7 +114,7 @@
         :disabled="Boolean(oauthLoadingPlatform)"
         @click="handleSocialLogin('qq')"
       >
-        <QqOutlined />
+        <BrandIcon name="qq" variant="mono" :size="17" />
         <span>QQ 互联</span>
       </button>
     </div>
@@ -130,16 +130,9 @@
 import { onUnmounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
-import {
-  LockOutlined,
-  MailOutlined,
-  QqOutlined,
-  RightOutlined,
-  SafetyOutlined,
-  UserOutlined,
-  WechatOutlined,
-} from '@ant-design/icons-vue'
+import { ArrowRight, Lock, Mail, ShieldCheck, User } from 'lucide-vue-next'
 import AuthShellLayout from '@/components/AuthShellLayout.vue'
+import BrandIcon from '@/components/common/BrandIcon.vue'
 import { register, sendEmailCode } from '@/api/auth'
 import { useOAuthPopup } from '@/hooks/useOAuthPopup'
 import type { RegisterParams } from '@/interface/auth'

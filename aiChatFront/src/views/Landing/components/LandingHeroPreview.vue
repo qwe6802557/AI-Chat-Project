@@ -1,5 +1,6 @@
 <template>
   <div class="hero-preview-shell" aria-label="ERJ Chat 工作台交互演示">
+    <!-- 单行紧凑光学工作台顶栏：合并窗口状态与模式 Tab，省出纵向空间让底部三支柱同屏落版 -->
     <div class="preview-chrome">
       <div class="chrome-left">
         <span class="window-dots" aria-hidden="true">
@@ -7,38 +8,36 @@
           <i />
           <i />
         </span>
+        <span class="mini-brand">
+          <img :src="brandLogoUrl" alt="" class="mini-brand-logo" />
+          <span>ERJ Chat</span>
+        </span>
         <span class="chrome-path">{{ activeSession.workspaceLabel }}</span>
       </div>
-      <div class="chrome-status" role="status">
-        <span class="status-pulse" aria-hidden="true" />
-        <span>SSE 流式输出中</span>
-      </div>
-    </div>
 
-    <div class="preview-workbench-bar" aria-hidden="true">
-      <span class="mini-brand">
-        <img :src="brandLogoUrl" alt="" class="mini-brand-logo" />
-        <span>ERJ Chat</span>
-      </span>
-      <span class="mini-tabs">
+      <span class="mini-tabs" aria-hidden="true">
         <span class="mini-tab is-active">聊天</span>
         <span class="mini-tab">图片</span>
         <span class="mini-tab">视频</span>
         <span class="mini-tab">语音</span>
         <span class="mini-tab">知识库</span>
-        <span class="mini-tab">智能编排</span>
-        <span class="mini-tab">模型广场</span>
+        <span class="mini-tab">编排</span>
       </span>
-      <span class="mini-user-cluster">
-        <span class="mini-credits">2,450 积分</span>
-        <span class="mini-avatar">L</span>
-      </span>
+
+      <div class="mini-user-cluster">
+        <div class="chrome-status" role="status">
+          <span class="status-pulse" aria-hidden="true" />
+          <span>2,450 积分</span>
+        </div>
+        <span class="mini-avatar" aria-hidden="true">L</span>
+      </div>
     </div>
 
     <div class="preview-body">
       <aside class="preview-sidebar">
         <button type="button" class="mini-new-chat-btn" @click="$emit('enter-workspace')">
-          + 新建对话
+          <Plus :size="13" :stroke-width="1.75" aria-hidden="true" />
+          <span>新建对话</span>
         </button>
         <div class="sidebar-caption">最近会话</div>
         <div class="session-stack">
@@ -72,10 +71,7 @@
             @click="reasoningExpanded = !reasoningExpanded"
           >
             <span class="reasoning-label">
-              <svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-                <circle cx="12" cy="12" r="8" />
-                <path d="M9 12h6M12 9v6" />
-              </svg>
+              <Sparkles class="inline-icon" :size="14" :stroke-width="1.6" aria-hidden="true" />
               <span>深度思考 (DeepSeek / GLM)</span>
             </span>
             <span class="reasoning-meta">{{ activeSession.reasoningMeta }}</span>
@@ -119,6 +115,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { Plus, Sparkles } from 'lucide-vue-next'
 import brandLogoUrl from '@/assets/logo.png'
 
 defineOptions({
@@ -205,17 +202,18 @@ const selectSession = (sessionId: string) => {
 .hero-preview-shell {
   background: var(--erj-surface);
   border: 1px solid var(--erj-border);
-  border-radius: 18px;
+  border-radius: 14px;
   overflow: hidden;
-  box-shadow: var(--erj-shadow-stage), var(--erj-highlight-inset);
+  box-shadow: 0 2px 10px -2px rgba(15, 23, 42, 0.06);
 }
 
 .preview-chrome {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 12px 18px;
+  gap: 10px;
+  padding: 0 14px;
+  height: 38px;
   background: var(--erj-surface);
   border-bottom: 1px solid var(--erj-border);
 }
@@ -335,23 +333,37 @@ const selectSession = (sessionId: string) => {
 .mini-tabs {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 12px;
+  height: 100%;
   padding: 0;
   background: transparent;
 }
 
 .mini-tab {
-  padding: 4px 9px;
-  border-radius: 6px;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+  padding: 0 2px;
   font-size: 11px;
   font-weight: 500;
   color: var(--erj-ink-muted);
   white-space: nowrap;
 
   &.is-active {
-    background: var(--erj-accent-soft);
-    color: var(--erj-accent-hover);
+    color: var(--erj-accent);
     font-weight: 600;
+
+    &::after {
+      content: '';
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 2px;
+      border-radius: 2px 2px 0 0;
+      background: var(--erj-accent);
+    }
   }
 }
 
@@ -363,14 +375,26 @@ const selectSession = (sessionId: string) => {
 }
 
 .mini-credits {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   padding: 3px 9px;
   border-radius: var(--erj-radius-full);
-  background: var(--erj-surface-code);
+  background: var(--erj-surface);
   border: 1px solid var(--erj-border);
   font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
   font-weight: 600;
   color: var(--erj-ink-primary);
+}
+
+.mini-credits-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--erj-mint-bright);
+  display: inline-block;
 }
 
 .mini-avatar {
@@ -390,32 +414,37 @@ const selectSession = (sessionId: string) => {
 .mini-new-chat-btn {
   width: 100%;
   height: 32px;
-  border: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 1px solid var(--erj-border);
   border-radius: 8px;
-  background: var(--erj-accent);
-  color: var(--erj-surface);
+  background: var(--erj-surface);
+  color: var(--erj-ink-primary);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  box-shadow: var(--erj-shadow-cta);
-  transition: background-color 0.18s ease, box-shadow 0.18s ease;
+  box-shadow: var(--erj-shadow-ceramic-btn);
+  transition: border-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
 
   &:hover {
-    background: var(--erj-accent-hover);
-    box-shadow: var(--erj-shadow-cta-hover);
+    border-color: var(--erj-accent-border);
+    color: var(--erj-accent);
+    box-shadow: var(--erj-shadow-ceramic-btn-hover);
   }
 }
 
 .preview-body {
   display: grid;
-  grid-template-columns: 224px minmax(0, 1fr);
+  grid-template-columns: 184px minmax(0, 1fr);
 }
 
 .preview-sidebar {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 16px 14px;
+  gap: 7px;
+  padding: 11px 10px;
   border-right: 1px solid var(--erj-border);
   background: var(--erj-surface);
 }
@@ -437,9 +466,9 @@ const selectSession = (sessionId: string) => {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 3px;
+  gap: 2px;
   width: 100%;
-  padding: 8px 10px;
+  padding: 6px 8px;
   text-align: left;
   border-radius: var(--erj-radius-md);
   border: 1px solid transparent;
@@ -504,27 +533,27 @@ const selectSession = (sessionId: string) => {
 .preview-stage {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 20px 24px;
+  gap: 9px;
+  padding: 13px 16px;
   background: var(--erj-canvas);
 }
 
 .user-prompt-bubble {
   align-self: flex-end;
   max-width: 88%;
-  padding: 11px 16px;
-  border-radius: 14px;
-  background: var(--erj-surface);
-  border: 1px solid var(--erj-border);
-  box-shadow: var(--erj-shadow-subtle), var(--erj-highlight-inset);
-  font-size: 13px;
-  line-height: 1.55;
+  padding: 7px 12px;
+  border-radius: 14px 4px 14px 14px;
+  background: #edf3fd;
+  border: 1px solid #d3e2fa;
+  box-shadow: var(--erj-shadow-subtle);
+  font-size: 12px;
+  line-height: 1.48;
   color: var(--erj-ink-primary);
 }
 
 .reasoning-box {
   border: 1px solid var(--erj-border);
-  border-radius: 10px;
+  border-radius: 9px;
   background: var(--erj-surface-code);
   overflow: hidden;
 }
@@ -535,58 +564,64 @@ const selectSession = (sessionId: string) => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 12px;
+  padding: 6px 10px;
   background: transparent;
   border: none;
   cursor: pointer;
   text-align: left;
-  min-height: 36px;
+  min-height: 30px;
 }
 
 .reasoning-label {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
   color: var(--erj-ink-primary);
 }
 
 .inline-icon {
-  width: 14px;
-  height: 14px;
+  width: 13px;
+  height: 13px;
   color: var(--erj-accent);
   flex-shrink: 0;
 }
 
 .reasoning-meta {
   font-family: var(--erj-font-mono);
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--erj-ink-muted);
   white-space: nowrap;
 }
 
 .reasoning-content {
-  padding: 0 12px 10px;
-  font-size: 12px;
-  line-height: 1.6;
+  margin: 0;
+  padding: 0 10px 8px;
+  font-size: 11.5px;
+  line-height: 1.48;
   color: var(--erj-ink-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .assistant-answer {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 16px 18px;
-  border-radius: 14px;
+  gap: 7px;
+  padding: 11px 14px;
+  border-radius: 12px;
   background: var(--erj-surface);
   border: 1px solid var(--erj-border);
   box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
 }
 
 .answer-text {
-  font-size: 13px;
-  line-height: 1.65;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
   color: var(--erj-ink-secondary);
 }
 
@@ -620,15 +655,15 @@ const selectSession = (sessionId: string) => {
 }
 
 .preview-composer {
-  margin-top: 4px;
-  padding: 12px 14px;
-  border-radius: 14px;
+  margin-top: 0;
+  padding: 8px 12px;
+  border-radius: 11px;
   border: 1px solid var(--erj-border);
   background: var(--erj-surface);
-  box-shadow: var(--erj-shadow-floating), var(--erj-highlight-inset);
+  box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 7px;
 }
 
 .composer-placeholder {

@@ -1,10 +1,25 @@
-/* ERJ Chat 商业版全局设计令牌（Swiss Optical Ceramic v2 瑞士光学微立体陶瓷规范） */
+/* ERJ Chat 商业版全局设计令牌（Swiss Optical Ceramic v2.5 瑞士光学微立体陶瓷规范） */
 :root {
-  --erj-canvas: #F5F7FA;
+  --erj-canvas: #F4F7FA;
+  --erj-canvas-skylight: radial-gradient(
+    ellipse 68% 36% at 50% 0%,
+    rgba(59, 130, 246, 0.085) 0%,
+    rgba(56, 189, 248, 0.04) 42%,
+    rgba(244, 247, 250, 0) 74%
+  );
+  --erj-canvas-skylight-strong: radial-gradient(
+    ellipse 74% 42% at 50% 0%,
+    rgba(147, 197, 253, 0.24) 0%,
+    rgba(186, 230, 253, 0.11) 44%,
+    rgba(244, 247, 250, 0) 76%
+  );
+  --erj-grid-dot: rgba(148, 163, 184, 0.32);
   --erj-surface: #FFFFFF;
   --erj-surface-subtle: #F1F5F9;
   --erj-surface-code: #F8FAFC;
-  --erj-border: #DCE3EC;
+  --erj-surface-elevated: rgba(255, 255, 255, 0.88);
+  --erj-border: #E2E8F0;
+  --erj-border-hairline: #E5E9F0;
   --erj-border-strong: #CBD5E1;
 
   --erj-ink-primary: #0B1220;
@@ -16,8 +31,11 @@
   --erj-accent-hover: #1D4ED8;
   --erj-accent-soft: #EFF6FF;
   --erj-accent-border: #BFDBFE;
+  --erj-cyan: #38BDF8;
+  --erj-teal: #2DD4BF;
 
   --erj-mint: #059669;
+  --erj-mint-bright: #10B981;
   --erj-mint-soft: #ECFDF5;
   --erj-mint-ink: #065F46;
   --erj-amber: #D97706;
@@ -26,15 +44,19 @@
   --erj-coral-soft: #FEF2F2;
   --erj-error: #BA1A1A;
 
-  /* 光学微立体多层漫反射阴影与顶部内高光 */
-  --erj-shadow-subtle: 0 1px 2px rgba(11, 18, 32, 0.04);
-  --erj-shadow-card: 0 1px 2px rgba(11, 18, 32, 0.04), 0 8px 24px -6px rgba(11, 18, 32, 0.06);
-  --erj-shadow-card-hover: 0 2px 6px rgba(11, 18, 32, 0.05), 0 14px 32px -8px rgba(11, 18, 32, 0.09);
-  --erj-shadow-floating: 0 2px 6px rgba(11, 18, 32, 0.04), 0 16px 38px -10px rgba(11, 18, 32, 0.11);
-  --erj-shadow-stage: 0 2px 8px rgba(11, 18, 32, 0.04), 0 24px 56px -16px rgba(11, 18, 32, 0.12);
-  --erj-shadow-cta: 0 1px 2px rgba(29, 78, 216, 0.2), 0 6px 16px -4px rgba(37, 99, 235, 0.3);
-  --erj-shadow-cta-hover: 0 2px 4px rgba(29, 78, 216, 0.24), 0 10px 22px -4px rgba(37, 99, 235, 0.38);
+  /* 光学微立体多层漫反射阴影、镜面顶高光与陶瓷微浮雕按钮层次 */
+  --erj-shadow-subtle: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --erj-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -6px rgba(15, 23, 42, 0.06);
+  --erj-shadow-card-hover: 0 2px 6px rgba(15, 23, 42, 0.05), 0 14px 32px -8px rgba(15, 23, 42, 0.09);
+  --erj-shadow-floating: 0 2px 6px rgba(15, 23, 42, 0.04), 0 16px 38px -10px rgba(15, 23, 42, 0.11);
+  --erj-shadow-stage: 0 4px 12px rgba(15, 23, 42, 0.04), 0 28px 64px -16px rgba(15, 23, 42, 0.13);
+  --erj-shadow-modal: 0 24px 60px -12px rgba(15, 23, 42, 0.14), 0 4px 16px -4px rgba(15, 23, 42, 0.06);
+  --erj-shadow-cta: 0 1px 2px rgba(29, 78, 216, 0.22), 0 6px 18px -4px rgba(37, 99, 235, 0.34);
+  --erj-shadow-cta-hover: 0 2px 4px rgba(29, 78, 216, 0.28), 0 10px 24px -4px rgba(37, 99, 235, 0.42);
+  --erj-shadow-ceramic-btn: 0 1px 2px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.96);
+  --erj-shadow-ceramic-btn-hover: 0 4px 12px -2px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 1);
   --erj-highlight-inset: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --erj-modal-backdrop: rgba(241, 245, 249, 0.56);
 
   --erj-font-display: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
   --erj-font-body: 'Instrument Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;

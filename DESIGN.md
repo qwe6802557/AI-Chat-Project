@@ -1,7 +1,7 @@
-# Design System: ERJ Chat Commercial Edition v2 (Swiss Optical Ceramic)
+# Design System: ERJ Chat Commercial Edition v2.5 (Swiss Optical Ceramic)
 
 > **视觉母版与云端归档**:
-> - **2K 视觉源母版（Google Flow · Nano Banana 3）**: [ERJ Chat Web v2 — 4 Commercial Aesthetics](https://flow.google.com/u/2/project/dbc3e29e-80b3-40fc-a14d-f1ea223afe56) — 选定「方向 A · 瑞士光学微立体画廊风（Swiss Optical Ceramic）」，含 4 页 2K 高保真母版（Chat / Landing / Login / Model Plaza）与 2 枚原生 RGBA 透明 3D 光学晶体雕塑资产。
+> - **2K 视觉源母版（Google Flow · Nano Banana 3）**: [ERJ Chat Web v2 — 4 Commercial Aesthetics](https://flow.google.com/u/2/project/dbc3e29e-80b3-40fc-a14d-f1ea223afe56) — 选定「方向 A · 瑞士光学微立体陶瓷风（Swiss Optical Ceramic v2.5）」，覆盖全站 15 屏 2K 商业旗舰母版（含新增超管模型运行控制台、智能助理接入平台与更新弹窗）及无底座悬空透明 3D 光学雕塑资产。
 > - **云端原型 v2（Google Stitch）**: [ERJ Chat Commercial Redesign v2](https://stitch.google.com/projects/17941951049852133359)
 > - **云端原型 v1 历史归档（完整保留）**: [ERJ Chat Commercial Redesign (Google Stitch)](https://stitch.google.com/projects/2716864981679666495) — 共 22 项画布资产。
 
@@ -34,26 +34,26 @@
 | Top Optical Specular (`--erj-highlight-inset`) | `inset 0 1px 0 rgba(255,255,255,.92)` | 纯白悬浮面板顶部 1px 精密内高光 |
 
 ### 原生透明 3D 光学主视觉资产 (`aiChatFront/src/assets/visuals/`)
-- `auth-crystal-icosahedron.webp`：登录/注册认证页左侧冷白陶瓷画廊核心雕塑（澄澈水晶二十面体 + 皇家钴蓝阳极氧化铝框架 + 哑光冷白基座，透明通道）。
+- `auth-crystal-icosahedron.webp`：登录/注册认证页左侧冷白陶瓷画廊无底座悬空透明水晶二十面体（皇家钴蓝阳极氧化铝棱框 + 冰青折射内核，配合独立 SVG 11 点钟地面焦散层同步呼吸缓浮）。
 - `hero-optical-sculpture.webp`：官网落地页跨端协同展示雕塑（光学水晶棱镜 + 冷白陶瓷圆环 + 钴蓝金属节点，透明通道）。
 - `chat-welcome-core.webp`：`/chat` 对话工作台欢迎屏中央棚拍主视觉（多层光学水晶棱镜球核 + 冷白陶瓷平衡环与浮碟，透明通道）。
 - `models-dual-engine.webp`：`/models` 免费双引擎策展卡 & 落地页多模型支柱雕塑（交错透明水晶双核 + 钴蓝金属桥 + 翡翠绿精密核心销，透明通道）。
 - `landing-rag-vault.webp`：落地页混合知识库支柱 & 知识库雕塑（三层悬浮光学水晶切片矩阵 + 钴蓝校准杆，透明通道）。
 - `landing-dag-nodes.webp`：落地页智能体编排支柱 & DAG 雕塑（四组透明水晶拓扑节点 + 钴蓝精密导轨，透明通道）。
 
-## 3. Typography Rules
-- **Display / Headings**: `Plus Jakarta Sans`, sans-serif — 字重 `600`，字距 `-0.02em`，`20px–22px` 主标题 / `14px–16px` 区块标题。
+## 3. Typography & Iconography Rules
+- **Display / Headings**: `Plus Jakarta Sans`, sans-serif — 字重 `600–800`，字距 `-0.02em` ~ `-0.03em`，`20px–22px` 主标题 / `14px–16px` 区块标题。
 - **UI Body**: `Instrument Sans` 搭配系统中文无衬线栈（`"PingFang SC"`, `"Microsoft YaHei"`, sans-serif），`13px–14px`，行高 `1.5–1.6`（**禁止使用 `Inter`**）。
-- **Telemetry / Code / IDs**: `JetBrains Mono`, monospace — 统一用于模型标识（如 `qiniu/glm-5.4`）、积分数值、Token 计数、`tr_xxx` Trace ID、瀑布耗时（`ms`）、文件大小与切片编号。
-- **图标规范**：仅允许细线条单色线性矢量图标（1.5px stroke），**严禁使用 Emoji**。
+- **Telemetry / Code / IDs**: `JetBrains Mono`, monospace + `font-variant-numeric: tabular-nums` — 统一用于模型标识（如 `qiniu/glm-5.4`）、积分数值、Token 计数、`tr_xxx` Trace ID、瀑布耗时（`ms`）、文件大小与切片编号。
+- **图标规范（v2.5 四层分级）**：通用 UI 统一采用 `lucide-vue-next`（`stroke-width="1.5"` 圆头瑞士风）；品牌/IM/OAuth 统一使用 `src/components/common/BrandIcon.vue` 正版矢量标；微可视化复用纯 SVG `MiniSparkline.vue` 等轻量组件；**严禁使用 Emoji**。
 
 ## 4. 全局骨架规范（1:1 对齐真实路由架构）
 - **统一 56px 顶部导航栏 (`AppHeaderNav.vue`)**：
-  - 左侧：极简几何节点 Logo + `ERJ Chat` 字标。
-  - 中部：7 个模式 Tab **`聊天 | 图片 | 视频 | 语音 | 知识库 | 智能编排 | 模型广场`**（`/models` 模型广场为全宽画廊工作台，无左侧对话栏）。
-  - 右侧：剩余积分胶囊 + 用户头像下拉菜单（7 项真实功能：`个人账户`、`模型管理 [仅超管]`、`智能助理`、`下载手机端`、`清空对话`、`更新与帮助`、`退出登录`）。
+  - 左侧：原版 `logo.png` 品牌标识 + `ERJ Chat` 字标。
+  - 中部：7 个模式 Tab **`聊天 | 图片 | 视频 | 语音 | 知识库 | 智能编排 | 模型广场`**，激活态统一为皇家钴蓝胶囊（`/models` 模型广场为全宽画廊工作台，无左侧对话栏）。
+  - 右侧：带翠绿发光指示点的剩余积分胶囊 + 用户头像下拉菜单（7 项真实功能：`个人账户`、`模型管理 [仅超管]`、`智能助理`、`下载手机端`、`清空对话`、`更新与帮助`、`退出登录`）。
 - **共享纯净左侧对话侧边栏 (`Sidebar.vue`，`/chat`、`/image`、`/video`、`/voice` 共用)**：
-  - 仅包含 Cobalt Blue `+ 新建对话` 主按钮 + 分组对话历史列表（支持知识库绑定计数角标 `N 知识库` 与 hover `...` 重命名/删除）。
+  - 顶部 `+ 新建对话` 统一采用**纯白微浮雕陶瓷描边钮**（把皇家钴蓝专注留给各工作台主行动 CTA），下方为分组对话历史列表（支持知识库绑定计数角标 `N 知识库` 与 hover `...` 重命名/删除）。
   - **严禁**在侧边栏底部堆砌 `记忆工坊`、`IM 通道状态`、历史搜索框或按创作类型分裂项目列表。
 
 ## 5. Motion & Interaction

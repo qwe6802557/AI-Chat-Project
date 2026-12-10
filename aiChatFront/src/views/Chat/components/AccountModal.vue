@@ -14,136 +14,204 @@
   >
     <!-- 独立页面模式 (/account)：1:1 复刻 #12 非对称陶瓷双栏架构 -->
     <div v-if="isPageLayout" class="account-page-grid">
-      <!-- 左侧：用户身份、资料与安全卡片 -->
+      <!-- 左侧：冰蓝顶幅骑跨头像陶瓷名片 -->
       <aside class="page-profile-card">
-        <div class="profile-identity-block">
-          <AvatarUploader
-            :size="80"
-            :avatar="userAccount.avatar"
-            :username="userAccount.username"
-            @upload-success="handleAvatarChange"
-          />
-          <h2 class="profile-username">{{ userAccount.username || '未知用户' }}</h2>
-          <p class="profile-email">{{ userAccount.email || '未设置邮箱' }}</p>
-          <span class="profile-tier-pill">
-            个人账号 · {{ getRoleDisplayName(userAccount.role || 'user') }}
-          </span>
-        </div>
-
-        <div class="profile-section">
-          <h3 class="section-heading">账号信息</h3>
-          <div class="info-row">
-            <span class="info-label">绑定邮箱</span>
-            <span v-if="userAccount.email" class="status-pill is-bound">
-              <span class="status-dot" />
-              <span>已绑定</span>
+        <div class="profile-banner" aria-hidden="true" />
+        <div class="profile-card-body">
+          <div class="profile-identity-block">
+            <div class="profile-avatar-ring">
+              <AvatarUploader
+                :size="80"
+                :avatar="userAccount.avatar"
+                :username="userAccount.username"
+                @upload-success="handleAvatarChange"
+              />
+            </div>
+            <h2 class="profile-username">{{ userAccount.username || '未知用户' }}</h2>
+            <p class="profile-email">{{ userAccount.email || '未设置邮箱' }}</p>
+            <span class="profile-tier-pill">
+              <span class="tier-dot" aria-hidden="true" />
+              <span>个人账号 · {{ getRoleDisplayName(userAccount.role || 'user') }}</span>
             </span>
-            <span v-else class="status-pill">未设置</span>
           </div>
 
-          <div class="info-row">
-            <span class="info-label">手机号</span>
-            <div class="info-right-inline">
-              <template v-if="isEditingPhone">
-                <a-input
-                  ref="phoneInputRef"
-                  v-model:value="editingPhone"
-                  placeholder="请输入手机号"
-                  size="small"
-                  class="phone-input-compact"
-                  :maxlength="11"
-                  @blur="handlePhoneBlur"
-                  @keydown.enter="handlePhoneSave"
-                  @keydown.escape="handlePhoneCancel"
-                />
-                <button type="button" class="inline-outline-btn" @click="handlePhoneSave">保存</button>
-              </template>
-              <template v-else>
-                <span class="info-value mono-num">{{ formatPhone(userAccount.phone) }}</span>
-                <button type="button" class="inline-outline-btn" @click="startEditPhone">修改</button>
-              </template>
-            </div>
-          </div>
-
-          <div class="info-row">
-            <span class="info-label">用户 UID</span>
-            <div class="info-right-inline">
-              <span class="info-value mono-num uid-short" :title="userAccount.id">
-                {{ userAccount.id ? `${userAccount.id.slice(0, 12)}…` : '未生成' }}
+          <div class="profile-section">
+            <h3 class="section-heading">账号信息</h3>
+            <div class="info-row">
+              <span class="info-label"><i class="row-dot" aria-hidden="true" />绑定邮箱</span>
+              <span v-if="userAccount.email" class="info-email-group">
+                <span class="info-value email-plain" :title="userAccount.email">{{ userAccount.email }}</span>
+                <span class="bound-dot-only" title="已绑定" />
               </span>
-              <button
-                type="button"
-                class="inline-outline-btn"
-                :disabled="!userAccount.id"
-                @click="handleCopyUserId"
-              >
-                复制
-              </button>
+              <span v-else class="status-pill">未设置</span>
+            </div>
+
+            <div class="info-row">
+              <span class="info-label"><i class="row-dot" aria-hidden="true" />手机号</span>
+              <div class="info-right-inline">
+                <template v-if="isEditingPhone">
+                  <a-input
+                    ref="phoneInputRef"
+                    v-model:value="editingPhone"
+                    placeholder="请输入手机号"
+                    size="small"
+                    class="phone-input-compact"
+                    :maxlength="11"
+                    @blur="handlePhoneBlur"
+                    @keydown.enter="handlePhoneSave"
+                    @keydown.escape="handlePhoneCancel"
+                  />
+                  <button type="button" class="inline-outline-btn" @click="handlePhoneSave">保存</button>
+                </template>
+                <template v-else>
+                  <span class="info-value mono-num">{{ formatPhone(userAccount.phone) }}</span>
+                  <button type="button" class="inline-outline-btn" @click="startEditPhone">
+                    <Pencil :size="11" :stroke-width="1.6" aria-hidden="true" />
+                    <span>修改</span>
+                  </button>
+                </template>
+              </div>
+            </div>
+
+            <div class="info-row">
+              <span class="info-label"><i class="row-dot" aria-hidden="true" />用户 UID</span>
+              <div class="info-right-inline">
+                <span class="info-value mono-num uid-short" :title="userAccount.id">
+                  {{ userAccount.id ? `${userAccount.id.slice(0, 12)}…` : '未生成' }}
+                </span>
+                <button
+                  type="button"
+                  class="inline-outline-btn"
+                  :disabled="!userAccount.id"
+                  @click="handleCopyUserId"
+                >
+                  <Copy :size="11" :stroke-width="1.6" aria-hidden="true" />
+                  <span>复制</span>
+                </button>
+              </div>
             </div>
           </div>
-        </div>
 
-        <div class="profile-section is-last">
-          <h3 class="section-heading">使用与安全</h3>
-          <div class="info-row">
-            <span class="info-label">会话总量</span>
-            <span class="info-value mono-num">{{ conversationStatsSummary.totalSessions.toLocaleString() }} 次</span>
-          </div>
-          <div class="info-row">
-            <span class="info-label">累计 Token</span>
-            <span class="info-value mono-num">{{ formatToken(conversationStatsSummary.totalTokens) }}</span>
-          </div>
-          <div class="info-row">
-            <span class="info-label">注册时间</span>
-            <span class="info-value mono-num">{{ formatDate(userAccount.createdAt) }}</span>
+          <div class="profile-section is-last">
+            <h3 class="section-heading">使用与安全</h3>
+            <div class="info-row">
+              <span class="info-label"><i class="row-dot" aria-hidden="true" />会话总量</span>
+              <span class="info-value mono-num">{{ conversationStatsSummary.totalSessions.toLocaleString() }} 次</span>
+            </div>
+            <div class="info-row">
+              <span class="info-label"><i class="row-dot" aria-hidden="true" />累计 Token</span>
+              <span class="info-value mono-num">{{ formatToken(conversationStatsSummary.totalTokens) }}</span>
+            </div>
+            <div class="info-row">
+              <span class="info-label"><i class="row-dot" aria-hidden="true" />注册时间</span>
+              <span class="info-value mono-num">{{ formatDate(userAccount.createdAt) }}</span>
+            </div>
           </div>
         </div>
       </aside>
 
-      <!-- 右侧：免费开放余额主卡 + 近期积分变动明细表 -->
+      <!-- 右侧：光学陶瓷丝绸光带资产卡 + 瑞士去网格线积分明细表 -->
       <div class="page-right-stack">
         <section class="page-credits-hero-card">
-          <div class="hero-top-row">
-            <span class="free-open-pill">免费开放 · 无订阅墙</span>
-            <button
-              type="button"
-              class="inline-outline-btn"
-              :disabled="ledgerLoading"
-              @click="handleRefreshAccount"
-            >
-              <ReloadOutlined :spin="ledgerLoading" />
-              <span>刷新数据</span>
-            </button>
+          <div class="asset-silk-backdrop" aria-hidden="true">
+            <svg class="asset-silk-svg" viewBox="0 0 760 216" preserveAspectRatio="none" fill="none">
+              <defs>
+                <linearGradient id="erj-silk-main" x1="310" y1="216" x2="740" y2="0" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#2563EB" />
+                  <stop offset="52%" stop-color="#0EA5E9" />
+                  <stop offset="100%" stop-color="#22D3EE" />
+                </linearGradient>
+                <linearGradient id="erj-silk-sheen" x1="420" y1="216" x2="760" y2="20" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.28" />
+                  <stop offset="55%" stop-color="#E0F2FE" stop-opacity="0.16" />
+                  <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+                </linearGradient>
+              </defs>
+              <polygon points="492,0 760,0 760,216 408,216" fill="url(#erj-silk-main)" />
+              <polygon points="536,0 648,0 564,216 452,216" fill="url(#erj-silk-sheen)" />
+              <g stroke="rgba(255,255,255,0.45)" stroke-width="1">
+                <line x1="498" y1="8" x2="506" y2="12" />
+                <line x1="492" y1="24" x2="498" y2="27" />
+                <line x1="486" y1="40" x2="494" y2="44" />
+                <line x1="480" y1="56" x2="486" y2="59" />
+                <line x1="474" y1="72" x2="482" y2="76" />
+                <line x1="468" y1="88" x2="474" y2="91" />
+                <line x1="462" y1="104" x2="470" y2="108" />
+                <line x1="456" y1="120" x2="462" y2="123" />
+                <line x1="450" y1="136" x2="458" y2="140" />
+              </g>
+            </svg>
           </div>
 
-          <div class="hero-balance-row">
-            <strong class="hero-balance-number mono-num">
-              {{ userAccount.credits.remaining.toLocaleString() }}
-            </strong>
-            <span class="hero-balance-unit">积分</span>
-          </div>
-
-          <div class="hero-inset-strip">
-            <div class="strip-cell">
-              <span class="strip-label">累计获取积分</span>
-              <strong class="strip-value mono-num">
-                {{ userAccount.credits.total.toLocaleString() }} 积分
-              </strong>
+          <div class="hero-card-foreground">
+            <div class="hero-top-row">
+              <span class="free-open-pill">
+                <span class="free-pill-dot" aria-hidden="true" />
+                <span>免费开放 · 无订阅墙</span>
+              </span>
+              <button
+                type="button"
+                class="inline-outline-btn is-glass-action"
+                :disabled="ledgerLoading"
+                @click="handleRefreshAccount"
+              >
+                <RefreshCw :size="12" :stroke-width="1.6" :class="{ 'is-spinning': ledgerLoading }" aria-hidden="true" />
+                <span>刷新数据</span>
+              </button>
             </div>
-            <div class="strip-cell has-divider">
-              <span class="strip-label">累计消耗积分</span>
-              <strong class="strip-value mono-num">
-                {{ userAccount.credits.consumed.toLocaleString() }} 积分
-              </strong>
+
+            <div class="hero-asset-columns">
+              <div class="hero-balance-col">
+                <div class="hero-balance-row">
+                  <strong class="hero-balance-number tabular-sans">
+                    {{ userAccount.credits.remaining.toLocaleString() }}
+                  </strong>
+                  <span class="hero-balance-unit">积分</span>
+                  <span class="hero-ratio-pill tabular-sans">剩余 {{ remainingCreditPercent }}%</span>
+                </div>
+
+                <div class="hero-progress-track" role="progressbar" :aria-valuenow="remainingCreditPercent" aria-valuemin="0" aria-valuemax="100">
+                  <div class="hero-progress-fill" :style="{ width: `${remainingCreditPercent}%` }" />
+                </div>
+
+                <p class="hero-footnote">
+                  免费开放全栈 AI 平台 · 用于多模型对话、生图、视频与语音推理
+                  <template v-if="userAccount.credits.reserved">
+                    · 预占 {{ userAccount.credits.reserved.toLocaleString() }} 积分
+                  </template>
+                </p>
+              </div>
+
+              <div class="hero-trend-glass-card">
+                <div class="trend-metrics-row">
+                  <div class="strip-cell">
+                    <span class="strip-label">累计获取</span>
+                    <strong class="strip-value tabular-sans">
+                      {{ userAccount.credits.total.toLocaleString() }}
+                    </strong>
+                  </div>
+                  <div class="strip-cell has-divider">
+                    <span class="strip-label">累计消耗</span>
+                    <strong class="strip-value tabular-sans">
+                      {{ userAccount.credits.consumed.toLocaleString() }}
+                    </strong>
+                  </div>
+                </div>
+
+                <div class="trend-spark-row">
+                  <span class="spark-caption">近 7 日走势</span>
+                  <MiniSparkline
+                    :values="sevenDayTrendValues"
+                    :width="172"
+                    :height="36"
+                    stroke-start="#2563EB"
+                    stroke-end="#0EA5E9"
+                    aria-label="近 7 日积分余额走势图"
+                  />
+                </div>
+              </div>
             </div>
           </div>
-
-          <p class="hero-footnote">
-            免费开放全栈 AI 平台 · 积分用于多模型对话、生图、视频与语音推理
-            <template v-if="userAccount.credits.reserved">
-              · 当前预占 {{ userAccount.credits.reserved.toLocaleString() }} 积分
-            </template>
-          </p>
         </section>
 
         <section class="page-ledger-card">
@@ -156,6 +224,7 @@
             :total="ledgerTotal"
             :page="ledgerPage"
             :page-size="ledgerPageSize"
+            variant="swiss"
             @page-change="handleLedgerPageChange"
           />
         </section>
@@ -233,7 +302,7 @@
             :loading="ledgerLoading"
             @click="handleRefreshAccount"
           >
-            <template #icon><ReloadOutlined /></template>
+            <template #icon><RefreshCw :size="13" :stroke-width="1.6" /></template>
             刷新
           </a-button>
         </div>
@@ -251,7 +320,7 @@
           <article class="surface-card recent-ledger-card">
             <div class="card-header">
               <div class="card-title-group">
-                <WalletOutlined class="card-icon" />
+                <Wallet class="card-icon" :size="18" :stroke-width="1.5" />
                 <div>
                   <h4>最近积分流水</h4>
                   <p>展示最近 4 条积分变动动态</p>
@@ -264,7 +333,7 @@
                 @click="activeTab = 'ledger'"
               >
                 查看全部 ({{ ledgerTotal }})
-                <RightOutlined />
+                <ChevronRight :size="14" :stroke-width="1.6" />
               </a-button>
             </div>
 
@@ -316,7 +385,7 @@
         <section v-show="activeTab === 'profile'" class="surface-card profile-tab-card">
           <div class="card-header">
             <div class="card-title-group">
-              <IdcardOutlined class="card-icon" />
+              <IdCard class="card-icon" :size="18" :stroke-width="1.5" />
               <div>
                 <h4>基础资料</h4>
                 <p>维护联系方式并核对账号识别标识</p>
@@ -330,7 +399,7 @@
                 <span class="field-label">用户名</span>
                 <strong class="field-value">{{ userAccount.username || '未知用户' }}</strong>
               </div>
-              <UserOutlined class="field-icon" />
+              <User class="field-icon" :size="16" :stroke-width="1.5" />
             </div>
 
             <div class="profile-field editable">
@@ -365,7 +434,7 @@
                 size="small"
                 @click="startEditPhone"
               >
-                <template #icon><EditOutlined /></template>
+                <template #icon><Pencil :size="13" :stroke-width="1.5" /></template>
                 修改
               </a-button>
             </div>
@@ -375,7 +444,7 @@
                 <span class="field-label">绑定邮箱</span>
                 <strong class="field-value">{{ userAccount.email || '未设置' }}</strong>
               </div>
-              <MailOutlined class="field-icon" />
+              <Mail class="field-icon" :size="16" :stroke-width="1.5" />
             </div>
 
             <div class="profile-field">
@@ -393,7 +462,7 @@
                 <span class="field-label">注册时间</span>
                 <strong class="field-value mono-num">{{ formatDate(userAccount.createdAt) }}</strong>
               </div>
-              <CalendarOutlined class="field-icon" />
+              <Calendar class="field-icon" :size="16" :stroke-width="1.5" />
             </div>
 
             <div class="profile-field">
@@ -407,7 +476,7 @@
                 :disabled="!userAccount.id"
                 @click="handleCopyUserId"
               >
-                <template #icon><CopyOutlined /></template>
+                <template #icon><Copy :size="13" :stroke-width="1.5" /></template>
                 复制
               </a-button>
             </div>
@@ -422,19 +491,21 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import {
-  CalendarOutlined,
-  CopyOutlined,
-  EditOutlined,
-  IdcardOutlined,
-  MailOutlined,
-  ReloadOutlined,
-  RightOutlined,
-  UserOutlined,
-  WalletOutlined,
-} from '@ant-design/icons-vue'
+  Calendar,
+  ChevronRight,
+  Copy,
+  IdCard,
+  Mail,
+  Pencil,
+  RefreshCw,
+  User,
+  Wallet,
+} from 'lucide-vue-next'
+import MiniSparkline from '@/components/common/MiniSparkline.vue'
 import AvatarUploader from './AvatarUploader.vue'
 import ChatStatsPanel from './ChatStatsPanel.vue'
 import CreditLedgerPanel from './CreditLedgerPanel.vue'
+import { buildSevenDayCreditTrend, computeRemainingCreditPercent } from '../utils/creditTrend'
 import { getCurrentUserAccount } from '@/api/user'
 import { useConversationStore } from '@/stores'
 import { useAuthStore } from '@/stores/auth'
@@ -518,6 +589,14 @@ const creditsPercent = computed(() => {
   }
   return Math.min(100, Math.round((consumed / total) * 100))
 })
+
+const remainingCreditPercent = computed(() =>
+  computeRemainingCreditPercent(userAccount.value.credits),
+)
+
+const sevenDayTrendValues = computed(() =>
+  buildSevenDayCreditTrend(recentCreditLedger.value, userAccount.value.credits.remaining),
+)
 
 const formatToken = (value: number) => {
   if (value >= 10000) {
@@ -702,18 +781,36 @@ watch(
 
 .account-page-grid {
   display: grid;
-  grid-template-columns: 316px minmax(0, 1fr);
-  gap: 24px;
-  align-items: start;
+  grid-template-columns: 310px minmax(0, 1fr);
+  gap: 20px;
+  align-items: stretch;
   font-family: var(--erj-font-body);
+}
+
+.tabular-sans {
+  font-family: var(--erj-font-display);
+  font-variant-numeric: tabular-nums;
 }
 
 .page-profile-card {
   background: var(--erj-surface);
   border: 1px solid var(--erj-border);
-  border-radius: 14px;
-  padding: 30px 24px 24px;
-  box-shadow: var(--erj-shadow-card);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
+  display: flex;
+  flex-direction: column;
+}
+
+.profile-banner {
+  height: 76px;
+  background: linear-gradient(135deg, #e8eef5 0%, #eef3f9 60%, #e4ecf6 100%);
+  border-bottom: 1px solid rgba(203, 213, 225, 0.55);
+}
+
+.profile-card-body {
+  padding: 0 22px 22px;
+  flex: 1;
   display: flex;
   flex-direction: column;
 }
@@ -723,12 +820,20 @@ watch(
   flex-direction: column;
   align-items: center;
   text-align: center;
-  padding-bottom: 24px;
+  padding-bottom: 22px;
   border-bottom: 1px solid #f1f5f9;
 }
 
+.profile-avatar-ring {
+  margin-top: -42px;
+  padding: 4px;
+  border-radius: 50%;
+  background: var(--erj-surface);
+  box-shadow: 0 6px 18px -4px rgba(15, 23, 42, 0.12);
+}
+
 .profile-username {
-  margin: 14px 0 0;
+  margin: 12px 0 0;
   font-family: var(--erj-font-display);
   font-size: 20px;
   font-weight: 700;
@@ -746,17 +851,26 @@ watch(
   margin-top: 12px;
   display: inline-flex;
   align-items: center;
+  gap: 6px;
   padding: 4px 12px;
   border-radius: var(--erj-radius-full);
-  background: var(--erj-accent-soft);
-  border: 1px solid var(--erj-accent-border);
-  color: var(--erj-accent);
+  background: var(--erj-mint-soft);
+  border: 1px solid #a7f3d0;
+  color: var(--erj-mint-ink);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
+}
+
+.tier-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--erj-mint-bright);
+  flex-shrink: 0;
 }
 
 .profile-section {
-  padding: 20px 0;
+  padding: 18px 0;
   border-bottom: 1px solid #f1f5f9;
   display: flex;
   flex-direction: column;
@@ -770,7 +884,7 @@ watch(
   .section-heading {
     margin: 0;
     font-family: var(--erj-font-display);
-    font-size: 14px;
+    font-size: 13.5px;
     font-weight: 700;
     color: var(--erj-ink-primary);
   }
@@ -784,13 +898,25 @@ watch(
   font-size: 13px;
 
   .info-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
     color: var(--erj-ink-muted);
+    flex-shrink: 0;
+  }
+
+  .row-dot {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--erj-ink-subtle);
     flex-shrink: 0;
   }
 
   .info-value {
     color: var(--erj-ink-primary);
     font-weight: 500;
+    font-variant-numeric: tabular-nums;
   }
 
   .info-right-inline {
@@ -803,6 +929,29 @@ watch(
   .uid-short {
     font-size: 12px;
     color: var(--erj-ink-secondary);
+  }
+
+  .info-email-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .email-plain {
+    font-size: 12.5px;
+    max-width: 158px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .bound-dot-only {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--erj-mint-bright);
+    flex-shrink: 0;
   }
 }
 
@@ -821,13 +970,13 @@ watch(
   &.is-bound {
     background: var(--erj-mint-soft);
     border-color: #a7f3d0;
-    color: var(--erj-mint);
+    color: var(--erj-mint-ink);
 
     .status-dot {
       width: 6px;
       height: 6px;
       border-radius: 50%;
-      background: #10b981;
+      background: var(--erj-mint-bright);
     }
   }
 }
@@ -835,26 +984,52 @@ watch(
 .inline-outline-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 10px;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
   border-radius: 6px;
-  border: 1px solid var(--erj-border-strong);
+  border: 1px solid var(--erj-border);
   background: var(--erj-surface);
   color: var(--erj-ink-primary);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 500;
+  box-shadow: var(--erj-shadow-ceramic-btn);
   cursor: pointer;
-  transition: border-color 0.16s ease, color 0.16s ease, background-color 0.16s ease;
+  transition: border-color 0.16s ease, color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+
+  &.is-glass-action {
+    height: 28px;
+    padding: 0 11px;
+    font-size: 12px;
+    background: rgba(255, 255, 255, 0.88);
+    backdrop-filter: blur(12px);
+    border-color: rgba(255, 255, 255, 0.96);
+    color: var(--erj-ink-primary);
+  }
 
   &:hover:not(:disabled) {
-    border-color: var(--erj-accent);
+    border-color: var(--erj-accent-border);
     color: var(--erj-accent);
-    background: var(--erj-surface-code);
+    background: var(--erj-surface);
+    box-shadow: var(--erj-shadow-ceramic-btn-hover);
   }
 
   &:disabled {
     opacity: 0.5;
     cursor: not-allowed;
+  }
+}
+
+.is-spinning {
+  animation: icon-spin 0.9s linear infinite;
+}
+
+@keyframes icon-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
   }
 }
 
@@ -866,15 +1041,36 @@ watch(
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
 }
 
 .page-credits-hero-card {
-  background: var(--erj-surface);
+  position: relative;
+  overflow: hidden;
+  background: #ffffff;
   border: 1px solid var(--erj-border);
-  border-radius: 14px;
-  padding: 24px 28px;
-  box-shadow: var(--erj-shadow-card);
+  border-radius: 16px;
+  padding: 20px 24px 18px;
+  box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
+}
+
+.asset-silk-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.asset-silk-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.hero-card-foreground {
+  position: relative;
+  z-index: 1;
 }
 
 .hero-top-row {
@@ -887,94 +1083,177 @@ watch(
 .free-open-pill {
   display: inline-flex;
   align-items: center;
-  padding: 4px 12px;
+  gap: 6px;
+  padding: 3px 11px;
   border-radius: var(--erj-radius-full);
   background: var(--erj-mint-soft);
   border: 1px solid #a7f3d0;
-  color: var(--erj-mint);
-  font-size: 12px;
+  color: var(--erj-mint-ink);
+  font-size: 11.5px;
   font-weight: 600;
+}
+
+.free-pill-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--erj-mint-bright);
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.16);
+}
+
+.hero-asset-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 276px;
+  align-items: center;
+  gap: 20px;
+  margin-top: 12px;
+}
+
+.hero-balance-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
 }
 
 .hero-balance-row {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  margin-top: 14px;
+  flex-wrap: wrap;
 }
 
 .hero-balance-number {
   font-size: 42px;
-  line-height: 1.08;
-  font-weight: 700;
-  letter-spacing: -0.025em;
+  line-height: 1.04;
+  font-weight: 800;
+  letter-spacing: -0.03em;
   color: var(--erj-ink-primary);
 }
 
 .hero-balance-unit {
-  font-size: 18px;
-  font-weight: 500;
-  color: var(--erj-ink-primary);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--erj-ink-muted);
 }
 
-.hero-inset-strip {
+.hero-ratio-pill {
+  padding: 2px 9px;
+  border-radius: var(--erj-radius-full);
+  background: var(--erj-surface-subtle);
+  border: 1px solid var(--erj-border);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--erj-ink-secondary);
+}
+
+.hero-progress-track {
+  width: 100%;
+  max-width: 360px;
+  height: 9px;
+  border-radius: var(--erj-radius-full);
+  background: rgba(226, 232, 240, 0.85);
+  overflow: hidden;
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+.hero-progress-fill {
+  height: 100%;
+  min-width: 6px;
+  border-radius: var(--erj-radius-full);
+  background: linear-gradient(90deg, #2563eb 0%, #0ea5e9 62%, #22d3ee 100%);
+  box-shadow: 0 0 10px rgba(37, 99, 235, 0.25);
+  transition: width 0.45s var(--erj-ease-spring);
+}
+
+.hero-trend-glass-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 16px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.96);
+  box-shadow:
+    0 10px 28px -8px rgba(15, 23, 42, 0.14),
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98);
+}
+
+.trend-metrics-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  background: var(--erj-surface-code);
-  border-radius: 10px;
-  padding: 14px 20px;
-  margin: 18px 0 14px;
+  gap: 12px;
 
   .strip-cell {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 2px;
 
     &.has-divider {
-      padding-left: 20px;
-      border-left: 1px solid var(--erj-border);
+      padding-left: 12px;
+      border-left: 1px solid rgba(203, 213, 225, 0.75);
     }
   }
 
   .strip-label {
-    font-size: 12px;
+    font-size: 11px;
     color: var(--erj-ink-muted);
   }
 
   .strip-value {
-    font-size: 18px;
+    font-size: 17px;
     font-weight: 700;
     color: var(--erj-ink-primary);
   }
 }
 
+.trend-spark-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(226, 232, 240, 0.8);
+}
+
+.spark-caption {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--erj-ink-muted);
+  white-space: nowrap;
+}
+
 .hero-footnote {
   margin: 0;
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--erj-ink-muted);
 }
 
 .page-ledger-card {
+  flex: 1;
   background: var(--erj-surface);
   border: 1px solid var(--erj-border);
-  border-radius: 14px;
-  padding: 20px 24px;
-  box-shadow: var(--erj-shadow-card);
+  border-radius: 16px;
+  padding: 18px 22px 16px;
+  box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
 
   .ledger-card-heading h3 {
     margin: 0;
     font-family: var(--erj-font-display);
-    font-size: 15px;
+    font-size: 14.5px;
     font-weight: 700;
     color: var(--erj-ink-primary);
   }
 }
 
 @media (max-width: 920px) {
-  .account-page-grid {
+  .account-page-grid,
+  .hero-asset-columns {
     grid-template-columns: minmax(0, 1fr);
   }
 }

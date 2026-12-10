@@ -4,12 +4,7 @@
     subtitle="请输入您的邮箱地址，通过发送验证码来重置您的密码"
   >
     <template #icon>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
-        <path d="M3 3v5h5" />
-        <rect x="9" y="11" width="6" height="5" rx="1" />
-        <path d="M10.5 11V9.5a1.5 1.5 0 0 1 3 0V11" />
-      </svg>
+      <KeyRound :size="20" :stroke-width="1.6" aria-hidden="true" />
     </template>
 
     <a-form
@@ -29,7 +24,7 @@
           @input="handleEmailInput"
         >
           <template #prefix>
-            <MailOutlined />
+            <Mail :size="16" :stroke-width="1.5" aria-hidden="true" />
           </template>
         </a-input>
       </a-form-item>
@@ -45,7 +40,7 @@
             :maxlength="6"
           >
             <template #prefix>
-              <SafetyOutlined />
+              <ShieldCheck :size="16" :stroke-width="1.5" aria-hidden="true" />
             </template>
           </a-input>
 
@@ -69,7 +64,7 @@
           autocomplete="new-password"
         >
           <template #prefix>
-            <LockOutlined />
+            <Lock :size="16" :stroke-width="1.5" aria-hidden="true" />
           </template>
         </a-input-password>
       </a-form-item>
@@ -82,7 +77,7 @@
           autocomplete="new-password"
         >
           <template #prefix>
-            <LockOutlined />
+            <Lock :size="16" :stroke-width="1.5" aria-hidden="true" />
           </template>
         </a-input-password>
       </a-form-item>
@@ -96,7 +91,7 @@
           class="auth-submit-btn"
         >
           <span>确认重置密码</span>
-          <RightOutlined />
+          <ArrowRight :size="15" :stroke-width="1.75" aria-hidden="true" />
         </a-button>
       </a-form-item>
     </a-form>
@@ -112,12 +107,7 @@
 import { onUnmounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
-import {
-  LockOutlined,
-  MailOutlined,
-  RightOutlined,
-  SafetyOutlined,
-} from '@ant-design/icons-vue'
+import { ArrowRight, KeyRound, Lock, Mail, ShieldCheck } from 'lucide-vue-next'
 import AuthShellLayout from '@/components/AuthShellLayout.vue'
 import { resetPassword, sendEmailCode } from '@/api/auth'
 import logger from '@/utils/logger'

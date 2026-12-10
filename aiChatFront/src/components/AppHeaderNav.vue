@@ -10,9 +10,7 @@
         aria-label="切换历史会话列表"
         @click="toggleMobileSidebar"
       >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M4 7h16M4 12h16M4 17h12" />
-        </svg>
+        <Menu :size="16" :stroke-width="1.6" aria-hidden="true" />
       </button>
 
       <button type="button" class="brand-title" aria-label="返回对话工作台" @click="router.push('/chat')">
@@ -96,6 +94,7 @@
 
     <div class="nav-right">
       <div v-if="creditsRemaining !== undefined" class="credits-badge">
+        <span class="credits-indicator-dot" aria-hidden="true" />
         <span class="credits-value">{{ formattedCredits }} 积分</span>
       </div>
 
@@ -123,33 +122,33 @@
             </div>
             <a-menu class="user-dropdown-menu">
               <a-menu-item key="account" @click="handleOpenAccount">
-                <UserOutlined />
+                <User class="menu-lucide-icon" :size="15" :stroke-width="1.5" />
                 <span class="menu-item-label">个人账户</span>
               </a-menu-item>
               <a-menu-item v-if="isAdmin" key="model-manage" @click="showModelManageModal = true">
-                <ControlOutlined />
+                <SlidersHorizontal class="menu-lucide-icon" :size="15" :stroke-width="1.5" />
                 <span class="menu-item-label">模型管理</span>
                 <span class="menu-role-pill">超管</span>
               </a-menu-item>
               <a-menu-item key="smart-assistant" @click="showAssistantModal = true">
-                <ApiOutlined />
+                <Bot class="menu-lucide-icon" :size="15" :stroke-width="1.5" />
                 <span class="menu-item-label">智能助理</span>
               </a-menu-item>
               <a-menu-item key="mobile" @click="handleDownloadMobile">
-                <MobileOutlined />
+                <Smartphone class="menu-lucide-icon" :size="15" :stroke-width="1.5" />
                 <span class="menu-item-label">下载手机端</span>
               </a-menu-item>
               <a-menu-item key="clear" class="danger-menu-item" @click="handleClearConversations">
-                <DeleteOutlined />
+                <Trash2 class="menu-lucide-icon" :size="15" :stroke-width="1.5" />
                 <span class="menu-item-label">清空对话</span>
               </a-menu-item>
               <a-menu-item key="about" @click="showAboutModal = true">
-                <QuestionCircleOutlined />
+                <HelpCircle class="menu-lucide-icon" :size="15" :stroke-width="1.5" />
                 <span class="menu-item-label">更新与帮助</span>
               </a-menu-item>
               <a-menu-divider />
               <a-menu-item key="logout" class="danger-menu-item" @click="handleLogout">
-                <LogoutOutlined />
+                <LogOut class="menu-lucide-icon" :size="15" :stroke-width="1.5" />
                 <span class="menu-item-label">退出登录</span>
               </a-menu-item>
             </a-menu>
@@ -177,14 +176,15 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Modal, message } from 'ant-design-vue'
 import {
-  UserOutlined,
-  ControlOutlined,
-  ApiOutlined,
-  DeleteOutlined,
-  QuestionCircleOutlined,
-  LogoutOutlined,
-  MobileOutlined,
-} from '@ant-design/icons-vue'
+  Bot,
+  HelpCircle,
+  LogOut,
+  Menu,
+  SlidersHorizontal,
+  Smartphone,
+  Trash2,
+  User,
+} from 'lucide-vue-next'
 import { useAuthStore, useConversationStore, useModelPreferencesStore } from '@/stores'
 import { useMobileSidebar } from '@/hooks/useMobileSidebar'
 import { resolveApiAssetUrl } from '@/utils/common'
@@ -387,8 +387,10 @@ const handleLogout = () => {
   justify-content: space-between;
   height: 56px;
   padding: 0 24px;
-  background: var(--erj-surface);
-  border-bottom: 1px solid var(--erj-border);
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--erj-border-hairline);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.02);
   user-select: none;
   flex-shrink: 0;
   z-index: 12;
@@ -470,28 +472,29 @@ const handleLogout = () => {
   align-items: center;
   justify-content: center;
   height: 32px;
-  padding: 0 13px;
+  padding: 0 14px;
   font-size: 13.5px;
   font-weight: 500;
   color: var(--erj-ink-muted);
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--erj-radius-full);
   cursor: pointer;
-  transition: color 0.18s var(--erj-ease-spring), background-color 0.18s var(--erj-ease-spring), border-color 0.18s var(--erj-ease-spring);
+  transition: color 0.18s var(--erj-ease-spring), background-color 0.18s var(--erj-ease-spring), border-color 0.18s var(--erj-ease-spring), box-shadow 0.18s var(--erj-ease-spring);
   outline: none;
   white-space: nowrap;
 }
 
 .mode-tab:hover:not(.disabled):not(.active) {
   color: var(--erj-ink-primary);
-  background: rgba(241, 245, 249, 0.72);
+  background: rgba(241, 245, 249, 0.8);
 }
 
 .mode-tab.active {
-  color: var(--erj-accent-hover);
-  background: var(--erj-accent-soft);
-  border-color: rgba(191, 219, 254, 0.55);
+  color: #ffffff;
+  background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%);
+  border-color: rgba(29, 78, 216, 0.85);
+  box-shadow: 0 1px 2px rgba(29, 78, 216, 0.2), 0 4px 12px -3px rgba(37, 99, 235, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.22);
   font-weight: 600;
 }
 
@@ -513,18 +516,28 @@ const handleLogout = () => {
 .credits-badge {
   display: inline-flex;
   align-items: center;
+  gap: 7px;
   height: 32px;
   padding: 0 13px;
   background: var(--erj-surface);
   border: 1px solid var(--erj-border);
   border-radius: var(--erj-radius-full);
-  box-shadow: var(--erj-shadow-subtle);
+  box-shadow: var(--erj-shadow-ceramic-btn);
   font-family: var(--erj-font-mono);
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--erj-ink-primary);
   white-space: nowrap;
+}
+
+.credits-indicator-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--erj-mint-bright);
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.16);
+  flex-shrink: 0;
 }
 
 .user-profile-badge {
@@ -562,6 +575,11 @@ const handleLogout = () => {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.menu-lucide-icon {
+  flex-shrink: 0;
+  vertical-align: middle;
 }
 
 .menu-item-label {

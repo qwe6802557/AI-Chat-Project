@@ -8,7 +8,7 @@
         </div>
 
         <button class="back-button" type="button" @click="handleBack">
-          <ArrowLeftOutlined />
+          <ArrowLeft :size="15" :stroke-width="1.6" aria-hidden="true" />
           <span>返回工作台</span>
         </button>
       </div>
@@ -33,7 +33,7 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeftOutlined } from '@ant-design/icons-vue'
+import { ArrowLeft } from 'lucide-vue-next'
 import BrandLogoMark from '@/components/BrandLogoMark.vue'
 import SiteIcpFooter from '@/components/SiteIcpFooter.vue'
 import AccountModal from '../Chat/components/AccountModal.vue'
@@ -85,7 +85,8 @@ watch(
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  background: var(--erj-canvas);
+  background-color: var(--erj-canvas);
+  background-image: var(--erj-canvas-skylight);
   color: var(--erj-ink-primary);
   font-family: var(--erj-font-body);
   overflow-x: hidden;
@@ -96,8 +97,9 @@ watch(
   top: 0;
   z-index: 20;
   height: 56px;
-  background: var(--erj-surface);
-  border-bottom: 1px solid var(--erj-border);
+  background: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--erj-border-hairline);
   padding: 0 24px;
   display: flex;
   align-items: center;
@@ -105,7 +107,7 @@ watch(
 
 .header-inner {
   width: 100%;
-  max-width: 1120px;
+  max-width: 1080px;
   margin: 0 auto;
   display: flex;
   align-items: center;
@@ -136,30 +138,28 @@ watch(
   gap: 6px;
   height: 32px;
   padding: 0 14px;
-  border: 1px solid var(--erj-border-strong);
+  border: 1px solid var(--erj-border);
   border-radius: 8px;
   background: var(--erj-surface);
   color: var(--erj-ink-primary);
   font-size: 13px;
   font-weight: 500;
+  box-shadow: var(--erj-shadow-ceramic-btn);
   cursor: pointer;
-  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
 
   &:hover {
-    background: var(--erj-surface-code);
-    border-color: var(--erj-accent);
+    background: var(--erj-surface);
+    border-color: var(--erj-accent-border);
     color: var(--erj-accent);
-  }
-
-  :deep(.anticon) {
-    font-size: 13px;
+    box-shadow: var(--erj-shadow-ceramic-btn-hover);
   }
 }
 
 .account-page-main {
   flex: 1;
   min-height: 0;
-  padding: 24px 24px 36px;
+  padding: 16px 24px 24px;
   display: flex;
   justify-content: center;
   overflow-y: auto;
@@ -167,11 +167,11 @@ watch(
 
 .account-stage-container {
   width: 100%;
-  max-width: 1120px;
+  max-width: 1080px;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 14px;
 }
 
 .account-breadcrumb {

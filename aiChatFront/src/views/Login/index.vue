@@ -18,11 +18,7 @@
           placeholder="请输入用户名或邮箱"
           size="large"
           autocomplete="username email"
-        >
-          <template #prefix>
-            <UserOutlined />
-          </template>
-        </a-input>
+        />
       </a-form-item>
 
       <a-form-item label="登录密码" name="password">
@@ -31,11 +27,7 @@
           placeholder="请输入登录密码"
           size="large"
           autocomplete="current-password"
-        >
-          <template #prefix>
-            <LockOutlined />
-          </template>
-        </a-input-password>
+        />
       </a-form-item>
 
       <a-form-item label="图形验证码" name="captcha">
@@ -47,11 +39,7 @@
             class="auth-inline-input"
             autocomplete="off"
             :maxlength="6"
-          >
-            <template #prefix>
-              <SafetyOutlined />
-            </template>
-          </a-input>
+          />
 
           <button
             type="button"
@@ -67,7 +55,8 @@
               class="captcha-image"
             />
             <span v-else class="captcha-loading">
-              <LoadingOutlined />
+              <RefreshCw :size="15" :stroke-width="1.6" aria-hidden="true" />
+              <span class="captcha-retry-text">点击获取</span>
             </span>
             <span class="captcha-refresh-hint">点击刷新</span>
           </button>
@@ -90,7 +79,7 @@
           class="auth-submit-btn"
         >
           <span>进入 ERJ Chat 工作台</span>
-          <RightOutlined />
+          <ArrowRight :size="15" :stroke-width="1.75" aria-hidden="true" />
         </a-button>
       </a-form-item>
     </a-form>
@@ -106,7 +95,7 @@
         :disabled="Boolean(oauthLoadingPlatform)"
         @click="handleSocialLogin('wechat')"
       >
-        <WechatOutlined />
+        <BrandIcon name="wechat" variant="mono" :size="17" />
         <span>微信登录</span>
       </button>
       <button
@@ -115,7 +104,7 @@
         :disabled="Boolean(oauthLoadingPlatform)"
         @click="handleSocialLogin('qq')"
       >
-        <QqOutlined />
+        <BrandIcon name="qq" variant="mono" :size="17" />
         <span>QQ 登录</span>
       </button>
     </div>
@@ -131,16 +120,9 @@
 import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
-import {
-  LoadingOutlined,
-  LockOutlined,
-  QqOutlined,
-  RightOutlined,
-  SafetyOutlined,
-  UserOutlined,
-  WechatOutlined,
-} from '@ant-design/icons-vue'
+import { ArrowRight, RefreshCw } from 'lucide-vue-next'
 import AuthShellLayout from '@/components/AuthShellLayout.vue'
+import BrandIcon from '@/components/common/BrandIcon.vue'
 import { getCaptcha, login } from '@/api/auth'
 import { useOAuthPopup } from '@/hooks/useOAuthPopup'
 import type { LoginParams } from '@/interface/auth'
@@ -263,13 +245,13 @@ const handleGoToRegister = () => {
 <style scoped lang="scss">
 .captcha-trigger {
   position: relative;
-  width: 132px;
-  height: 44px;
+  width: 124px;
+  height: 40px;
   flex-shrink: 0;
   padding: 0;
   border-radius: var(--erj-radius-md);
   border: 1px solid var(--erj-border);
-  background: var(--erj-surface-code);
+  background: #eef2f7;
   overflow: hidden;
   cursor: pointer;
   display: inline-flex;
@@ -293,11 +275,21 @@ const handleGoToRegister = () => {
   height: 100%;
   display: block;
   object-fit: cover;
+  mix-blend-mode: multiply;
 }
 
 .captcha-loading {
-  color: var(--erj-ink-subtle);
-  font-size: 16px;
+  color: var(--erj-ink-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.captcha-retry-text {
+  letter-spacing: 0.02em;
 }
 
 .captcha-refresh-hint {

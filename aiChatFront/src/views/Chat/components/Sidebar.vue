@@ -9,12 +9,11 @@
     <div class="sidebar-header">
       <a-button
         block
-        type="primary"
         @click="handleNewChat"
         class="new-chat-btn"
         :disabled="props.isClearing"
       >
-        <PlusOutlined />
+        <Plus :size="15" :stroke-width="1.75" />
         <span>{{ props.isClearing ? '清空中...' : '新建对话' }}</span>
       </a-button>
     </div>
@@ -56,7 +55,7 @@
                 class="kb-session-badge"
                 :title="`已关联 ${conversation.knowledgeBaseIds.length} 个知识库`"
               >
-                <DatabaseOutlined class="kb-badge-icon" />
+                <Database class="kb-badge-icon" :size="11" :stroke-width="1.6" />
                 <span class="kb-badge-count">{{ conversation.knowledgeBaseIds.length }} 知识库</span>
               </span>
             </div>
@@ -68,16 +67,16 @@
               @click.stop
             >
               <span class="more-btn" aria-label="重命名或删除对话" @click.stop>
-                <MoreOutlined />
+                <MoreHorizontal :size="15" :stroke-width="1.6" />
               </span>
               <template #overlay>
                 <a-menu @click="handleMenuClick($event, conversation)">
                   <a-menu-item key="rename">
-                    <EditOutlined />
+                    <Pencil :size="14" :stroke-width="1.5" />
                     <span class="menu-item-label">重命名</span>
                   </a-menu-item>
                   <a-menu-item key="delete" class="danger-item">
-                    <DeleteOutlined />
+                    <Trash2 :size="14" :stroke-width="1.5" />
                     <span class="menu-item-label">删除</span>
                   </a-menu-item>
                 </a-menu>
@@ -87,7 +86,7 @@
         </div>
 
         <div v-if="props.conversations.length === 0" class="empty-state">
-          <MessageOutlined class="empty-icon" />
+          <MessageSquare class="empty-icon" :size="20" :stroke-width="1.5" />
           <span class="empty-title">暂无会话</span>
           <span class="empty-description">新建对话后会显示在这里</span>
         </div>
@@ -100,13 +99,13 @@
 import { computed, ref, nextTick } from 'vue'
 import { Modal } from 'ant-design-vue'
 import {
-  PlusOutlined,
-  MessageOutlined,
-  DeleteOutlined,
-  MoreOutlined,
-  EditOutlined,
-  DatabaseOutlined,
-} from '@ant-design/icons-vue'
+  Database,
+  MessageSquare,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Trash2,
+} from 'lucide-vue-next'
 import type { Conversation } from '@/interface/conversation'
 import { useMobileSidebar } from '@/hooks/useMobileSidebar'
 
@@ -270,34 +269,30 @@ const handleDeleteConversation = (conversation: Conversation) => {
 
     .new-chat-btn {
       height: 38px;
-      background: var(--erj-accent);
-      border: 1px solid var(--erj-accent);
-      color: var(--erj-surface);
+      background: var(--erj-surface);
+      border: 1px solid var(--erj-border);
+      color: var(--erj-ink-primary);
       font-weight: 600;
       font-size: 13.5px;
       border-radius: 8px;
-      transition: background-color 0.2s var(--erj-ease-spring), border-color 0.2s var(--erj-ease-spring), box-shadow 0.2s var(--erj-ease-spring), transform 0.2s var(--erj-ease-spring);
+      transition: background-color 0.2s var(--erj-ease-spring), border-color 0.2s var(--erj-ease-spring), color 0.2s var(--erj-ease-spring), box-shadow 0.2s var(--erj-ease-spring), transform 0.2s var(--erj-ease-spring);
       display: flex;
       align-items: center;
       justify-content: center;
       gap: 7px;
-      box-shadow: var(--erj-shadow-cta);
+      box-shadow: var(--erj-shadow-ceramic-btn);
 
       &:hover:not(:disabled) {
-        background: var(--erj-accent-hover);
-        border-color: var(--erj-accent-hover);
-        color: var(--erj-surface);
-        box-shadow: var(--erj-shadow-cta-hover);
+        background: var(--erj-surface);
+        border-color: var(--erj-accent-border);
+        color: var(--erj-accent);
+        box-shadow: var(--erj-shadow-ceramic-btn-hover);
         transform: translateY(-1px);
       }
 
       &:disabled {
         opacity: 0.6;
         cursor: not-allowed;
-      }
-
-      :deep(.anticon) {
-        font-size: 15px;
       }
     }
   }
@@ -358,7 +353,7 @@ const handleDeleteConversation = (conversation: Conversation) => {
       }
 
       &.active {
-        background: var(--erj-accent-soft);
+        background: #eaf1fc;
         color: var(--erj-accent-hover);
         font-weight: 600;
 
