@@ -4,7 +4,7 @@
     :footer="null"
     :closable="true"
     :centered="true"
-    :width="480"
+    :width="532"
     wrap-class-name="erj-ceramic-modal erj-about-modal"
     :mask-style="modalMaskStyle"
     class="about-modal"
@@ -44,11 +44,9 @@
           检查更新
         </a-button>
         <a-button class="download-mobile-btn" @click="handleDownloadMobile">
-          <template #icon><Smartphone :size="15" :stroke-width="1.7" /></template>
           下载手机客户端 (Android)
         </a-button>
         <a-button class="visit-repo-btn" @click="handleVisitRepo">
-          <template #icon><ExternalLink :size="15" :stroke-width="1.7" /></template>
           访问项目仓库
         </a-button>
       </div>
@@ -63,7 +61,7 @@
 
 <script setup lang="ts">
 import { message } from 'ant-design-vue'
-import { ExternalLink, RefreshCw, Smartphone } from 'lucide-vue-next'
+import { RefreshCw } from 'lucide-vue-next'
 import brandLogoUrl from '@/assets/logo.png'
 import SiteIcpFooter from '@/components/SiteIcpFooter.vue'
 import { resolveApiAssetUrl } from '@/utils/common'
@@ -112,7 +110,7 @@ const handleVisitRepo = () => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 40px 36px 24px;
+  padding: 54px 24px 22px;
   text-align: center;
   background: var(--erj-surface);
   overflow: hidden;
@@ -122,12 +120,12 @@ const handleVisitRepo = () => {
 .about-skylight-backdrop {
   position: absolute;
   inset: 0 0 auto 0;
-  height: 250px;
+  height: 272px;
   background: radial-gradient(
-    ellipse 86% 68% at 50% 0%,
-    rgba(59, 130, 246, 0.115) 0%,
-    rgba(56, 189, 248, 0.045) 48%,
-    rgba(255, 255, 255, 0) 78%
+    ellipse 84% 72% at 50% 0%,
+    rgba(147, 197, 253, 0.36) 0%,
+    rgba(219, 234, 254, 0.18) 48%,
+    rgba(255, 255, 255, 0) 80%
   );
   pointer-events: none;
   z-index: -2;
@@ -136,46 +134,46 @@ const handleVisitRepo = () => {
 .about-dot-matrix {
   position: absolute;
   inset: 0 0 auto 0;
-  height: 240px;
-  background-image: radial-gradient(rgba(59, 130, 246, 0.22) 1px, transparent 1px);
-  background-size: 14px 14px;
-  -webkit-mask-image: radial-gradient(ellipse 72% 76% at 50% 8%, #000 0%, rgba(0, 0, 0, 0.45) 48%, transparent 82%);
-  mask-image: radial-gradient(ellipse 72% 76% at 50% 8%, #000 0%, rgba(0, 0, 0, 0.45) 48%, transparent 82%);
+  height: 256px;
+  background-image: radial-gradient(rgba(100, 145, 210, 0.24) 1px, transparent 1px);
+  background-size: 8px 8px;
+  -webkit-mask-image: radial-gradient(ellipse 74% 78% at 50% 10%, #000 0%, rgba(0, 0, 0, 0.45) 48%, transparent 82%);
+  mask-image: radial-gradient(ellipse 74% 78% at 50% 10%, #000 0%, rgba(0, 0, 0, 0.45) 48%, transparent 82%);
   pointer-events: none;
   z-index: -1;
 }
 
 .app-brand-dock {
-  width: 96px;
-  height: 96px;
-  border-radius: 22px;
+  width: 104px;
+  height: 104px;
+  border-radius: 24px;
   background: linear-gradient(180deg, #ffffff 0%, #f4f7fb 100%);
-  border: 1px solid #e2eaf4;
+  border: 1px solid #e2e6e9;
   box-shadow:
     inset 0 1px 0 #ffffff,
-    0 14px 30px -10px rgba(37, 99, 235, 0.18),
+    0 14px 30px -10px rgba(37, 99, 235, 0.16),
     0 4px 12px -4px rgba(15, 23, 42, 0.08);
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 20px;
+  margin-bottom: 28px;
 }
 
 .app-brand-logo {
-  width: 62px;
-  height: 62px;
-  border-radius: 14px;
+  width: 66px;
+  height: 66px;
+  border-radius: 15px;
   object-fit: contain;
   display: block;
 }
 
 .app-name {
   font-family: var(--erj-font-display);
-  font-size: 28px;
+  font-size: 30px;
   font-weight: 700;
-  color: var(--erj-ink-primary);
-  margin: 0 0 10px 0;
-  letter-spacing: -0.02em;
+  color: #0f172a;
+  margin: 0 0 12px 0;
+  letter-spacing: -0.025em;
   line-height: 1.15;
 }
 
@@ -183,7 +181,7 @@ const handleVisitRepo = () => {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  margin-bottom: 16px;
+  margin-bottom: 18px;
 }
 
 .app-version {
@@ -193,9 +191,9 @@ const handleVisitRepo = () => {
   font-variant-numeric: tabular-nums;
   font-size: 12px;
   font-weight: 600;
-  color: var(--erj-ink-secondary);
-  background: #f1f5f9;
-  border: 1px solid #e2e8f0;
+  color: #334155;
+  background: #eef4ff;
+  border: 1px solid #d6e4fa;
   padding: 3px 11px;
   border-radius: var(--erj-radius-full);
 }
@@ -219,52 +217,53 @@ const handleVisitRepo = () => {
 
 .app-description {
   font-size: 13.5px;
-  color: var(--erj-ink-muted);
-  line-height: 1.65;
+  color: #334155;
+  line-height: 1.62;
   margin: 0 0 18px 0;
-  max-width: 382px;
-  letter-spacing: 0.01em;
+  max-width: 456px;
 }
 
 .feature-pills {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 8px;
-  margin-bottom: 24px;
+  gap: 10px;
+  margin-bottom: 26px;
 }
 
 .feature-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 12px;
   font-size: 12px;
-  font-weight: 500;
-  color: var(--erj-ink-secondary);
+  font-weight: 400;
+  color: #475569;
   background: var(--erj-surface);
   border: 1px solid #e2e8f0;
   border-radius: var(--erj-radius-full);
-  padding: 4px 12px;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
 }
 
 .action-buttons {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
-  max-width: 400px;
-  margin-bottom: 24px;
+  margin-bottom: 26px;
 
   .check-update-btn,
   .download-mobile-btn,
   .visit-repo-btn {
-    height: 42px;
-    border-radius: 10px;
+    width: 100%;
+    height: 39px;
+    border-radius: 8px;
     font-size: 13.5px;
     font-weight: 600;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 8px;
-    transition: all 0.18s var(--erj-ease-spring);
+    transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
   }
 
   .check-update-btn {
@@ -298,8 +297,8 @@ const handleVisitRepo = () => {
 
 .about-footer {
   width: 100%;
-  padding-top: 16px;
-  border-top: 1px solid #eef2f7;
+  padding-top: 18px;
+  border-top: 1px solid #e8eaed;
   display: flex;
   flex-direction: column;
   align-items: center;

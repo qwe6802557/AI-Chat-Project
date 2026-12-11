@@ -9,6 +9,10 @@
         <div class="channel-meta">
           <div class="name-row">
             <span class="channel-name">{{ channel.instanceName || channel.name }}</span>
+          </div>
+          <div class="status-row">
+            <span class="status-dot" :class="statusColorClass"></span>
+            <span class="status-text" :class="statusColorClass">{{ statusText }}</span>
             <span v-if="boundWorkflowName" class="meta-chip meta-chip-role">
               工作流: {{ boundWorkflowName }}
             </span>
@@ -19,22 +23,16 @@
               模型: {{ channel.boundModelId }}
             </span>
           </div>
-          <div class="status-row">
-            <span class="status-dot" :class="statusColorClass"></span>
-            <span class="status-text">{{ statusText }}</span>
-          </div>
         </div>
       </div>
 
       <div class="right-actions">
         <a-button size="small" class="subtle-btn" @click="showAuditModal = true">
-          <template #icon><History :size="13" :stroke-width="1.7" /></template>
-          对话日志
+          <span>对话日志</span>
         </a-button>
 
         <a-button size="small" class="subtle-btn" @click="showConfig = !showConfig">
-          <template #icon><Settings :size="13" :stroke-width="1.7" /></template>
-          配置
+          <span>配置</span>
         </a-button>
 
         <a-button
@@ -44,7 +42,7 @@
           :loading="loadingAction"
           @click="handleDisconnect"
         >
-          断开
+          <span>断开</span>
         </a-button>
 
         <a-button
@@ -55,7 +53,7 @@
           :loading="loadingAction"
           @click="handleConnect"
         >
-          接入
+          <span>接入</span>
         </a-button>
       </div>
     </div>
@@ -252,7 +250,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onUnmounted } from 'vue'
 import { message } from 'ant-design-vue'
-import { History, RefreshCw, Settings, Trash2 } from 'lucide-vue-next'
+import { RefreshCw, Trash2 } from 'lucide-vue-next'
 import BrandIcon, { type BrandIconName } from '@/components/common/BrandIcon.vue'
 import ChannelAuditModal from './ChannelAuditModal.vue'
 import type { ChannelInfo, AgentRole } from '@/api/channel'
@@ -527,10 +525,10 @@ const handleSaveSettings = async () => {
 
 <style scoped>
 .channel-card-item {
-  border: 1px solid #e5e9f0;
+  border: 1px solid #e2e5ea;
   border-radius: 12px;
-  background: var(--erj-surface);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.025);
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
   overflow: hidden;
   flex-shrink: 0;
@@ -543,15 +541,17 @@ const handleSaveSettings = async () => {
 }
 
 .channel-card-item.is-active {
-  border-color: #d1fae5;
-  background: var(--erj-surface);
+  border-color: #e2e5ea;
+  background: #ffffff;
 }
 
 .card-main {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 13px 18px;
+  min-height: 70px;
+  padding: 12px 18px;
+  box-sizing: border-box;
   gap: 16px;
 }
 
@@ -612,7 +612,8 @@ const handleSaveSettings = async () => {
 .status-row {
   display: flex;
   align-items: center;
-  gap: 7px;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .status-dot {
@@ -640,26 +641,47 @@ const handleSaveSettings = async () => {
 
 .status-text {
   font-size: 12px;
-  color: var(--erj-ink-muted);
+  color: #64748b;
+  font-weight: 500;
+}
+
+.status-text.dot-connected {
+  color: #16a34a;
+  background: transparent;
+  box-shadow: none;
+}
+
+.status-text.dot-connecting {
+  color: #d97706;
+  background: transparent;
+  box-shadow: none;
+  animation: none;
+}
+
+.status-text.dot-disconnected {
+  color: #64748b;
+  background: transparent;
 }
 
 .right-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   flex-shrink: 0;
 }
 
 .subtle-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  justify-content: center;
   height: 30px;
+  padding: 0 12px;
   border-radius: 8px;
   border-color: #e2e8f0;
   background: #ffffff;
-  color: var(--erj-ink-secondary);
-  box-shadow: var(--erj-shadow-ceramic-btn);
+  color: #334155;
+  font-size: 12.5px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
 }
 
 .subtle-btn:hover {
@@ -670,10 +692,12 @@ const handleSaveSettings = async () => {
 
 .disconnect-btn {
   height: 30px;
+  padding: 0 12px;
   border-radius: 8px;
-  background: #fef2f2;
+  background: #fff1f0;
   border-color: #fecaca;
   color: #dc2626;
+  font-size: 12.5px;
   font-weight: 500;
 }
 
@@ -685,10 +709,11 @@ const handleSaveSettings = async () => {
 
 .connect-btn {
   height: 30px;
+  padding: 0 12px;
   border-radius: 8px;
   border: none;
-  background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
-  box-shadow: var(--erj-shadow-cta);
+  background: #2563eb;
+  font-size: 12.5px;
   font-weight: 500;
 }
 

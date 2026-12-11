@@ -133,8 +133,43 @@
   color: var(--erj-ink-primary);
 }
 
+.erj-ceramic-modal.erj-about-modal .ant-modal-content {
+  border-radius: 18px;
+}
+
 .erj-ceramic-modal.erj-about-modal .ant-modal-body {
   padding: 0;
+}
+
+.erj-ceramic-modal.erj-about-modal .ant-modal-close {
+  top: 20px;
+  right: 20px;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+}
+
+.erj-ceramic-modal.erj-assistant-modal .ant-modal-header {
+  height: 74px;
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  background: #ffffff;
+  border-bottom: 1px solid #eaeef2;
+  border-radius: 16px 16px 0 0;
+}
+
+.erj-ceramic-modal.erj-assistant-modal .ant-modal-body {
+  padding: 20px 24px 24px;
+  background: #f8fafb;
+  border-radius: 0 0 16px 16px;
+}
+
+.erj-ceramic-modal.erj-assistant-modal .ant-modal-close {
+  top: 21px;
+  right: 20px;
+  width: 32px;
+  height: 32px;
 }
 
 .erj-ceramic-modal.erj-model-manage-modal .ant-modal-header {

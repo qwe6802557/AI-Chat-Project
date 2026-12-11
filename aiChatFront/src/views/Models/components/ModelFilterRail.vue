@@ -20,7 +20,7 @@
     <!-- 2. 模态分类 -->
     <div class="filter-section">
       <div class="section-heading">模态分类</div>
-      <div class="radio-stack">
+      <div class="radio-stack is-two-col">
         <button
           v-for="item in categoryOptions"
           :key="item.value"
@@ -191,25 +191,26 @@ const toggleVendor = (vendor: string) => {
 
 <style scoped lang="scss">
 .filter-rail {
-  width: 218px;
+  width: 212px;
   flex-shrink: 0;
   position: sticky;
   top: 16px;
   align-self: flex-start;
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  padding: 18px 16px;
-  background: var(--erj-surface);
-  border: 1px solid #e0e2e6;
+  gap: 12px;
+  padding: 14px;
+  box-sizing: border-box;
+  background: #ffffff;
+  border: 1px solid #dfe1e3;
   border-radius: 12px;
-  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04), var(--erj-highlight-inset);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.025);
 }
 
 .filter-section {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .section-heading-row {
@@ -241,21 +242,34 @@ const toggleVendor = (vendor: string) => {
 .radio-stack {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
+
+  &.is-two-col {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+
+    .rail-row {
+      padding: 4px 6px;
+      gap: 3px;
+      font-size: 11.5px;
+    }
+  }
 }
 
 .rail-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   width: 100%;
-  padding: 6px 9px;
-  border-radius: var(--erj-radius-sm);
+  padding: 5px 8px;
+  box-sizing: border-box;
+  border-radius: 7px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--erj-ink-secondary);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
   text-align: left;
   cursor: pointer;
@@ -295,17 +309,17 @@ const toggleVendor = (vendor: string) => {
 .capability-chip-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
+  gap: 4px;
 }
 
 .cap-toggle-chip {
-  height: 28px;
-  padding: 0 8px;
-  border-radius: 7px;
+  height: 25px;
+  padding: 0 6px;
+  border-radius: 6px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--erj-ink-secondary);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
   text-align: left;
   cursor: pointer;
@@ -328,20 +342,21 @@ const toggleVendor = (vendor: string) => {
 }
 
 .vendor-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 4px;
 }
 
 .vendor-check-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 5px 8px;
-  border-radius: var(--erj-radius-sm);
-  font-size: 12.5px;
+  gap: 4px;
+  padding: 3px 4px;
+  border-radius: 6px;
+  font-size: 11.5px;
   color: var(--erj-ink-secondary);
   cursor: pointer;
+  min-width: 0;
   transition: background-color 0.14s ease;
 
   &:hover {
@@ -355,8 +370,8 @@ const toggleVendor = (vendor: string) => {
 }
 
 .vendor-checkbox {
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
   accent-color: var(--erj-accent);
   cursor: pointer;
   flex-shrink: 0;

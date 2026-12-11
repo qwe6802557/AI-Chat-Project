@@ -2,6 +2,7 @@
   <article
     :class="['plaza-card', { 'is-enabled': enabled, 'is-disabled': !enabled, 'is-compared': compared }]"
     :data-model-card-id="model.modelId"
+    :title="model.description || model.plazaMeta?.recommendedFor || model.modelId"
     @click="emit('inspect', model)"
   >
     <!-- 顶栏：原厂徽标 + 名称/ID + 右侧序号与钴蓝开关 -->
@@ -36,65 +37,50 @@
         </div>
       </div>
 
-      <div class="card-toggle-inline" @click.stop>
-        <span v-if="orderIndex > 0" class="order-rank-text" title="对话选择器展示顺序">
-          #{{ String(orderIndex).padStart(2, '0') }}
-        </span>
+      <div class="card-toggle-inline" :title="orderIndex > 0 ? `对话列表第 #${orderIndex} 位` : undefined" @click.stop>
         <a-switch
-          size="small"
           :checked="enabled"
           :loading="toggling"
+          class="plaza-enable-switch"
           :aria-label="`切换启用 ${shortName}`"
           @change="handleToggle"
         />
       </div>
     </div>
 
-    <!-- 柔色积分与能力标签行 -->
+    <!-- 积分、上下文与能力微胶囊行 -->
     <div class="card-tags-row">
-      <span :class="['tag-chip', isFree ? 'is-free-badge' : 'is-credit-badge']">
-        {{ isFree ? '免费体验' : `${model.creditCost ?? 10} 积分` }}
+      <span :class="['tag-chip', isFree ? 'is-free-badge' : 'is-neutral-badge']">
+        {{ isFree ? '0 积分免费' : `${model.creditCost ?? 10} 积分` }}
       </span>
-      <span v-if="enabled" class="tag-chip is-enabled-badge">默认启用</span>
-      <span v-for="tag in visibleTags" :key="tag" class="tag-chip">
+      <span class="tag-chip is-neutral-badge">
+        {{ (model.category || 'chat') === 'chat' ? formatTokenLength(model.contextLength) : routeMeta.categoryLabel }}
+      </span>
+      <span v-for="tag in visibleTags" :key="tag" class="tag-chip is-neutral-badge">
         {{ tag }}
       </span>
     </div>
 
-    <!-- 精简单行简介 -->
-    <p class="card-desc">
-      {{ model.description || model.plazaMeta?.recommendedFor || '支持 OpenAI 兼容协议与流式低延迟推理。' }}
-    </p>
+    <!-- 极简底栏：左对比、右主入口 -->
+    <div class="card-footer" @click.stop>
+      <label class="compare-check">
+        <input
+          type="checkbox"
+          :checked="compared"
+          :disabled="!compared && compareFull"
+          @change="emit('toggle-compare', model)"
+        />
+        <span>加入对比</span>
+      </label>
 
-    <!-- 极简工程指标与轻量交互底栏 -->
-    <div class="card-footer">
-      <div class="telemetry-meta">
-        <span v-if="(model.category || 'chat') === 'chat'" class="meta-item">
-          {{ formatTokenLength(model.contextLength) }} 上下文
-        </span>
-        <span v-else class="meta-item">{{ routeMeta.categoryLabel }}</span>
-      </div>
-
-      <div class="footer-actions" @click.stop>
-        <label class="compare-check">
-          <input
-            type="checkbox"
-            :checked="compared"
-            :disabled="!compared && compareFull"
-            @change="emit('toggle-compare', model)"
-          />
-          <span>对比</span>
-        </label>
-
-        <button
-          type="button"
-          :class="['cta-btn', { 'is-enable-action': !enabled }]"
-          @click="emit('use', model)"
-        >
-          <span>{{ routeMeta.primaryLabel }}</span>
-          <ArrowRight :size="13" :stroke-width="1.8" />
-        </button>
-      </div>
+      <button
+        type="button"
+        :class="['cta-btn', { 'is-enable-action': !enabled }]"
+        @click="emit('use', model)"
+      >
+        <span>{{ routeMeta.primaryLabel }}</span>
+        <ArrowRight :size="13" :stroke-width="1.8" />
+      </button>
     </div>
   </article>
 </template>
@@ -139,10 +125,7 @@ const shortName = computed(() => resolveDisplayShortName(props.model))
 const vendorName = computed(() => resolveDisplayVendor(props.model))
 const vendorVisual = computed(() => resolveVendorVisual(vendorName.value))
 const isFree = computed(() => Number(props.model.creditCost ?? 10) === 0)
-const visibleTags = computed(() => {
-  const maxExtraTags = props.enabled ? 1 : 2
-  return resolveCapabilityTags(props.model).slice(0, maxExtraTags)
-})
+const visibleTags = computed(() => resolveCapabilityTags(props.model).slice(0, 1))
 const routeMeta = computed(() => resolveModelRouteMeta(props.model, props.enabled))
 
 const handleToggle = (checked: boolean | string | number) => {
@@ -167,12 +150,14 @@ const handleCopyId = async () => {
 .plaza-card {
   display: flex;
   flex-direction: column;
-  gap: 11px;
-  padding: 16px 18px;
-  background: var(--erj-surface);
-  border: 1px solid #e0e2e6;
+  gap: 10px;
+  min-height: 142px;
+  padding: 14px 16px 12px;
+  box-sizing: border-box;
+  background: #ffffff;
+  border: 1px solid #dfe1e3;
   border-radius: 12px;
-  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04), var(--erj-highlight-inset);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.025);
   cursor: pointer;
   transition:
     border-color 0.2s var(--erj-ease-spring),
@@ -224,15 +209,15 @@ const handleCopyId = async () => {
 }
 
 .vendor-monogram {
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
   border: 1px solid transparent;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-family: var(--erj-font-mono);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
   letter-spacing: -0.02em;
   flex-shrink: 0;
@@ -249,11 +234,11 @@ const handleCopyId = async () => {
 .model-short-name {
   margin: 0;
   font-family: var(--erj-font-display);
-  font-size: 15.5px;
+  font-size: 14.5px;
   font-weight: 700;
   letter-spacing: -0.015em;
   line-height: 1.25;
-  color: var(--erj-ink-primary);
+  color: #0f172a;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -263,17 +248,29 @@ const handleCopyId = async () => {
 .card-toggle-inline {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
   flex-shrink: 0;
   padding-top: 2px;
 }
 
-.order-rank-text {
-  font-family: var(--erj-font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--erj-ink-subtle);
+.plaza-enable-switch {
+  min-width: 34px;
+  height: 20px;
+  line-height: 20px;
+
+  :deep(.ant-switch-handle) {
+    width: 16px;
+    height: 16px;
+    top: 2px;
+    inset-inline-start: 2px;
+  }
+
+  &.ant-switch-checked {
+    background: #2563eb;
+
+    :deep(.ant-switch-handle) {
+      inset-inline-start: calc(100% - 18px);
+    }
+  }
 }
 
 .id-copy-line {
@@ -336,12 +333,15 @@ const handleCopyId = async () => {
 .tag-chip {
   font-size: 11px;
   font-weight: 500;
-  color: var(--erj-ink-secondary);
-  background: var(--erj-surface-code);
-  border: 1px solid var(--erj-border);
-  padding: 1px 8px;
+  color: #475569;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  padding: 0 8px;
   border-radius: var(--erj-radius-full);
-  line-height: 19px;
+  height: 22px;
+  line-height: 20px;
+  box-sizing: border-box;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   flex-shrink: 0;
 
@@ -352,57 +352,21 @@ const handleCopyId = async () => {
     font-weight: 600;
   }
 
-  &.is-credit-badge {
-    color: #92400e;
-    background: #fefce8;
-    border-color: #fde68a;
-    font-weight: 600;
-  }
-
-  &.is-enabled-badge {
-    color: var(--erj-mint-ink);
-    background: var(--erj-mint-soft);
-    border-color: #a7f3d0;
-    font-weight: 600;
+  &.is-neutral-badge {
+    color: #475569;
+    background: #f8fafc;
+    border-color: #e2e8f0;
   }
 }
 
 .card-footer {
   margin-top: auto;
-  padding-top: 10px;
-  border-top: 1px solid var(--erj-border);
+  padding-top: 9px;
+  border-top: 1px solid #eef2f6;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-}
-
-.telemetry-meta {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-family: var(--erj-font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 11.5px;
-  color: var(--erj-ink-muted);
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.meta-item {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.footer-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  flex-shrink: 0;
 }
 
 .compare-check {

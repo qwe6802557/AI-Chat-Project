@@ -1,7 +1,7 @@
 <template>
   <a-modal
     :open="open"
-    width="1040px"
+    width="min(1200px, calc(100vw - 48px))"
     :centered="true"
     :footer="null"
     destroy-on-close
@@ -12,7 +12,7 @@
   >
     <template #title>
       <div class="assistant-modal-title">
-        <Network class="assistant-title-icon" :size="20" :stroke-width="1.8" />
+        <Network class="assistant-title-icon" :size="23" :stroke-width="1.8" />
         <span class="title-main">智能助理接入平台</span>
         <span class="title-divider" aria-hidden="true" />
         <span class="title-sub">多平台 IM 通道实例与智能体角色编排</span>
@@ -35,18 +35,17 @@
       <!-- Tab 1: 通道实例 -->
       <div v-show="activeTab === 'channels'" class="tab-pane-channels">
         <div class="header-intro">
-          <div class="intro-left">
-            <p class="intro-title">接入通道与机器人实例</p>
-            <p class="intro-desc">支持同一平台接入多个机器人实例，每个实例可独立绑定不同的智能体人设角色或已发布工作流。</p>
-          </div>
+          <p class="intro-desc">
+            接入通道与机器人实例 · 支持同一平台接入多个机器人实例，每个实例可独立绑定不同的智能体人设角色或已发布工作流
+          </p>
           <div class="intro-right">
             <a-button type="primary" size="small" class="cobalt-add-btn" @click="openCreateInstanceModal">
               <template #icon><Plus :size="14" :stroke-width="1.9" /></template>
-              添加新实例
+              <span>添加新实例</span>
             </a-button>
             <a-button size="small" class="ceramic-refresh-btn" :loading="loading" @click="fetchChannels">
               <template #icon><RefreshCw :size="13" :stroke-width="1.8" /></template>
-              刷新
+              <span>刷新</span>
             </a-button>
           </div>
         </div>
@@ -309,21 +308,21 @@ watch(
 
 .title-main {
   font-family: var(--erj-font-display);
-  font-size: 16px;
+  font-size: 18.5px;
   font-weight: 700;
-  color: var(--erj-ink-primary);
+  color: #0f172a;
 }
 
 .title-divider {
   width: 1px;
-  height: 14px;
+  height: 15px;
   background: #dce3ec;
 }
 
 .title-sub {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 400;
-  color: var(--erj-ink-muted);
+  color: #64748b;
 }
 
 .assistant-modal-body {
@@ -337,20 +336,31 @@ watch(
 .modal-tab-nav {
   display: flex;
   justify-content: center;
-  margin-bottom: 16px;
-  padding-bottom: 14px;
-  border-bottom: 1px solid #eef2f7;
+  margin-bottom: 22px;
   flex-shrink: 0;
 }
 
 .assistant-segmented {
-  background: #f1f5f9;
+  background: #eef1f5;
   border-radius: 10px;
   padding: 3px;
+  width: 358px;
+}
+
+.assistant-segmented :deep(.ant-segmented-item) {
+  flex: 1;
 }
 
 .assistant-segmented :deep(.ant-segmented-item-label) {
-  padding: 0 32px;
+  min-height: 30px;
+  line-height: 30px;
+  padding: 0 16px;
+  font-size: 13px;
+}
+
+.assistant-segmented :deep(.ant-segmented-item-selected) {
+  font-weight: 600;
+  color: #0f172a;
 }
 
 .cobalt-add-btn {
@@ -380,48 +390,38 @@ watch(
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 14px;
-  padding: 2px 2px;
+  gap: 16px;
+  padding-bottom: 15px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid #e2e6ec;
   flex-shrink: 0;
 }
 
-.intro-left {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.intro-title {
-  font-family: var(--erj-font-display);
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--erj-ink-primary);
-  margin: 0;
-}
-
 .intro-desc {
-  font-size: 12px;
-  color: var(--erj-ink-muted);
+  font-size: 13px;
+  color: #64748b;
   margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .intro-right {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .channels-stack {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  max-height: min(620px, calc(100vh - 220px));
+  gap: 11px;
+  max-height: min(620px, calc(100vh - 240px));
   overflow-y: auto;
   overflow-x: hidden;
-  scrollbar-gutter: stable;
   overscroll-behavior: contain;
-  padding-right: 6px;
-  padding-bottom: 4px;
+  padding: 0 0 2px;
   scrollbar-width: thin;
   scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
   scroll-behavior: smooth;
@@ -429,6 +429,10 @@ watch(
 
 .channels-stack::-webkit-scrollbar {
   width: 6px;
+}
+
+.channels-stack::-webkit-scrollbar-button {
+  display: none;
 }
 
 .channels-stack::-webkit-scrollbar-track {

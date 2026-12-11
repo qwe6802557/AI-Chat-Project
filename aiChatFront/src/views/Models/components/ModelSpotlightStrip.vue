@@ -5,7 +5,7 @@
       <div class="spotlight-free-layout">
         <div class="spotlight-copy">
           <span class="spotlight-eyebrow is-free-eyebrow">免费旗舰双引擎</span>
-          <h2 class="spotlight-title">Conatus Free &amp; Nemotron 3 Ultra</h2>
+          <h2 class="spotlight-title">Conatus Free &amp;<br />Nemotron 3 Ultra</h2>
           <div class="spotlight-chip-row">
             <button
               type="button"
@@ -51,20 +51,11 @@
       </div>
     </article>
 
-    <!-- 右卡：我的默认主力清单（序列表对齐 #05 2K 母版） -->
+    <!-- 右卡：我的默认主力清单 -->
     <article class="spotlight-card spotlight-stack">
       <div class="stack-header-row">
-        <div>
-          <span class="spotlight-eyebrow">我的默认主力清单</span>
-          <h2 class="spotlight-title is-stack-title">已启用 {{ enabledChatCount }} 款对话主力</h2>
-        </div>
-        <button
-          type="button"
-          class="btn-status-ceramic"
-          @click="emit('manage-enabled')"
-        >
-          调整对话顺序
-        </button>
+        <h2 class="spotlight-title is-stack-title">我的默认主力清单</h2>
+        <span class="stack-subtitle">已启用 {{ enabledChatCount }} 款对话主力</span>
       </div>
 
       <ol v-if="enabledPreviewModels.length > 0" class="stack-rank-list">
@@ -74,7 +65,7 @@
           class="stack-rank-item"
           @click="emit('inspect', item)"
         >
-          <span class="rank-badge">{{ String(idx + 1).padStart(2, '0') }}</span>
+          <span class="rank-badge">{{ idx + 1 }}</span>
           <span class="rank-name">{{ resolveDisplayShortName(item) }}</span>
           <span class="rank-meta">
             {{ Number(item.creditCost ?? 10) === 0 ? '0 积分' : `${item.creditCost ?? 10} 积分` }}
@@ -85,6 +76,16 @@
       <p v-else class="stack-empty-hint">
         点击下方开关启用常用模型，即可同步至对话工作台快捷列表
       </p>
+
+      <div class="stack-footer-row">
+        <button
+          type="button"
+          class="btn-status-ceramic"
+          @click="emit('manage-enabled')"
+        >
+          调整对话顺序
+        </button>
+      </div>
     </article>
   </section>
 </template>
@@ -140,29 +141,29 @@ const enabledPreviewModels = computed(() => props.enabledChatModels.slice(0, 3))
 
 .spotlight-card {
   position: relative;
-  padding: 22px 24px;
-  background: var(--erj-surface);
-  border: 1px solid #e0e2e6;
-  border-radius: 12px;
-  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04), var(--erj-highlight-inset);
+  min-height: 254px;
+  padding: 22px 26px;
+  box-sizing: border-box;
+  background: #ffffff;
+  border: 1px solid #dfe1e3;
+  border-radius: 14px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.035);
   overflow: hidden;
-  transition: border-color 0.2s var(--erj-ease-spring), box-shadow 0.2s var(--erj-ease-spring);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 
   &:hover {
-    border-color: var(--erj-border-strong);
-    box-shadow: var(--erj-shadow-card-hover), var(--erj-highlight-inset);
+    border-color: #cbd5e1;
+    box-shadow: 0 8px 24px -8px rgba(15, 23, 42, 0.08);
   }
 }
 
 .spotlight-free {
-  border: 1px solid #bfdbfe;
-  background: linear-gradient(125deg, #ffffff 0%, #ffffff 52%, #eaf8f3 80%, #dce9fb 100%);
-  box-shadow:
-    0 4px 18px rgba(37, 99, 235, 0.06),
-    var(--erj-highlight-inset);
+  border: 1px solid #dfe1e3;
+  background: radial-gradient(62% 84% at 84% 22%, #e8effd 0%, #effbf7 46%, #ffffff 100%);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.035);
 
   &:hover {
-    border-color: #93c5fd;
+    border-color: #cbd5e1;
   }
 }
 
@@ -196,18 +197,15 @@ const enabledPreviewModels = computed(() => props.enabledChatModels.slice(0, 3))
 .spotlight-title {
   margin: 0;
   font-family: var(--erj-font-display);
-  font-size: 19px;
+  font-size: 23px;
   font-weight: 700;
-  letter-spacing: -0.01em;
-  line-height: 1.28;
-  color: var(--erj-ink-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  letter-spacing: -0.02em;
+  line-height: 1.24;
+  color: #0f172a;
 
   &.is-stack-title {
-    margin-top: 3px;
-    font-size: 17px;
+    font-size: 16.5px;
+    line-height: 1.25;
   }
 }
 
@@ -269,20 +267,21 @@ const enabledPreviewModels = computed(() => props.enabledChatModels.slice(0, 3))
 }
 
 .spotlight-sculpture-well {
-  width: 168px;
-  height: 158px;
+  width: 184px;
+  height: 184px;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  overflow: hidden;
 }
 
 .spotlight-sculpture-img {
-  width: 162px;
-  height: auto;
+  width: 176px;
+  height: 178px;
   object-fit: contain;
   display: block;
-  filter: drop-shadow(0 12px 22px rgba(37, 99, 235, 0.1));
+  filter: drop-shadow(0 12px 22px rgba(37, 99, 235, 0.09));
   transition: transform 0.35s var(--erj-ease-spring);
 }
 
@@ -294,19 +293,25 @@ const enabledPreviewModels = computed(() => props.enabledChatModels.slice(0, 3))
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
-  gap: 14px;
+  gap: 10px;
 }
 
 .stack-header-row {
   display: flex;
+  flex-direction: column;
   align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 3px;
+}
+
+.stack-subtitle {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: #64748b;
 }
 
 .stack-rank-list {
   list-style: none;
-  margin: 0;
+  margin: 2px 0 0;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -316,7 +321,9 @@ const enabledPreviewModels = computed(() => props.enabledChatModels.slice(0, 3))
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 9px 6px;
+  height: 41px;
+  padding: 0 4px;
+  box-sizing: border-box;
   border-bottom: 1px solid #f1f5f9;
   border-radius: 6px;
   cursor: pointer;
@@ -329,6 +336,13 @@ const enabledPreviewModels = computed(() => props.enabledChatModels.slice(0, 3))
   &:hover {
     background: #f8fafc;
   }
+}
+
+.stack-footer-row {
+  margin-top: auto;
+  padding-top: 4px;
+  display: flex;
+  align-items: center;
 }
 
 .rank-badge {
@@ -376,19 +390,19 @@ const enabledPreviewModels = computed(() => props.enabledChatModels.slice(0, 3))
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  height: 36px;
-  padding: 0 18px;
+  height: 34px;
+  padding: 0 16px;
   border-radius: 8px;
-  border: 1px solid #1d4ed8;
-  background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%);
+  border: 1px solid #2563eb;
+  background: #2563eb;
   color: #ffffff;
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
   cursor: pointer;
-  box-shadow: var(--erj-shadow-cta);
-  transition: background-color 0.18s var(--erj-ease-spring), box-shadow 0.18s var(--erj-ease-spring), transform 0.18s var(--erj-ease-spring);
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.22);
+  transition: background-color 0.16s ease, box-shadow 0.16s ease, transform 0.14s ease;
 
   &:hover:not(:disabled) {
     background: linear-gradient(180deg, #1d4ed8 0%, #1e40af 100%);
@@ -405,19 +419,18 @@ const enabledPreviewModels = computed(() => props.enabledChatModels.slice(0, 3))
 .btn-status-ceramic {
   display: inline-flex;
   align-items: center;
-  height: 32px;
-  padding: 0 13px;
-  border-radius: 8px;
-  border: 1px solid #e2e8f0;
-  background: var(--erj-surface);
-  color: var(--erj-ink-secondary);
-  font-size: 12.5px;
-  font-weight: 600;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 7px;
+  border: 1px solid #dfe3ea;
+  background: #ffffff;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 500;
   white-space: nowrap;
   flex-shrink: 0;
   cursor: pointer;
-  box-shadow: var(--erj-shadow-ceramic-btn);
-  transition: border-color 0.16s ease, color 0.16s ease, background-color 0.16s ease;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
 
   &:hover {
     border-color: var(--erj-accent-border);
