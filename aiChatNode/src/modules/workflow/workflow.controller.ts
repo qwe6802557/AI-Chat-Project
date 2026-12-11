@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
+import { startSseHeartbeat } from '../../common/utils/sse-heartbeat.util';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import type { DagWorkflowGraph } from './entities/agent-workflow.entity';
 import { WorkflowService } from './services/workflow.service';
@@ -127,6 +128,8 @@ export class WorkflowController {
     res.setHeader('Connection', 'keep-alive');
     res.setHeader('X-Accel-Buffering', 'no');
 
+    const stopHeartbeat = startSseHeartbeat(res);
+
     const writeSse = (payload: Record<string, unknown>) => {
       if (!res.writableEnded) {
         res.write(`data: ${JSON.stringify(payload)}\n\n`);
@@ -179,6 +182,7 @@ export class WorkflowController {
       const errMsg = err instanceof Error ? err.message : String(err);
       writeSse({ type: 'error', error: errMsg });
     } finally {
+      stopHeartbeat();
       res.off('close', onClose);
       res.off('error', onClose);
       if (!res.writableEnded) {

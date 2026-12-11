@@ -4,13 +4,15 @@ import 'package:flutter/services.dart';
 import '../../../../core/theme/stitch_tokens.dart';
 import '../../domain/tool_model.dart';
 
-/// 单个工具执行结果展示卡片（沉浸式渐进三段式折叠面板）
+/// 单个工具执行结果展示卡片（沉浸式渐进三段式折叠面板 + HITL 高危审批操作卡）
 class ChatToolExecutionCard extends StatefulWidget {
   final ToolExecutionRecordModel toolRecord;
+  final Future<void> Function(String approvalId, bool approved)? onDecideApproval;
 
   const ChatToolExecutionCard({
     super.key,
     required this.toolRecord,
+    this.onDecideApproval,
   });
 
   @override
@@ -19,6 +21,25 @@ class ChatToolExecutionCard extends StatefulWidget {
 
 class _ChatToolExecutionCardState extends State<ChatToolExecutionCard> {
   bool _isExpanded = false;
+  bool _isSubmittingDecision = false;
+
+  Future<void> _submitDecision(bool approved) async {
+    final approvalId = widget.toolRecord.approvalId;
+    final callback = widget.onDecideApproval;
+    if (approvalId == null || callback == null || _isSubmittingDecision) return;
+    setState(() {
+      _isSubmittingDecision = true;
+    });
+    try {
+      await callback(approvalId, approved);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSubmittingDecision = false;
+        });
+      }
+    }
+  }
 
   IconData _resolveToolIcon(String name) {
     switch (name) {
@@ -95,20 +116,25 @@ class _ChatToolExecutionCardState extends State<ChatToolExecutionCard> {
     final record = widget.toolRecord;
     final isCalling = record.isCalling;
     final isExecuting = record.isExecuting;
+    final isPendingApproval = record.isPendingApproval;
     final isSuccess = record.isCompleted;
     final isFailed = record.isFailed;
 
-    final borderColor = isFailed
-        ? const Color(0xFFFECACA)
-        : (isExecuting
-            ? const Color(0xFF93C5FD)
-            : const Color(0xFFE2E8F0));
+    final borderColor = isPendingApproval
+        ? const Color(0xFFFCD34D)
+        : (isFailed
+            ? const Color(0xFFFECACA)
+            : (isExecuting
+                ? const Color(0xFF93C5FD)
+                : const Color(0xFFE2E8F0)));
 
-    final bgColor = isFailed
-        ? const Color(0xFFFFF5F5)
-        : (isExecuting
-            ? const Color(0xFFF0F7FF)
-            : const Color(0xFFF8FAFC));
+    final bgColor = isPendingApproval
+        ? const Color(0xFFFFFBEB)
+        : (isFailed
+            ? const Color(0xFFFFF5F5)
+            : (isExecuting
+                ? const Color(0xFFF0F7FF)
+                : const Color(0xFFF8FAFC)));
 
     final formattedOutput = _formatOutput(record.result.output, record.result.rawOutput);
 
@@ -167,8 +193,15 @@ class _ChatToolExecutionCardState extends State<ChatToolExecutionCard> {
                     ),
                     const SizedBox(width: 6.0),
                     // 渐进状态徽章
-                    _buildStatusBadge(isCalling, isExecuting, isSuccess, isFailed),
-                    if (!isCalling && !isExecuting) ...[
+                    _buildStatusBadge(
+                      isCalling,
+                      isExecuting,
+                      isPendingApproval,
+                      isSuccess,
+                      isFailed,
+                      record.isRejected,
+                    ),
+                    if (!isCalling && !isExecuting && !isPendingApproval) ...[
                       const SizedBox(width: 6.0),
                       // 耗时胶囊
                       Container(
@@ -203,8 +236,114 @@ class _ChatToolExecutionCardState extends State<ChatToolExecutionCard> {
             ),
           ),
 
+          // HITL 高危工具人工审批横幅（无需手动展开即可一键放行或拦截）
+          if (isPendingApproval) ...[
+            const Divider(height: 1.0, color: Color(0xFFFDE68A)),
+            Padding(
+              padding: const EdgeInsets.all(10.0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.shield_outlined,
+                        size: 14.0,
+                        color: Color(0xFFB45309),
+                      ),
+                      const SizedBox(width: 6.0),
+                      Expanded(
+                        child: Text(
+                          record.riskReason?.isNotEmpty == true
+                              ? record.riskReason!
+                              : '高风险工具执行需要您的人工授权确认',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF92400E),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (record.args.isNotEmpty) ...[
+                    const SizedBox(height: 6.0),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(8.0),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFEF3C7),
+                        borderRadius: BorderRadius.circular(StitchTokens.radiusSm),
+                      ),
+                      child: Text(
+                        const JsonEncoder.withIndent('  ').convert(record.args),
+                        maxLines: 6,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 10.5,
+                          color: Color(0xFF78350F),
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 8.0),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      OutlinedButton(
+                        onPressed: _isSubmittingDecision ||
+                                widget.onDecideApproval == null
+                            ? null
+                            : () => _submitDecision(false),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: StitchTokens.crimsonStop,
+                          side: const BorderSide(color: Color(0xFFFCA5A5)),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12.0,
+                            vertical: 4.0,
+                          ),
+                          minimumSize: const Size(0, 30.0),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: const Text(
+                          '拒绝执行',
+                          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      const SizedBox(width: 8.0),
+                      FilledButton(
+                        onPressed: _isSubmittingDecision ||
+                                widget.onDecideApproval == null
+                            ? null
+                            : () => _submitDecision(true),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: StitchTokens.primary,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14.0,
+                            vertical: 4.0,
+                          ),
+                          minimumSize: const Size(0, 30.0),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: Text(
+                          _isSubmittingDecision ? '提交中...' : '批准运行',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+
           // 展开内容区域
-          if (_isExpanded) ...[
+          if (_isExpanded && !isPendingApproval) ...[
             const Divider(height: 1.0, color: Color(0xFFE2E8F0)),
             Padding(
               padding: const EdgeInsets.all(10.0),
@@ -314,7 +453,32 @@ class _ChatToolExecutionCardState extends State<ChatToolExecutionCard> {
   }
 
   Widget _buildStatusBadge(
-      bool isCalling, bool isExecuting, bool isSuccess, bool isFailed) {
+    bool isCalling,
+    bool isExecuting,
+    bool isPendingApproval,
+    bool isSuccess,
+    bool isFailed,
+    bool isRejected,
+  ) {
+    if (isPendingApproval) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6.0, vertical: 1.5),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFEF3C7),
+          borderRadius: BorderRadius.circular(StitchTokens.radiusFull),
+          border: Border.all(color: const Color(0xFFFCD34D)),
+        ),
+        child: const Text(
+          '待授权',
+          style: TextStyle(
+            fontSize: 10.0,
+            fontWeight: FontWeight.w600,
+            color: Color(0xFFB45309),
+          ),
+        ),
+      );
+    }
+
     if (isCalling) {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 6.0, vertical: 1.5),
@@ -389,9 +553,9 @@ class _ChatToolExecutionCardState extends State<ChatToolExecutionCard> {
         borderRadius: BorderRadius.circular(StitchTokens.radiusFull),
         border: Border.all(color: const Color(0xFFFECDD3)),
       ),
-      child: const Text(
-        '失败',
-        style: TextStyle(fontSize: 10.0, fontWeight: FontWeight.w600, color: Color(0xFFB91C1C)),
+      child: Text(
+        isRejected ? '已拒绝' : '失败',
+        style: const TextStyle(fontSize: 10.0, fontWeight: FontWeight.w600, color: Color(0xFFB91C1C)),
       ),
     );
   }
@@ -425,10 +589,12 @@ class _ChatToolExecutionCardState extends State<ChatToolExecutionCard> {
 /// 助手消息内部的工具调用聚合展示容器
 class ChatToolExecutionGallery extends StatelessWidget {
   final List<ToolExecutionRecordModel> toolCalls;
+  final Future<void> Function(String approvalId, bool approved)? onDecideApproval;
 
   const ChatToolExecutionGallery({
     super.key,
     required this.toolCalls,
+    this.onDecideApproval,
   });
 
   @override
@@ -440,7 +606,13 @@ class ChatToolExecutionGallery extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: toolCalls
-            .map((rec) => ChatToolExecutionCard(key: ValueKey(rec.id), toolRecord: rec))
+            .map(
+              (rec) => ChatToolExecutionCard(
+                key: ValueKey(rec.id),
+                toolRecord: rec,
+                onDecideApproval: onDecideApproval,
+              ),
+            )
             .toList(),
       ),
     );

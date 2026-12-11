@@ -18,6 +18,7 @@ import {
   type AgentSpanType,
 } from '../entities/agent-span.entity';
 import { summarizeTracePayload } from '../utils/trace-sanitizer.util';
+import { resolveAppProcessRole } from '../../../common/utils/process-role.util';
 
 export interface CreateTraceInput {
   traceId: string;
@@ -32,6 +33,7 @@ export interface CreateTraceInput {
 
 export interface FinalizeTraceInput {
   traceId: string;
+  userId?: string;
   status: AgentTraceStatus;
   durationMs: number;
   totalPromptTokens: number;
@@ -70,6 +72,17 @@ export interface ListTracesQuery {
   pageSize?: number;
 }
 
+export interface TraceStatsResult {
+  days: number;
+  totalTraces: number;
+  completedCount: number;
+  failedCount: number;
+  successRate: number;
+  p95DurationMs: number;
+  totalTokens: number;
+  totalCredits: number;
+}
+
 /**
  * 分布式追踪数据持久化与 30 天滚动清理服务
  */
@@ -79,6 +92,12 @@ export class TraceStorageService implements OnModuleInit, OnModuleDestroy {
   private cleanupTimer: NodeJS.Timeout | null = null;
   private static readonly RETENTION_DAYS = 30;
   private static readonly CLEANUP_INTERVAL_MS = 6 * 60 * 60 * 1000;
+  private static readonly STATS_CACHE_TTL_MS = 15_000;
+  private static readonly STATS_CACHE_MAX_ENTRIES = 256;
+  private readonly statsCache = new Map<
+    string,
+    { data: TraceStatsResult; expiresAt: number }
+  >();
 
   constructor(
     @InjectRepository(AgentTrace)
@@ -88,6 +107,9 @@ export class TraceStorageService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit(): void {
+    if (resolveAppProcessRole() === 'worker') {
+      return;
+    }
     // 延迟执行首轮滚动清理，避免阻塞服务冷启动
     const initialTimer = setTimeout(() => {
       void this.cleanupExpiredTraces();
@@ -129,6 +151,7 @@ export class TraceStorageService implements OnModuleInit, OnModuleDestroy {
         errorSummary: null,
       });
       await this.traceRepo.save(entity);
+      this.invalidateUserStatsCache(input.userId);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       this.logger.warn(`创建 Trace[${input.traceId}] 失败: ${msg}`);
@@ -156,10 +179,34 @@ export class TraceStorageService implements OnModuleInit, OnModuleDestroy {
             : null,
         },
       );
+      this.invalidateUserStatsCache(input.userId);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       this.logger.warn(`收敛 Trace[${input.traceId}] 失败: ${msg}`);
     }
+  }
+
+  private toSpanEntity(input: AppendSpanInput): AgentSpan {
+    return this.spanRepo.create({
+      traceId: input.traceId,
+      spanId: input.spanId,
+      parentSpanId: input.parentSpanId ?? null,
+      nodeId: input.nodeId ?? null,
+      spanType: input.spanType,
+      name: summarizeTracePayload(input.name, 150) || input.spanType,
+      modelId: input.modelId ?? null,
+      status: input.status,
+      startedAt: Math.max(0, Math.round(input.startedAt)),
+      durationMs: Math.max(0, Math.round(input.durationMs)),
+      promptTokens: Math.max(0, Math.round(input.promptTokens ?? 0)),
+      completionTokens: Math.max(0, Math.round(input.completionTokens ?? 0)),
+      estimatedCredits: Number(
+        Math.max(0, input.estimatedCredits ?? 0).toFixed(4),
+      ),
+      inputSummary: summarizeTracePayload(input.input, 1024),
+      outputSummary: summarizeTracePayload(input.output, 1024),
+      metadata: input.metadata ?? null,
+    });
   }
 
   /**
@@ -167,32 +214,51 @@ export class TraceStorageService implements OnModuleInit, OnModuleDestroy {
    */
   async appendSpan(input: AppendSpanInput): Promise<void> {
     try {
-      const entity = this.spanRepo.create({
-        traceId: input.traceId,
-        spanId: input.spanId,
-        parentSpanId: input.parentSpanId ?? null,
-        nodeId: input.nodeId ?? null,
-        spanType: input.spanType,
-        name: summarizeTracePayload(input.name, 150) || input.spanType,
-        modelId: input.modelId ?? null,
-        status: input.status,
-        startedAt: Math.max(0, Math.round(input.startedAt)),
-        durationMs: Math.max(0, Math.round(input.durationMs)),
-        promptTokens: Math.max(0, Math.round(input.promptTokens ?? 0)),
-        completionTokens: Math.max(0, Math.round(input.completionTokens ?? 0)),
-        estimatedCredits: Number(
-          Math.max(0, input.estimatedCredits ?? 0).toFixed(4),
-        ),
-        inputSummary: summarizeTracePayload(input.input, 1024),
-        outputSummary: summarizeTracePayload(input.output, 1024),
-        metadata: input.metadata ?? null,
-      });
+      const entity = this.toSpanEntity(input);
       await this.spanRepo.save(entity);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       this.logger.warn(
         `写入 Span[${input.traceId}/${input.spanId}] 失败: ${msg}`,
       );
+    }
+  }
+
+  /**
+   * 在根 Trace 收敛时单次批量 INSERT 所有已采集 Span，大幅削减数据库往返 IOPS
+   */
+  async appendSpansBatch(inputs: AppendSpanInput[]): Promise<void> {
+    if (!inputs || inputs.length === 0) return;
+    if (inputs.length === 1) {
+      await this.appendSpan(inputs[0]);
+      return;
+    }
+
+    try {
+      const entities = inputs.map((item) => this.toSpanEntity(item));
+      if (typeof this.spanRepo.insert === 'function') {
+        await this.spanRepo.insert(entities);
+      } else {
+        await this.spanRepo.save(entities);
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.warn(
+        `批量写入 Span(${inputs.length}条, trace=${inputs[0]?.traceId}) 失败: ${msg}`,
+      );
+    }
+  }
+
+  /**
+   * 使指定用户的短期 KPI 聚合缓存立即失效
+   */
+  invalidateUserStatsCache(userId?: string): void {
+    if (!userId) return;
+    const prefix = `${userId}::`;
+    for (const key of this.statsCache.keys()) {
+      if (key.startsWith(prefix)) {
+        this.statsCache.delete(key);
+      }
     }
   }
 
@@ -224,8 +290,12 @@ export class TraceStorageService implements OnModuleInit, OnModuleDestroy {
       });
     }
     if (query.traceId?.trim()) {
+      const cleanTraceId = query.traceId.trim();
+      const traceIdPattern = /^tr_/i.test(cleanTraceId)
+        ? `${cleanTraceId}%`
+        : `%${cleanTraceId}%`;
       qb.andWhere('trace.traceId ILIKE :traceIdPattern', {
-        traceIdPattern: `%${query.traceId.trim()}%`,
+        traceIdPattern,
       });
     }
     if (query.days && query.days > 0) {
@@ -255,8 +325,17 @@ export class TraceStorageService implements OnModuleInit, OnModuleDestroy {
   async getTraceStats(
     userId: string,
     query: Pick<ListTracesQuery, 'source' | 'workflowId' | 'days'> = {},
-  ) {
+  ): Promise<TraceStatsResult> {
     const days = Math.min(90, Math.max(1, Number(query.days || 7)));
+    const cacheKey = `${userId}::${days}::${query.source || '*'}::${query.workflowId || '*'}`;
+    const cached = this.statsCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return { ...cached.data };
+    }
+    if (cached) {
+      this.statsCache.delete(cacheKey);
+    }
+
     const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 
     const qb = this.traceRepo
@@ -308,7 +387,7 @@ export class TraceStorageService implements OnModuleInit, OnModuleDestroy {
         ? Number(((completedCount / finishedCount) * 100).toFixed(1))
         : 0;
 
-    return {
+    const result: TraceStatsResult = {
       days,
       totalTraces,
       completedCount,
@@ -318,6 +397,20 @@ export class TraceStorageService implements OnModuleInit, OnModuleDestroy {
       totalTokens: Number(row?.totalTokens ?? 0),
       totalCredits: Number(Number(row?.totalCredits ?? 0).toFixed(2)),
     };
+
+    while (
+      this.statsCache.size >= TraceStorageService.STATS_CACHE_MAX_ENTRIES
+    ) {
+      const oldest = this.statsCache.keys().next();
+      if (oldest.done) break;
+      this.statsCache.delete(oldest.value);
+    }
+    this.statsCache.set(cacheKey, {
+      data: result,
+      expiresAt: Date.now() + TraceStorageService.STATS_CACHE_TTL_MS,
+    });
+
+    return { ...result };
   }
 
   /**

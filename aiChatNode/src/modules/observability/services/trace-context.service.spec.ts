@@ -1,5 +1,11 @@
+import type { Repository } from 'typeorm';
+import type { AgentTrace } from '../entities/agent-trace.entity';
+import type { AgentSpan } from '../entities/agent-span.entity';
 import { TraceContextService } from './trace-context.service';
-import type { TraceStorageService } from './trace-storage.service';
+import {
+  TraceStorageService,
+  type AppendSpanInput,
+} from './trace-storage.service';
 import { summarizeTracePayload } from '../utils/trace-sanitizer.util';
 
 describe('TraceContextService & Sanitizer', () => {
@@ -137,7 +143,8 @@ describe('TraceContextService & Sanitizer', () => {
   });
 
   it('records finishReason, reasoningChars, and toolCallsCount in stream span metadata', async () => {
-    const appendedSpans: Parameters<TraceStorageService['appendSpan']>[0][] = [];
+    const appendedSpans: Parameters<TraceStorageService['appendSpan']>[0][] =
+      [];
     const mockStorage: Partial<TraceStorageService> = {
       createTrace: jest.fn(() => Promise.resolve()),
       finalizeTrace: jest.fn(() => Promise.resolve()),
@@ -163,8 +170,8 @@ describe('TraceContextService & Sanitizer', () => {
             };
           })(),
         );
-        for await (const _chunk of stream) {
-          // consume
+        for await (const chunk of stream) {
+          expect(chunk).toBeDefined();
         }
       },
     );
@@ -175,5 +182,170 @@ describe('TraceContextService & Sanitizer', () => {
       reasoningChars: 4,
       toolCallsCount: 1,
     });
+  });
+
+  it('buffers nested spans in memory and flushes once via appendSpansBatch before finalizeTrace (P1-4)', async () => {
+    const callOrder: string[] = [];
+    const batchCalls: AppendSpanInput[][] = [];
+
+    const mockStorage: Partial<TraceStorageService> = {
+      createTrace: jest.fn(() => {
+        callOrder.push('createTrace');
+        return Promise.resolve();
+      }),
+      appendSpan: jest.fn(() => {
+        callOrder.push('appendSpan');
+        return Promise.resolve();
+      }),
+      appendSpansBatch: jest.fn((inputs) => {
+        callOrder.push(`appendSpansBatch:${inputs.length}`);
+        batchCalls.push(inputs);
+        return Promise.resolve();
+      }),
+      finalizeTrace: jest.fn(() => {
+        callOrder.push('finalizeTrace');
+        return Promise.resolve();
+      }),
+    };
+
+    const service = new TraceContextService(mockStorage as TraceStorageService);
+    await service.runWithTrace(
+      { userId: 'u-batch', source: 'workflow_debug', title: '批量写入验证' },
+      async () => {
+        await service.recordInstantSpan({
+          spanType: 'node',
+          name: 'Start Node',
+          status: 'completed',
+        });
+        await service.withSpan(
+          { spanType: 'tool', name: 'Web Search' },
+          async () => {
+            await Promise.resolve();
+            return { hits: 3 };
+          },
+        );
+      },
+    );
+
+    expect(mockStorage.appendSpan).not.toHaveBeenCalled();
+    expect(batchCalls).toHaveLength(1);
+    expect(batchCalls[0]).toHaveLength(2);
+    expect(callOrder).toEqual([
+      'createTrace',
+      'appendSpansBatch:2',
+      'finalizeTrace',
+    ]);
+  });
+
+  it('uses bulk spanRepo.insert, prefix traceId search, and 15s KPI stats cache with instant invalidation (P1-4)', async () => {
+    const andWhereCalls: Array<{ clause: string; params: unknown }> = [];
+    const getRawOneMock = jest.fn().mockResolvedValue({
+      totalTraces: 10,
+      completedCount: 9,
+      failedCount: 1,
+      p95DurationMs: 1200,
+      totalTokens: 5000,
+      totalCredits: 2.5,
+    });
+
+    interface MockTraceQueryBuilder {
+      select: jest.Mock;
+      addSelect: jest.Mock;
+      where: jest.Mock;
+      andWhere: jest.Mock;
+      orderBy: jest.Mock;
+      skip: jest.Mock;
+      take: jest.Mock;
+      getManyAndCount: jest.Mock;
+      getRawOne: jest.Mock;
+    }
+
+    const qbMock: MockTraceQueryBuilder = {
+      select: jest.fn().mockReturnThis(),
+      addSelect: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn(
+        (clause: string, params: unknown): MockTraceQueryBuilder => {
+          andWhereCalls.push({ clause, params });
+          return qbMock;
+        },
+      ),
+      orderBy: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
+      getRawOne: getRawOneMock,
+    };
+
+    const traceRepoMock = {
+      create: jest.fn((x: Partial<AgentTrace>) => x as AgentTrace),
+      save: jest.fn().mockResolvedValue({}),
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
+      createQueryBuilder: jest.fn((): MockTraceQueryBuilder => qbMock),
+    } as unknown as Repository<AgentTrace>;
+
+    const insertMock = jest.fn().mockResolvedValue({});
+    const spanRepoMock = {
+      create: jest.fn((x: Partial<AgentSpan>) => x as AgentSpan),
+      save: jest.fn().mockResolvedValue({}),
+      insert: insertMock,
+    } as unknown as Repository<AgentSpan>;
+
+    const storage = new TraceStorageService(traceRepoMock, spanRepoMock);
+
+    // 1. 批量 Span 单次 INSERT
+    await storage.appendSpansBatch([
+      {
+        traceId: 'tr_001',
+        spanId: 'sp_1',
+        spanType: 'node',
+        name: 'Node 1',
+        status: 'completed',
+        startedAt: 100,
+        durationMs: 5,
+      },
+      {
+        traceId: 'tr_001',
+        spanId: 'sp_2',
+        spanType: 'llm',
+        name: 'LLM 1',
+        status: 'completed',
+        startedAt: 105,
+        durationMs: 250,
+      },
+    ]);
+    expect(insertMock).toHaveBeenCalledTimes(1);
+
+    // 2. tr_ 前缀检索使用右模糊前缀模式，普通片段保持包含匹配
+    await storage.listTraces('u-1', { traceId: 'tr_abc123' });
+    await storage.listTraces('u-1', { traceId: 'abc123' });
+    expect(andWhereCalls).toContainEqual({
+      clause: 'trace.traceId ILIKE :traceIdPattern',
+      params: { traceIdPattern: 'tr_abc123%' },
+    });
+    expect(andWhereCalls).toContainEqual({
+      clause: 'trace.traceId ILIKE :traceIdPattern',
+      params: { traceIdPattern: '%abc123%' },
+    });
+
+    // 3. KPI 聚合统计 15s 短缓存命中与 finalizeTrace 即时失效
+    const s1 = await storage.getTraceStats('u-1', { days: 7 });
+    const s2 = await storage.getTraceStats('u-1', { days: 7 });
+    expect(s1.totalTraces).toBe(10);
+    expect(s2.successRate).toBe(90);
+    expect(getRawOneMock).toHaveBeenCalledTimes(1);
+
+    await storage.finalizeTrace({
+      traceId: 'tr_001',
+      userId: 'u-1',
+      status: 'completed',
+      durationMs: 300,
+      totalPromptTokens: 10,
+      totalCompletionTokens: 20,
+      totalCredits: 0.1,
+    });
+
+    await storage.getTraceStats('u-1', { days: 7 });
+    expect(getRawOneMock).toHaveBeenCalledTimes(2);
   });
 });

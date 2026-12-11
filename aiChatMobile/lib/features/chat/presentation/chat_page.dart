@@ -80,6 +80,22 @@ class _ChatPageState extends ConsumerState<ChatPage> with AutomaticKeepAliveClie
     _scrollToBottom(animate: true, retries: 4);
   }
 
+  Future<void> _handleSteerStream() async {
+    final text = _textController.text.trim();
+    if (text.isEmpty) return;
+    _textController.clear();
+    final ok = await ref.read(chatProvider.notifier).steerCurrentStream(text);
+    if (ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('即时干预指令已发送，将在下一工具/推理检查点生效'),
+          duration: Duration(seconds: 2),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
   void _openModelSwitcher() {
     ref.read(chatProvider.notifier).loadActiveModels();
     showModalBottomSheet(
@@ -284,7 +300,15 @@ class _ChatPageState extends ConsumerState<ChatPage> with AutomaticKeepAliveClie
                                 msg: msg,
                                 onRetry: () => ref.read(chatProvider.notifier).retryMessage(msg.id),
                               )
-                            : ChatAssistantMessageBubble(msg: msg);
+                            : ChatAssistantMessageBubble(
+                                msg: msg,
+                                onDecideApproval: (approvalId, approved) => ref
+                                    .read(chatProvider.notifier)
+                                    .decideToolApproval(
+                                      approvalId: approvalId,
+                                      approved: approved,
+                                    ),
+                              );
                       },
                     ),
             ),
@@ -309,6 +333,7 @@ class _ChatPageState extends ConsumerState<ChatPage> with AutomaticKeepAliveClie
               onPickDocument: () => ref.read(chatProvider.notifier).pickDocument(),
               onRemoveAttachment: (id) => ref.read(chatProvider.notifier).removeAttachment(id),
               onSend: _handleSendMessage,
+              onSteer: _handleSteerStream,
               onStop: () => ref.read(chatProvider.notifier).stopGeneration(),
             ),
           ],

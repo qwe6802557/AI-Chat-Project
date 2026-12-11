@@ -16,6 +16,7 @@ import type { HybridRagService } from '../../knowledge-base/services/hybrid-rag.
 import type { AiModelService } from '../../ai-provider/ai-model.service';
 import type { Repository } from 'typeorm';
 import type { AgentRole } from '../../channel/entities/agent-role.entity';
+import type { TraceContextService } from '../../observability/services/trace-context.service';
 
 describe('DagWorkflowExecutorService & Validator', () => {
   let executor: DagWorkflowExecutorService;
@@ -293,5 +294,87 @@ describe('DagWorkflowExecutorService & Validator', () => {
           e.event.status === 'skipped',
       ),
     ).toBe(true);
+  });
+
+  it('blocks high-risk requiresApproval tools in automated DAG execution and audits via TraceContext (P2)', async () => {
+    const recordInstantSpanMock = jest.fn(() => Promise.resolve());
+    const traceContextMock = {
+      recordInstantSpan: recordInstantSpanMock,
+      withSpan: jest.fn((_opts: unknown, fn: () => Promise<unknown>) => fn()),
+    } as unknown as TraceContextService;
+
+    mockToolRegistry.evaluateToolRisk = jest.fn(() => ({
+      level: 'high',
+      requiresApproval: true,
+      reason: '执行代码解释器需要人工确认',
+    }));
+
+    const guardedExecutor = new DagWorkflowExecutorService(
+      mockAgentExecutor as AgentExecutorService,
+      mockSwarmOrchestrator as SwarmOrchestratorService,
+      mockToolRegistry as ToolRegistryService,
+      mockHybridRag as HybridRagService,
+      mockAiModelService as AiModelService,
+      mockRoleRepo as Repository<AgentRole>,
+      traceContextMock,
+    );
+
+    const riskyGraph: DagWorkflowGraph = {
+      nodes: [
+        {
+          id: 'start',
+          type: 'start',
+          position: { x: 0, y: 0 },
+          data: { label: '开始' },
+        },
+        {
+          id: 'tool_risky',
+          type: 'tool',
+          position: { x: 120, y: 0 },
+          data: {
+            label: '代码执行节点',
+            toolName: 'code_interpreter',
+            argsTemplate: { language: 'python', code: 'print(1)' },
+          },
+        },
+        {
+          id: 'end',
+          type: 'end',
+          position: { x: 240, y: 0 },
+          data: { label: '结束', responseTemplate: '{{tool_risky.output}}' },
+        },
+      ],
+      edges: [
+        { id: 'e1', source: 'start', target: 'tool_risky' },
+        { id: 'e2', source: 'tool_risky', target: 'end' },
+      ],
+    };
+
+    const blockedRes = await guardedExecutor.execute({
+      graph: riskyGraph,
+      userId: 'u-1',
+      input: '自动触发',
+    });
+
+    expect(blockedRes.status).toBe('failed');
+    expect(blockedRes.nodeStatuses.tool_risky).toBe('failed');
+    expect(mockToolRegistry.executeTool).not.toHaveBeenCalled();
+    expect(recordInstantSpanMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        spanType: 'tool',
+        nodeId: 'tool_risky',
+        status: 'failed',
+      }),
+    );
+
+    // 显式授权 allowHighRiskTools 时可放行
+    const allowedRes = await guardedExecutor.execute({
+      graph: riskyGraph,
+      userId: 'u-1',
+      input: '受控调试放行',
+      allowHighRiskTools: true,
+    });
+    expect(allowedRes.status).toBe('completed');
+    expect(mockToolRegistry.executeTool).toHaveBeenCalledTimes(1);
   });
 });

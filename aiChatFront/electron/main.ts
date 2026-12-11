@@ -32,10 +32,10 @@ function createWindow() {
     icon: path.join(process.env.VITE_PUBLIC || '', 'favicon.ico'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.mjs'), // 加载预加载脚本-用于主进程和渲染进程通信
-      // 安全设置
+      // 安全设置：开启渲染进程 OS 级沙箱与上下文隔离
       nodeIntegration: false,
       contextIsolation: true,
-      // 允许在渲染进程中使用 Web API
+      sandbox: true,
       webSecurity: true,
     },
     // 窗口样式
@@ -66,6 +66,22 @@ function createWindow() {
       shell.openExternal(url)
     }
     return { action: 'deny' }
+  })
+
+  // 拦截非应用内顶层导航，防止拖拽外部网页或恶意链接劫持主窗口
+  win.webContents.on('will-navigate', (event, navigationUrl) => {
+    const isAllowedDevOrigin =
+      Boolean(VITE_DEV_SERVER_URL) &&
+      navigationUrl.startsWith(VITE_DEV_SERVER_URL!)
+    const isAllowedLocalBundle =
+      !VITE_DEV_SERVER_URL && navigationUrl.startsWith('file://')
+
+    if (!isAllowedDevOrigin && !isAllowedLocalBundle) {
+      event.preventDefault()
+      if (navigationUrl.startsWith('https:') || navigationUrl.startsWith('http:')) {
+        void shell.openExternal(navigationUrl)
+      }
+    }
   })
 
   // 窗口关闭时的处理

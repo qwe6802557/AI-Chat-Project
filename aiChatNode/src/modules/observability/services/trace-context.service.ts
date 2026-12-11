@@ -9,7 +9,10 @@ import type {
   AgentSpanStatus,
   AgentSpanType,
 } from '../entities/agent-span.entity';
-import { TraceStorageService } from './trace-storage.service';
+import {
+  TraceStorageService,
+  type AppendSpanInput,
+} from './trace-storage.service';
 
 export interface TraceUsageAccumulator {
   promptTokens: number;
@@ -17,11 +20,17 @@ export interface TraceUsageAccumulator {
   estimatedCredits: number;
 }
 
+export interface TraceSpanBuffer {
+  items: AppendSpanInput[];
+  flushed: boolean;
+}
+
 export interface ActiveTraceContext {
   traceId: string;
   userId: string;
   currentSpanId: string | null;
   usage: TraceUsageAccumulator;
+  spanBuffer?: TraceSpanBuffer;
   statusOverride?: AgentTraceStatus | null;
   errorSummaryOverride?: string | null;
   creditsOverride?: number | null;
@@ -162,10 +171,15 @@ export class TraceContextService {
   ): Promise<T> {
     const traceId = options.traceId?.trim() || this.createTraceId();
     const startMs = Date.now();
+    const spanBuffer: TraceSpanBuffer = {
+      items: [],
+      flushed: false,
+    };
     const store: ActiveTraceContext = {
       traceId,
       userId: options.userId,
       currentSpanId: null,
+      spanBuffer,
       usage: {
         promptTokens: 0,
         completionTokens: 0,
@@ -200,6 +214,15 @@ export class TraceContextService {
         errorSummary = message;
         throw err;
       } finally {
+        spanBuffer.flushed = true;
+        const bufferedSpans = spanBuffer.items.splice(
+          0,
+          spanBuffer.items.length,
+        );
+        if (bufferedSpans.length > 0) {
+          await this.flushBufferedSpans(bufferedSpans);
+        }
+
         const resolvedStatus = store.statusOverride ?? finalStatus;
         const resolvedError = store.errorSummaryOverride ?? errorSummary;
         const resolvedCredits = Math.max(
@@ -208,6 +231,7 @@ export class TraceContextService {
         );
         await this.traceStorage.finalizeTrace({
           traceId,
+          userId: options.userId,
           status: resolvedStatus,
           durationMs: Date.now() - startMs,
           totalPromptTokens: store.usage.promptTokens,
@@ -217,6 +241,27 @@ export class TraceContextService {
         });
       }
     });
+  }
+
+  private async recordOrBufferSpan(
+    targetStore: ActiveTraceContext,
+    span: AppendSpanInput,
+  ): Promise<void> {
+    if (targetStore.spanBuffer && !targetStore.spanBuffer.flushed) {
+      targetStore.spanBuffer.items.push(span);
+      return;
+    }
+    await this.traceStorage.appendSpan(span);
+  }
+
+  private async flushBufferedSpans(spans: AppendSpanInput[]): Promise<void> {
+    if (typeof this.traceStorage.appendSpansBatch === 'function') {
+      await this.traceStorage.appendSpansBatch(spans);
+      return;
+    }
+    for (const span of spans) {
+      await this.traceStorage.appendSpan(span);
+    }
   }
 
   /**
@@ -293,7 +338,7 @@ export class TraceContextService {
             });
           });
         }
-        await this.traceStorage.appendSpan({
+        await this.recordOrBufferSpan(parentStore, {
           traceId: parentStore.traceId,
           spanId,
           parentSpanId: parentStore.currentSpanId,
@@ -333,7 +378,7 @@ export class TraceContextService {
     const parentStore = this.als.getStore();
     if (!parentStore) return;
 
-    await this.traceStorage.appendSpan({
+    await this.recordOrBufferSpan(parentStore, {
       traceId: parentStore.traceId,
       spanId: this.createSpanId(),
       parentSpanId: parentStore.currentSpanId,
@@ -378,7 +423,8 @@ export class TraceContextService {
 
     const spanId = this.createSpanId();
     const startedAt = Date.now();
-    const traceStorage = this.traceStorage;
+    const recordOrBuffer = (span: AppendSpanInput) =>
+      this.recordOrBufferSpan(parentStore, span);
     const recordUsage = (usage: {
       promptTokens?: number;
       completionTokens?: number;
@@ -467,7 +513,7 @@ export class TraceContextService {
               estimatedCredits,
             });
           });
-          await traceStorage.appendSpan({
+          await recordOrBuffer({
             traceId: parentStore.traceId,
             spanId,
             parentSpanId: parentStore.currentSpanId,

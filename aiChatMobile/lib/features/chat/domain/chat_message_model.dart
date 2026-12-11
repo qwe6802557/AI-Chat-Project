@@ -127,6 +127,39 @@ class SearchSourceModel {
   };
 }
 
+/// 流式即时干预记录模型
+class SteerInterventionModel {
+  final String id;
+  final String message;
+  final int? loopIndex;
+  final int timestamp;
+
+  const SteerInterventionModel({
+    required this.id,
+    required this.message,
+    this.loopIndex,
+    required this.timestamp,
+  });
+
+  factory SteerInterventionModel.fromJson(Map<String, dynamic> json) {
+    return SteerInterventionModel(
+      id: json['id'] as String? ?? '',
+      message: json['message'] as String? ?? '',
+      loopIndex: (json['loopIndex'] as num?)?.toInt(),
+      timestamp:
+          (json['timestamp'] as num?)?.toInt() ??
+          DateTime.now().millisecondsSinceEpoch,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'message': message,
+    if (loopIndex != null) 'loopIndex': loopIndex,
+    'timestamp': timestamp,
+  };
+}
+
 /// 对话消息领域实体
 class ChatMessageModel {
   final String id;
@@ -144,6 +177,7 @@ class ChatMessageModel {
   final List<SearchSourceModel> sources;
   final List<ToolExecutionRecordModel> toolCalls;
   final List<SwarmTimelineEventModel> agentTimeline;
+  final List<SteerInterventionModel> steers;
   final String? traceId;
   final int? durationMs;
   final int? totalTokens;
@@ -166,6 +200,7 @@ class ChatMessageModel {
     this.sources = const [],
     this.toolCalls = const [],
     this.agentTimeline = const [],
+    this.steers = const [],
     this.traceId,
     this.durationMs,
     this.totalTokens,
@@ -195,6 +230,7 @@ class ChatMessageModel {
     List<SearchSourceModel>? sources,
     List<ToolExecutionRecordModel>? toolCalls,
     List<SwarmTimelineEventModel>? agentTimeline,
+    List<SteerInterventionModel>? steers,
     String? traceId,
     int? durationMs,
     int? totalTokens,
@@ -217,6 +253,7 @@ class ChatMessageModel {
       sources: sources ?? this.sources,
       toolCalls: toolCalls ?? this.toolCalls,
       agentTimeline: agentTimeline ?? this.agentTimeline,
+      steers: steers ?? this.steers,
       traceId: traceId ?? this.traceId,
       durationMs: durationMs ?? this.durationMs,
       totalTokens: totalTokens ?? this.totalTokens,
@@ -242,6 +279,8 @@ class ChatMessageModel {
     'toolCalls': toolCalls.map((t) => t.toJson()).toList(),
     if (agentTimeline.isNotEmpty)
       'agentTimeline': agentTimeline.map((e) => e.toJson()).toList(),
+    if (steers.isNotEmpty)
+      'steers': steers.map((s) => s.toJson()).toList(),
     if (traceId != null) 'traceId': traceId,
     if (durationMs != null) 'durationMs': durationMs,
     if (totalTokens != null) 'totalTokens': totalTokens,
@@ -274,6 +313,12 @@ class ChatMessageModel {
         .map((e) => SwarmTimelineEventModel.fromJson(e))
         .toList();
 
+    final rawSteers = json['steers'] as List? ?? [];
+    final steers = rawSteers
+        .whereType<Map<String, dynamic>>()
+        .map(SteerInterventionModel.fromJson)
+        .toList();
+
     final statusName = json['status'] as String? ?? 'done';
     final status = MessageStatus.values.firstWhere(
       (e) => e.name == statusName,
@@ -302,6 +347,7 @@ class ChatMessageModel {
       sources: sources,
       toolCalls: toolCalls,
       agentTimeline: agentTimeline,
+      steers: steers,
       traceId: json['traceId'] as String?,
       durationMs: (json['durationMs'] as num?)?.toInt(),
       totalTokens: tokens,

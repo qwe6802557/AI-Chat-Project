@@ -12,6 +12,7 @@ class ChatBottomInputBar extends StatelessWidget {
   final int creditsRemaining;
   final VoidCallback onSend;
   final VoidCallback onStop;
+  final VoidCallback? onSteer;
   final List<AttachmentItem> attachments;
   final VoidCallback? onPickImages;
   final VoidCallback? onPickDocument;
@@ -35,6 +36,7 @@ class ChatBottomInputBar extends StatelessWidget {
     required this.creditsRemaining,
     required this.onSend,
     required this.onStop,
+    this.onSteer,
     this.attachments = const [],
     this.onPickImages,
     this.onPickDocument,
@@ -411,40 +413,118 @@ class ChatBottomInputBar extends StatelessWidget {
                     controller: textController,
                     maxLines: 4,
                     minLines: 1,
-                    onSubmitted: (_) => onSend(),
-                    decoration: const InputDecoration(
-                      hintText: '提出你的技术疑问或创作指令...',
-                      hintStyle: TextStyle(fontSize: 13.0, color: StitchTokens.outline),
+                    onSubmitted: (_) {
+                      if (isGenerating &&
+                          onSteer != null &&
+                          textController.text.trim().isNotEmpty) {
+                        onSteer!();
+                      } else if (!isGenerating) {
+                        onSend();
+                      }
+                    },
+                    decoration: InputDecoration(
+                      hintText: isGenerating
+                          ? '输入补充指导可在生成中即时干预 (Steer)...'
+                          : '提出你的技术疑问或创作指令...',
+                      hintStyle: const TextStyle(
+                        fontSize: 13.0,
+                        color: StitchTokens.outline,
+                      ),
                       border: InputBorder.none,
                       isDense: true,
-                      contentPadding: EdgeInsets.symmetric(vertical: 4.0),
+                      contentPadding: const EdgeInsets.symmetric(vertical: 4.0),
                     ),
                   ),
                 ),
                 const SizedBox(width: 8.0),
-                GestureDetector(
-                  onTap: isGenerating ? onStop : onSend,
-                  child: Container(
-                    width: 36.0,
-                    height: 36.0,
-                    decoration: BoxDecoration(
-                      color: isGenerating ? StitchTokens.crimsonStop : StitchTokens.primary,
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: (isGenerating ? StitchTokens.crimsonStop : StitchTokens.primary)
-                              .withValues(alpha: 0.3),
-                          blurRadius: 10.0,
-                          offset: const Offset(0, 2),
+                ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: textController,
+                  builder: (context, value, _) {
+                    final canSteer = isGenerating &&
+                        onSteer != null &&
+                        value.text.trim().isNotEmpty;
+                    return Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (canSteer) ...[
+                          GestureDetector(
+                            onTap: onSteer,
+                            child: Container(
+                              height: 36.0,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10.0,
+                              ),
+                              decoration: BoxDecoration(
+                                color: StitchTokens.primary,
+                                borderRadius: BorderRadius.circular(
+                                  StitchTokens.radiusFull,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: StitchTokens.primary.withValues(
+                                      alpha: 0.25,
+                                    ),
+                                    blurRadius: 8.0,
+                                    offset: const Offset(0, 2),
+                                  ),
+                                ],
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.bolt_rounded,
+                                    color: Colors.white,
+                                    size: 15.0,
+                                  ),
+                                  SizedBox(width: 2.0),
+                                  Text(
+                                    '干预',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6.0),
+                        ],
+                        GestureDetector(
+                          onTap: isGenerating ? onStop : onSend,
+                          child: Container(
+                            width: 36.0,
+                            height: 36.0,
+                            decoration: BoxDecoration(
+                              color: isGenerating
+                                  ? StitchTokens.crimsonStop
+                                  : StitchTokens.primary,
+                              shape: BoxShape.circle,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: (isGenerating
+                                          ? StitchTokens.crimsonStop
+                                          : StitchTokens.primary)
+                                      .withValues(alpha: 0.3),
+                                  blurRadius: 10.0,
+                                  offset: const Offset(0, 2),
+                                ),
+                              ],
+                            ),
+                            child: Icon(
+                              isGenerating
+                                  ? Icons.stop_rounded
+                                  : Icons.arrow_upward_rounded,
+                              color: Colors.white,
+                              size: isGenerating ? 18.0 : 20.0,
+                            ),
+                          ),
                         ),
                       ],
-                    ),
-                    child: Icon(
-                      isGenerating ? Icons.stop_rounded : Icons.arrow_upward_rounded,
-                      color: Colors.white,
-                      size: isGenerating ? 18.0 : 20.0,
-                    ),
-                  ),
+                    );
+                  },
                 ),
               ],
             ),

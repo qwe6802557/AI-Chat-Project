@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ai_chat_mobile/core/constants/api_constants.dart';
 import 'package:ai_chat_mobile/core/network/sse_parser.dart';
 import 'package:ai_chat_mobile/features/chat/domain/chat_message_model.dart';
 import 'package:ai_chat_mobile/features/chat/domain/tool_model.dart';
@@ -203,6 +204,63 @@ void main() {
       expect(doneChunk.rawToolCalls, isNotNull);
       expect(doneChunk.rawToolCalls!.length, 1);
       expect(doneChunk.rawToolCalls!.first['result'], 30);
+    });
+
+    test('支持 HITL pending_approval / rejected 状态流转、Steer 持久化及后端契约路径对齐 (P2)', () {
+      expect(
+        ApiConstants.chatToolApprovalDecide('appr-99'),
+        '/chat/approval/appr-99/decide',
+      );
+      expect(
+        ApiConstants.chatSessionSteer('sess-88'),
+        '/chat/sessions/sess-88/steer',
+      );
+
+      final pendingRecord = ToolExecutionRecordModel.fromJson({
+        'id': 'call-hitl-1',
+        'name': 'code_interpreter',
+        'title': '代码解释器',
+        'status': 'pending_approval',
+        'approvalId': 'appr-99',
+        'riskLevel': 'high',
+        'riskReason': '执行系统脚本需人工确认',
+        'args': {'code': '1+1'},
+      });
+
+      expect(pendingRecord.isPendingApproval, isTrue);
+      expect(pendingRecord.isCompleted, isFalse);
+      expect(pendingRecord.isFailed, isFalse);
+      expect(pendingRecord.approvalId, 'appr-99');
+
+      final rejectedRecord = ToolExecutionRecordModel.fromJson({
+        'id': 'call-hitl-1',
+        'name': 'code_interpreter',
+        'status': 'rejected',
+        'error': '操作者已拒绝执行此高危工具',
+      });
+      expect(rejectedRecord.isRejected, isTrue);
+      expect(rejectedRecord.isFailed, isTrue);
+      expect(rejectedRecord.result.error, '操作者已拒绝执行此高危工具');
+
+      final msgWithSteer = ChatMessageModel(
+        id: 'm-steer',
+        sessionId: 'sess-88',
+        role: 'assistant',
+        content: '已按干预调整输出',
+        createdAt: DateTime.parse('2026-12-12T05:00:00Z'),
+        steers: const [
+          SteerInterventionModel(
+            id: 'st-1',
+            message: '请使用精简列表输出',
+            loopIndex: 1,
+            timestamp: 1797023795167,
+          ),
+        ],
+      );
+
+      final roundTrip = ChatMessageModel.fromJson(msgWithSteer.toJson());
+      expect(roundTrip.steers.length, 1);
+      expect(roundTrip.steers.first.message, '请使用精简列表输出');
     });
   });
 }

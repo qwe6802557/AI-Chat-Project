@@ -16,10 +16,12 @@ import 'stitch_markdown_view.dart';
 /// AI 助手消息气泡组件
 class ChatAssistantMessageBubble extends StatelessWidget {
   final ChatMessageModel msg;
+  final Future<void> Function(String approvalId, bool approved)? onDecideApproval;
 
   const ChatAssistantMessageBubble({
     super.key,
     required this.msg,
+    this.onDecideApproval,
   });
 
   List<Widget> _buildArtifactCards(String rawContent) {
@@ -143,7 +145,57 @@ class ChatAssistantMessageBubble extends StatelessWidget {
                     autoCollapseOnComplete: true,
                   ),
                 if (msg.toolCalls.isNotEmpty)
-                  ChatToolExecutionGallery(toolCalls: msg.toolCalls),
+                  ChatToolExecutionGallery(
+                    toolCalls: msg.toolCalls,
+                    onDecideApproval: onDecideApproval,
+                  ),
+                if (msg.steers.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8.0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: msg.steers
+                          .map(
+                            (steer) => Container(
+                              margin: const EdgeInsets.only(bottom: 4.0),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10.0,
+                                vertical: 6.0,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEFF6FF),
+                                borderRadius: BorderRadius.circular(
+                                  StitchTokens.radiusMd,
+                                ),
+                                border: Border.all(
+                                  color: const Color(0xFFBFDBFE),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.bolt_rounded,
+                                    size: 14.0,
+                                    color: StitchTokens.primary,
+                                  ),
+                                  const SizedBox(width: 6.0),
+                                  Expanded(
+                                    child: Text(
+                                      '即时干预已应用: ${steer.message}',
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w500,
+                                        color: Color(0xFF1E40AF),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          )
+                          .toList(),
+                    ),
+                  ),
                 if (msg.reasoningContent != null && msg.reasoningContent!.isNotEmpty)
                   ChatReasoningCard(msg: msg),
                 ..._buildArtifactCards(msg.content),

@@ -1,10 +1,19 @@
+import type { Job, Queue } from 'bullmq';
 import { MemoryContextService } from './memory-context.service';
 import type { Repository } from 'typeorm';
 import type { AgentCoreProfile } from '../entities/agent-core-profile.entity';
 import type { AgentDailyMemory } from '../entities/agent-daily-memory.entity';
+import type { ChatMessage } from '../../chat/entities/chat.entity';
 import type { MemoryExtractorService } from './memory-extractor.service';
 import type { MemoryDistillerService } from './memory-distiller.service';
 import type { MemoryVectorStoreService } from './memory-vector-store.service';
+import {
+  MEMORY_IDLE_DELAY_MS,
+  buildMemoryExtractJobId,
+  type MemoryExtractJobData,
+} from '../constants/memory-queue.constants';
+import { MemoryExtractProcessor } from '../processors/memory-extract.processor';
+import { buildMemoryProviders } from '../memory.module';
 
 describe('MemoryContextService', () => {
   let service: MemoryContextService;
@@ -106,5 +115,109 @@ describe('MemoryContextService', () => {
     expect(result.hasCoreProfile).toBe(false);
     expect(result.promptAddition).toBe('');
     expect(result.recalledMemories).toHaveLength(0);
+  });
+
+  it('recordSessionActivity 在注入 BullMQ 队列时投递无冒号延迟任务并在活跃期防抖刷新延迟', async () => {
+    const userUuid = '11111111-1111-4111-8111-111111111111';
+    const sessionUuid = '22222222-2222-4222-8222-222222222222';
+    const changeDelayMock = jest.fn().mockResolvedValue(undefined);
+    const getJobMock = jest
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        getState: jest.fn().mockResolvedValue('delayed'),
+        changeDelay: changeDelayMock,
+        remove: jest.fn(),
+      });
+    const addJobMock = jest.fn().mockResolvedValue({ id: 'job-1' });
+
+    const queueMock = {
+      getJob: getJobMock,
+      add: addJobMock,
+    } as unknown as Queue<MemoryExtractJobData>;
+
+    const queuedService = new MemoryContextService(
+      coreProfileRepoMock as Repository<AgentCoreProfile>,
+      dailyMemoryRepoMock as Repository<AgentDailyMemory>,
+      extractorServiceMock as MemoryExtractorService,
+      distillerServiceMock as MemoryDistillerService,
+      vectorStoreMock as MemoryVectorStoreService,
+      undefined,
+      queueMock,
+    );
+
+    queuedService.recordSessionActivity(userUuid, sessionUuid, [
+      { role: 'user', content: '第一轮提问' },
+      { role: 'assistant', content: '第一轮回答' },
+    ]);
+    await new Promise((r) => setImmediate(r));
+
+    const expectedJobId = buildMemoryExtractJobId(userUuid, sessionUuid);
+    expect(expectedJobId).not.toContain(':');
+    expect(addJobMock).toHaveBeenCalledWith(
+      'extract-session',
+      { userId: userUuid, sessionId: sessionUuid },
+      expect.objectContaining({
+        jobId: expectedJobId,
+        delay: MEMORY_IDLE_DELAY_MS,
+      }),
+    );
+
+    // 同一会话二次发言：直接 changeDelay 刷新 3 分钟空闲计时，不重复创建 Job
+    queuedService.recordSessionActivity(userUuid, sessionUuid, [
+      { role: 'user', content: '第二轮追问' },
+      { role: 'assistant', content: '第二轮回答' },
+    ]);
+    await new Promise((r) => setImmediate(r));
+
+    expect(changeDelayMock).toHaveBeenCalledWith(MEMORY_IDLE_DELAY_MS);
+    expect(addJobMock).toHaveBeenCalledTimes(1);
+
+    // 含冒号的外部渠道会话也能安全规避 BullMQ jobId 冒号限制
+    expect(buildMemoryExtractJobId('u:1', 'feishu:oc_1:ou_2')).not.toContain(
+      ':',
+    );
+  });
+
+  it('MemoryExtractProcessor 按时间正序回查最近会话记录并按进程角色隔离 Worker', async () => {
+    const userUuid = '11111111-1111-4111-8111-111111111111';
+    const sessionUuid = '22222222-2222-4222-8222-222222222222';
+    const chatRepoMock = {
+      find: jest.fn().mockResolvedValue([
+        {
+          id: 'm2',
+          userMessage: '第二句用户问题',
+          aiMessage: '第二句AI回复',
+          createdAt: new Date('2026-12-12T04:01:00Z'),
+        },
+        {
+          id: 'm1',
+          userMessage: '第一句用户问题',
+          aiMessage: '第一句AI回复',
+          createdAt: new Date('2026-12-12T04:00:00Z'),
+        },
+      ]),
+    } as unknown as Repository<ChatMessage>;
+
+    const processor = new MemoryExtractProcessor(chatRepoMock, service);
+    const res = await processor.process({
+      data: { userId: userUuid, sessionId: sessionUuid },
+    } as Job<MemoryExtractJobData>);
+
+    expect(res.extractedCount).toBe(1);
+    expect(extractorServiceMock.extractFromSession).toHaveBeenCalledWith(
+      userUuid,
+      sessionUuid,
+      [
+        { role: 'user', content: '第一句用户问题' },
+        { role: 'assistant', content: '第一句AI回复' },
+        { role: 'user', content: '第二句用户问题' },
+        { role: 'assistant', content: '第二句AI回复' },
+      ],
+    );
+
+    expect(buildMemoryProviders('api')).not.toContain(MemoryExtractProcessor);
+    expect(buildMemoryProviders('worker')).toContain(MemoryExtractProcessor);
+    expect(buildMemoryProviders('all')).toContain(MemoryExtractProcessor);
   });
 });

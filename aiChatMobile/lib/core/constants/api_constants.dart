@@ -42,6 +42,10 @@ class ApiConstants {
   static const String chatStream = '/chat/stream';
   static const String chatSessions = '/chat-session';
   static const String chatHistory = '/chat-session/history';
+  static String chatToolApprovalDecide(String approvalId) =>
+      '/chat/approval/$approvalId/decide';
+  static String chatSessionSteer(String sessionId) =>
+      '/chat/sessions/$sessionId/steer';
 
   // 阶段 4：可视化工作流、Trace 观测与 IM 智能助理通道
   static const String workflows = '/workflows';

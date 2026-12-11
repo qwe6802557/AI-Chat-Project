@@ -61,7 +61,13 @@ const emit = defineEmits<{
 const isDarkCanvas = ref(false)
 const iframeRef = ref<HTMLIFrameElement | null>(null)
 const consoleEntries = ref<ConsoleEntry[]>([])
+const MAX_CONSOLE_ENTRIES = 200
 let logIdCounter = 0
+
+/**
+ * 严格沙箱 CSP：允许常用可视化 CDN 脚本/样式与内联渲染，彻底阻断 fetch/XHR/WebSocket/表单外传数据
+ */
+const ARTIFACT_CSP_META = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com; style-src 'unsafe-inline' https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com https://fonts.googleapis.com; img-src data: blob: https: http:; font-src data: https://fonts.gstatic.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; media-src data: blob: https:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';">`
 
 const CONSOLE_INTERCEPTOR_SCRIPT = `<script>
 (function() {
@@ -134,14 +140,19 @@ const isSvg = computed(() => {
  * 包装并注入轻量安全、重置样式与控制台监控的 HTML srcdoc
  */
 const safeHtmlSrcdoc = computed(() => {
-  let raw = props.content || ''
+  const raw = props.content || ''
+  const hasExistingCsp = /http-equiv\s*=\s*["']Content-Security-Policy["']/i.test(raw)
+  const injectedHeadPayload = hasExistingCsp
+    ? CONSOLE_INTERCEPTOR_SCRIPT
+    : `${ARTIFACT_CSP_META}\n${CONSOLE_INTERCEPTOR_SCRIPT}`
+
   if (!raw.includes('<html') && !raw.includes('<body')) {
     return `<!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  ${CONSOLE_INTERCEPTOR_SCRIPT}
+  ${injectedHeadPayload}
   <style>
     body {
       margin: 0;
@@ -160,11 +171,11 @@ ${raw}
   }
 
   if (raw.includes('<head>')) {
-    return raw.replace('<head>', `<head>\n${CONSOLE_INTERCEPTOR_SCRIPT}`)
+    return raw.replace('<head>', `<head>\n${injectedHeadPayload}`)
   } else if (raw.includes('<html>')) {
-    return raw.replace('<html>', `<html>\n<head>${CONSOLE_INTERCEPTOR_SCRIPT}</head>`)
+    return raw.replace('<html>', `<html>\n<head>${injectedHeadPayload}</head>`)
   } else {
-    return `${CONSOLE_INTERCEPTOR_SCRIPT}\n${raw}`
+    return `${injectedHeadPayload}\n${raw}`
   }
 })
 
@@ -218,8 +229,19 @@ const triggerPresentationPrint = () => {
 
 const handleWindowMessage = (e: MessageEvent) => {
   if (!e.data || typeof e.data !== 'object') return
+  const sandboxWindow = iframeRef.value?.contentWindow
+  // 严格校验消息来源为当前沙箱 iframe（兼容单测环境中合成 MessageEvent 的 source === null）
+  if (e.source !== null && (!sandboxWindow || e.source !== sandboxWindow)) {
+    return
+  }
   if (e.data.type === 'artifact-console-log') {
     logIdCounter++
+    if (consoleEntries.value.length >= MAX_CONSOLE_ENTRIES) {
+      consoleEntries.value.splice(
+        0,
+        consoleEntries.value.length - MAX_CONSOLE_ENTRIES + 1,
+      )
+    }
     consoleEntries.value.push({
       id: `log-${logIdCounter}-${Date.now()}`,
       level: e.data.level || 'log',

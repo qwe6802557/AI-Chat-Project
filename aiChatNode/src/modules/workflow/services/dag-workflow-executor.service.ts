@@ -54,6 +54,10 @@ export interface DagExecutionOptions {
   timeoutMs?: number;
   abortSignal?: AbortSignal;
   initialVariables?: Record<string, string>;
+  /**
+   * 是否允许在无交互审批的自动化 DAG 中放行 requiresApproval=true 的高风险工具（默认 false 自动拦截）
+   */
+  allowHighRiskTools?: boolean;
 }
 
 export interface DagNodeScopeEntry {
@@ -407,6 +411,7 @@ export class DagWorkflowExecutorService {
                     sessionId: options.sessionId,
                     fallbackModelId,
                     initialVariables: options.initialVariables,
+                    allowHighRiskTools: options.allowHighRiskTools,
                   },
                   scope,
                   emitTimeline,
@@ -598,6 +603,7 @@ export class DagWorkflowExecutorService {
       sessionId?: string;
       fallbackModelId: string;
       initialVariables?: Record<string, string>;
+      allowHighRiskTools?: boolean;
     },
     scope: Record<string, DagNodeScopeEntry>,
     emitTimeline: (evt: SwarmTimelineEvent) => void,
@@ -663,14 +669,45 @@ export class DagWorkflowExecutorService {
             resolvedArgs[k] = resolveTemplateString(rawTpl, scope);
           }
 
+          const execContext = {
+            userId: ctx.userId,
+            sessionId: ctx.sessionId || '',
+            userMessage: ctx.input,
+          };
+
+          if (typeof this.toolRegistryService.evaluateToolRisk === 'function') {
+            const risk = this.toolRegistryService.evaluateToolRisk(
+              toolName,
+              resolvedArgs,
+              execContext,
+            );
+            if (risk.requiresApproval && !ctx.allowHighRiskTools) {
+              const blockReason =
+                risk.reason ||
+                `高风险工具 [${toolName}] 需人工交互授权，已在自动化工作流中安全拦截`;
+              if (this.traceContext) {
+                await this.traceContext.recordInstantSpan({
+                  spanType: 'tool',
+                  name: `Risk Blocked · ${toolName}`,
+                  nodeId: node.id,
+                  status: 'failed',
+                  input: resolvedArgs,
+                  output: blockReason,
+                  metadata: {
+                    riskLevel: risk.level,
+                    requiresApproval: true,
+                    blockedByPolicy: true,
+                  },
+                });
+              }
+              throw new Error(`工具节点 [${label}] 风控拦截: ${blockReason}`);
+            }
+          }
+
           const record = await this.toolRegistryService.executeTool(
             toolName,
             resolvedArgs,
-            {
-              userId: ctx.userId,
-              sessionId: ctx.sessionId || '',
-              userMessage: ctx.input,
-            },
+            execContext,
           );
 
           if (record.result.status !== 'success') {
@@ -851,7 +888,7 @@ export class DagWorkflowExecutorService {
             ? resolveTemplateString(node.data.queryTemplate, scope)
             : ctx.input;
 
-    if (!this.traceContext) {
+    if (typeof this.traceContext?.withSpan !== 'function') {
       return run();
     }
 

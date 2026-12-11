@@ -3,6 +3,7 @@ import {
   Logger,
   NotFoundException,
   BadRequestException,
+  OnModuleDestroy,
 } from '@nestjs/common';
 import { RedisService } from '../../../common/redis/redis.service';
 import { randomUUID } from 'crypto';
@@ -27,10 +28,11 @@ export interface PendingApprovalData {
 export type ApprovalDecision = 'approved' | 'rejected' | 'timeout';
 
 @Injectable()
-export class ApprovalManagerService {
+export class ApprovalManagerService implements OnModuleDestroy {
   private readonly logger = new Logger(ApprovalManagerService.name);
   private readonly keyPrefix = 'chat:approval:';
   private readonly ttlSeconds = 600;
+  private static readonly POST_DECISION_RETENTION_MS = 60 * 1000;
 
   private readonly pendingResolvers = new Map<
     string,
@@ -38,8 +40,56 @@ export class ApprovalManagerService {
   >();
 
   private readonly memoryStore = new Map<string, PendingApprovalData>();
+  private readonly cleanupTimers = new Map<string, NodeJS.Timeout>();
 
   constructor(private readonly redisService: RedisService) {}
+
+  onModuleDestroy(): void {
+    for (const timer of this.cleanupTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.cleanupTimers.clear();
+  }
+
+  /**
+   * 清理内存中已过期的审批快照，防止长周期运行下字典无限累积
+   */
+  pruneExpiredMemoryRecords(now = Date.now()): number {
+    let removed = 0;
+    for (const [id, item] of this.memoryStore.entries()) {
+      if (item.expiresAt <= now && !this.pendingResolvers.has(id)) {
+        this.memoryStore.delete(id);
+        const timer = this.cleanupTimers.get(id);
+        if (timer) {
+          clearTimeout(timer);
+          this.cleanupTimers.delete(id);
+        }
+        removed += 1;
+      }
+    }
+    return removed;
+  }
+
+  private scheduleMemoryCleanup(approvalId: string, delayMs: number): void {
+    const prev = this.cleanupTimers.get(approvalId);
+    if (prev) {
+      clearTimeout(prev);
+    }
+    const timer = setTimeout(
+      () => {
+        this.cleanupTimers.delete(approvalId);
+        if (!this.pendingResolvers.has(approvalId)) {
+          this.memoryStore.delete(approvalId);
+        }
+      },
+      Math.max(100, delayMs),
+    );
+
+    if (typeof timer.unref === 'function') {
+      timer.unref();
+    }
+    this.cleanupTimers.set(approvalId, timer);
+  }
 
   /**
    * 构造待审批的高危工具调用任务
@@ -54,6 +104,7 @@ export class ApprovalManagerService {
   }): Promise<PendingApprovalData> {
     const approvalId = randomUUID();
     const now = Date.now();
+    this.pruneExpiredMemoryRecords(now);
     const data: PendingApprovalData = {
       approvalId,
       sessionId: params.sessionId,
@@ -81,7 +132,9 @@ export class ApprovalManagerService {
       this.logger.warn(`写入 Redis 审批暂态失败: ${err.message}`);
     }
 
-    this.logger.log(`创建高危工具待审批任务: approvalId=${approvalId}, tool=${params.toolName}`);
+    this.logger.log(
+      `创建高危工具待审批任务: approvalId=${approvalId}, tool=${params.toolName}`,
+    );
     return data;
   }
 
@@ -100,21 +153,27 @@ export class ApprovalManagerService {
         this.pendingResolvers.delete(approvalId);
       };
 
-      const resolveCallback = (result: { decision: ApprovalDecision; reason?: string }) => {
+      const resolveCallback = (result: {
+        decision: ApprovalDecision;
+        reason?: string;
+      }) => {
         cleanup();
         resolve(result);
       };
 
       this.pendingResolvers.set(approvalId, resolveCallback);
 
-      timer = setTimeout(async () => {
-        this.logger.warn(`审批等待超时: approvalId=${approvalId}`);
-        await this.markTimeout(approvalId);
-        resolveCallback({
-          decision: 'timeout',
-          reason: '审批超时未确认（超过 10 分钟），系统自动终止执行',
-        });
-      }, Math.min(timeoutMs, this.ttlSeconds * 1000));
+      timer = setTimeout(
+        async () => {
+          this.logger.warn(`审批等待超时: approvalId=${approvalId}`);
+          await this.markTimeout(approvalId);
+          resolveCallback({
+            decision: 'timeout',
+            reason: '审批超时未确认（超过 10 分钟），系统自动终止执行',
+          });
+        },
+        Math.min(timeoutMs, this.ttlSeconds * 1000),
+      );
     });
   }
 
@@ -133,7 +192,9 @@ export class ApprovalManagerService {
     }
 
     if (existing.status !== 'pending') {
-      throw new BadRequestException(`该审批任务已处理完毕，当前状态: ${existing.status}`);
+      throw new BadRequestException(
+        `该审批任务已处理完毕，当前状态: ${existing.status}`,
+      );
     }
 
     const now = Date.now();
@@ -141,12 +202,21 @@ export class ApprovalManagerService {
     existing.decidedAt = now;
     existing.decisionReason = reason;
     existing.decisionUserId = userId;
+    existing.expiresAt =
+      now + ApprovalManagerService.POST_DECISION_RETENTION_MS;
 
     this.memoryStore.set(approvalId, existing);
+    this.scheduleMemoryCleanup(
+      approvalId,
+      ApprovalManagerService.POST_DECISION_RETENTION_MS,
+    );
 
     try {
       if (this.redisService.isReady()) {
-        const remainingTtl = Math.max(1, Math.floor((existing.expiresAt - now) / 1000));
+        const remainingTtl = Math.max(
+          1,
+          Math.floor((existing.expiresAt - now) / 1000),
+        );
         await this.redisService.set(
           `${this.keyPrefix}${approvalId}`,
           JSON.stringify(existing),
@@ -162,17 +232,23 @@ export class ApprovalManagerService {
       resolver({ decision, reason });
     }
 
-    this.logger.log(`高危审批决策完成: approvalId=${approvalId}, 裁决=${decision}`);
+    this.logger.log(
+      `高危审批决策完成: approvalId=${approvalId}, 裁决=${decision}`,
+    );
     return existing;
   }
 
   /**
    * 获取审批任务详情
    */
-  async getPendingApproval(approvalId: string): Promise<PendingApprovalData | null> {
+  async getPendingApproval(
+    approvalId: string,
+  ): Promise<PendingApprovalData | null> {
     try {
       if (this.redisService.isReady()) {
-        const raw = await this.redisService.get(`${this.keyPrefix}${approvalId}`);
+        const raw = await this.redisService.get(
+          `${this.keyPrefix}${approvalId}`,
+        );
         if (raw) {
           return JSON.parse(raw) as PendingApprovalData;
         }
@@ -181,7 +257,16 @@ export class ApprovalManagerService {
       this.logger.warn(`读取 Redis 审批状态失败: ${err.message}`);
     }
 
-    return this.memoryStore.get(approvalId) || null;
+    const existing = this.memoryStore.get(approvalId);
+    if (!existing) return null;
+    if (
+      existing.expiresAt <= Date.now() &&
+      !this.pendingResolvers.has(approvalId)
+    ) {
+      this.memoryStore.delete(approvalId);
+      return null;
+    }
+    return existing;
   }
 
   /**
@@ -190,8 +275,15 @@ export class ApprovalManagerService {
   private async markTimeout(approvalId: string): Promise<void> {
     const existing = await this.getPendingApproval(approvalId);
     if (existing && existing.status === 'pending') {
+      const now = Date.now();
       existing.status = 'timeout';
+      existing.expiresAt =
+        now + ApprovalManagerService.POST_DECISION_RETENTION_MS;
       this.memoryStore.set(approvalId, existing);
+      this.scheduleMemoryCleanup(
+        approvalId,
+        ApprovalManagerService.POST_DECISION_RETENTION_MS,
+      );
       try {
         if (this.redisService.isReady()) {
           await this.redisService.set(

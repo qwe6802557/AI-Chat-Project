@@ -69,5 +69,32 @@ void main() {
       expect(chunks[1].rawSources?[0]['title'], 'AI快讯');
       expect(chunks[2].delta, '根据最新资讯：');
     });
+
+    test('静默忽略 15s 服务端 `: ping` 注释心跳并正确解析 tool_approval_required 与 steer_applied', () async {
+      final rawChunks = [
+        ': ping\n\n',
+        'data: {"type":"tool_approval_required","sessionId":"sess_hitl","toolCall":{"id":"call_py_1","name":"code_interpreter","title":"代码解释器","status":"pending_approval","approvalId":"appr_001","riskLevel":"high","riskReason":"动态执行脚本需授权","args":{"language":"python","code":"print(42)"}}}\n\n',
+        ': ping\n\n',
+        'data: {"type":"steer_applied","sessionId":"sess_hitl","steer":{"id":"steer_1","message":"改用表格输出","loopIndex":1,"timestamp":1797023795167}}\n\n',
+        'data: [DONE]\n\n',
+      ];
+
+      final byteStream = Stream<List<int>>.fromIterable(
+        rawChunks.map((s) => utf8.encode(s)),
+      );
+
+      final chunks = await byteStream
+          .transform(const SseStreamTransformer())
+          .toList();
+
+      expect(chunks.length, 2);
+      expect(chunks[0].type, 'tool_approval_required');
+      expect(chunks[0].rawTool?['approvalId'], 'appr_001');
+      expect(chunks[0].rawTool?['status'], 'pending_approval');
+
+      expect(chunks[1].type, 'steer_applied');
+      expect(chunks[1].rawSteer?['id'], 'steer_1');
+      expect(chunks[1].rawSteer?['message'], '改用表格输出');
+    });
   });
 }

@@ -5,7 +5,7 @@
  */
 import { ref, computed } from 'vue'
 import { defineStore } from 'pinia'
-import { useLocalStorage } from '@/hooks/useLocalStorage'
+import { useIndexedDbStorage } from '@/hooks/useIndexedDbStorage'
 import { getApiBaseUrl, generateUUID } from '@/utils/common'
 import logger from '@/utils/logger'
 import {
@@ -190,13 +190,13 @@ const transformBackendSession = (session: BackendChatSession): Conversation => {
 export const useConversationStore = defineStore('conversation', () => {
   // State
 
-  // 使用 localStorage 持久化对话列表
+  // 使用异步 IndexedDB 持久化会话消息大载荷（自动迁移遗留 localStorage 并解除 5MB 配额限制）
   const {
     data: conversations,
     save: saveNow,
     saveDebounced,
     clear: clearPersistedConversations,
-  } = useLocalStorage<Conversation[]>(
+  } = useIndexedDbStorage<Conversation[]>(
     'chatConversations',
     [],
     {
@@ -293,11 +293,11 @@ export const useConversationStore = defineStore('conversation', () => {
   // Actions
 
   /**
-   * 保存对话到 localStorage
+   * 保存对话到异步本地存储
    */
   const saveConversations = (options?: { immediate?: boolean; delayMs?: number }): void => {
     if (options?.immediate) {
-      saveNow()
+      void saveNow()
       return
     }
     saveDebounced(options?.delayMs)

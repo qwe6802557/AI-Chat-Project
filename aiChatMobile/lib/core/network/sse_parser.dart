@@ -18,6 +18,7 @@ class SseChunk {
   final Map<String, dynamic>? rawTimelineEvent;
   final List<Map<String, dynamic>>? rawAgentTimeline;
   final Map<String, dynamic>? rawUsage;
+  final Map<String, dynamic>? rawSteer;
 
   const SseChunk({
     this.type,
@@ -35,6 +36,7 @@ class SseChunk {
     this.rawTimelineEvent,
     this.rawAgentTimeline,
     this.rawUsage,
+    this.rawSteer,
   });
 
   factory SseChunk.fromJson(Map<String, dynamic> json) {
@@ -63,6 +65,9 @@ class SseChunk {
           .toList(),
       rawUsage: json['usage'] is Map<String, dynamic>
           ? json['usage'] as Map<String, dynamic>
+          : null,
+      rawSteer: json['steer'] is Map<String, dynamic>
+          ? json['steer'] as Map<String, dynamic>
           : null,
     );
   }

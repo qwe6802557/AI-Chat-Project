@@ -1,5 +1,5 @@
 import { PassThrough } from 'node:stream';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { ConfigService } from '@nestjs/config';
 import type { Response } from 'express';
@@ -26,12 +26,17 @@ class MockStreamResponse extends PassThrough {
 describe('FilesService', () => {
   const findOneMock = jest.fn();
   const findMock = jest.fn();
-  const createMock = jest.fn((dto) => ({ id: 'doc-1', ...dto }));
-  const saveMock = jest.fn(async (entity) => entity);
+  const deleteMock = jest.fn();
+  const createMock = jest.fn((dto: Record<string, unknown>) => ({
+    id: 'doc-1',
+    ...dto,
+  }));
+  const saveMock = jest.fn((entity: unknown) => Promise.resolve(entity));
 
   const attachmentRepository = {
     findOne: findOneMock,
     find: findMock,
+    delete: deleteMock,
     create: createMock,
     save: saveMock,
   } as unknown as Repository<ChatAttachment>;
@@ -119,6 +124,8 @@ describe('FilesService', () => {
 
     expect(res.statusCodeValue).toBeUndefined();
     expect(res.headers['Content-Type']).toBe('image/webp');
+    expect(res.headers['X-Content-Type-Options']).toBe('nosniff');
+    expect(res.headers['Content-Disposition']).toBe('inline');
     expect(Buffer.concat(chunks).toString('utf8')).toBe('signed-file-content');
   });
 
@@ -167,9 +174,9 @@ describe('FilesService', () => {
         'report.docx',
       ),
     ).toBe('docx');
-    expect(
-      FilesService.resolveUploadFileKind('video/mp2t', 'service.ts'),
-    ).toBe('text');
+    expect(FilesService.resolveUploadFileKind('video/mp2t', 'service.ts')).toBe(
+      'text',
+    );
     expect(
       FilesService.resolveUploadFileKind('application/octet-stream', 'note.md'),
     ).toBe('text');
@@ -178,6 +185,12 @@ describe('FilesService', () => {
         'application/x-msdownload',
         'virus.exe',
       ),
+    ).toBe(false);
+    expect(FilesService.isSupportedUploadFile('text/plain', '.env')).toBe(
+      false,
+    );
+    expect(
+      FilesService.isSupportedUploadFile('text/plain', '.env.production'),
     ).toBe(false);
   });
 
@@ -287,8 +300,12 @@ describe('FilesService', () => {
       version: 1,
     });
 
-    expect(saved.downloadUrl).toMatch(/^\/files\/generated\/ppt_test_001\/download\?/);
-    expect(saved.previewUrl).toMatch(/^\/files\/generated\/ppt_test_001\/preview\?/);
+    expect(saved.downloadUrl).toMatch(
+      /^\/files\/generated\/ppt_test_001\/download\?/,
+    );
+    expect(saved.previewUrl).toMatch(
+      /^\/files\/generated\/ppt_test_001\/preview\?/,
+    );
 
     await expect(
       service.loadGeneratedPresentationSpec('ppt_test_001', 'user-2'),
@@ -313,8 +330,79 @@ describe('FilesService', () => {
         signature: parsedDownload.searchParams.get('signature') || undefined,
       },
     );
-    await new Promise<void>((resolve) => downloadRes.on('finish', () => resolve()));
-    expect(downloadRes.headers['Content-Type']).toContain('presentationml.presentation');
-    expect(Buffer.concat(chunks).toString('utf8')).toBe('PK\x03\x04mock-pptx-content');
+    await new Promise<void>((resolve) =>
+      downloadRes.on('finish', () => resolve()),
+    );
+    expect(downloadRes.headers['Content-Type']).toContain(
+      'presentationml.presentation',
+    );
+    expect(downloadRes.headers['X-Content-Type-Options']).toBe('nosniff');
+    expect(Buffer.concat(chunks).toString('utf8')).toBe(
+      'PK\x03\x04mock-pptx-content',
+    );
+  });
+
+  it('forces attachment disposition on HTML files and cleans up >24h orphan attachments from disk and DB (P1-5)', async () => {
+    const htmlStoragePath = 'chat/2099/02/snippet.html';
+    const htmlAbsPath = path.join(
+      uploadsRoot,
+      'chat',
+      '2099',
+      '02',
+      'snippet.html',
+    );
+    await mkdir(path.dirname(htmlAbsPath), { recursive: true });
+    await writeFile(htmlAbsPath, '<h1>Hello</h1>', 'utf8');
+
+    findOneMock.mockResolvedValueOnce({
+      id: 'html-1',
+      originalName: 'snippet.html',
+      storagePath: htmlStoragePath,
+      storageMime: 'text/html; charset=utf-8',
+      sizeBytes: Buffer.byteLength('<h1>Hello</h1>'),
+    });
+
+    const signedHtmlUrl = service.buildSignedFileUrl('html-1');
+    const parsedUrl = new URL(`http://localhost${signedHtmlUrl}`);
+    const htmlRes = new MockStreamResponse();
+    await service.streamFileById('html-1', htmlRes as unknown as Response, {
+      expires: parsedUrl.searchParams.get('expires') || undefined,
+      signature: parsedUrl.searchParams.get('signature') || undefined,
+    });
+    await new Promise<void>((resolve) => htmlRes.on('finish', () => resolve()));
+    expect(htmlRes.headers['Content-Disposition']).toBe('attachment');
+    expect(htmlRes.headers['X-Content-Type-Options']).toBe('nosniff');
+
+    // 验证超过 24h 的未绑定孤儿附件被删盘并清理数据库记录
+    const orphanStoragePath = 'chat/2099/02/orphan.webp';
+    const orphanAbsPath = path.join(
+      uploadsRoot,
+      'chat',
+      '2099',
+      '02',
+      'orphan.webp',
+    );
+    await writeFile(orphanAbsPath, 'orphan-binary', 'utf8');
+
+    findMock.mockResolvedValueOnce([
+      {
+        id: 'orphan-1',
+        storagePath: orphanStoragePath,
+        messageId: null,
+        createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000),
+      },
+      {
+        id: 'orphan-missing-file',
+        storagePath: 'chat/2099/02/already-gone.webp',
+        messageId: null,
+        createdAt: new Date(Date.now() - 26 * 60 * 60 * 1000),
+      },
+    ]);
+    deleteMock.mockResolvedValueOnce({ affected: 2 });
+
+    const cleanupRes = await service.cleanupOrphanAttachments();
+    expect(cleanupRes).toEqual({ deletedRecords: 2, unlinkedFiles: 1 });
+    expect(deleteMock).toHaveBeenCalledTimes(1);
+    await expect(access(orphanAbsPath)).rejects.toThrow();
   });
 });

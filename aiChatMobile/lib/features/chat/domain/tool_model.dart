@@ -48,6 +48,9 @@ class ToolExecutionRecordModel {
   final ToolExecutionResultModel result;
   final int? durationMs;
   final String? createdAt;
+  final String? approvalId;
+  final String? riskLevel;
+  final String? riskReason;
 
   const ToolExecutionRecordModel({
     required this.id,
@@ -59,31 +62,69 @@ class ToolExecutionRecordModel {
     required this.result,
     this.durationMs,
     this.createdAt,
+    this.approvalId,
+    this.riskLevel,
+    this.riskReason,
   });
 
   bool get isCalling => status == 'calling';
   bool get isExecuting => status == 'executing';
+  bool get isPendingApproval => status == 'pending_approval';
+  bool get isRejected => status == 'rejected';
   bool get isCompleted =>
       status == 'completed' ||
       status == 'success' ||
-      (status != 'calling' && status != 'executing' && result.isSuccess);
+      (!isCalling &&
+          !isExecuting &&
+          !isPendingApproval &&
+          !isRejected &&
+          result.isSuccess);
   bool get isFailed =>
       status == 'failed' ||
       status == 'error' ||
-      (!result.isSuccess && !isCalling && !isExecuting);
+      isRejected ||
+      (!result.isSuccess && !isCalling && !isExecuting && !isPendingApproval);
   int get effectiveDurationMs => durationMs ?? result.durationMs;
+
+  ToolExecutionRecordModel copyWith({
+    String? status,
+    ToolExecutionResultModel? result,
+    String? approvalId,
+    String? riskLevel,
+    String? riskReason,
+  }) {
+    return ToolExecutionRecordModel(
+      id: id,
+      name: name,
+      title: title,
+      callType: callType,
+      status: status ?? this.status,
+      args: args,
+      result: result ?? this.result,
+      durationMs: durationMs,
+      createdAt: createdAt,
+      approvalId: approvalId ?? this.approvalId,
+      riskLevel: riskLevel ?? this.riskLevel,
+      riskReason: riskReason ?? this.riskReason,
+    );
+  }
 
   factory ToolExecutionRecordModel.fromJson(Map<String, dynamic> json) {
     final rawResult = json['result'];
     final statusStr = json['status'] as String?;
     final duration = (json['durationMs'] as num?)?.toInt();
+    final topLevelError = json['error'] as String?;
+
+    final isErrorState =
+        statusStr == 'failed' || statusStr == 'error' || statusStr == 'rejected';
 
     final resultModel = rawResult is Map<String, dynamic>
         ? ToolExecutionResultModel.fromJson(rawResult)
         : ToolExecutionResultModel(
-            status: statusStr == 'failed' || statusStr == 'error' ? 'error' : 'success',
+            status: isErrorState ? 'error' : 'success',
             output: rawResult,
             durationMs: duration ?? 0,
+            error: topLevelError,
           );
 
     final rawArgs = json['arguments'] ?? json['args'];
@@ -113,6 +154,9 @@ class ToolExecutionRecordModel {
       result: resultModel,
       durationMs: duration ?? resultModel.durationMs,
       createdAt: json['createdAt'] as String?,
+      approvalId: json['approvalId'] as String?,
+      riskLevel: json['riskLevel'] as String?,
+      riskReason: json['riskReason'] as String?,
     );
   }
 
@@ -126,6 +170,9 @@ class ToolExecutionRecordModel {
     'result': result.toJson(),
     if (durationMs != null) 'durationMs': durationMs,
     if (createdAt != null) 'createdAt': createdAt,
+    if (approvalId != null) 'approvalId': approvalId,
+    if (riskLevel != null) 'riskLevel': riskLevel,
+    if (riskReason != null) 'riskReason': riskReason,
   };
 }
 

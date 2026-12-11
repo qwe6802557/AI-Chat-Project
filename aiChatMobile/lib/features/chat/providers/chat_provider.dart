@@ -146,7 +146,14 @@ class ChatNotifier extends StateNotifier<ChatState> {
   final String? _currentUserId;
   CancelToken? _cancelToken;
   StreamSubscription? _streamSubscription;
+  Timer? _streamFlushTimer;
   bool _disposed = false;
+  static const Duration streamFlushInterval = Duration(milliseconds: 32);
+
+  void _cancelStreamFlushTimer() {
+    _streamFlushTimer?.cancel();
+    _streamFlushTimer = null;
+  }
 
   ChatNotifier(
     this._repository,
@@ -678,6 +685,8 @@ class ChatNotifier extends StateNotifier<ChatState> {
     final reasoningBuffer = StringBuffer();
     final currentToolCalls = <ToolExecutionRecordModel>[];
     final currentTimeline = <SwarmTimelineEventModel>[];
+    final currentSteers = <SteerInterventionModel>[];
+    String? latestFinishReason;
     String? currentTraceId;
     int? currentDurationMs;
     int? currentTotalTokens;
@@ -686,6 +695,47 @@ class ChatNotifier extends StateNotifier<ChatState> {
             ? 'searching'
             : null;
     List<SearchSourceModel>? currentSources;
+
+    void commitStreamingSnapshot({bool forceImmediate = false}) {
+      if (!forceImmediate) {
+        if (_streamFlushTimer == null || !_streamFlushTimer!.isActive) {
+          _streamFlushTimer = Timer(
+            streamFlushInterval,
+            () => commitStreamingSnapshot(forceImmediate: true),
+          );
+        }
+        return;
+      }
+      _cancelStreamFlushTimer();
+      if (_disposed || !mounted) return;
+
+      final updatedMessages = state.messages.map((msg) {
+        if (msg.id == assistantMessageId) {
+          return msg.copyWith(
+            content: contentBuffer.toString(),
+            reasoningContent:
+                reasoningBuffer.isNotEmpty ? reasoningBuffer.toString() : null,
+            reasoningDurationSeconds: stopwatch.elapsed.inSeconds,
+            status: latestFinishReason != null
+                ? MessageStatus.done
+                : MessageStatus.streaming,
+            searchStatus: currentSearchStatus,
+            sources: currentSources ?? msg.sources,
+            toolCalls: List<ToolExecutionRecordModel>.from(currentToolCalls),
+            agentTimeline: List<SwarmTimelineEventModel>.from(currentTimeline),
+            steers: List<SteerInterventionModel>.from(currentSteers),
+            traceId: currentTraceId ?? msg.traceId,
+            durationMs: currentDurationMs ?? msg.durationMs,
+            totalTokens: currentTotalTokens ?? msg.totalTokens,
+            isKnowledgeBaseEnabled: isKbEnabled,
+            isWebSearchEnabled: isWebSearch,
+          );
+        }
+        return msg;
+      }).toList();
+
+      state = state.copyWith(messages: updatedMessages);
+    }
 
     try {
       final stream = await _repository.sendStreamMessage(
@@ -704,8 +754,15 @@ class ChatNotifier extends StateNotifier<ChatState> {
 
       _streamSubscription = stream.listen(
         (chunk) {
+          bool structuralChanged = false;
+
           if (chunk.traceId != null && chunk.traceId!.isNotEmpty) {
             currentTraceId = chunk.traceId;
+          }
+
+          if (chunk.finishReason != null) {
+            latestFinishReason = chunk.finishReason;
+            structuralChanged = true;
           }
 
           if (chunk.type == 'agent_timeline_event' && chunk.rawTimelineEvent != null) {
@@ -717,6 +774,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
               } else {
                 currentTimeline.add(evt);
               }
+              structuralChanged = true;
             } catch (_) {}
           }
 
@@ -725,6 +783,20 @@ class ChatNotifier extends StateNotifier<ChatState> {
               currentTimeline
                 ..clear()
                 ..addAll(chunk.rawAgentTimeline!.map(SwarmTimelineEventModel.fromJson));
+              structuralChanged = true;
+            } catch (_) {}
+          }
+
+          if (chunk.type == 'steer_applied' && chunk.rawSteer != null) {
+            try {
+              final steer = SteerInterventionModel.fromJson(chunk.rawSteer!);
+              final idx = currentSteers.indexWhere((s) => s.id == steer.id);
+              if (idx != -1) {
+                currentSteers[idx] = steer;
+              } else {
+                currentSteers.add(steer);
+              }
+              structuralChanged = true;
             } catch (_) {}
           }
 
@@ -739,6 +811,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
 
           if (chunk.type == 'search_start') {
             currentSearchStatus = 'searching';
+            structuralChanged = true;
           } else if (chunk.type == 'search_sources' || (chunk.type == 'done' && chunk.rawSources != null)) {
             if (chunk.rawSources != null && chunk.rawSources!.isNotEmpty) {
               currentSources = chunk.rawSources!
@@ -746,21 +819,32 @@ class ChatNotifier extends StateNotifier<ChatState> {
                   .toList();
             }
             currentSearchStatus = 'done';
+            structuralChanged = true;
           }
 
           if ((chunk.type == 'tool_call_start' ||
                   chunk.type == 'tool_call_result' ||
-                  chunk.type == 'tool_result') &&
+                  chunk.type == 'tool_result' ||
+                  chunk.type == 'tool_approval_required') &&
               chunk.rawTool != null) {
             try {
-              final toolRecord = ToolExecutionRecordModel.fromJson(chunk.rawTool!);
-              final existingIndex =
-                  currentToolCalls.indexWhere((t) => t.id == toolRecord.id);
+              final incoming = ToolExecutionRecordModel.fromJson(chunk.rawTool!);
+              final existingIndex = currentToolCalls.indexWhere(
+                (t) =>
+                    t.id == incoming.id ||
+                    (t.name == incoming.name && t.isCalling),
+              );
               if (existingIndex != -1) {
-                currentToolCalls[existingIndex] = toolRecord;
+                final prev = currentToolCalls[existingIndex];
+                currentToolCalls[existingIndex] = incoming.copyWith(
+                  approvalId: incoming.approvalId ?? prev.approvalId,
+                  riskLevel: incoming.riskLevel ?? prev.riskLevel,
+                  riskReason: incoming.riskReason ?? prev.riskReason,
+                );
               } else {
-                currentToolCalls.add(toolRecord);
+                currentToolCalls.add(incoming);
               }
+              structuralChanged = true;
             } catch (_) {}
           }
 
@@ -776,6 +860,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
                   currentToolCalls.add(toolRecord);
                 }
               }
+              structuralChanged = true;
             } catch (_) {}
           }
 
@@ -784,6 +869,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
           }
 
           if (chunk.error != null && chunk.error!.isNotEmpty) {
+            commitStreamingSnapshot(forceImmediate: true);
             _handleStreamError(assistantMessageId, chunk.error!);
             return;
           }
@@ -799,34 +885,15 @@ class ChatNotifier extends StateNotifier<ChatState> {
             }
           }
 
-          final updatedMessages = state.messages.map((msg) {
-            if (msg.id == assistantMessageId) {
-              return msg.copyWith(
-                content: contentBuffer.toString(),
-                reasoningContent: reasoningBuffer.isNotEmpty ? reasoningBuffer.toString() : null,
-                reasoningDurationSeconds: stopwatch.elapsed.inSeconds,
-                status: chunk.finishReason != null ? MessageStatus.done : MessageStatus.streaming,
-                searchStatus: currentSearchStatus,
-                sources: currentSources ?? msg.sources,
-                toolCalls: List<ToolExecutionRecordModel>.from(currentToolCalls),
-                agentTimeline: List<SwarmTimelineEventModel>.from(currentTimeline),
-                traceId: currentTraceId ?? msg.traceId,
-                durationMs: currentDurationMs ?? msg.durationMs,
-                totalTokens: currentTotalTokens ?? msg.totalTokens,
-                isKnowledgeBaseEnabled: isKbEnabled,
-                isWebSearchEnabled: isWebSearch,
-              );
-            }
-            return msg;
-          }).toList();
-
-          state = state.copyWith(messages: updatedMessages);
+          commitStreamingSnapshot(forceImmediate: structuralChanged);
         },
         onDone: () {
+          commitStreamingSnapshot(forceImmediate: true);
           stopwatch.stop();
           _finalizeStreaming(assistantMessageId);
         },
         onError: (err) {
+          commitStreamingSnapshot(forceImmediate: true);
           stopwatch.stop();
           if (err is DioException && CancelToken.isCancel(err)) {
             _finalizeStreaming(assistantMessageId);
@@ -841,13 +908,82 @@ class ChatNotifier extends StateNotifier<ChatState> {
     }
   }
 
+  /// 提交高危工具 HITL 审批裁决并乐观刷新本地卡片状态
+  Future<void> decideToolApproval({
+    required String approvalId,
+    required bool approved,
+    String? reason,
+  }) async {
+    final decision = approved ? 'approved' : 'rejected';
+    try {
+      await _repository.decideToolApproval(
+        approvalId: approvalId,
+        decision: decision,
+        reason: reason,
+      );
+      if (_disposed || !mounted) return;
+
+      final nextMessages = state.messages.map((msg) {
+        if (!msg.toolCalls.any((t) => t.approvalId == approvalId)) {
+          return msg;
+        }
+        final nextTools = msg.toolCalls.map((t) {
+          if (t.approvalId != approvalId) return t;
+          return t.copyWith(
+            status: approved ? 'executing' : 'rejected',
+            result: approved
+                ? t.result
+                : ToolExecutionResultModel(
+                    status: 'error',
+                    error: reason ?? '操作者已拒绝执行此高危工具',
+                  ),
+          );
+        }).toList();
+        return msg.copyWith(toolCalls: nextTools);
+      }).toList();
+
+      state = state.copyWith(messages: nextMessages);
+    } catch (e) {
+      if (_disposed || !mounted) return;
+      state = state.copyWith(
+        errorMessage: '提交工具审批失败: ${e.toString().replaceAll('Exception: ', '')}',
+      );
+    }
+  }
+
+  /// 在流式推理或工具多步循环期间注入即时干预指令 (Steering)
+  Future<bool> steerCurrentStream(String message) async {
+    final trimmed = message.trim();
+    final sessionId = state.activeSessionId;
+    if (trimmed.isEmpty || !state.isGenerating || sessionId == null || sessionId.isEmpty) {
+      return false;
+    }
+
+    try {
+      await _repository.steerActiveSession(
+        sessionId: sessionId,
+        message: trimmed,
+      );
+      return true;
+    } catch (e) {
+      if (!_disposed && mounted) {
+        state = state.copyWith(
+          errorMessage: '发送即时干预失败: ${e.toString().replaceAll('Exception: ', '')}',
+        );
+      }
+      return false;
+    }
+  }
+
   void stopGeneration() {
+    _cancelStreamFlushTimer();
     _cancelToken?.cancel('User stopped generation');
     _streamSubscription?.cancel();
     state = state.copyWith(isGenerating: false);
   }
 
   void _finalizeStreaming(String assistantMessageId) {
+    _cancelStreamFlushTimer();
     state = state.copyWith(
       isGenerating: false,
       creditsRemaining: state.creditsRemaining - ApiConstants.chatMessageCost,
@@ -871,6 +1007,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
   }
 
   void _handleStreamError(String assistantMessageId, String error) {
+    _cancelStreamFlushTimer();
     state = state.copyWith(
       isGenerating: false,
       messages: state.messages.map((msg) {
@@ -939,6 +1076,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
   @override
   void dispose() {
     _disposed = true;
+    _cancelStreamFlushTimer();
     _cancelToken?.cancel();
     _streamSubscription?.cancel();
     super.dispose();

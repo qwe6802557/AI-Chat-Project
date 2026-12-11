@@ -109,4 +109,49 @@ describe('ApprovalManagerService', () => {
       service.resolveApproval('non_existent_id', 'approved'),
     ).rejects.toThrow('审批任务不存在');
   });
+
+  it('pruneExpiredMemoryRecords 能够回收已过期内存记录并保留活跃待决任务', async () => {
+    const expiredRecord = await service.createPendingApproval({
+      sessionId: 'sess-expired',
+      userId: 'user-1',
+      toolCallId: 'call_exp',
+      toolName: 'code_interpreter',
+      args: {},
+      riskEvaluation: { level: 'high', requiresApproval: true },
+    });
+
+    const activeRecord = await service.createPendingApproval({
+      sessionId: 'sess-active',
+      userId: 'user-1',
+      toolCallId: 'call_act',
+      toolName: 'code_interpreter',
+      args: {},
+      riskEvaluation: { level: 'high', requiresApproval: true },
+    });
+
+    const removed = service.pruneExpiredMemoryRecords(
+      expiredRecord.expiresAt + 1,
+    );
+    // 两条均无 pendingResolver 且 expiresAt 相同，先验证到期批量淘汰
+    expect(removed).toBe(2);
+
+    // 重新创建带活跃 waitForDecision 的任务，验证即使超期也不误删挂载中的 resolver
+    const guarded = await service.createPendingApproval({
+      sessionId: 'sess-guarded',
+      userId: 'user-1',
+      toolCallId: 'call_guard',
+      toolName: 'code_interpreter',
+      args: {},
+      riskEvaluation: { level: 'high', requiresApproval: true },
+    });
+    const waitPromise = service.waitForDecision(guarded.approvalId, 5_000);
+    expect(service.pruneExpiredMemoryRecords(guarded.expiresAt + 10_000)).toBe(
+      0,
+    );
+
+    await service.resolveApproval(guarded.approvalId, 'approved', 'user-1');
+    await waitPromise;
+    expect(activeRecord.approvalId).not.toBe(expiredRecord.approvalId);
+    service.onModuleDestroy();
+  });
 });

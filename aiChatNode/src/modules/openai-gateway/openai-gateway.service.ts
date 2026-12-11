@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import type { Response } from 'express';
+import { startSseHeartbeat } from '../../common/utils/sse-heartbeat.util';
 import { AIClientService } from '../chat/services/ai-client.service';
 import { AiModelService } from '../ai-provider/ai-model.service';
 import { OpenAiChatCompletionDto } from './dto/openai-chat-completion.dto';
@@ -215,6 +216,7 @@ export class OpenaiGatewayService {
       (res as any).flushHeaders();
     }
 
+    const stopHeartbeat = startSseHeartbeat(res);
     const chunkId = `chatcmpl-${randomUUID()}`;
     const created = Math.floor(Date.now() / 1000);
 
@@ -307,9 +309,10 @@ export class OpenaiGatewayService {
         res.end();
       }
     } finally {
-      if (typeof (res as any).off === 'function') {
-        (res as any).off('close', onClientClose);
-        (res as any).off('error', onClientClose);
+      stopHeartbeat();
+      if (typeof res.off === 'function') {
+        res.off('close', onClientClose);
+        res.off('error', onClientClose);
       }
     }
   }

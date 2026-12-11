@@ -1,7 +1,13 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, In, IsNull, Repository } from 'typeorm';
+import { EntityManager, In, IsNull, LessThan, Repository } from 'typeorm';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { promises as fs } from 'node:fs';
@@ -15,6 +21,7 @@ import * as XLSX from 'xlsx';
 import { ChatAttachment } from '../chat/entities/chat-attachment.entity';
 import type { FileDataDto } from '../chat/dto';
 import type { PresentationSpec } from '../tools/types/presentation.types';
+import { resolveAppProcessRole } from '../../common/utils/process-role.util';
 
 export type AttachmentCategory = 'image' | 'pdf' | 'document';
 
@@ -68,13 +75,16 @@ export interface GeneratedPresentationMeta {
 }
 
 @Injectable()
-export class FilesService {
+export class FilesService implements OnModuleInit, OnModuleDestroy {
   static readonly MAX_FILES = 6;
   static readonly MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
   static readonly MAX_IMAGE_DIMENSION = 2048;
   static readonly MAX_EXTRACTED_TEXT_CHARS = 30000;
   static readonly TRUNCATE_HEAD_CHARS = 24000;
   static readonly TRUNCATE_TAIL_CHARS = 6000;
+  static readonly ORPHAN_ATTACHMENT_TTL_MS = 24 * 60 * 60 * 1000;
+  private static readonly ORPHAN_CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
+  private static readonly ORPHAN_CLEANUP_BATCH_SIZE = 100;
 
   static readonly ALLOWED_SPREADSHEET_EXTENSIONS = ['.xlsx', '.xls'] as const;
 
@@ -119,7 +129,6 @@ export class FilesService {
     '.html',
     '.css',
     '.scss',
-    '.env',
   ] as const;
 
   static readonly ALLOWED_DOCUMENT_EXTENSIONS = [
@@ -130,6 +139,8 @@ export class FilesService {
   ] as const;
 
   private readonly logger = new Logger(FilesService.name);
+  private orphanCleanupInitialTimer: NodeJS.Timeout | null = null;
+  private orphanCleanupTimer: NodeJS.Timeout | null = null;
 
   constructor(
     @InjectRepository(ChatAttachment)
@@ -139,12 +150,103 @@ export class FilesService {
     this.validateFileAccessConfig();
   }
 
+  onModuleInit(): void {
+    if (resolveAppProcessRole() === 'worker') {
+      return;
+    }
+    this.orphanCleanupInitialTimer = setTimeout(() => {
+      this.orphanCleanupInitialTimer = null;
+      void this.cleanupOrphanAttachments();
+    }, 45 * 1000);
+    this.orphanCleanupInitialTimer.unref();
+
+    this.orphanCleanupTimer = setInterval(() => {
+      void this.cleanupOrphanAttachments();
+    }, FilesService.ORPHAN_CLEANUP_INTERVAL_MS);
+    this.orphanCleanupTimer.unref();
+  }
+
+  onModuleDestroy(): void {
+    if (this.orphanCleanupInitialTimer) {
+      clearTimeout(this.orphanCleanupInitialTimer);
+      this.orphanCleanupInitialTimer = null;
+    }
+    if (this.orphanCleanupTimer) {
+      clearInterval(this.orphanCleanupTimer);
+      this.orphanCleanupTimer = null;
+    }
+  }
+
+  /**
+   * 定时清理超过 24 小时仍未绑定到任何消息的孤儿附件（同时释放磁盘物理文件与数据库记录）
+   */
+  async cleanupOrphanAttachments(
+    maxAgeMs = FilesService.ORPHAN_ATTACHMENT_TTL_MS,
+  ): Promise<{ deletedRecords: number; unlinkedFiles: number }> {
+    try {
+      const cutoff = new Date(Date.now() - Math.max(60_000, maxAgeMs));
+      const orphans = await this.attachmentRepository.find({
+        where: {
+          messageId: IsNull(),
+          createdAt: LessThan(cutoff),
+        },
+        take: FilesService.ORPHAN_CLEANUP_BATCH_SIZE,
+      });
+
+      if (orphans.length === 0) {
+        return { deletedRecords: 0, unlinkedFiles: 0 };
+      }
+
+      let unlinkedFiles = 0;
+      for (const orphan of orphans) {
+        if (!orphan.storagePath) continue;
+        const absolutePath = this.resolveAbsolutePath(orphan.storagePath);
+        try {
+          await fs.unlink(absolutePath);
+          unlinkedFiles += 1;
+        } catch (err: unknown) {
+          const code = (err as NodeJS.ErrnoException)?.code;
+          if (code !== 'ENOENT') {
+            const msg = err instanceof Error ? err.message : String(err);
+            this.logger.warn(
+              `[孤儿附件清理] 删除磁盘文件失败(${orphan.storagePath}): ${msg}`,
+            );
+          }
+        }
+      }
+
+      const deleteResult = await this.attachmentRepository.delete({
+        id: In(orphans.map((o) => o.id)),
+        messageId: IsNull(),
+      });
+      const deletedRecords = Number(deleteResult.affected ?? 0);
+
+      if (deletedRecords > 0 || unlinkedFiles > 0) {
+        this.logger.log(
+          `[孤儿附件清理] 已回收 ${deletedRecords} 条超期未绑定记录，释放物理文件 ${unlinkedFiles} 个`,
+        );
+      }
+
+      return { deletedRecords, unlinkedFiles };
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`[孤儿附件清理] 执行异常: ${msg}`);
+      return { deletedRecords: 0, unlinkedFiles: 0 };
+    }
+  }
+
   static resolveUploadFileKind(
     mimetype: string,
     originalName: string,
   ): UploadFileKind | null {
     const normalizedMime = (mimetype || '').toLowerCase().trim();
+    const baseName = path.basename(originalName || '').toLowerCase();
     const ext = path.extname(originalName || '').toLowerCase();
+
+    // 禁止上传环境变量密钥文件（避免凭证误传落盘）
+    if (/^\.env(\..+)?$/i.test(baseName) || ext === '.env') {
+      return null;
+    }
 
     if (
       (FilesService.ALLOWED_IMAGE_MIME_TYPES as readonly string[]).includes(
@@ -932,10 +1034,25 @@ export class FilesService {
       return;
     }
 
+    const lowerMime = (attachment.storageMime || '').toLowerCase();
+    const lowerExt = path
+      .extname(attachment.originalName || attachment.storagePath || '')
+      .toLowerCase();
+    const isActiveMarkup =
+      lowerMime.includes('text/html') ||
+      lowerMime.includes('image/svg') ||
+      lowerExt === '.html' ||
+      lowerExt === '.htm' ||
+      lowerExt === '.svg';
+
     res.setHeader('Content-Type', attachment.storageMime);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'private, max-age=3600');
     res.setHeader('Content-Length', String(attachment.sizeBytes));
-    res.setHeader('Content-Disposition', 'inline');
+    res.setHeader(
+      'Content-Disposition',
+      isActiveMarkup ? 'attachment' : 'inline',
+    );
 
     const stream = createReadStream(absolutePath);
     stream.on('error', (err) => {
@@ -1035,7 +1152,9 @@ export class FilesService {
     }
 
     if (sheets.length === 0) {
-      throw new BadRequestException(`电子表格不包含有效工作表: ${originalName}`);
+      throw new BadRequestException(
+        `电子表格不包含有效工作表: ${originalName}`,
+      );
     }
 
     const blocks = sheets.map((sheet) => {
@@ -1043,13 +1162,18 @@ export class FilesService {
       const colNames = headers.map((h, i) => h || `Column_${i + 1}`);
       const previewLines = sheet.rows
         .slice(1, 6)
-        .map((row) => `| ${colNames.map((_, idx) => row[idx] || '').join(' | ')} |`);
+        .map(
+          (row) =>
+            `| ${colNames.map((_, idx) => row[idx] || '').join(' | ')} |`,
+        );
       const headerLine = `| ${colNames.join(' | ')} |`;
       const sepLine = `| ${colNames.map(() => '---').join(' | ')} |`;
       return [
         `### 工作表: ${sheet.name} (估算数据行数: ${sheet.totalRows}, 列数: ${colNames.length})`,
         `字段列表: ${colNames.join(', ') || '(无表头)'}`,
-        ...(previewLines.length > 0 ? [headerLine, sepLine, ...previewLines] : ['(暂无数据行)']),
+        ...(previewLines.length > 0
+          ? [headerLine, sepLine, ...previewLines]
+          : ['(暂无数据行)']),
       ].join('\n');
     });
 
@@ -1216,7 +1340,9 @@ export class FilesService {
       if (error instanceof BadRequestException) {
         throw error;
       }
-      throw new BadRequestException(`未找到演示文稿或文件已过期: ${presentationId}`);
+      throw new BadRequestException(
+        `未找到演示文稿或文件已过期: ${presentationId}`,
+      );
     }
   }
 
@@ -1265,6 +1391,7 @@ export class FilesService {
       'Content-Type',
       'application/vnd.openxmlformats-officedocument.presentationml.presentation',
     );
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Length', String(stat.size));
     res.setHeader(
       'Content-Disposition',

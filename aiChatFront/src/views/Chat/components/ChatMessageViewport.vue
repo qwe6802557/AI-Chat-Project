@@ -59,7 +59,18 @@
           <span class="loading-text">加载历史消息...</span>
         </div>
 
-        <div v-for="message in messages" :key="message.id" :class="['message-item', message.role]">
+        <div
+          v-for="(message, index) in messages"
+          :key="message.id"
+          :class="[
+            'message-item',
+            message.role,
+            {
+              'is-offscreen-optimizable':
+                !message.streaming && index < messages.length - 2,
+            },
+          ]"
+        >
           <div class="message-content">
             <div
               v-if="message.role === 'assistant' && message.failover"
@@ -1243,6 +1254,11 @@ $avatar-size: 32px;
     margin-right: auto;
     width: 100%;
     animation: fadeIn 0.3s ease;
+
+    &.is-offscreen-optimizable {
+      content-visibility: auto;
+      contain-intrinsic-size: auto 160px;
+    }
 
     @keyframes fadeIn {
       from {

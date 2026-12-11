@@ -236,7 +236,8 @@ class ChatRepository {
       },
       options: Options(
         responseType: ResponseType.stream,
-        receiveTimeout: const Duration(minutes: 5),
+        // 兼容最长 10 分钟 HITL 高危工具人工审批窗口与服务端 15s SSE 心跳
+        receiveTimeout: const Duration(minutes: 11),
         headers: {
           'Accept': 'text/event-stream',
         },
@@ -250,6 +251,36 @@ class ChatRepository {
     }
 
     return stream.cast<List<int>>().transform(const SseStreamTransformer());
+  }
+
+  /// 提交高危工具人工审批裁决 (approved / rejected)
+  Future<void> decideToolApproval({
+    required String approvalId,
+    required String decision,
+    String? reason,
+  }) async {
+    await _client.dio.post(
+      ApiConstants.chatToolApprovalDecide(approvalId),
+      data: {
+        'decision': decision,
+        if (reason != null && reason.isNotEmpty) 'reason': reason,
+      },
+    );
+  }
+
+  /// 对运行中的流式会话发送高优先级即时干预指令 (Steering)
+  Future<void> steerActiveSession({
+    required String sessionId,
+    required String message,
+    String type = 'guide',
+  }) async {
+    await _client.dio.post(
+      ApiConstants.chatSessionSteer(sessionId),
+      data: {
+        'message': message,
+        'type': type,
+      },
+    );
   }
 
   Future<void> deleteSession(String sessionId, {String? userId}) async {
