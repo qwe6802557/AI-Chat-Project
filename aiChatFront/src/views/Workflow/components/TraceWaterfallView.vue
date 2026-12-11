@@ -35,7 +35,7 @@
             <span :class="['span-kind-tag', row.span.spanType]">
               {{ getSpanBadge(row.span.spanType) }}
             </span>
-            <span class="span-name" :title="row.span.name">{{ row.span.name }}</span>
+            <span class="span-name" :title="row.span.name">{{ formatSpanName(row.span.name) }}</span>
           </div>
 
           <div class="col-timeline">
@@ -72,7 +72,7 @@
             <span :class="['span-kind-tag', selectedSpan.spanType]">
               {{ getSpanBadge(selectedSpan.spanType) }}
             </span>
-            <strong class="detail-name">{{ selectedSpan.name }}</strong>
+            <strong class="detail-name">{{ formatSpanName(selectedSpan.name) }}</strong>
             <span v-if="selectedSpan.modelId" class="detail-model">{{ selectedSpan.modelId }}</span>
           </div>
           <div class="detail-telemetry">
@@ -118,14 +118,10 @@ const selectedSpanId = ref<string | null>(null)
 watch(
   () => props.spans,
   (list) => {
-    const first = list[0]
-    if (first && !list.some((s) => s.spanId === selectedSpanId.value)) {
-      selectedSpanId.value = first.spanId
-    } else if (!first) {
+    if (!list.some((s) => s.spanId === selectedSpanId.value)) {
       selectedSpanId.value = null
     }
   },
-  { immediate: true },
 )
 
 const selectedSpan = computed(() =>
@@ -227,9 +223,13 @@ const getSpanBadge = (spanType: AgentSpanType) => {
   }
 }
 
+// 去除与左侧类型徽章重复的前缀，完整名称通过 title 保留
+const formatSpanName = (name: string) => name.replace(/^(Node|LLM|Flow)\s*·\s*/i, '')
+
 const handleSelectRow = (span: AgentSpanItem) => {
-  selectedSpanId.value = span.spanId
-  emit('select-node', span.nodeId || null)
+  const nextId = selectedSpanId.value === span.spanId ? null : span.spanId
+  selectedSpanId.value = nextId
+  emit('select-node', nextId ? span.nodeId || null : null)
 }
 </script>
 
@@ -252,9 +252,9 @@ const handleSelectRow = (span: AgentSpanItem) => {
 
 .waterfall-ruler {
   display: grid;
-  grid-template-columns: 232px minmax(200px, 1fr) 168px;
+  grid-template-columns: 232px minmax(200px, 1fr) 144px;
   gap: 12px;
-  padding: 6px 12px 8px;
+  padding: 4px 12px 8px;
   background: transparent;
   border-bottom: 1px solid #e6ecf4;
   font-size: 11.5px;
@@ -282,11 +282,11 @@ const handleSelectRow = (span: AgentSpanItem) => {
 
 .waterfall-row {
   display: grid;
-  grid-template-columns: 232px minmax(200px, 1fr) 168px;
+  grid-template-columns: 232px minmax(200px, 1fr) 144px;
   gap: 12px;
   align-items: center;
-  min-height: 40px;
-  padding: 6px 12px;
+  min-height: 36px;
+  padding: 4px 12px;
   border-bottom: 1px solid #f1f5f9;
   cursor: pointer;
   transition: background-color 0.14s ease;
@@ -381,8 +381,8 @@ const handleSelectRow = (span: AgentSpanItem) => {
   height: 26px;
   display: flex;
   align-items: center;
-  border-left: 1px dashed #e2e8f0;
-  border-right: 1px dashed #e2e8f0;
+  border-left: 1px dashed #edf1f6;
+  border-right: 1px dashed #edf1f6;
 }
 
 .grid-tick {
@@ -390,7 +390,7 @@ const handleSelectRow = (span: AgentSpanItem) => {
   top: 0;
   bottom: 0;
   width: 0;
-  border-left: 1px dashed #e2e8f0;
+  border-left: 1px dashed #edf1f6;
   pointer-events: none;
 }
 
@@ -408,38 +408,37 @@ const handleSelectRow = (span: AgentSpanItem) => {
 
 .bar-fill {
   position: absolute;
-  top: 4px;
-  height: 18px;
+  top: 5px;
+  height: 16px;
   border-radius: 5px;
-  background: linear-gradient(180deg, #e2e8f0 0%, #cbd5e1 100%);
-  border: 1px solid #94a3b8;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78), 0 1px 2px rgba(15, 23, 42, 0.05);
+  background: #e2e8f2;
+  border: 1px solid #b5c4d8;
   box-sizing: border-box;
 }
 
 .bar-fill.kind-llm {
-  background: linear-gradient(180deg, #dbeafe 0%, #bfdbfe 100%);
-  border-color: #60a5fa;
+  background: #dce7f9;
+  border-color: #93b4e8;
 }
 
 .bar-fill.kind-rag {
-  background: linear-gradient(180deg, #d1fae5 0%, #a7f3d0 100%);
-  border-color: #34d399;
+  background: #d9f3e7;
+  border-color: #7cc9a8;
 }
 
 .bar-fill.kind-tool {
-  background: linear-gradient(180deg, #cffafe 0%, #a5f3fc 100%);
-  border-color: #22d3ee;
+  background: #d8f1f6;
+  border-color: #7cc3d3;
 }
 
 .bar-fill.kind-swarm_handoff {
-  background: linear-gradient(180deg, #fef3c7 0%, #fde68a 100%);
-  border-color: #f59e0b;
+  background: #faecc8;
+  border-color: #dfba64;
 }
 
 .bar-fill.status-failed {
-  background: linear-gradient(180deg, #fee2e2 0%, #fecaca 100%);
-  border-color: #f87171;
+  background: #fde2e2;
+  border-color: #f09999;
 }
 
 .bar-fill.status-skipped {

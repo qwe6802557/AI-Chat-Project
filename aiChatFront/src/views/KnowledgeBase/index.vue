@@ -24,7 +24,7 @@
             </button>
           </div>
 
-          <div class="kb-search-box">
+          <div v-if="knowledgeBases.length >= 5 || kbSearchQuery" class="kb-search-box">
             <Search :size="13" :stroke-width="1.8" class="kb-search-icon" />
             <input
               v-model="kbSearchQuery"
@@ -141,18 +141,13 @@
                   @change="handleFileInputChange"
                 />
                 <div class="upload-banner-left">
-                  <div class="upload-icon-badge">
-                    <Loader2 v-if="isUploading" :size="18" :stroke-width="2" class="is-spinning" />
-                    <CloudUpload v-else :size="19" :stroke-width="1.8" />
-                  </div>
-                  <div class="upload-copy-group">
-                    <span class="primary-text">
-                      {{ isUploading ? '正在上传文件并加入后台解析队列...' : '点击或拖拽文件至此处上传解析' }}
-                    </span>
-                    <span class="secondary-text">
-                      支持 PDF 图表多模态解析与 BGE-M3 混合向量化
-                    </span>
-                  </div>
+                  <span class="upload-icon-badge" aria-hidden="true">
+                    <Loader2 v-if="isUploading" :size="18" :stroke-width="1.9" class="is-spinning" />
+                    <CloudUpload v-else :size="18" :stroke-width="1.8" />
+                  </span>
+                  <span class="primary-text">
+                    {{ isUploading ? '正在上传文件并加入后台解析队列...' : '点击或拖拽文件至此处上传解析' }}
+                  </span>
                 </div>
                 <div class="upload-format-pills">
                   <span v-for="fmt in supportedFormats" :key="fmt" class="format-pill">
@@ -164,7 +159,6 @@
               <div class="documents-table-wrapper">
                 <div class="table-section-head">
                   <span class="table-card-title">文档解析列表</span>
-                  <span class="table-count-hint font-mono">共 {{ currentDocuments.length }} 份文档</span>
                 </div>
                 <div v-if="loadingDocs && currentDocuments.length === 0" class="table-loading-skeleton">
                   <div v-for="i in 4" :key="i" class="table-row-skeleton" />
@@ -255,27 +249,27 @@
                             :title="doc.status === 'completed' ? '预览与治理切片' : '文档解析完成后可预览'"
                             @click="handlePreviewChunks(doc)"
                           >
-                            <Layers :size="13" :stroke-width="1.8" />
-                            <span>切片</span>
+                            切片
                           </button>
-                          <button
-                            v-if="doc.status === 'failed'"
-                            type="button"
-                            class="row-action-btn retry"
-                            title="重新解析入库"
-                            @click="handleRetryDocument(doc)"
-                          >
-                            <RotateCw :size="13" :stroke-width="1.8" />
-                            <span>重试</span>
-                          </button>
+                          <template v-if="doc.status === 'failed'">
+                            <span class="action-sep" aria-hidden="true">·</span>
+                            <button
+                              type="button"
+                              class="row-action-btn retry"
+                              title="重新解析入库"
+                              @click="handleRetryDocument(doc)"
+                            >
+                              重试
+                            </button>
+                          </template>
+                          <span class="action-sep" aria-hidden="true">·</span>
                           <button
                             type="button"
                             class="row-action-btn danger"
                             title="删除文档"
                             @click="handleDeleteDocument(doc)"
                           >
-                            <Trash2 :size="13" :stroke-width="1.8" />
-                            <span>删除</span>
+                            删除
                           </button>
                         </div>
                       </div>
@@ -372,11 +366,9 @@ import {
   FileText,
   FolderOpen,
   Image as ImageIcon,
-  Layers,
   Loader2,
   Plus,
   RefreshCw,
-  RotateCw,
   Search,
   Trash2,
 } from 'lucide-vue-next'
@@ -792,19 +784,31 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   flex: 1;
+  height: calc(100vh - 56px);
   min-height: 0;
-  overflow-y: auto;
-  background-color: var(--erj-canvas);
-  background-image: var(--erj-canvas-skylight);
+  overflow: hidden;
+  background-color: #f3f6fb;
+  background-image: radial-gradient(
+    64% 38% at 58% 0%,
+    rgba(219, 234, 254, 0.58) 0%,
+    rgba(235, 244, 255, 0.24) 48%,
+    rgba(243, 246, 251, 0) 78%
+  );
   background-repeat: no-repeat;
   color: var(--erj-ink-secondary);
   font-family: var(--erj-font-body);
+
+  @media (max-width: 1279px) {
+    height: auto;
+    overflow-y: auto;
+  }
 }
 
 .kb-main-container {
   flex: 1;
   width: 100%;
-  min-height: 100%;
+  height: 100%;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
@@ -816,25 +820,25 @@ onBeforeUnmount(() => {
   gap: 7px;
   height: 40px;
   padding: 0 16px;
-  border-radius: 10px;
+  border-radius: 9px;
   font-family: var(--erj-font-body);
   font-size: 13.5px;
   font-weight: 600;
   color: var(--erj-ink-primary);
-  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
-  border: 1px solid var(--erj-border-strong);
-  box-shadow: var(--erj-shadow-ceramic-btn);
+  background: #ffffff;
+  border: 1px solid #d8e0ea;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
   cursor: pointer;
-  transition: all 0.18s var(--erj-ease-spring);
+  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
 
   .btn-icon {
     color: var(--erj-accent);
   }
 
   &:hover:not(:disabled) {
-    border-color: #94a3b8;
-    background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%);
-    box-shadow: var(--erj-shadow-ceramic-btn-hover);
+    border-color: #cbd5e1;
+    background: #f8fafc;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
   }
 
   &:active:not(:disabled) {
@@ -849,24 +853,43 @@ onBeforeUnmount(() => {
 
 .kb-body-grid {
   flex: 1;
+  height: 100%;
+  min-height: 0;
   display: grid;
-  grid-template-columns: 264px minmax(0, 1fr);
+  grid-template-columns: 265px minmax(0, 1fr);
   gap: 0;
   align-items: stretch;
-  min-height: calc(100vh - 56px);
 
   @media (max-width: 992px) {
     grid-template-columns: minmax(0, 1fr);
+    height: auto;
   }
 }
 
 .kb-sidebar-column {
-  background: #f4f7fb;
-  border-right: 1px solid var(--erj-border);
-  padding: 18px 16px;
+  background: #f8fafc;
+  border-right: 1px solid #e6ecf3;
+  padding: 22px 20px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.38) transparent;
+
+  &::-webkit-scrollbar {
+    width: 5px;
+  }
+
+  &::-webkit-scrollbar-button {
+    display: none;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.38);
+    border-radius: 9999px;
+  }
 
   .create-kb-btn {
     width: 100%;
@@ -1012,7 +1035,7 @@ onBeforeUnmount(() => {
 .kb-cards-stack {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 11px;
 }
 
 .kb-item-card {
@@ -1021,16 +1044,16 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 13px 12px 13px 16px;
-  background: rgba(255, 255, 255, 0.78);
-  border: 1px solid var(--erj-border);
-  border-radius: 11px;
+  padding: 14px 12px 14px 16px;
+  background: #ffffff;
+  border: 1px solid #e3e9f1;
+  border-radius: 10px;
   cursor: pointer;
-  transition: all 0.16s ease;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
 
   &:hover {
     background: #ffffff;
-    border-color: var(--erj-border-strong);
+    border-color: #cbd5e1;
 
     .card-actions {
       opacity: 1;
@@ -1039,8 +1062,8 @@ onBeforeUnmount(() => {
 
   &.active {
     background: #ffffff;
-    border-color: var(--erj-border-strong);
-    box-shadow: 0 2px 8px -2px rgba(37, 99, 235, 0.12), 0 1px 2px rgba(15, 23, 42, 0.04);
+    border-color: #cbd5e1;
+    box-shadow: 0 2px 10px -2px rgba(37, 99, 235, 0.12), 0 1px 2px rgba(15, 23, 42, 0.04);
 
     &::before {
       content: '';
@@ -1112,10 +1135,18 @@ onBeforeUnmount(() => {
 
 .kb-workspace-body {
   min-width: 0;
-  padding: 18px 24px 20px;
+  min-height: 0;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 24px 32px 26px 31px;
   display: flex;
   flex-direction: column;
   gap: 14px;
+
+  @media (max-width: 1279px) {
+    height: auto;
+    padding: 18px 20px 22px;
+  }
 }
 
 /* 仅在低于 1280px 视口展示中右双栏切换胶囊 */
@@ -1193,9 +1224,10 @@ onBeforeUnmount(() => {
 
 .kb-stage-grid {
   flex: 1;
+  min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 372px;
-  gap: 20px;
+  grid-template-columns: minmax(0, 1fr) 369px;
+  gap: 21px;
   align-items: stretch;
 
   @media (max-width: 1279px) {
@@ -1209,24 +1241,32 @@ onBeforeUnmount(() => {
 
 .kb-center-column {
   min-width: 0;
-  min-height: calc(100vh - 102px);
-  background: rgba(255, 255, 255, 0.96);
-  border: 1px solid #dfe6f0;
-  border-radius: 16px;
-  box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
+  min-height: 0;
+  background: #ffffff;
+  border: 1px solid #e3e9f1;
+  border-radius: 14px;
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.035);
   display: flex;
   flex-direction: column;
   overflow: hidden;
+
+  @media (max-width: 1279px) {
+    min-height: calc(100vh - 160px);
+  }
 }
 
+/* 与右栏召回测试实验室表头锁齐 82px，确保双卡底部分割线水平贯通 */
 .kb-stage-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 16px;
-  padding: 20px 24px 16px;
-  border-bottom: 1px solid #eef2f7;
-  flex-wrap: wrap;
+  height: 82px;
+  padding: 0 24px;
+  box-sizing: border-box;
+  border-bottom: 1px solid #eaeff5;
+  flex-shrink: 0;
+  flex-wrap: nowrap;
 
   .stage-title-group {
     min-width: 0;
@@ -1293,24 +1333,31 @@ onBeforeUnmount(() => {
 }
 
 .upload-dropzone {
-  margin: 18px 24px 0;
-  min-height: 58px;
-  padding: 12px 18px;
-  border-radius: 12px;
+  margin: 20px 24px 0;
+  height: 64px;
+  padding: 0 18px;
+  border-radius: 10px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  flex-wrap: wrap;
-  background: linear-gradient(90deg, #eaf2ff 0%, #eef5ff 55%, #ebf3fe 100%);
-  border: 1px solid #c8dcfa;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88);
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  background: #f2f7fe;
+  border: 1px solid #d5e2f4;
   cursor: pointer;
-  transition: all 0.18s var(--erj-ease-spring);
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+
+  @media (max-width: 1440px) {
+    height: auto;
+    min-height: 60px;
+    padding: 12px 18px;
+    flex-wrap: wrap;
+  }
 
   &:hover {
     border-color: #93c5fd;
-    background: linear-gradient(90deg, #e4efff 0%, #eaf3ff 55%, #e5f0ff 100%);
+    background: #eaf3ff;
   }
 
   &.dragging {
@@ -1326,43 +1373,27 @@ onBeforeUnmount(() => {
   .upload-banner-left {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 10px;
     min-width: 0;
-    flex: 1 1 280px;
+    flex: 1 1 auto;
   }
 
   .upload-icon-badge {
-    width: 36px;
-    height: 36px;
-    border-radius: 9px;
-    background: rgba(255, 255, 255, 0.9);
-    border: 1px solid #bfdbfe;
     color: var(--erj-accent);
     display: inline-flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    box-shadow: 0 1px 2px rgba(37, 99, 235, 0.08);
-  }
-
-  .upload-copy-group {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
   }
 
   .primary-text {
     font-size: 13.5px;
-    font-weight: 600;
+    font-weight: 500;
     color: #1e3a5f;
     line-height: 1.3;
-  }
-
-  .secondary-text {
-    font-size: 11.5px;
-    color: #516b8c;
-    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .upload-format-pills {
@@ -1373,9 +1404,9 @@ onBeforeUnmount(() => {
     flex-shrink: 0;
 
     .format-pill {
-      height: 24px;
-      min-width: 42px;
-      padding: 0 7px;
+      height: 26px;
+      min-width: 40px;
+      padding: 0 8px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -1384,19 +1415,19 @@ onBeforeUnmount(() => {
       font-weight: 600;
       color: #334155;
       background: #ffffff;
-      border: 1px solid #d5e2f5;
+      border: 1px solid #d5e2f4;
       border-radius: 6px;
-      box-shadow: 0 1px 1px rgba(15, 23, 42, 0.04);
     }
   }
 }
 
 .documents-table-wrapper {
   flex: 1;
-  padding: 20px 24px 24px;
+  padding: 20px 24px;
   display: flex;
   flex-direction: column;
   min-height: 0;
+  overflow: hidden;
 
   .table-section-head {
     display: flex;
@@ -1404,40 +1435,61 @@ onBeforeUnmount(() => {
     justify-content: space-between;
     gap: 12px;
     margin-bottom: 12px;
+    flex-shrink: 0;
   }
 
   .table-card-title {
     font-family: var(--erj-font-display);
-    font-size: 15px;
+    font-size: 14.5px;
     font-weight: 700;
     color: var(--erj-ink-primary);
   }
 
-  .table-count-hint {
-    font-size: 12px;
-    color: var(--erj-ink-muted);
-  }
-
   .documents-table-scroll {
-    overflow-x: auto;
-    border: 1px solid #e8eef6;
-    border-radius: 10px;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    border: none;
+    border-radius: 0;
     background: #ffffff;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(148, 163, 184, 0.38) transparent;
+
+    &::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+
+    &::-webkit-scrollbar-button {
+      display: none;
+    }
+
+    &::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.38);
+      border-radius: 9999px;
+    }
   }
 
   .documents-table-inner {
-    min-width: 660px;
+    min-width: 680px;
   }
 
   .table-header-row {
     display: grid;
-    grid-template-columns: minmax(168px, 2fr) 62px 74px 66px 80px 136px 136px;
-    padding: 9px 16px;
-    background: #f4f7fb;
-    border-bottom: 1px solid #e5ebf3;
+    grid-template-columns: minmax(310px, 1fr) 56px 76px 64px 78px 98px 94px;
+    height: 40px;
+    padding: 0 16px;
+    align-items: center;
+    background: #f4f6f9;
+    border-bottom: 1px solid #e5eaf1;
     font-size: 12px;
     font-weight: 600;
     color: var(--erj-ink-muted);
+
+    .col-title.col-actions {
+      justify-content: flex-end;
+      text-align: right;
+    }
   }
 
   .table-loading-skeleton {
@@ -1463,9 +1515,7 @@ onBeforeUnmount(() => {
     flex: 1;
     min-height: 240px;
     padding: 48px 20px;
-    border: 1px dashed #dbe3ee;
-    border-radius: 12px;
-    background: #fafcff;
+    background: transparent;
     text-align: center;
     color: var(--erj-ink-muted);
     display: flex;
@@ -1482,17 +1532,13 @@ onBeforeUnmount(() => {
 
   .table-data-row {
     display: grid;
-    grid-template-columns: minmax(168px, 2fr) 62px 74px 66px 80px 136px 136px;
-    min-height: 48px;
-    padding: 10px 16px;
-    border-bottom: 1px solid #edf2f7;
+    grid-template-columns: minmax(310px, 1fr) 56px 76px 64px 78px 98px 94px;
+    min-height: 52px;
+    padding: 0 16px;
+    border-bottom: 1px solid #edf1f6;
     align-items: center;
     font-size: 13px;
     transition: background-color 0.14s ease;
-
-    &:last-child {
-      border-bottom: none;
-    }
 
     &:hover {
       background: #f8fafc;
@@ -1504,10 +1550,10 @@ onBeforeUnmount(() => {
     align-items: center;
     gap: 9px;
     overflow: hidden;
-    padding-right: 10px;
+    padding-right: 12px;
 
     .doc-icon {
-      color: #475569;
+      color: #64748b;
       flex-shrink: 0;
     }
 
@@ -1522,13 +1568,9 @@ onBeforeUnmount(() => {
 
   .type-tag {
     font-family: var(--erj-font-mono);
-    font-size: 11px;
-    font-weight: 600;
-    background: #f1f5f9;
-    border: 1px solid #e2e8f0;
-    padding: 2px 6px;
-    border-radius: 5px;
-    color: #334155;
+    font-size: 12px;
+    font-weight: 500;
+    color: #475569;
   }
 
   .status-cell-inner {
@@ -1543,10 +1585,10 @@ onBeforeUnmount(() => {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 12px;
+    font-size: 12.5px;
     font-weight: 500;
-    padding: 3px 9px;
-    border-radius: var(--erj-radius-full);
+    padding: 0;
+    background: transparent;
     align-self: flex-start;
 
     .status-dot {
@@ -1557,19 +1599,15 @@ onBeforeUnmount(() => {
     }
 
     &.completed {
-      background: var(--erj-mint-soft);
-      color: var(--erj-mint);
+      color: #059669;
     }
     &.pending {
-      background: var(--erj-surface-subtle);
       color: var(--erj-ink-muted);
     }
     &.processing {
-      background: var(--erj-accent-soft);
       color: var(--erj-accent);
     }
     &.failed {
-      background: var(--erj-coral-soft);
       color: var(--erj-error);
     }
   }
@@ -1600,25 +1638,30 @@ onBeforeUnmount(() => {
   .col-actions {
     display: flex;
     align-items: center;
-    gap: 10px;
+    justify-content: flex-end;
+    gap: 6px;
+    text-align: right;
+
+    .action-sep {
+      color: #cbd5e1;
+      font-size: 12px;
+      user-select: none;
+    }
 
     .row-action-btn {
       display: inline-flex;
       align-items: center;
-      gap: 4px;
       background: transparent;
       border: none;
-      color: #475569;
-      font-size: 12px;
+      color: #334155;
+      font-size: 12.5px;
       font-weight: 500;
       cursor: pointer;
-      padding: 3px 4px;
-      border-radius: 5px;
-      transition: color 0.14s ease, background-color 0.14s ease;
+      padding: 2px;
+      transition: color 0.14s ease;
 
       &:hover:not(:disabled) {
         color: var(--erj-accent);
-        background: var(--erj-accent-soft);
       }
 
       &:disabled {
@@ -1628,12 +1671,14 @@ onBeforeUnmount(() => {
 
       &.retry:hover:not(:disabled) {
         color: #b45309;
-        background: var(--erj-amber-soft);
       }
 
-      &.danger:hover:not(:disabled) {
-        color: var(--erj-coral);
-        background: var(--erj-coral-soft);
+      &.danger {
+        color: #64748b;
+
+        &:hover:not(:disabled) {
+          color: var(--erj-coral);
+        }
       }
     }
   }
@@ -1641,25 +1686,32 @@ onBeforeUnmount(() => {
 
 .kb-playground-column {
   min-width: 0;
-  min-height: calc(100vh - 102px);
-  background: rgba(255, 255, 255, 0.96);
-  border: 1px solid #dfe6f0;
-  border-radius: 16px;
-  box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
+  min-height: 0;
+  background: #ffffff;
+  border: 1px solid #e3e9f1;
+  border-radius: 14px;
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.035);
   overflow: hidden;
   display: flex;
   flex-direction: column;
 
+  @media (max-width: 1279px) {
+    min-height: calc(100vh - 160px);
+  }
+
   .playground-panel-header {
     display: flex;
     align-items: center;
-    padding: 20px 20px 14px;
-    border-bottom: 1px solid #eef2f7;
+    height: 82px;
+    padding: 0 20px;
+    box-sizing: border-box;
+    border-bottom: 1px solid #eaeff5;
+    flex-shrink: 0;
 
     .panel-title-wrap {
       display: flex;
       flex-direction: column;
-      gap: 3px;
+      gap: 4px;
       min-width: 0;
 
       .panel-title {
@@ -1673,25 +1725,30 @@ onBeforeUnmount(() => {
       .panel-subtitle {
         font-size: 12px;
         color: var(--erj-ink-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
     }
   }
 
   .playground-panel-body {
     flex: 1;
-    padding: 16px 20px 20px;
+    min-height: 0;
+    padding: 0;
     display: flex;
     flex-direction: column;
+    overflow: hidden;
   }
 }
 
 .kb-detail-column.empty-selection {
-  background: rgba(255, 255, 255, 0.96);
-  border: 1px solid #dfe6f0;
-  border-radius: 16px;
-  box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
-  margin: 18px 24px 20px;
-  min-height: calc(100vh - 102px);
+  background: #ffffff;
+  border: 1px solid #e3e9f1;
+  border-radius: 14px;
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.035);
+  margin: 24px 32px 26px 31px;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   align-items: center;

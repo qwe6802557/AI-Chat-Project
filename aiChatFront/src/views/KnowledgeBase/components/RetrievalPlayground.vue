@@ -19,7 +19,6 @@
           @click="handleSearch"
         >
           <Loader2 v-if="isSearching" :size="14" :stroke-width="2" class="is-spinning" />
-          <Search v-else :size="14" :stroke-width="2" />
           <span>立即测试</span>
         </button>
       </div>
@@ -331,15 +330,18 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
   display: flex;
   flex-direction: column;
   flex: 1;
-  gap: 14px;
+  min-height: 0;
+  gap: 0;
   font-family: var(--erj-font-body);
 
   &.is-compact {
-    gap: 12px;
+    .search-controls-card {
+      padding: 18px 20px 16px;
+      border-bottom: 1px solid #eaeff5;
+    }
 
     .params-toolbar {
-      padding: 10px 12px;
-      gap: 9px;
+      gap: 10px;
 
       .doc-filter-group {
         width: 100%;
@@ -351,13 +353,17 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
       }
     }
 
+    .search-results-viewport {
+      padding: 16px 20px 20px;
+    }
+
     .result-item-card {
       padding: 13px;
     }
 
     .search-initial-hint,
     .search-empty-box {
-      padding: 40px 16px;
+      padding: 40px 12px;
     }
   }
 }
@@ -365,7 +371,10 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
 .search-controls-card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 13px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #eaeff5;
+  flex-shrink: 0;
 }
 
 .search-input-row {
@@ -383,13 +392,12 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
   align-items: center;
   gap: 7px;
   padding: 0 11px;
-  background: #f8fafc;
-  border: 1px solid #cbd5e1;
-  border-radius: 9px;
-  transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+  background: #ffffff;
+  border: 1px solid #d5dde7;
+  border-radius: 8px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
 
   &:focus-within {
-    background: #ffffff;
     border-color: var(--erj-accent);
     box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
   }
@@ -420,25 +428,24 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
   justify-content: center;
   gap: 5px;
   height: 38px;
-  padding: 0 14px;
-  border-radius: 9px;
-  font-size: 12.5px;
+  padding: 0 15px;
+  border-radius: 8px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   border: 1px solid transparent;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: background 0.16s ease, box-shadow 0.16s ease, transform 0.12s ease;
+  transition: background-color 0.16s ease, opacity 0.16s ease, transform 0.12s ease;
 
   &.primary {
-    background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
-    border-color: #1d4ed8;
+    background: #2563eb;
+    border-color: #2563eb;
     color: var(--erj-surface);
-    box-shadow: var(--erj-shadow-cta);
 
     &:hover:not(:disabled) {
-      background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%);
-      box-shadow: var(--erj-shadow-cta-hover);
+      background: #1d4ed8;
+      border-color: #1d4ed8;
     }
 
     &:active:not(:disabled) {
@@ -447,9 +454,8 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
   }
 
   &:disabled {
-    opacity: 0.48;
+    opacity: 0.72;
     cursor: not-allowed;
-    box-shadow: none;
   }
 }
 
@@ -457,10 +463,9 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 10px 12px;
-  background: #f4f7fb;
-  border: 1px solid #e5ebf3;
-  border-radius: 10px;
+  padding: 0;
+  background: transparent;
+  border: none;
 
   .mode-param-group {
     width: 100%;
@@ -478,11 +483,11 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
   .param-group {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 4px;
     flex-shrink: 0;
 
     .param-label {
-      font-size: 11.5px;
+      font-size: 12px;
       font-weight: 500;
       color: var(--erj-ink-muted);
       white-space: nowrap;
@@ -492,6 +497,7 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
   .doc-filter-group {
     width: 100%;
     min-width: 0;
+    gap: 8px;
     flex-shrink: 1;
 
     .doc-filter-select {
@@ -503,21 +509,39 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
 }
 
 .param-select-sm {
-  width: 62px;
+  width: 78px;
 }
 
 .param-select-md {
-  width: 72px;
+  width: 76px;
+}
+
+.param-select-sm,
+.param-select-md {
+  :deep(.ant-select-selector) {
+    padding: 0 7px !important;
+    border-color: #d8e0ea !important;
+    border-radius: 6px !important;
+  }
+
+  :deep(.ant-select-selection-item) {
+    padding-inline-end: 16px !important;
+    font-size: 12px;
+  }
+
+  :deep(.ant-select-arrow) {
+    inset-inline-end: 6px;
+  }
 }
 
 .mode-segmented {
   display: inline-flex;
-  background: #e8eef6;
+  background: #f1f5f9;
   padding: 2px;
   border-radius: 8px;
   gap: 2px;
   flex: 1;
-  max-width: 240px;
+  max-width: 248px;
 
   .mode-seg-btn {
     flex: 1;
@@ -546,9 +570,27 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
 
 .search-results-viewport {
   flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-top: 14px;
   display: flex;
   flex-direction: column;
   gap: 12px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.38) transparent;
+
+  &::-webkit-scrollbar {
+    width: 5px;
+  }
+
+  &::-webkit-scrollbar-button {
+    display: none;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.38);
+    border-radius: 9999px;
+  }
 }
 
 .search-skeleton-box {
@@ -778,11 +820,11 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
 .search-initial-hint,
 .search-empty-box {
   flex: 1;
-  min-height: 240px;
-  padding: 44px 20px;
-  border-radius: 12px;
-  border: 1px dashed #e2e8f0;
-  background: #fafcff;
+  min-height: 220px;
+  padding: 44px 16px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
   text-align: center;
   color: var(--erj-ink-muted);
   display: flex;
@@ -795,13 +837,13 @@ const formatSubMetrics = (item: RagSearchResultItem): string => {
     width: 44px;
     height: 44px;
     border-radius: 11px;
-    background: #eff6ff;
-    border: 1px solid #dbeafe;
-    color: var(--erj-accent);
+    background: #f4f7fc;
+    border: 1px solid #e3ebf6;
+    color: #3b82f6;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    margin-bottom: 2px;
+    margin-bottom: 4px;
   }
 
   .hint-title {

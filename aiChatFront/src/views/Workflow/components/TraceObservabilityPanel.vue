@@ -28,26 +28,26 @@
           <span class="kpi-value is-success">{{ (stats?.successRate ?? 0).toFixed(1) }}%</span>
         </div>
         <div class="kpi-visual">
-          <svg width="42" height="42" viewBox="0 0 42 42" class="kpi-donut-svg" role="img" aria-label="执行成功率占比">
+          <svg width="36" height="36" viewBox="0 0 36 36" class="kpi-donut-svg" role="img" aria-label="执行成功率占比">
             <circle
-              cx="21"
-              cy="21"
-              r="16"
+              cx="18"
+              cy="18"
+              r="13.5"
               fill="none"
               stroke="#E2E8F0"
-              stroke-width="4.5"
+              stroke-width="4"
             />
             <circle
-              cx="21"
-              cy="21"
-              r="16"
+              cx="18"
+              cy="18"
+              r="13.5"
               fill="none"
               stroke="#059669"
-              stroke-width="4.5"
+              stroke-width="4"
               stroke-linecap="round"
               :stroke-dasharray="DONUT_CIRCUMFERENCE"
               :stroke-dashoffset="successDonutOffset"
-              transform="rotate(-90 21 21)"
+              transform="rotate(-90 18 18)"
             />
           </svg>
         </div>
@@ -56,10 +56,7 @@
       <div class="kpi-card">
         <div class="kpi-copy">
           <span class="kpi-label">P95 链路耗时</span>
-          <span class="kpi-value">
-            {{ (stats?.p95DurationMs ?? 0).toLocaleString() }}
-            <span class="kpi-unit">ms</span>
-          </span>
+          <span class="kpi-value">{{ (stats?.p95DurationMs ?? 0).toLocaleString() }}<span class="kpi-unit">ms</span></span>
         </div>
         <div class="kpi-visual">
           <svg width="88" height="38" viewBox="0 0 88 38" class="kpi-hist-svg" role="img" aria-label="链路延迟分布">
@@ -81,8 +78,7 @@
         <div class="kpi-copy">
           <span class="kpi-label">累计消耗 Token / 积分</span>
           <span class="kpi-value is-compact">
-            {{ (stats?.totalTokens ?? 0).toLocaleString() }}
-            <span class="kpi-sub">/ {{ (stats?.totalCredits ?? 0).toLocaleString() }} 积分</span>
+            {{ (stats?.totalTokens ?? 0).toLocaleString() }}<span class="kpi-slash">/</span>{{ (stats?.totalCredits ?? 0).toLocaleString() }}<span class="kpi-unit">积分</span>
           </span>
         </div>
         <div class="kpi-visual">
@@ -90,8 +86,8 @@
             :values="tokenUsageSeries"
             :width="88"
             :height="38"
-            stroke-start="#93C5FD"
-            stroke-end="#2563EB"
+            stroke-start="#BDD4F7"
+            stroke-end="#93B4EB"
             :stroke-width="2"
             :show-dots="false"
             :show-area="true"
@@ -107,7 +103,7 @@
         <a-select
           v-model:value="filters.source"
           class="ceramic-filter-select"
-          style="width: 140px"
+          style="width: 112px"
           @change="handleFilterChange"
         >
           <a-select-option value="">全部来源</a-select-option>
@@ -120,7 +116,7 @@
         <a-select
           v-model:value="filters.status"
           class="ceramic-filter-select"
-          style="width: 120px"
+          style="width: 108px"
           @change="handleFilterChange"
         >
           <a-select-option value="">全部状态</a-select-option>
@@ -133,7 +129,7 @@
         <a-select
           v-model:value="filters.days"
           class="ceramic-filter-select"
-          style="width: 116px"
+          style="width: 104px"
           @change="handleFilterChange"
         >
           <a-select-option :value="1">近 24 小时</a-select-option>
@@ -173,8 +169,7 @@
     <div class="trace-split-body">
       <aside class="trace-list-pane">
         <div class="list-pane-header">
-          <span>链路列表</span>
-          <span class="list-count-badge font-mono">{{ traces.length }}</span>
+          <span>链路列表 ({{ traces.length }})</span>
         </div>
         <div v-if="loadingList && traces.length === 0" class="skeleton-list">
           <div v-for="i in 5" :key="i" class="trace-skeleton-row" />
@@ -384,7 +379,7 @@ provide('dagRuntimeState', {
 })
 provide('traceReplayHighlightId', highlightedNodeId)
 
-const DONUT_CIRCUMFERENCE = 2 * Math.PI * 16
+const DONUT_CIRCUMFERENCE = 2 * Math.PI * 13.5
 
 const successDonutOffset = computed(() => {
   const pct = Math.min(100, Math.max(0, stats.value?.successRate ?? 0))
@@ -412,30 +407,30 @@ const traceVolumeSeries = computed<number[]>(() => {
   return buckets
 })
 
-// 基于真实 Trace 耗时分布生成 9 柱延迟 Histogram
+// 基于对数分桶与对数柱高生成 9 柱延迟 Histogram，避免极端慢请求压扁其余柱体
 const latencyHistogramBars = computed<Array<{ height: number; fill: string }>>(() => {
   const list = traces.value
   if (list.length === 0) {
-    return Array.from({ length: 9 }, () => ({ height: 6, fill: '#E2E8F0' }))
+    return Array.from({ length: 9 }, () => ({ height: 5, fill: '#E5ECF6' }))
   }
-  const durations = list.map((t) => Math.max(1, Number(t.durationMs || 0)))
-  const minD = Math.min(...durations)
-  const maxD = Math.max(...durations)
+  const logDurations = list.map((t) => Math.log1p(Math.max(1, Number(t.durationMs || 0))))
+  const minD = Math.min(...logDurations)
+  const maxD = Math.max(...logDurations)
   const counts = new Array<number>(9).fill(0)
   if (maxD === minD) {
-    counts[4] = durations.length
+    counts[4] = logDurations.length
   } else {
-    for (const d of durations) {
+    for (const d of logDurations) {
       const idx = Math.min(8, Math.floor(((d - minD) / (maxD - minD)) * 8.99))
       counts[idx] = (counts[idx] || 0) + 1
     }
   }
-  const maxCount = Math.max(1, ...counts)
+  const maxLogCount = Math.max(Math.log1p(1), ...counts.map((c) => Math.log1p(c)))
   return counts.map((count) => {
-    const ratio = count / maxCount
-    const height = count === 0 ? 4 : Math.max(7, Math.round(ratio * 32))
+    const ratio = count === 0 ? 0 : Math.log1p(count) / maxLogCount
+    const height = count === 0 ? 5 : Math.max(8, Math.round(ratio * 32))
     const fill =
-      count === 0 ? '#E2E8F0' : ratio >= 0.75 ? '#3B82F6' : ratio >= 0.4 ? '#60A5FA' : '#BFDBFE'
+      count === 0 ? '#E5ECF6' : ratio >= 0.78 ? '#7FA8F0' : ratio >= 0.45 ? '#9EBDF3' : '#BACFF5'
     return { height, fill }
   })
 })
@@ -774,6 +769,7 @@ onMounted(() => {
 }
 
 .trace-hub {
+  --trace-grid-gap: 24px;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -785,7 +781,7 @@ onMounted(() => {
 .kpi-strip {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
+  gap: var(--trace-grid-gap);
 }
 
 .kpi-card {
@@ -793,13 +789,13 @@ onMounted(() => {
   align-items: flex-end;
   justify-content: space-between;
   gap: 12px;
-  min-height: 100px;
-  padding: 18px 20px;
-  background: rgba(255, 255, 255, 0.88);
-  backdrop-filter: blur(10px);
-  border: 1px solid rgba(226, 232, 240, 0.92);
-  border-radius: 14px;
-  box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
+  height: 104px;
+  padding: 20px 24px;
+  box-sizing: border-box;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.035);
 }
 
 .kpi-copy {
@@ -819,32 +815,32 @@ onMounted(() => {
   font-size: 26px;
   font-weight: 700;
   letter-spacing: -0.025em;
-  color: var(--erj-ink-primary);
-  font-family: var(--erj-font-mono);
+  color: #0f172a;
+  font-family: var(--erj-font-display);
   font-variant-numeric: tabular-nums;
   line-height: 1.15;
   white-space: nowrap;
 }
 
 .kpi-value.is-success {
-  color: var(--erj-mint);
+  color: #059669;
 }
 
 .kpi-value.is-compact {
-  font-size: 22px;
+  font-size: 24px;
+}
+
+.kpi-slash {
+  margin: 0 5px;
+  color: #94a3b8;
+  font-weight: 600;
 }
 
 .kpi-unit {
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
   color: #334155;
-  margin-left: 2px;
-}
-
-.kpi-sub {
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--erj-ink-muted);
+  margin-left: 4px;
 }
 
 .kpi-visual {
@@ -952,20 +948,20 @@ onMounted(() => {
   height: 36px;
   padding: 0 15px;
   border-radius: 9px;
-  border: 1px solid #cbd5e1;
-  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  border: 1px solid #d8e1ee;
+  background: #ffffff;
   color: var(--erj-ink-primary);
   font-size: 13px;
   font-weight: 600;
-  box-shadow: var(--erj-shadow-ceramic-btn);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
   cursor: pointer;
-  transition: all 0.16s ease;
+  transition: border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .refresh-btn:hover:not(:disabled) {
   border-color: #94a3b8;
   color: var(--erj-accent);
-  box-shadow: var(--erj-shadow-ceramic-btn-hover);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
 }
 
 .refresh-btn:disabled {
@@ -973,46 +969,41 @@ onMounted(() => {
   cursor: not-allowed;
 }
 
+/* 与顶部 4 列 KPI 共享列宽公式与列距，锁死 1:3 竖向中缝零错位 */
 .trace-split-body {
   display: grid;
-  grid-template-columns: 336px minmax(0, 1fr);
-  gap: 18px;
+  grid-template-columns: calc((100% - var(--trace-grid-gap) * 3) / 4) minmax(0, 1fr);
+  gap: var(--trace-grid-gap);
   flex: 1;
   min-height: 0;
   align-items: stretch;
 }
 
 .trace-list-pane {
-  background: rgba(255, 255, 255, 0.92);
-  border: 1px solid #dfe6f0;
-  border-radius: 14px;
-  box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.035);
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  height: calc(100vh - 320px);
   min-height: 520px;
-  max-height: calc(100vh - 310px);
+  max-height: calc(100vh - 320px);
 }
 
 .list-pane-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 14px 16px;
-  border-bottom: 1px solid #eef2f7;
+  height: 58px;
+  padding: 0 18px;
+  box-sizing: border-box;
+  border-bottom: 1px solid #eaeff5;
   font-family: var(--erj-font-display);
   font-size: 14px;
   font-weight: 700;
   color: var(--erj-ink-primary);
-}
-
-.list-count-badge {
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: #f1f5f9;
-  color: var(--erj-ink-secondary);
-  font-size: 11.5px;
-  font-weight: 600;
+  flex-shrink: 0;
 }
 
 .skeleton-list {
@@ -1067,19 +1058,34 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 12px 12px;
+  padding: 12px 14px;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.38) transparent;
+}
+
+.trace-cards::-webkit-scrollbar {
+  width: 5px;
+}
+
+.trace-cards::-webkit-scrollbar-button {
+  display: none;
+}
+
+.trace-cards::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.38);
+  border-radius: 9999px;
 }
 
 .trace-row-card {
-  padding: 11px 13px;
+  padding: 10px 14px;
   border-radius: 10px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid #e6ecf4;
   background: #ffffff;
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
   transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
@@ -1089,9 +1095,9 @@ onMounted(() => {
 }
 
 .trace-row-card.active {
-  background: #edf4ff;
-  border-color: #bfdbfe;
-  box-shadow: inset 3.5px 0 0 var(--erj-accent);
+  background: #f4f7fc;
+  border-color: #d6e1f0;
+  box-shadow: inset 4px 0 0 #2563eb;
 }
 
 .trace-row-status-line {
@@ -1183,12 +1189,13 @@ onMounted(() => {
 
 .trace-detail-pane {
   min-width: 0;
+  height: calc(100vh - 320px);
   min-height: 520px;
-  max-height: calc(100vh - 310px);
-  background: rgba(255, 255, 255, 0.96);
-  border: 1px solid #dfe6f0;
-  border-radius: 14px;
-  box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
+  max-height: calc(100vh - 320px);
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.035);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -1224,9 +1231,12 @@ onMounted(() => {
 .detail-summary-header {
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: 8px;
-  padding: 14px 20px;
-  border-bottom: 1px solid #eef2f7;
+  min-height: 58px;
+  padding: 12px 24px;
+  box-sizing: border-box;
+  border-bottom: 1px solid #eaeff5;
   flex-shrink: 0;
 }
 
@@ -1326,8 +1336,8 @@ onMounted(() => {
 
 .topology-replay-box {
   position: relative;
-  border-bottom: 1px solid #eef2f7;
-  background: #f5f8fc;
+  border-bottom: 1px solid #eaeff5;
+  background: #fafbfd;
   flex-shrink: 0;
 }
 
@@ -1351,8 +1361,8 @@ onMounted(() => {
 }
 
 .replay-flow-container {
-  height: 170px;
-  background: #f5f8fc;
+  height: 140px;
+  background: #fafbfd;
 }
 
 .waterfall-section {
@@ -1360,20 +1370,24 @@ onMounted(() => {
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: #cbd5e1 transparent;
-  padding: 16px 20px 20px;
+  scrollbar-color: rgba(148, 163, 184, 0.38) transparent;
+  padding: 16px 24px 18px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .waterfall-section::-webkit-scrollbar {
   width: 5px;
 }
 
+.waterfall-section::-webkit-scrollbar-button {
+  display: none;
+}
+
 .waterfall-section::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.38);
+  border-radius: 9999px;
 }
 
 .waterfall-section-title {
@@ -1398,7 +1412,14 @@ onMounted(() => {
   }
 
   .trace-list-pane {
+    height: auto;
+    min-height: 0;
     max-height: 260px;
+  }
+
+  .trace-detail-pane {
+    height: auto;
+    max-height: none;
   }
 }
 </style>

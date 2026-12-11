@@ -24,8 +24,8 @@
           </button>
         </div>
 
-        <span :class="['subbar-telemetry-note', { 'is-route-chip': activeTab === 'traces' }]">
-          {{ activeTab === 'canvas' ? '智能编排 / 工作流编排' : '/workflow?tab=traces' }}
+        <span v-if="activeTab === 'canvas'" class="subbar-telemetry-note">
+          智能编排 / 工作流编排
         </span>
       </header>
 
@@ -117,8 +117,13 @@ watch(
 }
 
 .workflow-workbench-layout.mode-traces {
-  background-color: #eff3f8;
-  background-image: var(--erj-canvas-skylight-strong);
+  background-color: #f5f7fb;
+  background-image: radial-gradient(
+    66% 38% at 50% 0%,
+    rgba(165, 198, 255, 0.34) 0%,
+    rgba(206, 224, 255, 0.14) 46%,
+    rgba(245, 247, 251, 0) 76%
+  );
   background-repeat: no-repeat;
 }
 
@@ -149,10 +154,14 @@ watch(
   gap: 18px;
 }
 
+.workflow-workbench-layout.mode-traces .workflow-subbar {
+  padding: 0 max(24px, calc((100% - 1520px) / 2));
+}
+
 .tab-divider {
   width: 1px;
   height: 14px;
-  background: #e2e8f0;
+  background: #cbd5e1;
 }
 
 .view-tab-btn {
@@ -196,15 +205,6 @@ watch(
   font-family: var(--erj-font-mono);
 }
 
-.subbar-telemetry-note.is-route-chip {
-  padding: 3px 10px;
-  border-radius: 6px;
-  background: #f1f5f9;
-  border: 1px solid #e2e8f0;
-  font-size: 11.5px;
-  color: #475569;
-}
-
 .workflow-body-host {
   flex: 1;
   min-height: 540px;
@@ -216,12 +216,19 @@ watch(
   width: 100%;
   max-width: 1520px;
   margin: 0 auto;
-  padding: 20px 28px 28px;
+  padding: 20px 0 24px;
   box-sizing: border-box;
 }
 
+@media (max-width: 1568px) {
+  .workflow-body-host.mode-traces {
+    padding: 20px 24px 24px;
+  }
+}
+
 @media (max-width: 768px) {
-  .workflow-subbar {
+  .workflow-subbar,
+  .workflow-workbench-layout.mode-traces .workflow-subbar {
     padding: 0 14px;
   }
 
