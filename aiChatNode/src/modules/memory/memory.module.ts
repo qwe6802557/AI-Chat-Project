@@ -14,7 +14,7 @@ import { ChatModule } from '../chat/chat.module';
 @Module({
   imports: [
     TypeOrmModule.forFeature([AgentCoreProfile, AgentDailyMemory]),
-    KnowledgeBaseModule,
+    forwardRef(() => KnowledgeBaseModule),
     forwardRef(() => ChatModule),
   ],
   controllers: [MemoryController],

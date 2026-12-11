@@ -1,8 +1,11 @@
 import * as path from 'node:path';
+import 'reflect-metadata';
+import { MODULE_METADATA } from '@nestjs/common/constants';
 import {
   resolveAppProcessRole,
   shouldRegisterIngestWorker,
 } from './process-role.util';
+import { WorkerModule } from '../../worker.module';
 import { buildKnowledgeBaseProviders } from '../../modules/knowledge-base/knowledge-base.module';
 import { KnowledgeIngestProcessor } from '../../modules/knowledge-base/processors/knowledge-ingest.processor';
 import { KnowledgeBaseService } from '../../modules/knowledge-base/services/knowledge-base.service';
@@ -56,5 +59,31 @@ describe('ProcessRole & KnowledgeBase Worker 进程隔离 (P0-4)', () => {
     expect(apiApp?.env.APP_PROCESS_ROLE).toBe('api');
     expect(workerApp?.script).toBe('dist/worker.js');
     expect(workerApp?.env.APP_PROCESS_ROLE).toBe('worker');
+
+    // 递归校验 WorkerModule 全树模块元数据无任何循环引用导致的 undefined 项
+    const visited = new Set<unknown>();
+    const assertModuleTreeDefined = (mod: unknown, trail: string) => {
+      expect(mod).toBeDefined();
+      const target =
+        typeof mod === 'object' && mod !== null && 'forwardRef' in mod
+          ? (mod as { forwardRef: () => unknown }).forwardRef()
+          : typeof mod === 'object' && mod !== null && 'module' in mod
+            ? (mod as { module: unknown }).module
+            : mod;
+      expect(target).toBeDefined();
+      if (typeof target !== 'function' || visited.has(target)) return;
+      visited.add(target);
+      const imports: unknown[] =
+        (Reflect.getMetadata(MODULE_METADATA.IMPORTS, target) as unknown[]) ||
+        [];
+      imports.forEach((child, idx) => {
+        if (child === undefined) {
+          throw new Error(`Undefined import at ${trail}[${idx}]`);
+        }
+        assertModuleTreeDefined(child, `${trail}->${target.name}`);
+      });
+    };
+
+    assertModuleTreeDefined(WorkerModule, 'WorkerModule');
   });
 });

@@ -6,8 +6,8 @@ import { RedisModule } from './common/redis/redis.module';
 import { buildBullRedisConnection } from './common/redis/redis-connection.util';
 import databaseConfig from './config/database.config';
 import { buildDatabaseCoreOptions } from './config/database-options';
-import { AiProviderModule } from './modules/ai-provider/ai-provider.module';
 import { ChatModule } from './modules/chat/chat.module';
+import { AiProviderModule } from './modules/ai-provider/ai-provider.module';
 import { KnowledgeBaseModule } from './modules/knowledge-base/knowledge-base.module';
 
 /**
@@ -40,8 +40,8 @@ import { KnowledgeBaseModule } from './modules/knowledge-base/knowledge-base.mod
       }),
     }),
     RedisModule,
-    AiProviderModule,
     ChatModule,
+    AiProviderModule,
     KnowledgeBaseModule,
   ],
 })

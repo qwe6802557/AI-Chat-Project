@@ -18,7 +18,7 @@ import { WorkflowController } from './workflow.controller';
   imports: [
     TypeOrmModule.forFeature([AgentWorkflow, AgentRole]),
     forwardRef(() => ChatModule),
-    AiProviderModule,
+    forwardRef(() => AiProviderModule),
     ToolsModule,
     forwardRef(() => KnowledgeBaseModule),
     CreditsModule,
