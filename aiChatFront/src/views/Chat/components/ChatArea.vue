@@ -15,11 +15,6 @@
       </div>
     </transition>
 
-    <header class="chat-context-subbar">
-      <span class="subbar-route">/chat</span>
-      <span class="subbar-status">{{ chatSubbarStatusText }}</span>
-    </header>
-
     <ChatMessageViewport
       :messages="messages"
       :loading="loading"
@@ -324,16 +319,6 @@ let toolbarResizeObserver: ResizeObserver | null = null
 const conversationStore = useConversationStore()
 const artifactStore = useArtifactStore()
 const { currentConversation } = storeToRefs(conversationStore)
-
-const chatSubbarStatusText = computed(() => {
-  if (selectedKnowledgeBaseIds.value.length > 0) {
-    return `Active · 已联动 ${selectedKnowledgeBaseIds.value.length} 个知识库`
-  }
-  if (props.messages.length > 0 && currentConversation.value?.title) {
-    return `Active · ${currentConversation.value.title}`
-  }
-  return '智能协同对话工作台'
-})
 
 /**
  * 聚焦聊天输入框并将光标移至末尾
@@ -755,7 +740,7 @@ $font-size-lg: 16px;
 .chat-area {
   flex: 1;
   background:
-    radial-gradient(60% 34% at 50% 48px, rgba(203, 224, 252, 0.34) 0%, rgba(235, 243, 253, 0.16) 44%, #f4f6fa 100%);
+    radial-gradient(60% 34% at 50% 0, rgba(203, 224, 252, 0.34) 0%, rgba(235, 243, 253, 0.16) 44%, #f4f6fa 100%);
   display: flex;
   flex-direction: column;
   position: relative;
@@ -797,34 +782,6 @@ $font-size-lg: 16px;
 
   .hidden-file-input {
     display: none;
-  }
-}
-
-.chat-context-subbar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 48px;
-  padding: 0 28px;
-  background: #ffffff;
-  border-bottom: 1px solid #e5e7eb;
-  flex-shrink: 0;
-  min-width: 0;
-
-  .subbar-route {
-    font-family: var(--erj-font-mono);
-    font-size: 13.5px;
-    font-weight: 700;
-    color: var(--erj-ink-primary);
-    flex-shrink: 0;
-  }
-
-  .subbar-status {
-    font-size: 12.5px;
-    color: var(--erj-ink-muted);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 }
 
