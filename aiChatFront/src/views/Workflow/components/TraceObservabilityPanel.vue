@@ -143,9 +143,10 @@
             v-model="filters.traceId"
             type="text"
             class="trace-search-input"
-            placeholder="按 Trace ID 回车检索..."
+            placeholder="按 Trace ID 检索..."
             aria-label="按 Trace ID 检索"
             @keydown.enter="handleFilterChange"
+            @change="handleFilterChange"
           />
           <button
             v-if="filters.traceId"
@@ -266,14 +267,15 @@
               <X :size="12" :stroke-width="2" />
               <span>清除节点过滤</span>
             </button>
-            <div class="replay-flow-container">
+            <div ref="replayContainerRef" class="replay-flow-container">
               <VueFlow
+                id="trace-replay-flow"
                 v-model:nodes="replayNodes"
                 v-model:edges="replayEdges"
                 :nodes-draggable="false"
                 :nodes-connectable="false"
-                :min-zoom="0.35"
-                :max-zoom="1.2"
+                :min-zoom="0.45"
+                :max-zoom="1"
                 fit-view-on-init
                 @node-click="handleReplayNodeClick"
               >
@@ -316,7 +318,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, provide, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import { Activity, Copy, RefreshCw, Search, X } from 'lucide-vue-next'
 import { MarkerType, VueFlow, useVueFlow, type Edge, type Node } from '@vue-flow/core'
@@ -344,6 +346,8 @@ const props = defineProps<{
 }>()
 
 const { fitView } = useVueFlow({ id: 'trace-replay-flow' })
+const replayContainerRef = ref<HTMLElement | null>(null)
+let replayResizeObserver: ResizeObserver | null = null
 
 const filters = reactive<{
   source: AgentTraceSource | ''
@@ -555,8 +559,8 @@ const layoutReplayGraphLR = (
     const totalH = (ids.length - 1) * rowStep
     ids.forEach((id, rowIdx) => {
       posMap.set(id, {
-        x: 24 + col * 204,
-        y: Math.round(56 - totalH / 2 + rowIdx * rowStep),
+        x: 24 + col * 196,
+        y: Math.round(46 - totalH / 2 + rowIdx * rowStep),
       })
     })
   }
@@ -615,7 +619,7 @@ const buildReplayTopology = async (trace: AgentTraceItem, spans: AgentSpanItem[]
           },
         }))
         await nextTick()
-        void fitView({ padding: 0.24, maxZoom: 1.05 })
+        void fitView({ padding: 0.22, maxZoom: 1 })
         return
       }
     } catch {
@@ -662,7 +666,7 @@ const buildReplayTopology = async (trace: AgentTraceItem, spans: AgentSpanItem[]
   replayNodes.value = nodes
   replayEdges.value = edges
   await nextTick()
-  void fitView({ padding: 0.24, maxZoom: 1.05 })
+  void fitView({ padding: 0.22, maxZoom: 1 })
 }
 
 const selectTrace = async (traceId: string) => {
@@ -749,8 +753,30 @@ watch(
   },
 )
 
+// 监听拓扑回放容器尺寸变化，确保宽屏伸缩或切换视图时自动居中适配
+watch(
+  replayContainerRef,
+  (el) => {
+    replayResizeObserver?.disconnect()
+    replayResizeObserver = null
+    if (el && typeof ResizeObserver !== 'undefined') {
+      replayResizeObserver = new ResizeObserver(() => {
+        if (replayNodes.value.length > 0) {
+          void fitView({ padding: 0.22, maxZoom: 1 })
+        }
+      })
+      replayResizeObserver.observe(el)
+    }
+  },
+)
+
 onMounted(() => {
   void loadAll()
+})
+
+onBeforeUnmount(() => {
+  replayResizeObserver?.disconnect()
+  replayResizeObserver = null
 })
 </script>
 
@@ -769,11 +795,12 @@ onMounted(() => {
 }
 
 .trace-hub {
-  --trace-grid-gap: 24px;
+  --trace-grid-gap: 20px;
   display: flex;
   flex-direction: column;
   gap: 16px;
   flex: 1;
+  height: 100%;
   min-height: 0;
   font-family: var(--erj-font-body);
 }
@@ -782,6 +809,7 @@ onMounted(() => {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--trace-grid-gap);
+  flex-shrink: 0;
 }
 
 .kpi-card {
@@ -794,8 +822,8 @@ onMounted(() => {
   box-sizing: border-box;
   background: #ffffff;
   border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.035);
+  border-radius: 14px;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.025), 0 8px 24px -6px rgba(15, 23, 42, 0.045);
 }
 
 .kpi-copy {
@@ -812,7 +840,7 @@ onMounted(() => {
 }
 
 .kpi-value {
-  font-size: 26px;
+  font-size: clamp(22px, 1.5vw, 26px);
   font-weight: 700;
   letter-spacing: -0.025em;
   color: #0f172a;
@@ -827,7 +855,7 @@ onMounted(() => {
 }
 
 .kpi-value.is-compact {
-  font-size: 24px;
+  font-size: clamp(20px, 1.38vw, 24px);
 }
 
 .kpi-slash {
@@ -861,6 +889,7 @@ onMounted(() => {
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
+  flex-shrink: 0;
 }
 
 .filter-controls {
@@ -888,7 +917,7 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 7px;
-  width: 232px;
+  width: 256px;
   height: 36px;
   padding: 0 11px;
   border-radius: 9px;
@@ -969,7 +998,7 @@ onMounted(() => {
   cursor: not-allowed;
 }
 
-/* 与顶部 4 列 KPI 共享列宽公式与列距，锁死 1:3 竖向中缝零错位 */
+/* 与顶部 4 列 KPI 共享列宽公式与列距，锁死 1:3 竖向中缝零错位并撑满全屏剩余高度 */
 .trace-split-body {
   display: grid;
   grid-template-columns: calc((100% - var(--trace-grid-gap) * 3) / 4) minmax(0, 1fr);
@@ -982,25 +1011,22 @@ onMounted(() => {
 .trace-list-pane {
   background: #ffffff;
   border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.035);
+  border-radius: 14px;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.025), 0 8px 24px -6px rgba(15, 23, 42, 0.045);
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 320px);
-  min-height: 520px;
-  max-height: calc(100vh - 320px);
+  height: 100%;
+  min-height: 0;
 }
 
 .list-pane-header {
   display: flex;
   align-items: center;
-  height: 58px;
-  padding: 0 18px;
+  padding: 18px 18px 8px;
   box-sizing: border-box;
-  border-bottom: 1px solid #eaeff5;
   font-family: var(--erj-font-display);
-  font-size: 14px;
+  font-size: 14.5px;
   font-weight: 700;
   color: var(--erj-ink-primary);
   flex-shrink: 0;
@@ -1055,10 +1081,12 @@ onMounted(() => {
 }
 
 .trace-cards {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px 14px;
+  gap: 10px;
+  padding: 6px 14px 14px;
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: rgba(148, 163, 184, 0.38) transparent;
@@ -1078,7 +1106,7 @@ onMounted(() => {
 }
 
 .trace-row-card {
-  padding: 10px 14px;
+  padding: 11px 14px;
   border-radius: 10px;
   border: 1px solid #e6ecf4;
   background: #ffffff;
@@ -1095,9 +1123,9 @@ onMounted(() => {
 }
 
 .trace-row-card.active {
-  background: #f4f7fc;
-  border-color: #d6e1f0;
-  box-shadow: inset 4px 0 0 #2563eb;
+  background: #f2f7ff;
+  border-color: #c9dcf8;
+  box-shadow: inset 3.5px 0 0 #2563eb;
 }
 
 .trace-row-status-line {
@@ -1189,13 +1217,12 @@ onMounted(() => {
 
 .trace-detail-pane {
   min-width: 0;
-  height: calc(100vh - 320px);
-  min-height: 520px;
-  max-height: calc(100vh - 320px);
+  height: 100%;
+  min-height: 0;
   background: #ffffff;
   border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.035);
+  border-radius: 14px;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.025), 0 8px 24px -6px rgba(15, 23, 42, 0.045);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -1264,9 +1291,8 @@ onMounted(() => {
 }
 
 .status-pill.completed {
-  background: var(--erj-mint-soft);
-  color: var(--erj-mint);
-  border: 1px solid #bbf7d0;
+  background: #dcfce7;
+  color: #059669;
 }
 
 .status-pill.failed,
@@ -1288,13 +1314,14 @@ onMounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  border: 1px solid #dbe3ee;
-  background: #f8fafc;
+  border: 1px solid #dce3ec;
+  background: #ffffff;
   border-radius: 6px;
-  padding: 3px 8px;
+  padding: 3px 9px;
   font-size: 11.5px;
   font-weight: 500;
   color: var(--erj-ink-secondary);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
   cursor: pointer;
   transition: all 0.14s ease;
 }
@@ -1337,7 +1364,7 @@ onMounted(() => {
 .topology-replay-box {
   position: relative;
   border-bottom: 1px solid #eaeff5;
-  background: #fafbfd;
+  background: #f8fafd;
   flex-shrink: 0;
 }
 
@@ -1361,8 +1388,8 @@ onMounted(() => {
 }
 
 .replay-flow-container {
-  height: 140px;
-  background: #fafbfd;
+  height: 138px;
+  background: #f8fafd;
 }
 
 .waterfall-section {
@@ -1403,6 +1430,10 @@ onMounted(() => {
 }
 
 @media (max-width: 1100px) {
+  .trace-hub {
+    height: auto;
+  }
+
   .kpi-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1413,13 +1444,12 @@ onMounted(() => {
 
   .trace-list-pane {
     height: auto;
-    min-height: 0;
-    max-height: 260px;
+    max-height: 280px;
   }
 
   .trace-detail-pane {
     height: auto;
-    max-height: none;
+    min-height: 480px;
   }
 }
 </style>

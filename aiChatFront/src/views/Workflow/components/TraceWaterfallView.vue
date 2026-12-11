@@ -5,16 +5,17 @@
     </div>
 
     <template v-else>
+      <!-- 极简时间轴刻度尺：5 档刻度直接居中对齐贯穿垂直参考线 -->
       <div class="waterfall-ruler">
-        <div class="col-name">执行阶段 / Span 层级</div>
+        <div class="col-name" aria-hidden="true" />
         <div class="col-timeline">
-          <span>0 ms</span>
-          <span>{{ Math.round(totalWindowMs * 0.25).toLocaleString() }} ms</span>
-          <span>{{ Math.round(totalWindowMs * 0.5).toLocaleString() }} ms</span>
-          <span>{{ Math.round(totalWindowMs * 0.75).toLocaleString() }} ms</span>
-          <span>{{ totalWindowMs.toLocaleString() }} ms</span>
+          <span class="ruler-tick tick-0">0ms</span>
+          <span class="ruler-tick tick-25">{{ Math.round(totalWindowMs * 0.25).toLocaleString() }}ms</span>
+          <span class="ruler-tick tick-50">{{ Math.round(totalWindowMs * 0.5).toLocaleString() }}ms</span>
+          <span class="ruler-tick tick-75">{{ Math.round(totalWindowMs * 0.75).toLocaleString() }}ms</span>
+          <span class="ruler-tick tick-100">{{ totalWindowMs.toLocaleString() }}ms</span>
         </div>
-        <div class="col-metrics">耗时 · Token</div>
+        <div class="col-metrics" aria-hidden="true" />
       </div>
 
       <div class="waterfall-rows">
@@ -30,11 +31,8 @@
           ]"
           @click="handleSelectRow(row.span)"
         >
-          <div class="col-name" :style="{ paddingLeft: `${8 + row.depth * 14}px` }">
-            <span v-if="row.depth > 0" class="tree-elbow" aria-hidden="true" />
-            <span :class="['span-kind-tag', row.span.spanType]">
-              {{ getSpanBadge(row.span.spanType) }}
-            </span>
+          <div class="col-name" :style="{ paddingLeft: `${4 + row.depth * 14}px` }">
+            <span v-if="row.depth > 0" class="child-span-dot" aria-hidden="true" />
             <span class="span-name" :title="row.span.name">{{ formatSpanName(row.span.name) }}</span>
           </div>
 
@@ -44,7 +42,7 @@
               <span class="grid-tick tick-50" aria-hidden="true" />
               <span class="grid-tick tick-75" aria-hidden="true" />
               <div
-                :class="['bar-fill', `status-${row.span.status}`, `kind-${row.span.spanType}`]"
+                :class="['bar-fill', `status-${row.span.status}`]"
                 :style="{
                   left: `${row.leftPct}%`,
                   width: `${row.widthPct}%`,
@@ -53,14 +51,15 @@
             </div>
           </div>
 
-          <div class="col-metrics">
+          <div
+            class="col-metrics"
+            :title="
+              row.span.promptTokens + row.span.completionTokens > 0
+                ? `${(row.span.promptTokens + row.span.completionTokens).toLocaleString()} tok`
+                : undefined
+            "
+          >
             <span class="metric-ms">{{ row.span.durationMs.toLocaleString() }} ms</span>
-            <span
-              v-if="row.span.promptTokens + row.span.completionTokens > 0"
-              class="metric-tok"
-            >
-              {{ row.span.promptTokens + row.span.completionTokens }} tok
-            </span>
           </div>
         </div>
       </div>
@@ -78,6 +77,9 @@
           <div class="detail-telemetry">
             <span>Span: {{ selectedSpan.spanId }}</span>
             <span>耗时: {{ selectedSpan.durationMs.toLocaleString() }} ms</span>
+            <span v-if="selectedSpan.promptTokens + selectedSpan.completionTokens > 0">
+              Token: {{ (selectedSpan.promptTokens + selectedSpan.completionTokens).toLocaleString() }} ({{ selectedSpan.promptTokens }} + {{ selectedSpan.completionTokens }})
+            </span>
             <span v-if="selectedSpan.estimatedCredits > 0">
               估算积分: {{ Number(selectedSpan.estimatedCredits).toFixed(4) }}
             </span>
@@ -237,7 +239,7 @@ const handleSelectRow = (span: AgentSpanItem) => {
 .trace-waterfall {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 4px;
   font-family: var(--erj-font-body);
 }
 
@@ -252,48 +254,65 @@ const handleSelectRow = (span: AgentSpanItem) => {
 
 .waterfall-ruler {
   display: grid;
-  grid-template-columns: 232px minmax(200px, 1fr) 144px;
-  gap: 12px;
-  padding: 4px 12px 8px;
+  grid-template-columns: minmax(176px, 220px) minmax(200px, 1fr) 96px;
+  gap: 16px;
+  padding: 4px 8px 6px;
   background: transparent;
-  border-bottom: 1px solid #e6ecf4;
   font-size: 11.5px;
-  font-weight: 600;
-  color: var(--erj-ink-muted);
+  color: #64748b;
 }
 
 .waterfall-ruler .col-timeline {
-  display: flex;
-  justify-content: space-between;
+  position: relative;
+  height: 18px;
   font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
   font-weight: 500;
 }
 
-.waterfall-ruler .col-metrics {
-  text-align: right;
+.ruler-tick {
+  position: absolute;
+  top: 0;
+  white-space: nowrap;
+}
+
+.ruler-tick.tick-0 {
+  left: 0;
+}
+
+.ruler-tick.tick-25 {
+  left: 25%;
+  transform: translateX(-50%);
+}
+
+.ruler-tick.tick-50 {
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.ruler-tick.tick-75 {
+  left: 75%;
+  transform: translateX(-50%);
+}
+
+.ruler-tick.tick-100 {
+  right: 0;
 }
 
 .waterfall-rows {
-  border-bottom: 1px solid #eef2f7;
   background: var(--erj-surface);
-  overflow: hidden;
 }
 
 .waterfall-row {
   display: grid;
-  grid-template-columns: 232px minmax(200px, 1fr) 144px;
-  gap: 12px;
+  grid-template-columns: minmax(176px, 220px) minmax(200px, 1fr) 96px;
+  gap: 16px;
   align-items: center;
-  min-height: 36px;
-  padding: 4px 12px;
-  border-bottom: 1px solid #f1f5f9;
+  min-height: 34px;
+  padding: 0 8px;
+  border-radius: 7px;
   cursor: pointer;
   transition: background-color 0.14s ease;
-}
-
-.waterfall-row:last-child {
-  border-bottom: none;
 }
 
 .waterfall-row:hover {
@@ -301,32 +320,32 @@ const handleSelectRow = (span: AgentSpanItem) => {
 }
 
 .waterfall-row.is-active {
-  background: #eff6ff;
-  box-shadow: inset 3px 0 0 var(--erj-accent);
+  background: #f2f7ff;
 }
 
 .waterfall-row.is-active .bar-fill {
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  background: #d6e6fb;
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
 }
 
 .waterfall-row.is-node-highlight:not(.is-active) {
-  background: #f0f9ff;
+  background: #f4f8ff;
 }
 
 .col-name {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   min-width: 0;
 }
 
-.tree-elbow {
-  width: 8px;
-  height: 8px;
-  border-left: 1.5px solid var(--erj-border-strong);
-  border-bottom: 1.5px solid var(--erj-border-strong);
+.child-span-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #cbd5e1;
   flex-shrink: 0;
-  margin-top: -3px;
 }
 
 .span-kind-tag {
@@ -368,9 +387,9 @@ const handleSelectRow = (span: AgentSpanItem) => {
 }
 
 .span-name {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
-  color: var(--erj-ink-primary);
+  color: #1e293b;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -378,11 +397,11 @@ const handleSelectRow = (span: AgentSpanItem) => {
 
 .bar-track {
   position: relative;
-  height: 26px;
+  height: 34px;
   display: flex;
   align-items: center;
-  border-left: 1px dashed #edf1f6;
-  border-right: 1px dashed #edf1f6;
+  border-left: 1px solid #eef2f7;
+  border-right: 1px solid #eef2f7;
 }
 
 .grid-tick {
@@ -390,7 +409,7 @@ const handleSelectRow = (span: AgentSpanItem) => {
   top: 0;
   bottom: 0;
   width: 0;
-  border-left: 1px dashed #edf1f6;
+  border-left: 1px solid #eef2f7;
   pointer-events: none;
 }
 
@@ -406,34 +425,16 @@ const handleSelectRow = (span: AgentSpanItem) => {
   left: 75%;
 }
 
+/* 正常态统一采用 Flow 冷银蓝光学陶瓷条，仅异常/跳过态做语义区分 */
 .bar-fill {
   position: absolute;
-  top: 5px;
-  height: 16px;
-  border-radius: 5px;
-  background: #e2e8f2;
-  border: 1px solid #b5c4d8;
+  top: 9.5px;
+  height: 15px;
+  border-radius: 4px;
+  background: #e2eaf3;
+  border: 1px solid #c2d0e2;
   box-sizing: border-box;
-}
-
-.bar-fill.kind-llm {
-  background: #dce7f9;
-  border-color: #93b4e8;
-}
-
-.bar-fill.kind-rag {
-  background: #d9f3e7;
-  border-color: #7cc9a8;
-}
-
-.bar-fill.kind-tool {
-  background: #d8f1f6;
-  border-color: #7cc3d3;
-}
-
-.bar-fill.kind-swarm_handoff {
-  background: #faecc8;
-  border-color: #dfba64;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
 .bar-fill.status-failed {
@@ -451,28 +452,16 @@ const handleSelectRow = (span: AgentSpanItem) => {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  flex-wrap: nowrap;
   white-space: nowrap;
-  gap: 8px;
   font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 11.5px;
+  font-size: 12.5px;
 }
 
 .metric-ms {
-  color: var(--erj-ink-primary);
-  font-weight: 600;
+  color: #475569;
+  font-weight: 500;
   white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.metric-tok {
-  color: var(--erj-ink-muted);
-  background: #f1f5f9;
-  padding: 1px 5px;
-  border-radius: 4px;
-  white-space: nowrap;
-  flex-shrink: 0;
 }
 
 .span-detail-card {

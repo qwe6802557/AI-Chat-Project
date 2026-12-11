@@ -55,10 +55,16 @@ describe('TraceWaterfallView', () => {
 
     const rows = wrapper.findAll('.waterfall-row')
     expect(rows).toHaveLength(2)
-    expect(rows[1].text()).toContain('200 tok')
+    expect(wrapper.findAll('.ruler-tick')).toHaveLength(5)
+    expect(rows[0].text()).toContain('主分析节点')
+    expect(rows[0].text()).toContain('400 ms')
+    expect(rows[1].text()).toContain('320 ms')
 
     await rows[0].trigger('click')
     expect(wrapper.emitted('select-node')?.[0]).toEqual(['agent_1'])
     expect(wrapper.find('.detail-io-grid').text()).toContain('测试汇总输出')
+
+    await rows[1].trigger('click')
+    expect(wrapper.find('.detail-telemetry').text()).toContain('Token: 200 (120 + 80)')
   })
 })

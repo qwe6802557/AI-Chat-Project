@@ -24,8 +24,8 @@
           </button>
         </div>
 
-        <span v-if="activeTab === 'canvas'" class="subbar-telemetry-note">
-          智能编排 / 工作流编排
+        <span class="subbar-telemetry-note">
+          {{ activeTab === 'canvas' ? '智能编排 / 工作流编排' : '智能编排 / 链路观测' }}
         </span>
       </header>
 
@@ -109,20 +109,21 @@ watch(
   display: flex;
   flex-direction: column;
   flex: 1;
+  height: 100%;
   min-height: 0;
-  overflow-y: auto;
+  overflow: hidden;
   background-color: var(--erj-canvas);
   color: var(--erj-ink-secondary);
   font-family: var(--erj-font-body);
 }
 
 .workflow-workbench-layout.mode-traces {
-  background-color: #f5f7fb;
+  background-color: #f4f6fa;
   background-image: radial-gradient(
-    66% 38% at 50% 0%,
-    rgba(165, 198, 255, 0.34) 0%,
-    rgba(206, 224, 255, 0.14) 46%,
-    rgba(245, 247, 251, 0) 76%
+    64% 40% at 50% 0%,
+    rgba(165, 198, 255, 0.36) 0%,
+    rgba(206, 224, 255, 0.15) 48%,
+    rgba(244, 246, 250, 0) 78%
   );
   background-repeat: no-repeat;
 }
@@ -135,6 +136,7 @@ watch(
   min-height: 0;
 }
 
+/* 编排画布与链路观测共享固定 0 24px 水平内边距，确保 Tab 切换零像素位移 */
 .workflow-subbar {
   display: flex;
   justify-content: space-between;
@@ -152,10 +154,6 @@ watch(
   align-items: center;
   height: 100%;
   gap: 18px;
-}
-
-.workflow-workbench-layout.mode-traces .workflow-subbar {
-  padding: 0 max(24px, calc((100% - 1520px) / 2));
 }
 
 .tab-divider {
@@ -207,33 +205,37 @@ watch(
 
 .workflow-body-host {
   flex: 1;
-  min-height: 540px;
+  min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
+/* 全屏流式视口：移除定宽居中限制，左右 24px 与顶栏及副栏严格对齐 */
 .workflow-body-host.mode-traces {
   width: 100%;
-  max-width: 1520px;
-  margin: 0 auto;
-  padding: 20px 0 24px;
+  padding: 20px 24px 20px;
   box-sizing: border-box;
 }
 
-@media (max-width: 1568px) {
-  .workflow-body-host.mode-traces {
-    padding: 20px 24px 24px;
+@media (max-width: 1100px) {
+  .workflow-workbench-layout {
+    height: auto;
+    overflow-y: auto;
+  }
+
+  .workflow-body-host {
+    overflow: visible;
   }
 }
 
 @media (max-width: 768px) {
-  .workflow-subbar,
-  .workflow-workbench-layout.mode-traces .workflow-subbar {
+  .workflow-subbar {
     padding: 0 14px;
   }
 
   .workflow-body-host.mode-traces {
-    padding: 14px 14px 24px;
+    padding: 14px 14px 20px;
   }
 
   .subbar-telemetry-note {
