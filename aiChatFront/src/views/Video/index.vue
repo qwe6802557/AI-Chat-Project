@@ -16,6 +16,7 @@
           <VideoGallery
             ref="videoGalleryRef"
             :tasks="tasks"
+            :active-model-label="controlBarRef?.activeModelLabel"
             :initial-loading="initialLoading"
             :is-generating="isGenerating"
             :generating-prompt="generatingPrompt"
@@ -399,26 +400,43 @@ onUnmounted(() => {
   position: relative;
   overflow: hidden;
   background:
-    radial-gradient(66% 42% at 50% 0%, rgba(203, 224, 252, 0.52) 0%, rgba(235, 243, 253, 0.26) 46%, #f4f7fa 100%);
+    radial-gradient(52% 40% at 86% 6%, rgba(219, 234, 254, 0.62) 0%, rgba(231, 238, 250, 0.28) 44%, rgba(244, 247, 250, 0) 76%),
+    radial-gradient(64% 38% at 38% 0%, rgba(224, 237, 254, 0.34) 0%, #f4f7fa 74%);
 }
 
 .video-workbench-main {
   flex: 1;
   overflow-y: auto;
+  scrollbar-gutter: stable both-edges;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.36) transparent;
   position: relative;
   scroll-behavior: smooth;
+
+  &::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  &::-webkit-scrollbar-button {
+    display: none;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.36);
+    border-radius: 9999px;
+  }
 }
 
 .video-workbench-footer {
-  position: sticky;
+  position: absolute;
   bottom: 0;
   left: 0;
   right: 0;
   background: linear-gradient(
     180deg,
-    rgba(243, 246, 250, 0) 0%,
-    rgba(243, 246, 250, 0.92) 34%,
-    #f3f6fa 100%
+    rgba(241, 245, 250, 0) 0%,
+    rgba(241, 245, 250, 0.9) 34%,
+    #f1f5fa 100%
   );
   pointer-events: none;
   z-index: 10;

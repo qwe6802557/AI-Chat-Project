@@ -415,23 +415,44 @@ onUnmounted(() => {
   min-width: 0;
   position: relative;
   overflow: hidden;
-  background:
-    radial-gradient(66% 42% at 50% 0%, rgba(203, 224, 252, 0.52) 0%, rgba(235, 243, 253, 0.26) 46%, #f4f7fa 100%);
+  background-color: #f4f6fa;
+  background-image:
+    radial-gradient(62% 36% at 50% 0%, rgba(219, 234, 254, 0.48) 0%, rgba(235, 243, 253, 0.18) 46%, rgba(244, 246, 250, 0) 76%);
+  background-repeat: no-repeat;
 
   .voice-workbench-main {
     flex: 1;
     overflow-y: auto;
+    scrollbar-gutter: stable both-edges;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(148, 163, 184, 0.36) transparent;
     scroll-behavior: smooth;
+
+    &::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    &::-webkit-scrollbar-button {
+      display: none;
+    }
+
+    &::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.36);
+      border-radius: 9999px;
+    }
   }
 
   .voice-workbench-footer {
-    flex-shrink: 0;
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
     width: 100%;
     background: linear-gradient(
       180deg,
-      rgba(243, 246, 250, 0) 0%,
-      rgba(243, 246, 250, 0.92) 34%,
-      #f3f6fa 100%
+      rgba(244, 246, 250, 0) 0%,
+      rgba(244, 246, 250, 0.92) 32%,
+      #f4f6fa 100%
     );
     pointer-events: none;
     z-index: 10;

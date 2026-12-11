@@ -805,17 +805,19 @@ onUnmounted(() => {
 
 <style scoped lang="scss">
 .voice-control-bar-container {
-  max-width: 900px;
+  width: 100%;
+  max-width: 868px;
   margin: 0 auto;
-  padding: 0 28px 22px;
+  padding: 16px 28px 24px;
+  box-sizing: border-box;
 }
 
 .control-bar-card {
-  background: var(--erj-surface);
-  border: 1px solid var(--erj-border);
+  background: #ffffff;
+  border: 1px solid #dfe3e8;
   border-radius: 16px;
-  padding: 14px 18px;
-  box-shadow: var(--erj-shadow-floating), var(--erj-highlight-inset);
+  padding: 12px 16px;
+  box-shadow: 0 8px 30px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
   transition: border-color 0.2s var(--erj-ease-spring), box-shadow 0.2s var(--erj-ease-spring);
   display: flex;
   flex-direction: column;
@@ -823,8 +825,7 @@ onUnmounted(() => {
 }
 
 .control-bar-card:focus-within {
-  border-color: var(--erj-accent);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1), var(--erj-shadow-floating);
+  border-color: #cbd5e1;
 }
 
 .mode-header-row {
@@ -859,7 +860,7 @@ onUnmounted(() => {
         width: 6px;
         height: 6px;
         border-radius: 50%;
-        background: transparent;
+        background: #cbd5e1;
         transition: background-color 0.18s ease, box-shadow 0.18s ease;
       }
 
@@ -894,10 +895,10 @@ onUnmounted(() => {
     align-items: center;
 
     .cost-estimate {
-      font-family: var(--erj-font-mono);
+      font-family: var(--erj-font-body);
       font-variant-numeric: tabular-nums;
       font-size: 12px;
-      color: var(--erj-ink-muted);
+      color: #64748b;
       font-weight: 500;
     }
   }
@@ -907,8 +908,22 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid #f1f5f9;
+  min-height: 58px;
+  padding: 8px 12px 8px 14px;
+  box-sizing: border-box;
+  border: 1px solid #d5dae0;
+  border-radius: 10px;
+  background: #ffffff;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+
+  &:focus-within {
+    border-color: #93c5fd;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.09);
+  }
+
+  :deep(.submit-btn:not(.active):not(.loading):not(.stop-mode)) {
+    background: rgba(37, 99, 235, 0.64);
+  }
 }
 
 .voice-textarea {
@@ -939,7 +954,12 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  min-width: 0;
+
+  @media (max-width: 768px) {
+    flex-wrap: wrap;
+  }
 }
 
 .param-inline {
@@ -1002,7 +1022,7 @@ onUnmounted(() => {
   }
 
   :deep(.ant-select-selection-item) {
-    padding-inline-end: 20px !important;
+    padding-inline-end: 16px !important;
   }
 
   :deep(.ant-select-arrow) {
@@ -1012,23 +1032,23 @@ onUnmounted(() => {
 }
 
 .voice-select {
-  min-width: 108px;
-  max-width: 176px;
+  min-width: 112px;
+  max-width: 164px;
 }
 
 .speed-select {
-  font-family: var(--erj-font-mono);
+  font-family: var(--erj-font-body);
   font-variant-numeric: tabular-nums;
-  min-width: 56px;
+  width: 48px;
 }
 
 .lang-select {
-  min-width: 66px;
+  width: 52px;
 }
 
 .model-select {
-  min-width: 146px;
-  max-width: 216px;
+  min-width: 150px;
+  max-width: 212px;
 }
 
 .stt-model-name {
@@ -1044,10 +1064,11 @@ onUnmounted(() => {
 
   .char-count-text,
   .stt-status-label {
-    font-family: var(--erj-font-mono);
+    font-family: var(--erj-font-body);
     font-variant-numeric: tabular-nums;
-    font-size: 11px;
+    font-size: 11.5px;
     color: var(--erj-ink-subtle);
+    white-space: nowrap;
   }
 }
 
@@ -1055,7 +1076,16 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 52px;
+  min-height: 58px;
+  padding: 8px 12px 8px 14px;
+  box-sizing: border-box;
+  border: 1px solid #d5dae0;
+  border-radius: 10px;
+  background: #ffffff;
+
+  :deep(.submit-btn:not(.active):not(.loading):not(.stop-mode)) {
+    background: rgba(37, 99, 235, 0.64);
+  }
 }
 
 .record-area {

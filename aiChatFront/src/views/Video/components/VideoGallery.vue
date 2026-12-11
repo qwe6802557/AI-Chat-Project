@@ -1,8 +1,14 @@
 <template>
   <div class="video-gallery-container">
     <header class="studio-page-header">
-      <h1 class="studio-title">视频创作</h1>
-      <span class="studio-subtitle">文生视频 · 图生视频双模引擎</span>
+      <div class="studio-title-group">
+        <h1 class="studio-title">视频创作</h1>
+        <span class="studio-subtitle">文生视频 · 图生视频动态引擎</span>
+      </div>
+      <div v-if="props.activeModelLabel" class="studio-engine-status">
+        <span class="engine-status-dot" aria-hidden="true" />
+        <span>已就绪 · {{ props.activeModelLabel }} 视频引擎</span>
+      </div>
     </header>
 
     <!-- 首次历史加载中展示 16:9 骨架卡片，防止首次切换 Tab 短暂闪出空状态欢迎页 -->
@@ -263,6 +269,7 @@ import { getApiBaseUrl } from '@/utils/common'
 const props = withDefaults(
   defineProps<{
     tasks: VideoGenerationTask[]
+    activeModelLabel?: string
     initialLoading?: boolean
     isGenerating?: boolean
     generatingPrompt?: string
@@ -270,6 +277,7 @@ const props = withDefaults(
     deletingTaskId?: string | null
   }>(),
   {
+    activeModelLabel: '',
     initialLoading: false,
   },
 )
@@ -414,35 +422,62 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
 <style scoped lang="scss">
 .video-gallery-container {
   width: 100%;
-  max-width: 960px;
+  max-width: 950px;
   margin: 0 auto;
-  padding: 20px 28px 128px;
+  padding: 40px 28px 190px;
   box-sizing: border-box;
   font-family: var(--erj-font-body);
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 18px;
 }
 
 .studio-page-header {
   display: flex;
-  align-items: baseline;
-  gap: 12px;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.studio-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .studio-title {
   margin: 0;
   font-family: var(--erj-font-display);
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 700;
   letter-spacing: -0.025em;
-  color: var(--erj-ink-primary);
-  line-height: 1.25;
+  color: #0b1220;
+  line-height: 1.2;
 }
 
 .studio-subtitle {
   font-size: 13px;
-  color: var(--erj-ink-muted);
+  color: #64748b;
+  line-height: 1.4;
+}
+
+.studio-engine-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #475569;
+  white-space: nowrap;
+  padding-bottom: 2px;
+
+  .engine-status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #10b981;
+    flex-shrink: 0;
+  }
 }
 
 .video-skeleton-card {
@@ -516,20 +551,19 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
 
 .video-task-card {
   background: var(--erj-surface);
-  border: 1.5px solid #ffffff;
-  border-radius: 15px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 14px;
   overflow: hidden;
   box-shadow:
-    0 1px 2px rgba(15, 23, 42, 0.05),
-    0 10px 26px -8px rgba(15, 23, 42, 0.12),
-    0 0 0 1px rgba(226, 232, 240, 0.85);
+    0 2px 6px rgba(15, 23, 42, 0.05),
+    0 12px 28px -10px rgba(15, 23, 42, 0.12);
   transition: box-shadow 0.22s var(--erj-ease-spring), border-color 0.2s ease, transform 0.2s var(--erj-ease-spring);
   display: flex;
   flex-direction: column;
 
   &:hover {
-    box-shadow: 0 14px 32px -10px rgba(15, 23, 42, 0.14);
-    border-color: var(--erj-border-strong);
+    box-shadow: 0 16px 34px -10px rgba(15, 23, 42, 0.16);
+    border-color: rgba(15, 23, 42, 0.14);
     transform: translateY(-2px);
   }
 
@@ -588,20 +622,18 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
 }
 
 .play-indicator-btn {
-  width: 56px;
-  height: 56px;
+  width: 54px;
+  height: 54px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.82);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.92);
-  color: #1e293b;
+  background: rgba(255, 255, 255, 0.3);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1.5px solid rgba(255, 255, 255, 0.84);
+  color: #ffffff;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow:
-    0 10px 26px rgba(11, 18, 32, 0.24),
-    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  box-shadow: 0 8px 24px rgba(11, 18, 32, 0.22);
   transition: transform 0.2s var(--erj-ease-spring), background-color 0.2s ease;
 
   .play-caret-icon {
@@ -609,7 +641,7 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
   }
 
   .video-media-wrapper:hover & {
-    background: rgba(255, 255, 255, 0.94);
+    background: rgba(255, 255, 255, 0.42);
     transform: scale(1.06);
   }
 }
@@ -631,17 +663,17 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
   -webkit-backdrop-filter: blur(10px);
 
   &.is-done {
-    background: rgba(255, 255, 255, 0.86);
-    border: 1px solid rgba(255, 255, 255, 0.92);
-    color: #0f172a;
-    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.12);
+    background: rgba(15, 23, 42, 0.48);
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    color: #ffffff;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.18);
 
     .status-pill-dot {
       width: 6px;
       height: 6px;
       border-radius: 50%;
-      background: #10b981;
-      box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.22);
+      background: #dcfce7;
+      box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.2);
     }
   }
 
@@ -664,11 +696,18 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
   align-items: center;
   gap: 6px;
   opacity: 0;
+  pointer-events: none;
   transition: opacity 0.18s ease;
 
   .video-media-wrapper:hover &,
   &:focus-within {
     opacity: 1;
+    pointer-events: auto;
+  }
+
+  @media (hover: none) {
+    opacity: 1;
+    pointer-events: auto;
   }
 }
 
@@ -704,14 +743,14 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
   padding: 28px 14px 12px;
   background: linear-gradient(
     to top,
-    rgba(11, 18, 32, 0.78) 0%,
-    rgba(11, 18, 32, 0.32) 56%,
+    rgba(11, 18, 32, 0.72) 0%,
+    rgba(11, 18, 32, 0.24) 55%,
     rgba(11, 18, 32, 0) 100%
   );
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
 }
 
 .cinema-meta-copy {
@@ -721,12 +760,13 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
   flex-direction: column;
   gap: 2px;
   cursor: pointer;
+  transition: padding-right 0.18s ease;
 }
 
 .cinema-title {
   display: block;
-  font-size: 13.5px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   line-height: 1.35;
   color: #ffffff;
   white-space: nowrap;
@@ -736,20 +776,63 @@ const handleDownloadVideo = async (task: VideoGenerationTask) => {
 }
 
 .cinema-subtitle {
-  font-family: var(--erj-font-mono);
+  font-family: var(--erj-font-body);
   font-variant-numeric: tabular-nums;
   font-size: 11px;
   color: rgba(255, 255, 255, 0.78);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  max-height: 0;
+  opacity: 0;
+  transition: max-height 0.18s ease, opacity 0.18s ease;
 }
 
 .cinema-actions {
+  position: absolute;
+  right: 14px;
+  bottom: 10px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease;
+}
+
+/* 桌面端静息态保持通栏单行文案，悬停或键盘聚焦时平滑展开元信息与快捷操作 */
+.video-media-wrapper:hover,
+.video-media-wrapper:focus-within {
+  .cinema-meta-copy {
+    padding-right: 74px;
+  }
+
+  .cinema-subtitle {
+    max-height: 18px;
+    opacity: 1;
+  }
+
+  .cinema-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+@media (hover: none) {
+  .cinema-meta-copy {
+    padding-right: 74px;
+  }
+
+  .cinema-subtitle {
+    max-height: 18px;
+    opacity: 1;
+  }
+
+  .cinema-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
 .cinema-icon-btn {

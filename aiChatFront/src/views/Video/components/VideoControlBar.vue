@@ -63,7 +63,7 @@
           </a-tooltip>
 
           <!-- 宽高比选择胶囊 -->
-          <div class="param-capsule">
+          <div class="param-capsule ratio-capsule">
             <a-select
               v-model:value="selectedAspectRatio"
               size="small"
@@ -280,41 +280,55 @@ const setFormValues = (values: Partial<CreateVideoGenerationParams>) => {
 defineExpose({
   clearPrompt,
   setFormValues,
+  activeModelLabel,
 })
 </script>
 
 <style scoped lang="scss">
 .video-control-bar-container {
   width: 100%;
-  max-width: 760px;
+  max-width: 950px;
   margin: 0 auto;
-  padding: 0 24px 22px;
+  padding: 16px 28px 24px;
   box-sizing: border-box;
   font-family: var(--erj-font-body);
 }
 
 .control-bar-card {
-  background: var(--erj-surface);
-  border: 1px solid var(--erj-border);
+  background: #ffffff;
+  border: 1px solid #dbdfe4;
   border-radius: 16px;
-  box-shadow: var(--erj-shadow-floating), var(--erj-highlight-inset);
-  padding: 15px 18px 13px;
+  box-shadow: 0 8px 30px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+  padding: 14px 16px 12px;
+  min-height: 146px;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: 12px;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 
   &:focus-within {
-    border-color: var(--erj-accent);
-    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1), var(--erj-shadow-floating);
+    border-color: #cbd5e1;
   }
 }
 
 .input-row {
   display: flex;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: 10px;
   position: relative;
+  min-height: 68px;
+  padding: 8px 12px;
+  box-sizing: border-box;
+  border: 1px solid #d5dae0;
+  border-radius: 10px;
+  background: #ffffff;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+
+  &:focus-within {
+    border-color: #93c5fd;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.09);
+  }
 }
 
 .reference-image-chip {
@@ -456,7 +470,15 @@ defineExpose({
   }
 }
 
+.ratio-capsule {
+  padding: 0 10px;
+}
+
 .param-select {
+  &.ratio-select {
+    min-width: 84px;
+  }
+
   :deep(.ant-select-selector) {
     padding: 0 !important;
     font-size: 12.5px !important;
@@ -467,9 +489,13 @@ defineExpose({
     background: transparent !important;
   }
 
+  :deep(.ant-select-selection-item) {
+    padding-inline-end: 18px !important;
+  }
+
   :deep(.ant-select-arrow) {
     color: var(--erj-ink-subtle);
-    right: 0;
+    inset-inline-end: 0;
   }
 }
 
@@ -478,13 +504,23 @@ defineExpose({
   align-items: center;
   gap: 12px;
   margin-left: auto;
+
+  :deep(.submit-btn) {
+    width: 40px;
+    height: 32px;
+    border-radius: 8px;
+  }
+
+  :deep(.submit-btn:not(.active):not(.loading)) {
+    background: rgba(37, 99, 235, 0.64);
+  }
 }
 
 .credit-cost-text {
-  font-family: var(--erj-font-mono);
+  font-family: var(--erj-font-body);
   font-variant-numeric: tabular-nums;
   font-size: 12.5px;
-  color: var(--erj-ink-muted);
+  color: #64748b;
   font-weight: 500;
   white-space: nowrap;
 }

@@ -62,7 +62,7 @@ const mockTasks: VoiceTask[] = [
 ]
 
 describe('VoiceAudioPlayer', () => {
-  it('正确渲染播放器组件、104根波形柱与无 Emoji 线性 SVG 控件', () => {
+  it('正确渲染播放器组件、148根波形柱与无 Emoji 线性 SVG 控件', () => {
     const wrapper = mount(VoiceAudioPlayer, {
       props: {
         src: '/voice/media/tts_1.mp3',
@@ -75,7 +75,7 @@ describe('VoiceAudioPlayer', () => {
     expect(wrapper.find('.play-toggle-btn').exists()).toBe(true)
     expect(wrapper.find('.play-toggle-btn svg').exists()).toBe(true)
     expect(wrapper.find('.volume-btn svg').exists()).toBe(true)
-    expect(wrapper.findAll('.wave-bar')).toHaveLength(104)
+    expect(wrapper.findAll('.wave-bar')).toHaveLength(148)
     expect(wrapper.find('.total-time').text()).toBe('00:10')
     expect(wrapper.text()).not.toMatch(/[🔇🔉🔊▶❚]/)
   })

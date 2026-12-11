@@ -1,7 +1,7 @@
 <template>
   <a-modal
     :open="open"
-    width="1180px"
+    width="min(1344px, calc(100vw - 80px))"
     :centered="true"
     :footer="null"
     destroy-on-close
@@ -26,11 +26,21 @@
           class="console-segmented"
         />
         <span class="workbench-caption">
-          {{
-            activeTab === 'models'
-              ? '管理模型广场上架显示、多模态能力与实时测速（下架后前台广场与所有用户列表均隐藏）'
-              : '动态接入 OpenAI 兼容接口并同步上游模型'
-          }}
+          <span>
+            {{
+              activeTab === 'models'
+                ? '管理模型广场上架展示、多模态能力与实时测速'
+                : '动态接入 OpenAI 兼容接口并同步上游模型'
+            }}
+          </span>
+          <span
+            v-if="activeTab === 'models'"
+            class="caption-info-icon"
+            title="下架后前台广场与所有用户列表均隐藏"
+            aria-label="下架后前台广场与所有用户列表均隐藏"
+          >
+            <Info :size="13" :stroke-width="1.8" />
+          </span>
         </span>
       </div>
 
@@ -102,7 +112,6 @@
           row-key="id"
           size="middle"
           class="console-ceramic-table"
-          :scroll="{ y: 472 }"
           :pagination="{ pageSize: 7, showTotal: (total: number) => `共 ${total} 个模型` }"
         >
           <template #bodyCell="{ column, record }">
@@ -141,7 +150,7 @@
             </template>
 
             <template v-else-if="column.key === 'category'">
-              <span class="erj-pill erj-pill-slate">
+              <span class="category-plain-text">
                 {{
                   record.category === 'image'
                     ? '图像生成'
@@ -189,10 +198,11 @@
 
             <template v-else-if="column.key === 'isActive'">
               <a-switch
+                size="small"
                 :checked="record.isActive"
                 :loading="updatingIds.has(record.id)"
-                checked-children="上架"
-                un-checked-children="下架"
+                :title="record.isActive ? '已上架，点击下架' : '已下架，点击上架'"
+                :aria-label="record.isActive ? '已上架，点击下架' : '已下架，点击上架'"
                 @change="(checked: boolean | string | number) => handleToggleActive(record, Boolean(checked))"
               />
             </template>
@@ -230,7 +240,7 @@
                 >
                   设为默认
                 </a-button>
-                <span v-else class="erj-pill erj-pill-mint current-default-tag">
+                <span v-else class="current-default-text">
                   当前默认
                 </span>
                 <span class="action-sep" aria-hidden="true">·</span>
@@ -307,6 +317,7 @@ import { ref, computed, watch, reactive } from 'vue'
 import { message } from 'ant-design-vue'
 import {
   CheckCircle2,
+  Info,
   Plus,
   RefreshCw,
   Search,
@@ -339,10 +350,13 @@ const emit = defineEmits<{
   (e: 'update:open', val: boolean): void
 }>()
 
-const tabOptions = [
-  { label: '模型管理', value: 'models' },
-  { label: '供应商管理', value: 'providers' },
-]
+const tabOptions = computed(() => [
+  { label: `模型管理 (${modelList.value.length})`, value: 'models' },
+  {
+    label: providerList.value.length > 0 ? `供应商管理 (${providerList.value.length})` : '供应商管理',
+    value: 'providers',
+  },
+])
 
 const modalMaskStyle = {
   backgroundColor: 'rgba(241, 245, 249, 0.56)',
@@ -354,7 +368,7 @@ const activeTab = ref<'models' | 'providers'>('models')
 
 const columns = [
   {
-    title: '模型名称 / ID',
+    title: '模型名称 / 标识',
     dataIndex: 'modelName',
     key: 'modelName',
     ellipsis: true,
@@ -362,42 +376,42 @@ const columns = [
   {
     title: '供应商',
     key: 'provider',
-    width: 125,
+    width: 152,
   },
   {
-    title: '类型',
+    title: '分类',
     key: 'category',
     width: 96,
   },
   {
-    title: '思考',
+    title: '深度思考',
     key: 'supportsReasoning',
-    width: 108,
+    width: 112,
     align: 'center' as const,
   },
   {
-    title: '视觉',
+    title: '视觉识别',
     key: 'supportsVision',
-    width: 70,
+    width: 86,
     align: 'center' as const,
   },
   {
     title: '广场上架',
     key: 'isActive',
-    width: 96,
+    width: 92,
     align: 'center' as const,
   },
   {
-    title: '响应速度',
+    title: '测速响应',
     key: 'speed',
-    width: 108,
+    width: 114,
     align: 'center' as const,
   },
   {
     title: '操作',
     key: 'actions',
-    width: 245,
-    align: 'center' as const,
+    width: 248,
+    align: 'right' as const,
   },
 ]
 
@@ -709,6 +723,7 @@ watch(
   (val) => {
     if (val) {
       fetchModels()
+      void ensureProvidersLoaded()
       if (activeTab.value === 'providers') {
         providerPanelRef.value?.fetchProviders()
       }
@@ -745,7 +760,7 @@ watch(
 .model-manage-container {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   min-height: 460px;
   font-family: var(--erj-font-body);
 }
@@ -755,19 +770,27 @@ watch(
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid #eef2f7;
 }
 
 .console-segmented {
-  background: #f1f5f9;
+  background: #f3f4f6;
   border-radius: 9px;
   padding: 2px;
 }
 
 .workbench-caption {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: 12px;
   color: var(--erj-ink-muted);
+}
+
+.caption-info-icon {
+  display: inline-flex;
+  align-items: center;
+  color: #94a3b8;
+  cursor: help;
 }
 
 .toolbar {
@@ -776,7 +799,6 @@ watch(
   align-items: center;
   flex-wrap: wrap;
   gap: 12px;
-  padding: 2px 0;
 }
 
 .filter-group {
@@ -828,7 +850,7 @@ watch(
 }
 
 .console-search-input {
-  width: 218px;
+  width: 256px;
   height: 30px;
   border-radius: 8px;
   border-color: #e2e8f0;
@@ -880,34 +902,52 @@ watch(
   background: transparent;
 }
 
-.console-ceramic-table :deep(.ant-table-body) {
-  overflow-y: auto !important;
+.console-ceramic-table :deep(.ant-table-container) {
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  overflow: hidden;
 }
 
-.console-ceramic-table :deep(.ant-table-thead > tr > th) {
-  background: #f8fafc;
-  color: var(--erj-ink-muted);
+.console-ceramic-table :deep(.ant-table.ant-table-middle .ant-table-thead > tr > th) {
+  background: #f8fafb;
+  color: #64748b;
   font-size: 12px;
   font-weight: 600;
-  border-bottom: 1px solid #e6eaf2;
-  padding: 11px 14px;
+  height: 38px !important;
+  line-height: 1.3;
+  border-bottom: 1px solid #e5e7eb;
+  padding: 0 14px !important;
 }
 
 .console-ceramic-table :deep(.ant-table-thead > tr > th::before) {
   display: none !important;
 }
 
-.console-ceramic-table :deep(.ant-table-tbody > tr > td) {
+.console-ceramic-table :deep(.ant-table.ant-table-middle .ant-table-tbody > tr > td) {
+  height: 54px !important;
   border-bottom: 1px solid #f1f5f9;
-  padding: 8px 14px;
+  padding: 0 14px !important;
   background: #ffffff;
+  vertical-align: middle;
+}
+
+.console-ceramic-table :deep(.ant-table-tbody > tr:last-child > td) {
+  border-bottom: none;
+}
+
+.console-ceramic-table :deep(.ant-switch-checked) {
+  background: #2563eb;
+}
+
+.console-ceramic-table :deep(.ant-switch:not(.ant-switch-checked)) {
+  background: #e2e8f0;
 }
 
 .console-ceramic-table :deep(.ant-table-pagination.ant-pagination) {
   display: flex;
   align-items: center;
   width: 100%;
-  margin: 14px 0 0 !important;
+  margin: 16px 0 0 !important;
 }
 
 .console-ceramic-table :deep(.ant-pagination-total-text) {
@@ -962,9 +1002,18 @@ watch(
   padding: 0 6px;
 }
 
-.current-default-tag {
-  font-size: 11.5px;
-  padding: 1px 8px;
+.category-plain-text {
+  font-size: 12.5px;
+  color: #334155;
+  white-space: nowrap;
+}
+
+.current-default-text {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #059669;
+  padding-right: 4px;
+  white-space: nowrap;
 }
 
 .set-default-btn {
@@ -975,18 +1024,29 @@ watch(
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .model-display-name {
+  font-size: 13px;
   font-weight: 600;
+  line-height: 1.3;
   color: var(--erj-ink-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .model-id-code {
   font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
   font-size: 11px;
+  line-height: 1.25;
   color: var(--erj-ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .upstream-map-hint {
@@ -1067,7 +1127,7 @@ watch(
 .action-cell {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-end;
   gap: 2px;
   flex-wrap: nowrap;
 }

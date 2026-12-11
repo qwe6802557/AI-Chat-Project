@@ -71,7 +71,11 @@
         v-for="task in filteredTasks"
         :key="task.id"
         class="task-card"
-        :class="[`type-${task.type}`, `status-${task.status}`]"
+        :class="[
+          `type-${task.type}`,
+          `status-${task.status}`,
+          { 'is-active-playback': isTaskTimelineActive(task.id) },
+        ]"
       >
         <!-- 头部语义胶囊与操作栏（对齐 flow_07） -->
         <div class="card-header">
@@ -95,8 +99,8 @@
           </div>
 
           <div class="header-inline-actions">
-            <span v-if="task.duration" class="header-duration-text">
-              {{ formatSeconds(Math.round(task.duration)) }}
+            <span v-if="getHeaderDurationText(task)" class="header-duration-text">
+              {{ getHeaderDurationText(task) }}
             </span>
             <a-tooltip v-if="task.status === 'success' && task.audioUrl" title="下载音频">
               <button
@@ -139,6 +143,7 @@
               :duration="task.duration"
               :title="task.text.slice(0, 20)"
               compact-actions
+              @playback-change="(state) => handlePlaybackChange(task.id, state)"
             />
           </div>
         </div>
@@ -187,7 +192,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, reactive } from 'vue'
 import { AlertCircle, AudioLines, Copy, Download, Loader2, RotateCcw } from 'lucide-vue-next'
 import { message } from 'ant-design-vue'
 import { getApiBaseUrl } from '@/utils/common'
@@ -245,10 +250,38 @@ const filteredTasks = computed(() => {
   return props.tasks
 })
 
+interface TaskPlaybackState {
+  isPlaying: boolean
+  currentTime: number
+  duration: number
+}
+
+const playbackMap = reactive<Record<string, TaskPlaybackState>>({})
+
+const handlePlaybackChange = (taskId: string, state: TaskPlaybackState) => {
+  playbackMap[taskId] = state
+}
+
+const isTaskTimelineActive = (taskId: string): boolean => {
+  const state = playbackMap[taskId]
+  return Boolean(state && (state.isPlaying || state.currentTime > 0))
+}
+
 const formatSeconds = (sec: number = 0): string => {
   const m = Math.floor(sec / 60)
   const s = sec % 60
   return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
+}
+
+const getHeaderDurationText = (task: VoiceTask): string => {
+  const state = playbackMap[task.id]
+  const total = state?.duration || task.duration || 0
+  if (total <= 0) return ''
+  const totalText = formatSeconds(Math.max(1, Math.round(total)))
+  if (state && (state.isPlaying || state.currentTime > 0)) {
+    return `${formatSeconds(Math.floor(state.currentTime))} / ${totalText}`
+  }
+  return totalText
 }
 
 const VOICE_DISPLAY_LABELS: Record<string, string> = {
@@ -257,10 +290,22 @@ const VOICE_DISPLAY_LABELS: Record<string, string> = {
   'zh-CN-YunjianNeural': '云健 · 浑厚男声',
   'zh-CN-XiaoyiNeural': '晓伊 · 活泼女声',
   'zh-CN-YunyangNeural': '云扬 · 专业播报',
+  'zh-CN-YunxiaNeural': '云夏 · 清澈少年',
+  'zh-CN-liaoning-XiaobeiNeural': '晓北 · 辽宁女声',
+  'zh-CN-shaanxi-XiaoniNeural': '晓妮 · 陕西女声',
+  'zh-HK-HiuMaanNeural': '晓曼 · 粤语女声',
+  'zh-HK-HiuGaaiNeural': '晓佳 · 粤语女声',
+  'zh-HK-WanLungNeural': '云龙 · 粤语男声',
+  'zh-TW-HsiaoChenNeural': '晓臻 · 台湾国语',
+  'zh-TW-HsiaoYuNeural': '晓雨 · 台湾国语',
+  'zh-TW-YunJheNeural': '云哲 · 台湾男声',
   'en-US-AvaMultilingualNeural': 'Ava · 多语种女声',
   'en-US-AndrewMultilingualNeural': 'Andrew · 多语种男声',
-  'x4_xiaoyan': '小燕 · 讯飞女声',
-  'x4_yezi': '小露 · 讯飞主播',
+  x4_xiaoyan: '小燕 · 讯飞女声',
+  x4_yezi: '小露 · 讯飞主播',
+  aisjiuxu: '许久 · 讯飞男声',
+  aisjinger: '小婧 · 讯飞女声',
+  aisbabyxu: '许小宝 · 讯飞童声',
   eve: 'Eve · 自然女声',
   ara: 'Ara · 温暖女声',
 }
@@ -359,49 +404,50 @@ const handleCopyText = async (text: string) => {
 
 .voice-task-stream {
   width: 100%;
-  max-width: 900px;
+  max-width: 1056px;
   margin: 0 auto;
-  padding: 28px 28px 36px;
+  padding: 28px 28px 212px;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 18px;
 
   .is-spinning {
     animation: voice-lucide-spin 1s linear infinite;
   }
 
-  :deep(.task-card:has(.play-toggle-btn.playing)),
-  .task-card:has(.play-toggle-btn.playing) {
-    border-color: #93c5fd;
-    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12), var(--erj-shadow-card);
+  .task-card.is-active-playback {
+    border-color: #bfdbfe;
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.08), 0 4px 16px rgba(15, 23, 42, 0.04);
   }
 
   .stream-header {
     display: flex;
-    align-items: center;
+    align-items: flex-end;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 12px;
+    gap: 14px;
 
     .studio-title-group {
       display: flex;
-      align-items: baseline;
-      gap: 12px;
+      flex-direction: column;
+      gap: 4px;
     }
 
     .studio-title {
       margin: 0;
       font-family: var(--erj-font-display);
-      font-size: 22px;
+      font-size: 24px;
       font-weight: 700;
       letter-spacing: -0.025em;
-      color: var(--erj-ink-primary);
-      line-height: 1.25;
+      color: #0b1220;
+      line-height: 1.2;
     }
 
     .studio-subtitle {
       font-size: 13px;
-      color: var(--erj-ink-muted);
+      color: #64748b;
+      line-height: 1.4;
     }
 
     .filter-pills {
@@ -554,16 +600,18 @@ const handleCopyText = async (text: string) => {
           display: inline-flex;
           align-items: center;
           gap: 6px;
-          font-size: 12px;
+          height: 24px;
+          padding: 0 10px;
+          box-sizing: border-box;
+          font-size: 11.5px;
           font-weight: 600;
-          padding: 3px 10px;
-          border-radius: 999px;
-          line-height: 1.25;
+          border-radius: 9999px;
+          line-height: 1;
 
           &.tts-tag {
             background: var(--erj-accent-soft);
             color: var(--erj-accent-hover);
-            border: 1px solid rgba(191, 219, 254, 0.8);
+            border: 1px solid rgba(191, 219, 254, 0.85);
           }
 
           &.stt-tag {
@@ -576,27 +624,32 @@ const handleCopyText = async (text: string) => {
         .ceramic-meta-pill {
           display: inline-flex;
           align-items: center;
+          height: 24px;
+          padding: 0 10px;
+          box-sizing: border-box;
           font-size: 11.5px;
           font-weight: 500;
-          padding: 3px 9px;
-          border-radius: 999px;
+          border-radius: 9999px;
           background: var(--erj-surface-code);
           border: 1px solid var(--erj-border);
           color: var(--erj-ink-secondary);
-          line-height: 1.2;
+          line-height: 1;
         }
 
         .status-pill.is-done {
           display: inline-flex;
           align-items: center;
           gap: 5px;
+          height: 24px;
+          padding: 0 10px;
+          box-sizing: border-box;
           font-size: 11.5px;
           font-weight: 500;
-          padding: 3px 9px;
-          border-radius: 999px;
+          border-radius: 9999px;
           background: var(--erj-accent-soft);
+          border: 1px solid rgba(191, 219, 254, 0.85);
           color: var(--erj-accent);
-          line-height: 1.2;
+          line-height: 1;
         }
 
         .status-dot {
@@ -621,11 +674,12 @@ const handleCopyText = async (text: string) => {
         }
 
         .header-duration-text {
-          font-family: var(--erj-font-mono);
+          font-family: var(--erj-font-body);
           font-variant-numeric: tabular-nums;
-          font-size: 12px;
-          color: var(--erj-ink-muted);
-          margin-right: 4px;
+          font-size: 12.5px;
+          color: #64748b;
+          margin-right: 6px;
+          white-space: nowrap;
         }
       }
 

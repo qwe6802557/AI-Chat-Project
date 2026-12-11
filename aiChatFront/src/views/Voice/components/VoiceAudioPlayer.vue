@@ -4,8 +4,8 @@
       ref="audioRef"
       :src="resolvedSrc"
       preload="metadata"
-      @play="isPlaying = true"
-      @pause="isPlaying = false"
+      @play="onPlay"
+      @pause="onPause"
       @timeupdate="onTimeUpdate"
       @loadedmetadata="onLoadedMetadata"
       @ended="onEnded"
@@ -44,16 +44,14 @@
             ></div>
           </div>
           <span
+            v-if="isActiveTimeline"
             class="scrubber-thumb"
             :style="{ left: `${progressPercent}%` }"
             aria-hidden="true"
           />
         </div>
-        <div class="waveform-ruler" aria-hidden="true">
-          <span>00:00</span>
-          <span>{{ formatDuration(totalDuration / 3) }}</span>
-          <span>{{ formatDuration((totalDuration * 2) / 3) }}</span>
-          <span>{{ formatDuration(totalDuration) }}</span>
+        <div v-if="isActiveTimeline && rulerTicks.length > 0" class="waveform-ruler" aria-hidden="true">
+          <span v-for="tick in rulerTicks" :key="tick" class="ruler-tick">{{ tick }}</span>
         </div>
       </div>
 
@@ -108,6 +106,10 @@ const props = withDefaults(
   },
 )
 
+const emit = defineEmits<{
+  'playback-change': [state: { isPlaying: boolean; currentTime: number; duration: number }]
+}>()
+
 const audioRef = ref<HTMLAudioElement | null>(null)
 const isPlaying = ref(false)
 const currentTime = ref(0)
@@ -116,12 +118,43 @@ const volume = ref(0.85)
 const isMuted = ref(false)
 const hasError = ref(false)
 
-// 104 根精密对称圆头声波柱，模拟高密度声学包络并随进度条渐变点亮
-const barHeights = Array.from({ length: 104 }, (_, i) => {
-  const envelope = Math.sin((i / 103) * Math.PI)
-  const harmonic = Math.abs(Math.sin(i * 0.42) * 0.65 + Math.cos(i * 0.91) * 0.35)
-  const height = Math.round(5 + envelope * (8 + harmonic * 18))
-  return { id: i, height: Math.max(5, Math.min(30, height)) }
+const emitPlaybackState = () => {
+  emit('playback-change', {
+    isPlaying: isPlaying.value,
+    currentTime: currentTime.value,
+    duration: totalDuration.value,
+  })
+}
+
+// 148 根对称高动态圆头声波柱，匹配宽轨卡片下的声学刻度密度
+const WAVE_BAR_COUNT = 148
+const barHeights = Array.from({ length: WAVE_BAR_COUNT }, (_, i) => {
+  const envelope = Math.sin((i / (WAVE_BAR_COUNT - 1)) * Math.PI)
+  const harmonic = Math.abs(Math.sin(i * 0.41) * 0.62 + Math.cos(i * 0.89) * 0.38)
+  const height = Math.round(4 + Math.pow(envelope, 0.72) * (6 + harmonic * 28))
+  return { id: i, height: Math.max(4, Math.min(38, height)) }
+})
+
+const isActiveTimeline = computed(() => isPlaying.value || currentTime.value > 0)
+
+// 仅在播放或已定位进度时按时长区间生成去重刻度，避免短音频重复输出 00:00
+const rulerTicks = computed<string[]>(() => {
+  const total = totalDuration.value
+  if (total <= 0) return []
+  const rawPoints =
+    total < 3
+      ? [0, Math.max(1, Math.ceil(total))]
+      : total <= 15
+        ? [0, total / 2, total]
+        : [0, total / 3, (total * 2) / 3, total]
+  const unique: string[] = []
+  for (const pt of rawPoints) {
+    const label = formatDuration(pt)
+    if (unique[unique.length - 1] !== label) {
+      unique.push(label)
+    }
+  }
+  return unique
 })
 
 // 完整音频地址
@@ -158,26 +191,40 @@ const togglePlay = () => {
   }
 }
 
+const onPlay = () => {
+  isPlaying.value = true
+  emitPlaybackState()
+}
+
+const onPause = () => {
+  isPlaying.value = false
+  emitPlaybackState()
+}
+
 const onTimeUpdate = () => {
   if (audioRef.value) {
     currentTime.value = audioRef.value.currentTime
+    emitPlaybackState()
   }
 }
 
 const onLoadedMetadata = () => {
   if (audioRef.value && audioRef.value.duration && !Number.isNaN(audioRef.value.duration)) {
     totalDuration.value = audioRef.value.duration
+    emitPlaybackState()
   }
 }
 
 const onEnded = () => {
   isPlaying.value = false
   currentTime.value = 0
+  emitPlaybackState()
 }
 
 const onError = () => {
   hasError.value = true
   isPlaying.value = false
+  emitPlaybackState()
 }
 
 const handleSeek = (event: MouseEvent) => {
@@ -189,6 +236,7 @@ const handleSeek = (event: MouseEvent) => {
   const newTime = ratio * totalDuration.value
   audioRef.value.currentTime = newTime
   currentTime.value = newTime
+  emitPlaybackState()
 }
 
 const toggleMute = () => {
@@ -224,11 +272,22 @@ const handleDownload = async () => {
 }
 
 watch(
+  () => props.duration,
+  (val) => {
+    if (typeof val === 'number' && val > 0 && totalDuration.value !== val) {
+      totalDuration.value = val
+      emitPlaybackState()
+    }
+  },
+)
+
+watch(
   () => props.src,
   () => {
     currentTime.value = 0
     isPlaying.value = false
     hasError.value = false
+    emitPlaybackState()
   },
 )
 
@@ -255,8 +314,8 @@ onUnmounted(() => {
   padding: 2px 0;
 
   .play-toggle-btn {
-    width: 42px;
-    height: 42px;
+    width: 40px;
+    height: 40px;
     border-radius: 50%;
     background: var(--erj-surface);
     color: var(--erj-accent);
@@ -292,12 +351,12 @@ onUnmounted(() => {
     }
 
     &.playing {
-      background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%);
+      background: #2563eb;
       border-color: transparent;
       color: var(--erj-surface);
       box-shadow:
-        0 0 0 5px rgba(37, 99, 235, 0.18),
-        0 4px 14px rgba(37, 99, 235, 0.28);
+        0 0 0 4px rgba(37, 99, 235, 0.14),
+        0 4px 12px rgba(37, 99, 235, 0.24);
     }
 
     &.disabled {
@@ -327,7 +386,7 @@ onUnmounted(() => {
     .track-wrapper {
       width: 100%;
       position: relative;
-      height: 32px;
+      height: 40px;
       cursor: pointer;
       display: flex;
       align-items: center;
@@ -344,12 +403,12 @@ onUnmounted(() => {
           flex: 1;
           min-width: 1.5px;
           max-width: 2.2px;
-          background: #cbd5e1;
+          background: #d5d9e0;
           border-radius: 999px;
           transition: background-color 0.15s ease, transform 0.2s ease;
 
           &.filled {
-            background: linear-gradient(180deg, #3b82f6 0%, #1d4ed8 100%);
+            background: #2563eb;
           }
 
           &.active.filled {
@@ -373,14 +432,37 @@ onUnmounted(() => {
 
     .waveform-ruler {
       display: flex;
-      align-items: center;
+      align-items: flex-start;
       justify-content: space-between;
-      font-family: var(--erj-font-mono);
+      font-family: var(--erj-font-body);
       font-variant-numeric: tabular-nums;
-      font-size: 10px;
+      font-size: 10.5px;
       line-height: 1;
       color: var(--erj-ink-subtle);
       user-select: none;
+      padding-top: 2px;
+
+      .ruler-tick {
+        display: inline-flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 3px;
+
+        &:first-child {
+          align-items: flex-start;
+        }
+
+        &:last-child {
+          align-items: flex-end;
+        }
+
+        &::before {
+          content: '';
+          width: 1px;
+          height: 4px;
+          background: #cbd5e1;
+        }
+      }
     }
 
     .time-display {

@@ -136,3 +136,27 @@
 .erj-ceramic-modal.erj-about-modal .ant-modal-body {
   padding: 0;
 }
+
+.erj-ceramic-modal.erj-model-manage-modal .ant-modal-header {
+  height: 61px;
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid #eeeeee;
+}
+
+.erj-ceramic-modal.erj-model-manage-modal .ant-modal-body {
+  padding: 16px 24px 18px;
+}
+
+.erj-ceramic-modal.erj-model-manage-modal .ant-modal-close {
+  top: 16px;
+  right: 20px;
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  border: 1px solid #e5e7eb;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
