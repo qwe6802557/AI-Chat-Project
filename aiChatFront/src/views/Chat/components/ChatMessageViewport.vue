@@ -60,18 +60,6 @@
         </div>
 
         <div v-for="message in messages" :key="message.id" :class="['message-item', message.role]">
-          <div class="message-avatar">
-            <a-avatar
-              v-if="message.role === 'user'"
-              :size="32"
-              class="user-avatar"
-            >
-              <template #icon><User :size="15" :stroke-width="1.7" /></template>
-            </a-avatar>
-            <div v-else class="assistant-brand-avatar" aria-hidden="true">
-              <img :src="brandLogoUrl" alt="ERJ Chat" class="assistant-brand-img" />
-            </div>
-          </div>
           <div class="message-content">
             <div
               v-if="message.role === 'assistant' && message.failover"
@@ -82,7 +70,7 @@
               <span>{{ (message.streaming && !message.content) ? '主服务繁忙，正在无缝切换备用通道...' : '主服务繁忙，已自动无感接入高可用备用通道' }}</span>
             </div>
             <SearchSourceGallery
-              v-if="message.role === 'assistant' && (message.sources?.length || message.searchStatus === 'searching')"
+              v-if="message.role === 'assistant' && !shouldRenderAssistantMarkdown(message) && (message.sources?.length || message.searchStatus === 'searching')"
               :sources="message.sources || []"
               :search-status="message.searchStatus"
               :search-query="message.searchQuery"
@@ -114,7 +102,7 @@
               :memory-recall="message.memoryRecall"
             />
             <ChatReasoningPanel
-              v-if="hasVisibleReasoning(message)"
+              v-if="!shouldRenderAssistantMarkdown(message) && hasVisibleReasoning(message)"
               :message-id="message.id"
               :reasoning="message.reasoning!"
               :tool-calls="message.toolCalls"
@@ -128,12 +116,34 @@
               v-if="shouldRenderAssistantMarkdown(message)"
               class="assistant-response-card"
             >
+              <div v-if="hasVisibleReasoning(message)" class="embedded-reasoning-wrap">
+                <ChatReasoningPanel
+                  :message-id="message.id"
+                  :reasoning="message.reasoning!"
+                  :tool-calls="message.toolCalls"
+                />
+              </div>
+              <div
+                v-else-if="message.sources?.length"
+                class="embedded-retrieval-strip"
+              >
+                <Check class="retrieval-check-icon" :size="14" :stroke-width="2" />
+                <span>已完成检索 · 引用 {{ message.sources.length }} 处参考来源</span>
+              </div>
               <MarkdownMessage
                 class="markdown-content"
                 :message-id="message.id"
                 :content="message.content"
                 :streaming="message.streaming"
                 :sources="message.sources || []"
+                @open-source="handleOpenKnowledgeSource"
+              />
+              <SearchSourceGallery
+                v-if="message.sources?.length || message.searchStatus === 'searching'"
+                :sources="message.sources || []"
+                :search-status="message.searchStatus"
+                :search-query="message.searchQuery"
+                compact
                 @open-source="handleOpenKnowledgeSource"
               />
               <div
@@ -417,11 +427,6 @@
         </div>
 
         <div v-if="loading && !hasStreamingAssistantMessage" class="message-item assistant">
-          <div class="message-avatar">
-            <div class="assistant-brand-avatar" aria-hidden="true">
-              <img :src="brandLogoUrl" alt="ERJ Chat" class="assistant-brand-img" />
-            </div>
-          </div>
           <div class="message-content">
             <div class="typing-indicator">
               <span></span><span></span><span></span>
@@ -473,13 +478,11 @@ import {
   Loader2,
   RefreshCw,
   Square,
-  User,
   Volume2,
   Workflow,
   Zap,
 } from 'lucide-vue-next'
 import { message } from 'ant-design-vue'
-import brandLogoUrl from '@/assets/logo.png'
 import chatWelcomeCoreSculpture from '@/assets/visuals/chat-welcome-core.webp'
 import { generateTtsApi } from '@/api/voice'
 import { useScrollManager } from '@/hooks/useScrollManager'
@@ -1197,7 +1200,7 @@ $avatar-size: 32px;
   scrollbar-gutter: stable both-edges;
   width: 100%;
   margin: 0 auto;
-  padding: 24px 20px 152px;
+  padding: 28px 24px 130px;
   scroll-behavior: smooth;
 
   @media (max-width: 768px) {
@@ -1233,9 +1236,9 @@ $avatar-size: 32px;
 
   .message-item {
     display: flex;
-    gap: $spacing-md;
-    margin-bottom: $spacing-lg;
-    max-width: 790px;
+    gap: 0;
+    margin-bottom: 20px;
+    max-width: 978px;
     margin-left: auto;
     margin-right: auto;
     width: 100%;
@@ -1383,18 +1386,46 @@ $avatar-size: 32px;
 
       .assistant-response-card {
         width: 100%;
-        border-radius: 16px;
-        background: var(--erj-surface);
-        border: 1px solid var(--erj-border);
-        box-shadow: var(--erj-shadow-card), var(--erj-highlight-inset);
+        border-radius: 14px;
+        background: #ffffff;
+        border: 1px solid #e2e7ef;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.035), var(--erj-highlight-inset);
         overflow: hidden;
+
+        .embedded-reasoning-wrap {
+          padding: 16px 24px 0;
+
+          :deep(.reasoning-panel) {
+            margin-bottom: 0;
+          }
+        }
+
+        .embedded-retrieval-strip {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          margin: 16px 24px 0;
+          height: 38px;
+          padding: 0 14px;
+          border-radius: 8px;
+          background: #f1f4f9;
+          border: 1px solid #e2e7f0;
+          color: #475569;
+          font-size: 12.5px;
+          font-weight: 500;
+
+          .retrieval-check-icon {
+            color: #10b981;
+            flex-shrink: 0;
+          }
+        }
 
         .markdown-content {
           border: none;
           border-radius: 0;
           box-shadow: none;
           background: transparent;
-          padding: 16px 20px 14px;
+          padding: 18px 24px 16px;
         }
       }
 
@@ -1722,9 +1753,23 @@ $avatar-size: 32px;
 
         &.is-in-card {
           margin-top: 0;
-          padding: 10px 18px;
-          border-top: 1px solid #eef2f6;
-          background: rgba(248, 250, 252, 0.52);
+          padding: 10px 22px;
+          border-top: 1px solid #eceef2;
+          background: #ffffff;
+
+          .action-btn {
+            padding: 4px 6px;
+            color: #64748b;
+
+            &:hover:not(:disabled) {
+              color: #0f172a;
+              background: #f1f5f9;
+            }
+          }
+
+          .action-text {
+            display: none;
+          }
         }
 
         .footer-sep {
@@ -1761,7 +1806,6 @@ $avatar-size: 32px;
         }
 
         .meta-tokens {
-          border-bottom: 1px dashed var(--erj-border-strong);
           cursor: default;
           transition:
             color 0.15s ease,
@@ -2013,19 +2057,19 @@ $avatar-size: 32px;
         flex: 0 1 auto;
         justify-content: flex-end;
         align-items: flex-end;
-        max-width: min(76%, 38rem);
+        max-width: 78%;
 
         .user-message-content {
           align-items: flex-end;
         }
 
         .message-text {
-          background: #edf3fd;
+          background: #e7f0fd;
           color: $color-text-primary;
-          border: 1px solid #d3e2fa;
-          border-radius: 14px 4px 14px 14px;
-          padding: 11px 16px;
-          box-shadow: 0 2px 8px -2px rgba(37, 99, 235, 0.08);
+          border: 1px solid #c5d9f8;
+          border-radius: 12px;
+          padding: 14px 20px;
+          box-shadow: 0 1px 4px rgba(37, 99, 235, 0.06);
         }
       }
     }

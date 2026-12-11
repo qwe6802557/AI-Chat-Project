@@ -39,7 +39,7 @@ export const WORKFLOW_NODE_META: Record<DagNodeType, WorkflowNodeMeta> = {
   rag: {
     type: 'rag',
     code: 'RAG',
-    label: '知识检索 RAG',
+    label: '知识库 RAG',
     shortLabel: '知识库检索',
     defaultLabel: '知识检索',
     hint: '混合双路召回',

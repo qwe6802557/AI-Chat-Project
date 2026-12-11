@@ -257,24 +257,25 @@ const handleDeleteConversation = (conversation: Conversation) => {
 }
 
 .sidebar {
-  width: 252px;
-  background: var(--erj-surface);
+  width: 296px;
+  background: #ffffff;
   display: flex;
   flex-direction: column;
-  border-right: 1px solid var(--erj-border);
+  border-right: 1px solid #e5e7eb;
   flex-shrink: 0;
 
   .sidebar-header {
-    padding: 16px 14px 10px;
+    padding: 14px 16px;
+    border-bottom: 1px solid #eceef2;
 
     .new-chat-btn {
       height: 38px;
-      background: var(--erj-surface);
-      border: 1px solid var(--erj-border);
+      background: #ffffff;
+      border: 1px solid #d5dce6;
       color: var(--erj-ink-primary);
       font-weight: 600;
       font-size: 13.5px;
-      border-radius: 8px;
+      border-radius: 9px;
       transition: background-color 0.2s var(--erj-ease-spring), border-color 0.2s var(--erj-ease-spring), color 0.2s var(--erj-ease-spring), box-shadow 0.2s var(--erj-ease-spring), transform 0.2s var(--erj-ease-spring);
       display: flex;
       align-items: center;
@@ -333,32 +334,46 @@ const handleDeleteConversation = (conversation: Conversation) => {
       align-items: center;
       gap: 6px;
       min-width: 0;
-      padding: 8px 11px;
+      padding: 9px 12px;
       margin-bottom: 2px;
       border: 1px solid transparent;
-      border-radius: 8px;
+      border-radius: 10px;
       cursor: pointer;
       transition: background-color 0.18s var(--erj-ease-spring), color 0.18s var(--erj-ease-spring);
       color: var(--erj-ink-secondary);
       font-size: 13px;
       position: relative;
 
-      &:hover {
-        background: var(--erj-canvas);
+      &:hover,
+      &:focus-within {
+        background: #f4f6fa;
         color: var(--erj-ink-primary);
 
         .more-btn {
           opacity: 1;
+          pointer-events: auto;
         }
       }
 
       &.active {
-        background: #eaf1fc;
-        color: var(--erj-accent-hover);
+        background: #eaf1fb;
+        color: #0f172a;
         font-weight: 600;
 
+        .conversation-content {
+          align-items: flex-start;
+        }
+
+        .conversation-title {
+          display: -webkit-box;
+          -webkit-line-clamp: 2;
+          -webkit-box-orient: vertical;
+          white-space: normal;
+          line-height: 1.42;
+        }
+
         .more-btn {
-          opacity: 1;
+          background: rgba(234, 241, 251, 0.94);
         }
       }
 
@@ -368,7 +383,7 @@ const handleDeleteConversation = (conversation: Conversation) => {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 6px;
+        gap: 8px;
       }
 
       .conversation-title {
@@ -384,14 +399,14 @@ const handleDeleteConversation = (conversation: Conversation) => {
         display: inline-flex;
         align-items: center;
         gap: 3px;
-        padding: 1px 6px;
-        font-size: 11px;
+        padding: 2px 5px;
+        font-size: 10.5px;
         font-family: var(--erj-font-mono);
-        font-weight: 500;
-        color: var(--erj-accent-hover);
-        background: var(--erj-surface);
-        border: 1px solid var(--erj-accent-border);
-        border-radius: var(--erj-radius-sm);
+        font-weight: 600;
+        color: #1d4ed8;
+        background: #dbeafe;
+        border: none;
+        border-radius: 6px;
         flex-shrink: 0;
         white-space: nowrap;
 
@@ -422,18 +437,24 @@ const handleDeleteConversation = (conversation: Conversation) => {
       }
 
       .more-btn {
+        position: absolute;
+        right: 8px;
+        top: 50%;
+        transform: translateY(-50%);
         display: flex;
         align-items: center;
         justify-content: center;
         width: 24px;
         height: 24px;
         border-radius: var(--erj-radius-sm);
+        background: rgba(244, 246, 250, 0.94);
         opacity: 0;
-        transition: opacity 0.2s var(--erj-ease-spring), background-color 0.2s var(--erj-ease-spring);
+        pointer-events: none;
+        transition: opacity 0.16s var(--erj-ease-spring), background-color 0.16s var(--erj-ease-spring);
         flex-shrink: 0;
 
         &:hover {
-          background: var(--erj-surface-subtle);
+          background: #e2e8f0;
         }
 
         :deep(.anticon) {

@@ -135,11 +135,10 @@ watch(
   justify-content: space-between;
   align-items: center;
   gap: 16px;
-  height: 44px;
+  height: 48px;
   padding: 0 24px;
-  background: rgba(255, 255, 255, 0.94);
-  backdrop-filter: blur(8px);
-  border-bottom: 1px solid var(--erj-border);
+  background: #ffffff;
+  border-bottom: 1px solid #e5e7eb;
   flex-shrink: 0;
 }
 

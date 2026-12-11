@@ -8,8 +8,6 @@
     ]"
     :style="nodeThemeVars"
   >
-    <span v-if="selected" class="node-selected-pill">已选中</span>
-
     <Handle
       v-if="type !== 'start'"
       type="target"
@@ -22,12 +20,11 @@
 
       <div class="node-cap-header">
         <div class="cap-left">
-          <component :is="meta.icon" :size="14" :stroke-width="2" class="cap-icon" />
-          <span class="cap-label">{{ meta.shortLabel }}</span>
+          <component :is="meta.icon" :size="13" :stroke-width="2" class="cap-icon" />
+          <span class="cap-label">{{ meta.label }}</span>
         </div>
-        <div class="cap-right">
-          <span class="node-type-code">{{ meta.code }}</span>
-          <span v-if="runtimeStatus" :class="['runtime-dot', runtimeStatus]" :title="statusLabel" />
+        <div v-if="runtimeStatus" class="cap-right">
+          <span :class="['runtime-dot', runtimeStatus]" :title="statusLabel" />
         </div>
       </div>
 
@@ -36,7 +33,7 @@
           {{ data?.label || meta.defaultLabel }}
         </div>
 
-        <div v-if="subtitleText" class="node-subtitle" :title="subtitleText">
+        <div v-if="subtitleText" class="node-subtitle" :title="data?.description || subtitleText">
           {{ subtitleText }}
         </div>
 
@@ -148,21 +145,21 @@ const subtitleText = computed(() => {
   const d = props.data || {}
   switch (props.type) {
     case 'start':
-      return d.description || '会话输入与变量入口'
+      return '触发: 会话输入'
     case 'agent':
       if (d.modelId) return `模型: ${d.modelId}`
-      if (d.roleId) return '已绑定智能体角色'
-      return d.description || '自动匹配默认推理模型'
+      if (d.roleId) return '角色: 已绑定'
+      return '模型: 默认主模型'
     case 'rag': {
       const cnt = d.knowledgeBaseIds?.length || 0
-      return cnt > 0 ? `已挂载 ${cnt} 个知识库 · Top ${d.topK || 5}` : '尚未选择目标知识库'
+      return cnt > 0 ? `知识库: ${cnt} 个 · Top ${d.topK || 5}` : '知识库: 待选择'
     }
     case 'tool':
-      return d.toolName ? `插件: ${d.toolName}` : '尚未选择内置工具'
+      return d.toolName ? `工具: ${d.toolName}` : '工具: 待选择'
     case 'condition':
-      return `${conditionRules.value.length} 条分支规则 + Else`
+      return `${conditionRules.value.length} 分支 + Else`
     case 'end':
-      return d.responseTemplate ? '已配置模板汇总输出' : '自动汇聚末层节点结果'
+      return d.responseTemplate ? '输出: 模板汇聚' : '输出: 自动汇总'
     default:
       return d.description || ''
   }
@@ -173,11 +170,11 @@ const subtitleText = computed(() => {
 .dag-node-card {
   position: relative;
   display: flex;
-  width: 228px;
-  background: var(--erj-surface);
+  width: 184px;
+  background: #ffffff;
   border: 1px solid #d8e1ee;
-  border-radius: 12px;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05), 0 10px 22px -8px rgba(15, 23, 42, 0.08);
+  border-radius: 10px;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.045), 0 8px 18px -6px rgba(15, 23, 42, 0.07);
   transition: transform 0.16s var(--erj-ease-spring), border-color 0.16s ease, box-shadow 0.16s ease, opacity 0.2s ease;
   font-family: var(--erj-font-body);
   overflow: visible;
@@ -185,13 +182,13 @@ const subtitleText = computed(() => {
 
 .dag-node-card:hover {
   border-color: #b6c4d8;
-  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.06), 0 14px 28px -8px rgba(15, 23, 42, 0.11);
+  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.06), 0 12px 24px -8px rgba(15, 23, 42, 0.1);
 }
 
 .dag-node-card.is-selected {
   background: #ffffff;
-  border: 2px solid var(--erj-accent);
-  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.16), 0 12px 28px -6px rgba(37, 99, 235, 0.24);
+  border: 1px solid var(--erj-accent);
+  box-shadow: inset 0 0 0 1px var(--erj-accent), 0 0 0 4px rgba(37, 99, 235, 0.14), 0 10px 24px -6px rgba(37, 99, 235, 0.22);
 }
 
 .dag-node-card.runtime-running {
@@ -213,34 +210,17 @@ const subtitleText = computed(() => {
   border-style: dashed;
 }
 
-.node-selected-pill {
-  position: absolute;
-  top: -11px;
-  right: 10px;
-  z-index: 6;
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: #eff6ff;
-  border: 1px solid #93c5fd;
-  color: var(--erj-accent);
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 1.5;
-  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.16);
-  pointer-events: none;
-}
-
 .node-shell {
   width: 100%;
   min-width: 0;
-  border-radius: 11px;
+  border-radius: 9px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
 }
 
 .node-top-ribbon {
-  height: 3.5px;
+  height: 4px;
   width: 100%;
   background: var(--node-accent);
   flex-shrink: 0;
@@ -250,8 +230,8 @@ const subtitleText = computed(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 7px 12px;
+  gap: 6px;
+  padding: 6px 10px;
   background: var(--node-tint-bg);
   border-bottom: 1px solid rgba(15, 23, 42, 0.05);
 }
@@ -295,16 +275,16 @@ const subtitleText = computed(() => {
 .node-body {
   flex: 1;
   min-width: 0;
-  padding: 10px 12px;
+  padding: 9px 11px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
   background: #ffffff;
 }
 
 .node-title {
   font-family: var(--erj-font-display);
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--erj-ink-primary);
   line-height: 1.3;
@@ -349,13 +329,16 @@ const subtitleText = computed(() => {
 }
 
 .node-subtitle {
-  font-size: 11px;
+  display: inline-flex;
+  align-self: flex-start;
+  max-width: 100%;
+  font-size: 10.5px;
   font-weight: 500;
   color: var(--node-deep-ink);
   background: var(--node-tint-bg);
   border: 1px solid var(--node-tint-border);
-  border-radius: 6px;
-  padding: 3px 8px;
+  border-radius: 5px;
+  padding: 2px 7px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -399,25 +382,25 @@ const subtitleText = computed(() => {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 7px 12px 9px;
-  background: #fafcff;
-  border-top: 1px solid #f1f5f9;
+  padding: 6px 11px 8px;
+  background: #ffffff;
+  border-top: 1px solid #eef2f6;
 }
 
 .output-var-pill {
   display: inline-block;
-  max-width: 136px;
+  max-width: 120px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 1px 8px;
-  border-radius: 999px;
+  padding: 1px 6px;
+  border-radius: 4px;
   background: #f1f5f9;
   border: 1px solid #e2e8f0;
   color: #475569;
   font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 500;
 }
 
@@ -442,19 +425,20 @@ const subtitleText = computed(() => {
 }
 
 .dag-handle {
-  width: 10px;
-  height: 10px;
-  background: #ffffff;
-  border: 2px solid #94a3b8;
+  width: 8px;
+  height: 8px;
+  background: #94a3b8;
+  border: 1.5px solid #ffffff;
   border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(148, 163, 184, 0.4);
   transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
 }
 
 .dag-node-card.is-selected .dag-handle,
 .dag-handle:hover {
-  border-color: var(--erj-accent);
-  background: #eff6ff;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.18);
+  border-color: #ffffff;
+  background: var(--erj-accent);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.22);
 }
 
 .dag-handle:hover {

@@ -15,6 +15,11 @@
       </div>
     </transition>
 
+    <header class="chat-context-subbar">
+      <span class="subbar-route">/chat</span>
+      <span class="subbar-status">{{ chatSubbarStatusText }}</span>
+    </header>
+
     <ChatMessageViewport
       :messages="messages"
       :loading="loading"
@@ -66,57 +71,10 @@
             v-model:value="inputMessage"
             class="message-input prompt-textarea"
             placeholder="询问任何问题，或拖拽文件至此..."
-            :auto-size="{ minRows: 2, maxRows: 6 }"
+            :auto-size="{ minRows: 1, maxRows: 6 }"
             @keydown.enter.exact.prevent="handleSend"
             @paste="handlePaste"
           />
-
-          <div class="action-btn-cluster">
-            <!-- 流式生成且输入框有文本时：双模并存（停止小方块 + ⚡ 即时干预） -->
-            <template v-if="props.loading && inputMessage.trim()">
-              <button
-                type="button"
-                class="submit-btn stop-mini-mode"
-                title="停止生成"
-                @click="handleStopClick"
-              >
-                <span class="stop-square-icon" aria-hidden="true"></span>
-              </button>
-              <button
-                type="button"
-                class="submit-btn active steer-mode"
-                title="即时干预 (Enter)"
-                @click="handleSteerClick"
-              >
-                <svg class="steer-btn-icon" viewBox="0 0 16 16" fill="currentColor">
-                  <path d="M9.5 1.5L3 9h4.5L6.5 14.5 13 7H8.5L9.5 1.5z" />
-                </svg>
-              </button>
-            </template>
-
-            <!-- 仅在流式生成且输入框没有文本时展示主停止按钮 -->
-            <button
-              v-else-if="props.loading"
-              type="button"
-              class="submit-btn stop-mode"
-              title="停止生成"
-              @click="handleStopClick"
-            >
-              <span class="stop-square-icon" aria-hidden="true"></span>
-            </button>
-
-            <!-- 常规非流式状态下的发送按钮 -->
-            <button
-              v-else
-              type="button"
-              :class="['submit-btn', { active: canSend }]"
-              :disabled="!canSend"
-              :title="canSend ? '发送 (Enter)' : '请输入内容'"
-              @click="handleButtonClick"
-            >
-              <ArrowUp class="btn-icon" :size="16" :stroke-width="1.9" />
-            </button>
-          </div>
         </div>
 
         <div ref="paramsRowRef" :class="['params-row', { 'is-compact': isToolbarOverflowCompact }]">
@@ -128,6 +86,8 @@
               :disabled="loading"
               @update:selected-model="handleModelChange"
             />
+
+            <span class="toolbar-divider" aria-hidden="true" />
 
             <a-tooltip title="上传文件 (支持图片与文档)" placement="top">
               <div
@@ -182,22 +142,57 @@
           </div>
 
           <div class="params-right">
-            <span class="cost-estimate">
-              <Zap class="cost-icon" :size="12" :stroke-width="1.8" />
-              每次消耗 {{ selectedModelReserveCredits }} 积分
-            </span>
-            <span
-              v-if="selectedModelInputPrice > 0 || selectedModelOutputPrice > 0"
-              class="rate-hint"
-            >
-              ({{ formatRate(selectedModelInputPrice) }}/{{ formatRate(selectedModelOutputPrice) }} tok)
+            <span class="cost-estimate" :title="`每次预扣 ${selectedModelReserveCredits} 积分`">
+              <Zap class="cost-icon" :size="11" :stroke-width="1.8" />
+              {{ selectedModelReserveCredits }} 积分
             </span>
             <span
               v-if="hasCreditSnapshot && !hasEnoughCredits"
               class="credit-warning"
             >
-              当前余额不足
+              余额不足
             </span>
+            <div class="action-btn-cluster">
+              <template v-if="props.loading && inputMessage.trim()">
+                <button
+                  type="button"
+                  class="submit-btn stop-mini-mode"
+                  title="停止生成"
+                  @click="handleStopClick"
+                >
+                  <span class="stop-square-icon" aria-hidden="true"></span>
+                </button>
+                <button
+                  type="button"
+                  class="submit-btn active steer-mode"
+                  title="即时干预 (Enter)"
+                  @click="handleSteerClick"
+                >
+                  <svg class="steer-btn-icon" viewBox="0 0 16 16" fill="currentColor">
+                    <path d="M9.5 1.5L3 9h4.5L6.5 14.5 13 7H8.5L9.5 1.5z" />
+                  </svg>
+                </button>
+              </template>
+              <button
+                v-else-if="props.loading"
+                type="button"
+                class="submit-btn stop-mode"
+                title="停止生成"
+                @click="handleStopClick"
+              >
+                <span class="stop-square-icon" aria-hidden="true"></span>
+              </button>
+              <button
+                v-else
+                type="button"
+                :class="['submit-btn', { active: canSend }]"
+                :disabled="!canSend"
+                :title="canSend ? '发送 (Enter)' : '请输入内容'"
+                @click="handleButtonClick"
+              >
+                <ArrowUp class="btn-icon" :size="15" :stroke-width="2" />
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -329,6 +324,16 @@ let toolbarResizeObserver: ResizeObserver | null = null
 const conversationStore = useConversationStore()
 const artifactStore = useArtifactStore()
 const { currentConversation } = storeToRefs(conversationStore)
+
+const chatSubbarStatusText = computed(() => {
+  if (selectedKnowledgeBaseIds.value.length > 0) {
+    return `Active · 已联动 ${selectedKnowledgeBaseIds.value.length} 个知识库`
+  }
+  if (props.messages.length > 0 && currentConversation.value?.title) {
+    return `Active · ${currentConversation.value.title}`
+  }
+  return '智能协同对话工作台'
+})
 
 /**
  * 聚焦聊天输入框并将光标移至末尾
@@ -498,14 +503,6 @@ const currentQueuedMessages = computed<QueuedMessage[]>(() => {
   if (!activeConvId.value) return []
   return conversationStore.getQueuedMessages(activeConvId.value)
 })
-
-const formatRate = (value: number) => {
-  if (!Number.isFinite(value)) {
-    return '0'
-  }
-  const normalized = value.toFixed(2)
-  return normalized.replace(/\.?0+$/, '')
-}
 
 const handleModelChange = (value: string) => {
   emit('update:selected-model', value)
@@ -758,7 +755,7 @@ $font-size-lg: 16px;
 .chat-area {
   flex: 1;
   background:
-    radial-gradient(64% 40% at 50% 0%, rgba(203, 224, 252, 0.56) 0%, rgba(235, 243, 253, 0.32) 46%, #f4f7fa 100%);
+    radial-gradient(60% 34% at 50% 48px, rgba(203, 224, 252, 0.34) 0%, rgba(235, 243, 253, 0.16) 44%, #f4f6fa 100%);
   display: flex;
   flex-direction: column;
   position: relative;
@@ -803,6 +800,34 @@ $font-size-lg: 16px;
   }
 }
 
+.chat-context-subbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 28px;
+  background: #ffffff;
+  border-bottom: 1px solid #e5e7eb;
+  flex-shrink: 0;
+  min-width: 0;
+
+  .subbar-route {
+    font-family: var(--erj-font-mono);
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--erj-ink-primary);
+    flex-shrink: 0;
+  }
+
+  .subbar-status {
+    font-size: 12.5px;
+    color: var(--erj-ink-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
 .input-area-container {
   width: 100%;
   position: absolute;
@@ -811,11 +836,11 @@ $font-size-lg: 16px;
   right: 0;
   background: linear-gradient(
     180deg,
-    rgba(244, 247, 250, 0) 0%,
-    rgba(244, 247, 250, 0.94) 22%,
-    #f4f7fa 28%
+    rgba(244, 246, 250, 0) 0%,
+    rgba(244, 246, 250, 0.92) 26%,
+    #f4f6fa 36%
   );
-  padding: 40px 16px 20px;
+  padding: 28px 24px 22px;
   pointer-events: none;
   z-index: 10;
 }
@@ -823,19 +848,19 @@ $font-size-lg: 16px;
 .control-bar-card {
   pointer-events: auto;
   width: 100%;
-  max-width: 790px;
+  max-width: 978px;
   margin: 0 auto;
-  background: var(--erj-surface);
-  border: 1px solid #e2e8f0;
-  border-radius: 16px;
+  background: #ffffff;
+  border: 1px solid #dce2eb;
+  border-radius: 14px;
   box-shadow:
-    0 14px 36px -8px rgba(15, 23, 42, 0.09),
-    0 2px 6px rgba(15, 23, 42, 0.03),
+    0 4px 18px rgba(15, 23, 42, 0.06),
+    0 1px 3px rgba(15, 23, 42, 0.03),
     var(--erj-highlight-inset);
-  padding: 13px 16px 11px;
+  padding: 14px 18px 12px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
   container-type: inline-size;
   container-name: composer-bar;
   transition: border-color 0.2s var(--erj-ease-spring), box-shadow 0.2s var(--erj-ease-spring);
@@ -1032,9 +1057,17 @@ $font-size-lg: 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-top: 8px;
-  border-top: 1px solid var(--erj-border);
-  gap: 8px;
+  padding-top: 2px;
+  border-top: none;
+  gap: 10px;
+}
+
+.toolbar-divider {
+  width: 1px;
+  height: 18px;
+  background: #e2e7ef;
+  margin: 0 2px;
+  flex-shrink: 0;
 }
 
 .params-left {
@@ -1091,15 +1124,15 @@ $font-size-lg: 16px;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 26px;
+  height: 29px;
   padding: 0 10px;
-  border-radius: var(--erj-radius-full);
+  border-radius: 9999px;
   font-size: 12px;
   font-weight: 500;
   color: var(--erj-ink-secondary);
-  background: var(--erj-surface);
-  border: 1px solid #e2e8f0;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+  background: #ffffff;
+  border: 1px solid #e2e7ef;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.025);
   cursor: pointer;
   user-select: none;
   white-space: nowrap !important;
@@ -1136,11 +1169,22 @@ $font-size-lg: 16px;
   flex-shrink: 0 !important;
 }
 
+:deep(.model-capsule-trigger) {
+  height: 29px;
+  border-radius: 8px !important;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+}
+
 :deep(.web-search-toggle),
 :deep(.kb-capsule-btn),
 :deep(.tool-capsule-trigger),
 :deep(.memory-vault-trigger),
-:deep(.model-capsule-trigger) {
+:deep(.orchestrator-capsule-btn),
+:deep(.ppt-style-trigger) {
+  height: 29px;
+  border-radius: 9999px !important;
+  border-color: #e2e7ef;
   white-space: nowrap !important;
   flex-shrink: 0 !important;
 }
@@ -1148,8 +1192,13 @@ $font-size-lg: 16px;
 .params-right {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
   flex-shrink: 0;
+
+  .action-btn-cluster,
+  .submit-btn {
+    margin-bottom: 0;
+  }
 }
 
 .cost-estimate {
@@ -1282,10 +1331,6 @@ $font-size-lg: 16px;
   :deep(.model-capsule-trigger .capsule-title) {
     max-width: 150px;
   }
-}
-
-.control-bar-card .params-row {
-  @include compact-toolbar-rules;
 }
 
 .control-bar-card .params-row.is-compact {

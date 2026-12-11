@@ -489,41 +489,45 @@ const updateConditionRule = (
 
 .inspector-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 15px 18px;
+  gap: 8px;
+  padding: 13px 20px;
   border-bottom: 1px solid #eef2f7;
 }
 
 .inspector-title-group {
+  flex: 1;
   min-width: 0;
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .inspector-node-id {
   display: inline-flex;
   align-items: center;
-  font-size: 11px;
+  flex-shrink: 0;
+  font-size: 10.5px;
   font-weight: 600;
   font-family: var(--erj-font-mono);
   font-variant-numeric: tabular-nums;
   border: 1px solid var(--erj-border);
-  padding: 2px 8px;
+  padding: 2px 7px;
   border-radius: var(--erj-radius-full);
 }
 
 .inspector-title {
   font-family: var(--erj-font-display);
   margin: 0;
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 700;
   color: var(--erj-ink-primary);
   line-height: 1.3;
-  max-width: 246px;
+  min-width: 0;
+  flex: 1;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -553,10 +557,10 @@ const updateConditionRule = (
 .inspector-scroll {
   flex: 1;
   overflow-y: auto;
-  padding: 14px 16px 20px;
+  padding: 18px 20px 24px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 15px;
 }
 
 .field-block {

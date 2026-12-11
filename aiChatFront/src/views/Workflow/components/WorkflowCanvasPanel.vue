@@ -59,7 +59,7 @@
       <div class="rail-section node-palette-section">
         <div class="section-header">
           <span class="section-title">组件节点库</span>
-          <span class="section-hint">点击添加 ({{ flowNodes.length }}/20)</span>
+          <span class="section-hint">({{ flowNodes.length }}/20)</span>
         </div>
 
         <div class="palette-grid">
@@ -68,23 +68,20 @@
             :key="item.type"
             type="button"
             class="palette-item"
+            :title="item.hint"
             :disabled="!activeWorkflow || (item.type === 'start' && hasStartNode) || flowNodes.length >= 20"
             @click="handleAddNode(item.type)"
           >
             <span
               class="palette-icon-badge"
               :style="{
-                background: item.badgeGrad,
-                borderColor: item.tintBorder,
+                background: item.tintBg,
                 color: item.deepInk,
               }"
             >
-              <component :is="item.icon" :size="15" :stroke-width="1.9" />
+              <component :is="item.icon" :size="15" :stroke-width="1.85" />
             </span>
-            <div class="palette-text">
-              <span class="palette-name">{{ item.label }}</span>
-              <span class="palette-desc">{{ item.hint }}</span>
-            </div>
+            <span class="palette-name">{{ item.label }}</span>
           </button>
         </div>
       </div>
@@ -219,7 +216,7 @@
           <button type="button" class="zoom-btn" title="缩小" @click="zoomOut()">
             <Minus :size="14" :stroke-width="2" />
           </button>
-          <button type="button" class="zoom-btn fit" title="自适应视图" @click="fitView({ padding: 0.24, maxZoom: 1.05 })">
+          <button type="button" class="zoom-btn fit" title="自适应视图" @click="fitView({ padding: 0.28, maxZoom: 0.96 })">
             <Maximize2 :size="13" :stroke-width="1.9" />
             <span>适配画布</span>
           </button>
@@ -467,7 +464,7 @@ const buildEdgeStyle = (highlighted = false, animated = false) => {
     },
     style: {
       stroke,
-      strokeWidth: highlighted || animated ? 2.25 : 1.75,
+      strokeWidth: highlighted || animated ? 1.85 : 1.5,
     },
   }
 }
@@ -528,7 +525,7 @@ const hydrateGraphIntoCanvas = async (graph: DagWorkflowGraph) => {
   runtimeErrorMap.value = {}
 
   await nextTick()
-  void fitView({ padding: 0.24, maxZoom: 1.05 })
+  void fitView({ padding: 0.28, maxZoom: 0.96 })
 }
 
 const selectWorkflow = async (id: string) => {
@@ -746,7 +743,7 @@ const handleAddNode = (type: DagNodeType) => {
   selectedNodeId.value = id
   drawerMode.value = 'config'
   void nextTick(() => {
-    void fitView({ padding: 0.24, maxZoom: 1.05 })
+    void fitView({ padding: 0.28, maxZoom: 0.96 })
   })
 }
 
@@ -942,26 +939,26 @@ onBeforeUnmount(() => {
 .canvas-workspace {
   display: flex;
   flex: 1;
-  min-height: calc(100vh - 100px);
-  background-color: #eff3f8;
+  min-height: calc(100vh - 104px);
+  background-color: #f3f6fa;
   overflow: hidden;
   font-family: var(--erj-font-body);
 }
 
 .canvas-left-rail {
-  width: 260px;
+  width: 322px;
   flex-shrink: 0;
   margin: 0;
-  border-right: 1px solid var(--erj-border);
-  background: #fafbfd;
+  border-right: 1px solid #e5e7eb;
+  background: #ffffff;
   display: flex;
   flex-direction: column;
   overflow-y: auto;
 }
 
 .rail-section {
-  padding: 16px;
-  border-bottom: 1px solid #e6ecf4;
+  padding: 18px 20px;
+  border-bottom: 1px solid #e8ecf2;
 }
 
 .rail-section:last-child {
@@ -1059,8 +1056,7 @@ onBeforeUnmount(() => {
 }
 
 .wf-list-item:hover {
-  background: #ffffff;
-  border-color: #e6ecf4;
+  background: #f8fafc;
 }
 
 .wf-list-item:hover .wf-del-icon {
@@ -1068,9 +1064,9 @@ onBeforeUnmount(() => {
 }
 
 .wf-list-item.active {
-  background: #eaf1fc;
-  border-color: #d4e3fa;
-  box-shadow: inset 3px 0 0 var(--erj-accent);
+  background: #f1f5f9;
+  border-color: #e2e8f0;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
 }
 
 .wf-name {
@@ -1131,21 +1127,21 @@ onBeforeUnmount(() => {
 .palette-grid {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 13px;
 }
 
 .palette-item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
-  min-height: 44px;
+  height: 46px;
   text-align: left;
-  padding: 7px 10px;
+  padding: 0 14px;
   border-radius: 10px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid #dfe4ec;
   background: #ffffff;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), var(--erj-highlight-inset);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.025);
   cursor: pointer;
   transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
 }
@@ -1154,44 +1150,33 @@ onBeforeUnmount(() => {
   border-color: #93c5fd;
   background: #f8fbff;
   transform: translateX(2px);
-  box-shadow: 0 4px 12px -2px rgba(37, 99, 235, 0.12);
+  box-shadow: 0 4px 12px -2px rgba(37, 99, 235, 0.1);
 }
 
 .palette-item:disabled {
-  opacity: 0.45;
+  opacity: 0.6;
   cursor: not-allowed;
 }
 
 .palette-icon-badge {
   width: 28px;
   height: 28px;
-  border-radius: 8px;
-  border: 1px solid transparent;
+  border-radius: 7px;
+  border: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88), 0 1px 2px rgba(15, 23, 42, 0.06);
-}
-
-.palette-text {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
 }
 
 .palette-name {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--erj-ink-primary);
   line-height: 1.25;
-}
-
-.palette-desc {
-  font-size: 11px;
-  color: var(--erj-ink-muted);
-  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .canvas-center-stage {
@@ -1199,9 +1184,11 @@ onBeforeUnmount(() => {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  background-color: #eff3f8;
-  background-image: radial-gradient(rgba(148, 163, 184, 0.38) 1.1px, transparent 1.1px);
-  background-size: 16px 16px;
+  background-color: #f3f6fa;
+  background-image:
+    radial-gradient(ellipse 62% 32% at 50% 0%, rgba(191, 219, 254, 0.34) 0%, rgba(243, 246, 250, 0) 70%),
+    radial-gradient(rgba(148, 163, 184, 0.22) 1px, transparent 1px);
+  background-size: 100% 100%, 16px 16px;
 }
 
 .stage-toolbar {
@@ -1209,14 +1196,13 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 50px;
-  margin: 16px 20px 0;
-  padding: 8px 16px;
-  border: 1px solid #dfe6f0;
+  min-height: 58px;
+  margin: 22px 22px 0;
+  padding: 8px 20px;
+  border: 1px solid #dde3ec;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.94);
-  backdrop-filter: blur(12px);
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05), var(--erj-highlight-inset);
+  background: #ffffff;
+  box-shadow: 0 4px 16px -4px rgba(15, 23, 42, 0.06);
   flex-wrap: wrap;
 }
 
@@ -1383,17 +1369,17 @@ onBeforeUnmount(() => {
 
 .canvas-zoom-bar {
   position: absolute;
-  left: 20px;
+  left: 22px;
   bottom: 18px;
-  height: 34px;
+  height: 32px;
   display: inline-flex;
   align-items: stretch;
   background: rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(8px);
-  border: 1px solid #dfe6f0;
-  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
   overflow: hidden;
-  box-shadow: var(--erj-shadow-card);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.045);
   z-index: 5;
 }
 
@@ -1424,11 +1410,11 @@ onBeforeUnmount(() => {
 }
 
 .canvas-right-drawer {
-  width: 328px;
+  width: 322px;
   flex-shrink: 0;
   margin: 0;
-  border-left: 1px solid var(--erj-border);
-  background: var(--erj-surface);
+  border-left: 1px solid #e5e7eb;
+  background: #ffffff;
   overflow: hidden;
   display: flex;
   flex-direction: column;

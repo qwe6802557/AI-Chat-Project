@@ -674,7 +674,7 @@ onActivated(async () => {
   flex-direction: column;
   width: 100%;
   height: 100%;
-  background: #f8fafc;
+  background: #f4f6fa;
   overflow: hidden;
 }
 
@@ -683,7 +683,7 @@ onActivated(async () => {
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  background: #f8fafc;
+  background: #f4f6fa;
 }
 
 .chat-workspace-container {

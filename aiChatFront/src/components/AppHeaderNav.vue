@@ -15,6 +15,7 @@
 
       <button type="button" class="brand-title" aria-label="返回对话工作台" @click="router.push('/chat')">
         <BrandLogoMark size="sm" />
+        <span class="brand-version-pill">v1.5</span>
       </button>
     </div>
 
@@ -382,14 +383,13 @@ const handleLogout = () => {
 <style scoped>
 .app-header-nav {
   position: relative;
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  justify-content: space-between;
   height: 56px;
   padding: 0 24px;
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(12px);
-  border-bottom: 1px solid var(--erj-border-hairline);
+  background: #ffffff;
+  border-bottom: 1px solid #e5e7eb;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.02);
   user-select: none;
   flex-shrink: 0;
@@ -423,6 +423,7 @@ const handleLogout = () => {
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+  justify-self: start;
 }
 
 .mobile-sidebar-trigger {
@@ -449,14 +450,31 @@ const handleLogout = () => {
   cursor: pointer;
   display: inline-flex;
   align-items: center;
+  gap: 8px;
   background: transparent;
   border: none;
   padding: 0;
 }
 
+.brand-version-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 9999px;
+  background: #f1f5f9;
+  color: #64748b;
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+}
+
 .nav-center {
   display: flex;
   align-items: center;
+  justify-self: center;
 }
 
 .mode-switcher {
@@ -464,7 +482,7 @@ const handleLogout = () => {
   align-items: center;
   background: transparent;
   padding: 0;
-  gap: 6px;
+  gap: 14px;
 }
 
 .mode-tab {
@@ -511,6 +529,7 @@ const handleLogout = () => {
   display: flex;
   align-items: center;
   gap: 10px;
+  justify-self: end;
 }
 
 .credits-badge {
@@ -697,8 +716,14 @@ const handleLogout = () => {
 
 @media (max-width: 768px) {
   .app-header-nav {
+    display: flex;
+    justify-content: space-between;
     padding: 0 10px;
     gap: 8px;
+  }
+
+  .brand-version-pill {
+    display: none;
   }
 
   .mobile-sidebar-trigger {
