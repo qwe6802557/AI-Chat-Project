@@ -4,7 +4,12 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { randomUUID } from 'crypto';
-import type { IToolPlugin, ToolExecutionResult, ToolMetadata, ToolRiskEvaluation } from '../types/tools.types';
+import type {
+  IToolPlugin,
+  ToolExecutionResult,
+  ToolMetadata,
+  ToolRiskEvaluation,
+} from '../types/tools.types';
 
 @Injectable()
 export class CodeInterpreterPlugin implements IToolPlugin {
@@ -16,7 +21,8 @@ export class CodeInterpreterPlugin implements IToolPlugin {
     id: 'code_interpreter',
     name: 'code_interpreter',
     title: '代码解释器',
-    description: '在安全受限沙箱中运行 Python 或 JavaScript 代码，返回执行输出、计算结果或数据分析日志',
+    description:
+      '在安全受限沙箱中运行 Python 或 JavaScript 代码，返回执行输出、计算结果或数据分析日志',
     icon: 'code',
     category: 'data',
     supportsPresetMode: true,
@@ -42,7 +48,7 @@ export class CodeInterpreterPlugin implements IToolPlugin {
   /**
    * 执行沙箱代码
    */
-/**
+  /**
    * 动态评估执行风险
    */
   evaluateRisk(args: Record<string, any>): ToolRiskEvaluation {
@@ -79,16 +85,26 @@ export class CodeInterpreterPlugin implements IToolPlugin {
       };
     }
 
-    const sandboxDir = path.join(os.tmpdir(), 'aichat_sandbox', randomUUID());
+    const rawSandboxDir = path.join(
+      os.tmpdir(),
+      'aichat_sandbox',
+      randomUUID(),
+    );
+    let sandboxDir = rawSandboxDir;
     try {
-      fs.mkdirSync(sandboxDir, { recursive: true });
+      fs.mkdirSync(rawSandboxDir, { recursive: true });
+      sandboxDir = fs.realpathSync(rawSandboxDir);
       const filename = language === 'javascript' ? 'script.js' : 'script.py';
       const scriptPath = path.join(sandboxDir, filename);
       fs.writeFileSync(scriptPath, code, 'utf-8');
 
       const isJs = language === 'javascript';
-      const executable = isJs ? process.execPath : (process.platform === 'win32' ? 'python' : 'python3');
-      const execArgs = [scriptPath];
+      const executable = isJs
+        ? process.execPath
+        : process.platform === 'win32'
+          ? 'python'
+          : 'python3';
+      const execArgs = this.buildExecutionArgs(isJs, scriptPath, sandboxDir);
 
       const runResult = await this.runProcess(executable, execArgs, sandboxDir);
       const durationMs = Date.now() - startTime;
@@ -102,7 +118,10 @@ export class CodeInterpreterPlugin implements IToolPlugin {
           exitCode: runResult.exitCode,
         },
         rawOutput: runResult.stdout || runResult.stderr,
-        error: runResult.exitCode === 0 ? undefined : (runResult.stderr || `进程异常退出 (code: ${runResult.exitCode})`),
+        error:
+          runResult.exitCode === 0
+            ? undefined
+            : runResult.stderr || `进程异常退出 (code: ${runResult.exitCode})`,
         durationMs,
       };
     } catch (error: any) {
@@ -122,6 +141,114 @@ export class CodeInterpreterPlugin implements IToolPlugin {
   }
 
   /**
+   * 构造纯净的最小沙箱环境变量白名单，严禁向子进程泄露宿主机数据库与云服务密钥
+   */
+  buildSanitizedEnv(sandboxDir: string): NodeJS.ProcessEnv {
+    const env: NodeJS.ProcessEnv = {
+      PATH: process.env.PATH || '',
+      LANG: 'C.UTF-8',
+      LC_ALL: 'C.UTF-8',
+      HOME: sandboxDir,
+      USERPROFILE: sandboxDir,
+      TMPDIR: sandboxDir,
+      TEMP: sandboxDir,
+      TMP: sandboxDir,
+      PYTHONUNBUFFERED: '1',
+      PYTHONDONTWRITEBYTECODE: '1',
+      NO_COLOR: '1',
+    };
+
+    if (process.platform === 'win32') {
+      if (process.env.SYSTEMROOT) env.SYSTEMROOT = process.env.SYSTEMROOT;
+      if (process.env.WINDIR) env.WINDIR = process.env.WINDIR;
+      if (process.env.COMSPEC) env.COMSPEC = process.env.COMSPEC;
+      if (process.env.PATHEXT) env.PATHEXT = process.env.PATHEXT;
+    }
+
+    return env;
+  }
+
+  /**
+   * 为 Node.js 开启原生权限模型（限制读写范围至临时沙箱目录并默认阻断子进程/Worker 逃逸）
+   */
+  private buildExecutionArgs(
+    isJs: boolean,
+    scriptPath: string,
+    sandboxDir: string,
+  ): string[] {
+    if (!isJs) {
+      return ['-B', scriptPath];
+    }
+
+    const [major = 0, minor = 0] = process.versions.node
+      .split('.')
+      .map((n) => Number(n));
+    const execDir = path.dirname(process.execPath);
+
+    if (
+      major >= 24 ||
+      (major === 23 && minor >= 5) ||
+      (major === 22 && minor >= 13)
+    ) {
+      return [
+        '--permission',
+        `--allow-fs-read=${sandboxDir}`,
+        `--allow-fs-read=${execDir}`,
+        `--allow-fs-write=${sandboxDir}`,
+        '--max-old-space-size=128',
+        scriptPath,
+      ];
+    }
+
+    if (major >= 20) {
+      return [
+        '--experimental-permission',
+        `--allow-fs-read=${sandboxDir}`,
+        `--allow-fs-read=${execDir}`,
+        `--allow-fs-write=${sandboxDir}`,
+        '--max-old-space-size=128',
+        scriptPath,
+      ];
+    }
+
+    return ['--max-old-space-size=128', scriptPath];
+  }
+
+  /**
+   * 强制终止超时子进程及其派生进程树
+   */
+  private terminateProcessTree(
+    childPid: number | undefined,
+    fallbackKill: () => void,
+  ): void {
+    if (!childPid) {
+      fallbackKill();
+      return;
+    }
+    if (process.platform === 'win32') {
+      try {
+        const killer = spawn(
+          'taskkill',
+          ['/pid', String(childPid), '/T', '/F'],
+          {
+            windowsHide: true,
+            stdio: 'ignore',
+          },
+        );
+        killer.unref();
+      } catch {
+        fallbackKill();
+      }
+      return;
+    }
+    try {
+      process.kill(-childPid, 'SIGKILL');
+    } catch {
+      fallbackKill();
+    }
+  }
+
+  /**
    * 子进程运行与超时控制
    */
   private runProcess(
@@ -137,16 +264,16 @@ export class CodeInterpreterPlugin implements IToolPlugin {
       const child = spawn(executable, args, {
         cwd,
         windowsHide: true,
-        env: {
-          ...process.env,
-          PYTHONUNBUFFERED: '1',
-          NODE_OPTIONS: '--max-old-space-size=128',
-        },
+        detached: process.platform !== 'win32',
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: this.buildSanitizedEnv(cwd),
       });
 
       const timer = setTimeout(() => {
         timedOut = true;
-        child.kill('SIGTERM');
+        this.terminateProcessTree(child.pid, () => {
+          child.kill('SIGKILL');
+        });
       }, this.timeoutMs);
 
       child.stdout.on('data', (chunk) => {
@@ -171,7 +298,9 @@ export class CodeInterpreterPlugin implements IToolPlugin {
         if (timedOut) {
           resolve({
             stdout,
-            stderr: stderr + `\n[运行超时] 执行时间超过 ${this.timeoutMs / 1000} 秒，已被终止`,
+            stderr:
+              stderr +
+              `\n[运行超时] 执行时间超过 ${this.timeoutMs / 1000} 秒，已被终止`,
             exitCode: -1,
           });
         } else {

@@ -5,7 +5,13 @@ import { OpenaiGatewayService } from './openai-gateway.service';
 import { GatewayAuthGuard } from './guards/gateway-auth.guard';
 import { AIClientService } from '../chat/services/ai-client.service';
 import { AiModelService } from '../ai-provider/ai-model.service';
-import { BadRequestException, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  HttpException,
+  HttpStatus,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
 
 describe('OpenaiGatewayController & GatewayAuthGuard', () => {
   let controller: OpenaiGatewayController;
@@ -28,11 +34,13 @@ describe('OpenaiGatewayController & GatewayAuthGuard', () => {
         content: '这是测试生成的纯净正文',
         usage: { promptTokens: 10, completionTokens: 20, totalTokens: 30 },
       }),
-      createStreamChatCompletion: jest.fn().mockImplementation(async function* () {
-        yield { type: 'answer_delta', delta: { content: '这是' } };
-        yield { type: 'answer_delta', delta: { content: '流式' } };
-        yield { type: 'answer_delta', delta: { content: '文本' } };
-      }),
+      createStreamChatCompletion: jest
+        .fn()
+        .mockImplementation(async function* () {
+          yield { type: 'answer_delta', delta: { content: '这是' } };
+          yield { type: 'answer_delta', delta: { content: '流式' } };
+          yield { type: 'answer_delta', delta: { content: '文本' } };
+        }),
     };
 
     aiModelService = {
@@ -57,7 +65,11 @@ describe('OpenaiGatewayController & GatewayAuthGuard', () => {
           supportsReasoning: true,
           sortOrder: 60,
           isActive: true,
-          provider: { name: 'siliconflow', adapterType: 'builtin', isActive: true },
+          provider: {
+            name: 'siliconflow',
+            adapterType: 'builtin',
+            isActive: true,
+          },
         },
         {
           modelId: 'z-ai/glm-5.4',
@@ -142,7 +154,9 @@ describe('OpenaiGatewayController & GatewayAuthGuard', () => {
           getRequest: () => ({ headers: {} }),
         }),
       };
-      expect(() => guard.canActivate(mockContext)).toThrow(UnauthorizedException);
+      expect(() => guard.canActivate(mockContext)).toThrow(
+        UnauthorizedException,
+      );
     });
 
     it('提供的 Key 不匹配时应抛出 UnauthorizedException', () => {
@@ -153,7 +167,9 @@ describe('OpenaiGatewayController & GatewayAuthGuard', () => {
           }),
         }),
       };
-      expect(() => guard.canActivate(mockContext)).toThrow(UnauthorizedException);
+      expect(() => guard.canActivate(mockContext)).toThrow(
+        UnauthorizedException,
+      );
     });
 
     it('提供正确的 Key 时应放行并注入管理员身份', () => {
@@ -170,6 +186,55 @@ describe('OpenaiGatewayController & GatewayAuthGuard', () => {
       expect(req.user.username).toBe('admin');
       expect(req.user.role).toBe('admin');
     });
+
+    it('未配置 GATEWAY_API_KEY 时应直接关闭网关（503），拒绝回退使用旧硬编码默认密钥', () => {
+      (configService.get as jest.Mock).mockReturnValue('');
+      const mockContext: any = {
+        switchToHttp: () => ({
+          getRequest: () => ({
+            headers: {
+              authorization: 'Bearer sk-aichat-internal-gateway-2026',
+            },
+          }),
+        }),
+      };
+      expect(() => guard.canActivate(mockContext)).toThrow(
+        ServiceUnavailableException,
+      );
+    });
+
+    it('超出单 IP 每分钟请求阈值时应返回 HTTP 429 限流异常', () => {
+      (configService.get as jest.Mock).mockImplementation((key: string) => {
+        if (key === 'GATEWAY_API_KEY') return 'sk-test-gateway-key';
+        if (key === 'GATEWAY_RATE_LIMIT_PER_MIN') return 2;
+        return undefined;
+      });
+
+      const makeCtx = (ip: string): any => ({
+        switchToHttp: () => ({
+          getRequest: () => ({
+            headers: {
+              authorization: 'Bearer sk-test-gateway-key',
+              'x-forwarded-for': ip,
+            },
+          }),
+        }),
+      });
+
+      expect(guard.canActivate(makeCtx('203.0.113.10'))).toBe(true);
+      expect(guard.canActivate(makeCtx('203.0.113.10'))).toBe(true);
+      try {
+        guard.canActivate(makeCtx('203.0.113.10'));
+        fail('Expected 429 TooManyRequests');
+      } catch (err) {
+        expect(err).toBeInstanceOf(HttpException);
+        expect((err as HttpException).getStatus()).toBe(
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+      // 其他客户端 IP 不受影响
+      expect(guard.canActivate(makeCtx('203.0.113.11'))).toBe(true);
+    });
   });
 
   describe('OpenaiGatewayController.getModels', () => {
@@ -179,9 +244,9 @@ describe('OpenaiGatewayController & GatewayAuthGuard', () => {
       expect(result.data.length).toBeGreaterThanOrEqual(3);
       expect(result.data.some((m) => m.id === 'glm-4-flash')).toBe(true);
       expect(result.data.some((m) => m.id === 'deepseek-chat')).toBe(true);
-      expect(result.data.some((m) => m.id === 'qiniu/disabled-provider-model')).toBe(
-        false,
-      );
+      expect(
+        result.data.some((m) => m.id === 'qiniu/disabled-provider-model'),
+      ).toBe(false);
 
       const qiniuGlm = result.data.find((m) => m.id === 'z-ai/glm-5.4') as any;
       expect(qiniuGlm).toBeDefined();
@@ -198,16 +263,18 @@ describe('OpenaiGatewayController & GatewayAuthGuard', () => {
       await expect(service.resolveModelId('z-ai/glm-5.4')).resolves.toBe(
         'z-ai/glm-5.4',
       );
-      await expect(service.resolveModelId('')).rejects.toThrow(BadRequestException);
+      await expect(service.resolveModelId('')).rejects.toThrow(
+        BadRequestException,
+      );
       await expect(service.resolveModelId('unknown/model-x')).rejects.toThrow(
         BadRequestException,
       );
       await expect(service.resolveModelId('inactive-model')).rejects.toThrow(
         BadRequestException,
       );
-      await expect(service.resolveModelId('disabled-provider-model')).rejects.toThrow(
-        BadRequestException,
-      );
+      await expect(
+        service.resolveModelId('disabled-provider-model'),
+      ).rejects.toThrow(BadRequestException);
     });
   });
 
@@ -263,6 +330,57 @@ describe('OpenaiGatewayController & GatewayAuthGuard', () => {
       expect(writtenChunks.some((c) => c.includes('这是'))).toBe(true);
       expect(writtenChunks.some((c) => c.includes('[DONE]'))).toBe(true);
       expect(mockRes.end).toHaveBeenCalled();
+    });
+
+    it('客户端在 SSE 流式传输中途断连时应立即触发 AbortSignal 中止上游推理', async () => {
+      let capturedSignal: AbortSignal | undefined;
+      const closeHandlers: Array<() => void> = [];
+
+      const mockRes: any = {
+        setHeader: jest.fn(),
+        on: jest.fn((evt: string, cb: () => void) => {
+          if (evt === 'close') closeHandlers.push(cb);
+        }),
+        off: jest.fn(),
+        write: jest.fn(() => {
+          // 模拟写出首帧后客户端断开连接
+          closeHandlers.forEach((fn) => fn());
+        }),
+        end: jest.fn(),
+      };
+
+      (
+        aiClientService.createStreamChatCompletion as jest.Mock
+      ).mockImplementationOnce(
+        async (
+          _model: string,
+          _msgs: unknown,
+          opts?: { abortSignal?: AbortSignal },
+        ) => {
+          capturedSignal = opts?.abortSignal;
+          return (async function* () {
+            yield { type: 'answer_delta', delta: { content: '首帧' } };
+            yield {
+              type: 'answer_delta',
+              delta: { content: '断连后不应写出' },
+            };
+          })();
+        },
+      );
+
+      await controller.createChatCompletion(
+        {
+          model: 'glm-4-flash',
+          messages: [{ role: 'user', content: '断连测试' }],
+          stream: true,
+        } as any,
+        mockRes,
+      );
+
+      expect(capturedSignal).toBeDefined();
+      expect(capturedSignal?.aborted).toBe(true);
+      expect(mockRes.write).toHaveBeenCalledTimes(1);
+      expect(mockRes.end).not.toHaveBeenCalled();
     });
   });
 });

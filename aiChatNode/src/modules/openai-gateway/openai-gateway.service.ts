@@ -23,7 +23,8 @@ export class OpenaiGatewayService {
    * 校验并解析网关请求的模型 ID（保留兼容别名映射，未启用或未知模型直接拒绝）
    */
   async resolveModelId(requestedModel?: string): Promise<string> {
-    const trimmed = typeof requestedModel === 'string' ? requestedModel.trim() : '';
+    const trimmed =
+      typeof requestedModel === 'string' ? requestedModel.trim() : '';
     if (!trimmed) {
       throw new BadRequestException('model 参数不能为空');
     }
@@ -55,7 +56,10 @@ export class OpenaiGatewayService {
       return this.defaultFallbackModel;
     }
 
-    const existing = await this.aiModelService.findByModelIdOrNull(trimmed, true);
+    const existing = await this.aiModelService.findByModelIdOrNull(
+      trimmed,
+      true,
+    );
     if (
       existing &&
       existing.isActive &&
@@ -65,14 +69,19 @@ export class OpenaiGatewayService {
     }
 
     this.logger.warn(`拒绝未知或未启用的网关模型请求: "${trimmed}"`);
-    throw new BadRequestException(`模型 "${trimmed}" 不存在或已停用，请刷新模型列表后重试`);
+    throw new BadRequestException(
+      `模型 "${trimmed}" 不存在或已停用，请刷新模型列表后重试`,
+    );
   }
 
   /**
    * 获取兼容 OpenAI 的模型列表（含能力与展示扩展元数据）
    */
   async getModelsList() {
-    const activeModels = await this.aiModelService.findActiveModels(true, 'chat');
+    const activeModels = await this.aiModelService.findActiveModels(
+      true,
+      'chat',
+    );
     const now = Math.floor(Date.now() / 1000);
 
     const modelEntries = activeModels
@@ -185,6 +194,17 @@ export class OpenaiGatewayService {
       content: m.content,
     }));
 
+    const abortController = new AbortController();
+    let clientClosed = false;
+    const onClientClose = () => {
+      clientClosed = true;
+      abortController.abort();
+    };
+    if (typeof res.on === 'function') {
+      res.on('close', onClientClose);
+      res.on('error', onClientClose);
+    }
+
     // 开启 SSE 响应头并禁用缓冲
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -205,12 +225,19 @@ export class OpenaiGatewayService {
         {
           temperature: dto.temperature ?? 0.7,
           maxTokens: dto.max_tokens ?? 2048,
+          abortSignal: abortController.signal,
         },
       );
 
       for await (const chunk of stream) {
+        if (clientClosed || (res as any).writableEnded) {
+          break;
+        }
         // 纯净写作模式：仅输出最终正文增量（过滤推理思考标签与 reasoning 块），保证云笔记内容纯净
-        if (chunk.type === 'answer_delta' || (!chunk.type && chunk.delta?.content)) {
+        if (
+          chunk.type === 'answer_delta' ||
+          (!chunk.type && chunk.delta?.content)
+        ) {
           const contentDelta = chunk.delta?.content;
           if (contentDelta) {
             const payload = {
@@ -236,6 +263,10 @@ export class OpenaiGatewayService {
         }
       }
 
+      if (clientClosed || (res as any).writableEnded) {
+        return;
+      }
+
       // 发送最终 stop 帧与 [DONE] 标识
       const finalPayload = {
         id: chunkId,
@@ -254,6 +285,9 @@ export class OpenaiGatewayService {
       res.write('data: [DONE]\n\n');
       res.end();
     } catch (err: any) {
+      if (clientClosed || abortController.signal.aborted) {
+        return;
+      }
       this.logger.error(`OpenAI 网关流式生成异常: ${err.message}`, err.stack);
       if (!res.headersSent) {
         res.status(500).json({
@@ -263,7 +297,7 @@ export class OpenaiGatewayService {
             code: 'internal_error',
           },
         });
-      } else {
+      } else if (!(res as any).writableEnded) {
         res.write(
           `data: ${JSON.stringify({
             error: { message: err.message || 'Stream generation failed' },
@@ -271,6 +305,11 @@ export class OpenaiGatewayService {
         );
         res.write('data: [DONE]\n\n');
         res.end();
+      }
+    } finally {
+      if (typeof (res as any).off === 'function') {
+        (res as any).off('close', onClientClose);
+        (res as any).off('error', onClientClose);
       }
     }
   }

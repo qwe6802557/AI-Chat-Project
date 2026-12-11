@@ -1,4 +1,4 @@
-import { Module, forwardRef } from '@nestjs/common';
+import { Module, type Provider, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { BullModule } from '@nestjs/bullmq';
 import { KnowledgeBase } from './entities/knowledge-base.entity';
@@ -20,7 +20,29 @@ import { KnowledgeBaseController } from './knowledge-base.controller';
 import { KnowledgeAssetsController } from './knowledge-assets.controller';
 import { KNOWLEDGE_INGEST_QUEUE } from './constants/knowledge-queue.constants';
 import { RedisModule } from '../../common/redis/redis.module';
+import { shouldRegisterIngestWorker } from '../../common/utils/process-role.util';
 import { ChatModule } from '../chat/chat.module';
+
+export function buildKnowledgeBaseProviders(
+  rawRole = process.env.APP_PROCESS_ROLE,
+): Provider[] {
+  const baseProviders: Provider[] = [
+    DocumentParserService,
+    RecursiveChunkerService,
+    EmbeddingService,
+    RerankService,
+    HybridRagService,
+    KnowledgeProgressService,
+    KnowledgeAssetService,
+    KnowledgeVisionService,
+    PdfVisualRouterService,
+    KnowledgeBaseService,
+  ];
+  if (shouldRegisterIngestWorker(rawRole)) {
+    baseProviders.push(KnowledgeIngestProcessor);
+  }
+  return baseProviders;
+}
 
 @Module({
   imports: [
@@ -37,19 +59,7 @@ import { ChatModule } from '../chat/chat.module';
     }),
   ],
   controllers: [KnowledgeBaseController, KnowledgeAssetsController],
-  providers: [
-    DocumentParserService,
-    RecursiveChunkerService,
-    EmbeddingService,
-    RerankService,
-    HybridRagService,
-    KnowledgeProgressService,
-    KnowledgeAssetService,
-    KnowledgeVisionService,
-    PdfVisualRouterService,
-    KnowledgeIngestProcessor,
-    KnowledgeBaseService,
-  ],
+  providers: buildKnowledgeBaseProviders(),
   exports: [
     HybridRagService,
     KnowledgeBaseService,
