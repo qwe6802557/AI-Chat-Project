@@ -1,18 +1,22 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import type { AgentExecutionMode } from '../../ipc/protocol'
+import type {
+  AgentExecutionMode,
+  ProposedExecutionPlan,
+} from '../../ipc/protocol'
 
 const MAX_PROJECT_GUIDE_CHARS = 8000
 
 /**
  * 构造本地编码 Agent 的系统提示词
- * 自动注入工作区根目录、OS/Shell 环境、顶层目录结构与项目规范文件（AGENTS.md / CLAUDE.md）
+ * 自动注入工作区根目录、OS/Shell 环境、顶层目录结构、项目规范文件与已批准的执行蓝图
  */
 export async function buildCodingSystemPrompt(params: {
   workspaceRoot: string
   mode: AgentExecutionMode
+  approvedPlan?: ProposedExecutionPlan
 }): Promise<string> {
-  const { workspaceRoot, mode } = params
+  const { workspaceRoot, mode, approvedPlan } = params
   const osLabel =
     process.platform === 'win32'
       ? 'Windows (PowerShell)'
@@ -53,8 +57,28 @@ export async function buildCodingSystemPrompt(params: {
     mode === 'ask'
       ? '当前处于【只读问答 Ask 模式】：仅允许检索与阅读代码，不要试图修改文件或执行写入命令。'
       : mode === 'plan'
-        ? '当前处于【架构规划 Plan 模式（只读）】：先利用只读工具检索真实目录结构与源码，再输出结构化的分步实施蓝图（精确到目标文件路径、关键改动点、潜在风险与验证命令），严禁修改文件或执行写入命令。'
-        : '当前处于【自主编码 Agent 模式】：遵循先定位阅读、最小精准改动（优先 edit_file）、再运行测试/检查验证的工程闭环；每次写文件前系统会自动保存 Checkpoint。'
+        ? [
+            '当前处于【架构规划 Plan 模式（只读）】：先利用只读工具核实真实目录与源码，再输出清晰的分步实施蓝图，严禁修改文件或执行写入命令。',
+            '完成文字说明后，请在回复最末尾附带一个合法的 ```erj-plan JSON 代码块，严格包含字段：{"summary":"一句话目标摘要","targetFiles":["相对文件路径"],"steps":["简洁祈使步骤1","步骤2"],"verificationCommand":"建议验证命令"}，供工作台渲染一键批准交接卡片。',
+          ].join('\n')
+        : '当前处于【自主编码 Agent 模式】：遵循先定位阅读、最小精准改动（优先 edit_file）、再经静态诊断门禁或测试验证的工程闭环；每次写文件前系统会自动保存 Checkpoint。'
+
+  const approvedPlanBlock =
+    mode === 'agent' && approvedPlan
+      ? [
+          '\n## 已批准的架构实施蓝图（请严格按步骤落地）',
+          `- 目标摘要：${approvedPlan.summary}`,
+          approvedPlan.targetFiles.length > 0
+            ? `- 涉及文件：${approvedPlan.targetFiles.join(', ')}`
+            : '',
+          ...approvedPlan.steps.map((step, idx) => `${idx + 1}. ${step}`),
+          approvedPlan.verificationCommand
+            ? `- 建议验证命令：${approvedPlan.verificationCommand}`
+            : '',
+        ]
+          .filter(Boolean)
+          .join('\n')
+      : ''
 
   return [
     '你是 ERJ Code 桌面端专业全栈编程智能体，始终使用简洁、专业、准确的中文回复。',
@@ -67,6 +91,7 @@ export async function buildCodingSystemPrompt(params: {
     `当前授权工作区根目录：${workspaceRoot}`,
     `工作区顶层结构：${topLevelSummary}`,
     projectGuide,
+    approvedPlanBlock,
   ]
     .filter(Boolean)
     .join('\n')

@@ -2,8 +2,10 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import type {
   FileDiffRecord,
+  WorkspaceGitBranchesResult,
   WorkspaceGitSummary,
   WorkspaceSearchMatch,
+  WorkspaceSymbolMatch,
   WorkspaceTreeNode,
 } from '../../electron/ipc/protocol'
 import {
@@ -11,6 +13,7 @@ import {
   PREVIEW_FILE_CONTENTS,
   PREVIEW_FILE_TREE,
   PREVIEW_GIT_SUMMARY,
+  PREVIEW_SECONDARY_WORKSPACE_ROOT,
   PREVIEW_WORKSPACE_ROOT,
 } from '@/demo/preview-fixtures'
 import { runtimeBridge } from '@/services/runtime-bridge'
@@ -50,6 +53,39 @@ function saveRecentToStorage(list: string[]): void {
   }
 }
 
+function normalizePathKey(raw: string): string {
+  return raw.trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+}
+
+function extractFolderName(raw: string): string {
+  const clean = raw.trim().replace(/\\/g, '/').replace(/\/+$/, '')
+  return clean.split('/').pop() || clean
+}
+
+const SAFE_BRANCH_INPUT_RE = /^[A-Za-z0-9._/-]{1,120}$/
+
+function assertValidBranchInput(raw: string): string {
+  const clean = raw.trim()
+  if (
+    !clean ||
+    !SAFE_BRANCH_INPUT_RE.test(clean) ||
+    clean.startsWith('-') ||
+    clean.startsWith('/') ||
+    clean.endsWith('/') ||
+    clean.endsWith('.lock') ||
+    clean.includes('..') ||
+    clean.includes('@{')
+  ) {
+    throw new Error('请输入合法的 Git 分支名称（仅支持字母、数字、.、_、-、/）')
+  }
+  return clean
+}
+
+export interface KnownWorkspaceOption {
+  rootPath: string
+  name: string
+}
+
 export const useWorkspaceStore = defineStore('workspace', () => {
   const workspaceRoot = ref<string>('')
   const recentWorkspaces = ref<string[]>(loadRecentFromStorage())
@@ -63,6 +99,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     stagedPaths: [],
     unstagedPaths: [],
   })
+  const gitBranches = ref<string[]>([])
 
   const openTabs = ref<OpenEditorTab[]>([])
   const activeTabPath = ref<string>('')
@@ -73,8 +110,32 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   const workspaceName = computed(() => {
     if (!workspaceRoot.value) return '未打开工作区'
-    const normalized = workspaceRoot.value.replace(/\\/g, '/').replace(/\/+$/, '')
-    return normalized.split('/').pop() || normalized
+    return extractFolderName(workspaceRoot.value)
+  })
+
+  const knownWorkspaces = computed<KnownWorkspaceOption[]>(() => {
+    const authStore = useAuthStore()
+    const candidates = [
+      workspaceRoot.value,
+      ...recentWorkspaces.value,
+      ...(authStore.isUiPreviewMode
+        ? [PREVIEW_WORKSPACE_ROOT, PREVIEW_SECONDARY_WORKSPACE_ROOT]
+        : []),
+    ]
+    const seen = new Set<string>()
+    const result: KnownWorkspaceOption[] = []
+    for (const raw of candidates) {
+      const clean = raw.trim()
+      if (!clean) continue
+      const key = normalizePathKey(clean)
+      if (seen.has(key)) continue
+      seen.add(key)
+      result.push({
+        rootPath: clean,
+        name: extractFolderName(clean),
+      })
+    }
+    return result
   })
 
   const flattenedFiles = computed<string[]>(() => {
@@ -89,6 +150,55 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     return out
   })
 
+  const flattenedFolders = computed<string[]>(() => {
+    const out: string[] = []
+    const walk = (nodes: WorkspaceTreeNode[]) => {
+      for (const node of nodes) {
+        if (node.type === 'directory') {
+          out.push(node.relativePath)
+          if (node.children) walk(node.children)
+        }
+      }
+    }
+    walk(fileTree.value)
+    return out
+  })
+
+  const searchWorkspaceSymbols = async (query: string): Promise<WorkspaceSymbolMatch[]> => {
+    const authStore = useAuthStore()
+    const needle = query.trim().toLowerCase()
+    if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
+      const symbolRe =
+        /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(function|class|interface|type|const)\s+([A-Za-z_$][A-Za-z0-9_$]*)/
+      const hits: WorkspaceSymbolMatch[] = []
+      for (const [relPath, text] of Object.entries(PREVIEW_FILE_CONTENTS)) {
+        const lines = text.split(/\r?\n/)
+        for (let i = 0; i < lines.length; i += 1) {
+          const m = lines[i]?.match(symbolRe)
+          if (!m) continue
+          const kind = m[1] as WorkspaceSymbolMatch['kind']
+          const name = m[2]
+          if (needle && !name.toLowerCase().includes(needle)) continue
+          hits.push({
+            name,
+            kind,
+            relativePath: relPath,
+            line: i + 1,
+            preview: lines[i].trim().slice(0, 120),
+          })
+          if (hits.length >= 12) return hits
+        }
+      }
+      return hits
+    }
+    if (!workspaceRoot.value) return []
+    return runtimeBridge.invoke<WorkspaceSymbolMatch[]>({
+      type: 'workspace:search-symbols',
+      query,
+      maxResults: 20,
+    })
+  }
+
   const openWorkspace = async (rootPath: string) => {
     const res = await runtimeBridge.invoke<{ workspaceRoot: string }>({
       type: 'workspace:set-root',
@@ -100,12 +210,114 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
     const nextRecent = [
       res.workspaceRoot,
-      ...recentWorkspaces.value.filter((p) => p !== res.workspaceRoot),
+      ...recentWorkspaces.value.filter(
+        (p) => normalizePathKey(p) !== normalizePathKey(res.workspaceRoot),
+      ),
     ].slice(0, 8)
     recentWorkspaces.value = nextRecent
     saveRecentToStorage(nextRecent)
 
-    await Promise.all([refreshTree(), refreshGitStatus()])
+    await Promise.all([refreshTree(), refreshGitStatus(), refreshGitBranches()])
+  }
+
+  /**
+   * 刷新当前工作区的本地 Git 分支列表（离线预览沙盒提供仿真分支集合）
+   */
+  const refreshGitBranches = async (): Promise<string[]> => {
+    const authStore = useAuthStore()
+    if (!workspaceRoot.value) {
+      gitBranches.value = []
+      return []
+    }
+    if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
+      const defaults = workspaceRoot.value.includes('Cloud-Notes-Software')
+        ? ['main', 'feat/offline-sync', 'fix/attachment-sign']
+        : ['master', 'feat/dual-model-plan', 'fix/code-gateway-dto']
+      const seen = new Set<string>()
+      const merged: string[] = []
+      const pushUnique = (b: string) => {
+        const clean = b.trim()
+        if (!clean || seen.has(clean)) return
+        seen.add(clean)
+        merged.push(clean)
+      }
+      if (gitSummary.value.branch) pushUnique(gitSummary.value.branch)
+      for (const item of defaults) pushUnique(item)
+      gitBranches.value = merged
+      return merged
+    }
+    const res = await runtimeBridge.invoke<WorkspaceGitBranchesResult>({
+      type: 'workspace:git-branches',
+    })
+    gitBranches.value = res.branches
+    if (res.current) {
+      gitSummary.value = {
+        ...gitSummary.value,
+        isGitRepo: res.isGitRepo,
+        branch: res.current,
+      }
+    }
+    return res.branches
+  }
+
+  /**
+   * 切换或登记指定项目工作区（支持 Electron 真实目录切换与预览沙盒热切换）
+   */
+  const switchWorkspaceProject = async (rootPath: string): Promise<void> => {
+    const clean = rootPath.trim()
+    if (!clean) return
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
+      workspaceRoot.value = clean
+      const nextRecent = [
+        clean,
+        ...recentWorkspaces.value.filter(
+          (p) => normalizePathKey(p) !== normalizePathKey(clean),
+        ),
+      ].slice(0, 8)
+      recentWorkspaces.value = nextRecent
+      saveRecentToStorage(nextRecent)
+
+      const isPrimary = normalizePathKey(clean) === normalizePathKey(PREVIEW_WORKSPACE_ROOT)
+      const isSecondary = clean.includes('Cloud-Notes-Software')
+      gitSummary.value = {
+        isGitRepo: true,
+        branch: isSecondary ? 'main' : 'master',
+        dirtyCount: isPrimary ? PREVIEW_GIT_SUMMARY.dirtyCount : 0,
+        fileStatuses: isPrimary ? { ...PREVIEW_GIT_SUMMARY.fileStatuses } : {},
+        stagedPaths: isPrimary ? [...(PREVIEW_GIT_SUMMARY.stagedPaths || [])] : [],
+        unstagedPaths: isPrimary ? [...(PREVIEW_GIT_SUMMARY.unstagedPaths || [])] : [],
+      }
+      await refreshGitBranches()
+      return
+    }
+    await openWorkspace(clean)
+  }
+
+  /**
+   * 切换现有 Git 分支或基于当前 HEAD 创建并切换新分支
+   */
+  const checkoutGitBranch = async (branch: string, create = false): Promise<void> => {
+    const clean = assertValidBranchInput(branch)
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
+      gitSummary.value = {
+        ...gitSummary.value,
+        isGitRepo: true,
+        branch: clean,
+      }
+      if (!gitBranches.value.includes(clean)) {
+        gitBranches.value = [clean, ...gitBranches.value]
+      }
+      return
+    }
+    const nextSummary = await runtimeBridge.invoke<WorkspaceGitSummary>({
+      type: 'workspace:git-checkout',
+      branch: clean,
+      create,
+    })
+    gitSummary.value = nextSummary
+    await Promise.all([refreshTree(), refreshGitBranches()])
   }
 
   const pickAndOpenWorkspace = async (): Promise<boolean> => {
@@ -219,6 +431,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       stagedPaths: [...(PREVIEW_GIT_SUMMARY.stagedPaths || [])],
       unstagedPaths: [...(PREVIEW_GIT_SUMMARY.unstagedPaths || [])],
     }
+    gitBranches.value = [
+      PREVIEW_GIT_SUMMARY.branch || 'master',
+      'feat/dual-model-plan',
+      'fix/code-gateway-dto',
+    ]
     const secondaryPath = 'aiChatCode/electron/runtime/security/workspace-guard.ts'
     openTabs.value = [
       {
@@ -254,6 +471,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       stagedPaths: [],
       unstagedPaths: [],
     }
+    gitBranches.value = []
     openTabs.value = []
     activeTabPath.value = ''
   }
@@ -475,17 +693,23 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     workspaceRoot,
     workspaceName,
     recentWorkspaces,
+    knownWorkspaces,
     fileTree,
     treeLoading,
     gitSummary,
+    gitBranches,
     openTabs,
     activeTabPath,
     activeTab,
     flattenedFiles,
+    flattenedFolders,
     openWorkspace,
     pickAndOpenWorkspace,
+    switchWorkspaceProject,
     refreshTree,
     refreshGitStatus,
+    refreshGitBranches,
+    checkoutGitBranch,
     openFile,
     updateTabContent,
     saveTab,
@@ -496,6 +720,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     dismissDiskConflict,
     reloadOpenTabFromDisk,
     searchWorkspaceText,
+    searchWorkspaceSymbols,
     stageFiles,
     commitChanges,
     generateDraftCommitMessage,

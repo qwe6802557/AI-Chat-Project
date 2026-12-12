@@ -40,6 +40,7 @@ import {
   FilePenLine,
   FolderSearch,
   GitBranch,
+  ShieldCheck,
   Terminal,
   Wrench,
 } from 'lucide-vue-next'
@@ -78,6 +79,8 @@ const stepIcon = computed(() => {
       return GitBranch
     case 'run_command':
       return Terminal
+    case 'diagnostics_gate':
+      return ShieldCheck
     default:
       return Wrench
   }

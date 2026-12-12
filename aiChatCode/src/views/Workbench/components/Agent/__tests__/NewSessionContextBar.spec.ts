@@ -1,0 +1,49 @@
+import { mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { useAuthStore } from '@/stores/auth'
+import { useWorkspaceStore } from '@/stores/workspace'
+import NewSessionContextBar from '../NewSessionContextBar.vue'
+
+describe('NewSessionContextBar', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  it('在新建会话顶部渲染本机环境、当前项目与 Git 分支，并响应项目与分支切换', async () => {
+    const authStore = useAuthStore()
+    authStore.enterUiPreview()
+    const workspaceStore = useWorkspaceStore()
+    workspaceStore.hydratePreviewWorkspace()
+
+    const wrapper = mount(NewSessionContextBar, {
+      global: {
+        stubs: {
+          'a-dropdown': { template: '<div><slot /><slot name="overlay" /></div>' },
+        },
+      },
+    })
+
+    expect(wrapper.find('.ctx-pill.is-host').text()).toContain('本机')
+    expect(wrapper.find('.ctx-pill.is-project').text()).toContain('aiChatProjects')
+    expect(wrapper.find('.ctx-pill.is-branch').text()).toContain('master')
+
+    // 切换当前项目至 Cloud-Notes-Software
+    await workspaceStore.switchWorkspaceProject('D:/webstormProjects/Cloud-Notes-Software')
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.ctx-pill.is-project').text()).toContain('Cloud-Notes-Software')
+    expect(wrapper.find('.ctx-pill.is-branch').text()).toContain('main')
+
+    // 新建并切换至新分支
+    await workspaceStore.checkoutGitBranch('feat/new-session-bar', true)
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.ctx-pill.is-branch').text()).toContain('feat/new-session-bar')
+    expect(workspaceStore.gitBranches).toContain('feat/new-session-bar')
+
+    // 新增工作区目录并自动置顶
+    await workspaceStore.switchWorkspaceProject('D:/webstormProjects/erj-sandbox')
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.ctx-pill.is-project').text()).toContain('erj-sandbox')
+    expect(workspaceStore.knownWorkspaces.some((w) => w.name === 'erj-sandbox')).toBe(true)
+  })
+})

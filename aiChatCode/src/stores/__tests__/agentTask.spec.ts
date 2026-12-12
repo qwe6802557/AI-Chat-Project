@@ -2,6 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { useAgentTaskStore } from '../agentTask'
 import { useAuthStore } from '../auth'
+import { useWorkbenchLayoutStore } from '../workbenchLayout'
 
 describe('useAgentTaskStore', () => {
   beforeEach(() => {
@@ -112,5 +113,42 @@ describe('useAgentTaskStore', () => {
 
     agentStore.mode = 'plan'
     expect(agentStore.mode).toBe('plan')
+  })
+
+  it('双模型编排开启时自动按 Plan/Agent 模式路由规划与执行模型，并支持批准蓝图自愈与会话压缩', async () => {
+    const authStore = useAuthStore()
+    authStore.enterUiPreview()
+    const layoutStore = useWorkbenchLayoutStore()
+    const agentStore = useAgentTaskStore()
+    agentStore.hydratePreviewSession()
+
+    layoutStore.updateDualModelConfig({
+      enabled: true,
+      plannerModelId: 'deepseek/deepseek-r1',
+      executorModelId: 'z-ai/glm-5.4',
+    })
+
+    agentStore.mode = 'plan'
+    expect(agentStore.effectiveModelId).toBe('deepseek/deepseek-r1')
+
+    agentStore.mode = 'agent'
+    expect(agentStore.effectiveModelId).toBe('z-ai/glm-5.4')
+
+    // 切换至含 proposedPlan 的预览会话 02 并一键批准执行
+    await agentStore.selectSession('preview-session-02')
+    const planMsg = agentStore.messages.find((m) => Boolean(m.proposedPlan))
+    expect(planMsg?.proposedPlan?.status).toBe('pending')
+
+    await agentStore.approveAndExecutePlan(planMsg!.id, 'z-ai/glm-5.4')
+    expect(agentStore.mode).toBe('agent')
+    expect(planMsg?.proposedPlan?.status).toBe('completed')
+    expect(agentStore.latestCommandVerification?.status).toBe('success')
+    expect(agentStore.messages.length).toBeGreaterThanOrEqual(4)
+
+    // 触发 /compact 上下文压缩
+    const compacted = await agentStore.compactActiveSession()
+    expect(compacted).toBe(true)
+    expect(agentStore.messages[0]?.compactedDigest).toBe(true)
+    expect(agentStore.messages[0]?.content).toContain('会话上下文压缩摘要')
   })
 })

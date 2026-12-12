@@ -1,14 +1,19 @@
+import { execFile } from 'node:child_process'
 import crypto from 'node:crypto'
+import fsp from 'node:fs/promises'
+import path from 'node:path'
 import type {
   CodeCompletionMessage,
   CodeCompletionUsage,
 } from '@erj/shared'
 import type {
   AgentExecutionMode,
+  ContextMentionPayload,
   FileDiffRecord,
   LocalAgentMessage,
   LocalSessionDetail,
   LocalToolStep,
+  ProposedExecutionPlan,
   RuntimeEvent,
 } from '../../ipc/protocol'
 import type { CheckpointService } from '../checkpoint/checkpoint.service'
@@ -22,10 +27,13 @@ import type { WorkspaceGuard } from '../security/workspace-guard'
 import type { TerminalManagerService } from '../terminal/terminal-manager.service'
 import type { ToolRegistryService } from '../tools/tool-registry.service'
 import { compactConversationMessages } from './context-compactor'
+import { DiagnosticsGateService } from './diagnostics-gate.service'
+import { extractProposedPlan } from './plan-extractor'
 import { buildCodingSystemPrompt } from './system-prompt.builder'
 
 const DEFAULT_MAX_STEPS = 20
 const MAX_IDENTICAL_ERROR_RETRIES = 3
+const MAX_SELF_HEAL_ATTEMPTS = 2
 
 interface PendingApprovalEntry {
   resolve: (decision: {
@@ -51,6 +59,9 @@ export interface AgentRunParams {
   provider: ILlmProvider
   workspaceGuard: WorkspaceGuard
   mentionedFiles?: string[]
+  contextMentions?: ContextMentionPayload[]
+  approvedPlan?: ProposedExecutionPlan
+  enablePostEditDiagnostics?: boolean
   requireEditApproval?: boolean
   trustReadonlyCommands?: boolean
   maxSteps?: number
@@ -58,12 +69,13 @@ export interface AgentRunParams {
 
 /**
  * 本地多步编码 ReAct 引擎
- * - 负责多轮 LLM 推理、本地工具调度、三级权限审批挂起、Steer 实时干预与防死循环熔断
+ * - 负责多轮 LLM 推理、本地工具调度、三级权限审批挂起、写后静态诊断自愈与防死循环熔断
  */
 export class AgentLoopEngine {
   private readonly activeRuns = new Map<string, ActiveRunState>()
   private readonly pendingApprovals = new Map<string, PendingApprovalEntry>()
   private readonly permissionPolicy = new PermissionPolicyEngine()
+  private readonly diagnosticsGate: DiagnosticsGateService
 
   constructor(
     private readonly toolRegistry: ToolRegistryService,
@@ -71,7 +83,10 @@ export class AgentLoopEngine {
     private readonly terminalManager: TerminalManagerService,
     private readonly sessionStore: SessionStoreService,
     private readonly emitEvent: (event: RuntimeEvent) => void,
-  ) {}
+    diagnosticsGate?: DiagnosticsGateService,
+  ) {
+    this.diagnosticsGate = diagnosticsGate ?? new DiagnosticsGateService()
+  }
 
   isRunning(sessionId: string): boolean {
     return this.activeRuns.has(sessionId)
@@ -155,12 +170,18 @@ export class AgentLoopEngine {
       params.mentionedFiles && params.mentionedFiles.length > 0
         ? `\n\n[用户引用的工作区文件]: ${params.mentionedFiles.join(', ')}`
         : ''
+    const richContextBlock = await this.buildContextMentionsBlock(
+      workspaceGuard,
+      params.contextMentions,
+    )
 
     const userMsg: LocalAgentMessage = {
       id: `msg_${crypto.randomUUID().slice(0, 12)}`,
       turnId,
       role: 'user',
       content: `${params.prompt.trim()}${mentionedBlock}`,
+      mode,
+      modelId: params.modelId,
       timestamp: Date.now(),
       status: 'done',
     }
@@ -172,6 +193,8 @@ export class AgentLoopEngine {
       reasoning: '',
       reasoningStatus: undefined,
       toolSteps: [],
+      mode,
+      modelId: params.modelId,
       timestamp: Date.now(),
       status: 'streaming',
     }
@@ -189,13 +212,17 @@ export class AgentLoopEngine {
     const systemPrompt = await buildCodingSystemPrompt({
       workspaceRoot,
       mode,
+      approvedPlan: params.approvedPlan,
     })
 
     const llmMessages: CodeCompletionMessage[] = [
       { role: 'system', content: systemPrompt },
-      ...historyMessages.slice(0, -1).map((m) => ({
+      ...historyMessages.slice(0, -1).map((m, idx, arr) => ({
         role: m.role,
-        content: m.content,
+        content:
+          idx === arr.length - 1 && richContextBlock
+            ? `${m.content}\n\n${richContextBlock}`
+            : m.content,
       })),
     ]
 
@@ -205,6 +232,10 @@ export class AgentLoopEngine {
     let totalCompletionTokens = 0
     let lastErrorSignature = ''
     let identicalErrorCount = 0
+    let editRevision = 0
+    let verifiedRevision = 0
+    let selfHealAttempts = 0
+    const editedRelativePaths = new Set<string>()
     let finalStatus: 'done' | 'stopped' | 'error' | 'max_steps_reached' = 'done'
     let finalError: string | undefined
 
@@ -301,8 +332,76 @@ export class AgentLoopEngine {
           break
         }
 
-        // 无工具调用表示本轮已收敛完成
+        // 无工具调用时：若本回合存在未校验的磁盘写操作，自动触发写后静态诊断门禁与受控自愈
         if (stepResult.toolCalls.length === 0) {
+          const shouldRunDiagnostics =
+            mode === 'agent' &&
+            params.enablePostEditDiagnostics !== false &&
+            editRevision > verifiedRevision &&
+            editedRelativePaths.size > 0
+
+          if (shouldRunDiagnostics) {
+            const diagStepId = `diag_${turnId}_r${editRevision}_a${selfHealAttempts}`
+            const diagStep: LocalToolStep = {
+              id: diagStepId,
+              name: 'diagnostics_gate',
+              title: '写后静态诊断门禁',
+              status: 'executing',
+              args: { files: Array.from(editedRelativePaths) },
+              summary: `校验 ${editedRelativePaths.size} 个修改文件...`,
+            }
+            this.upsertToolStep(assistantMsg, diagStep)
+
+            const diagResult = await this.diagnosticsGate.runPostEditDiagnostics({
+              workspaceRoot,
+              editedRelativePaths: Array.from(editedRelativePaths),
+              abortSignal: abortController.signal,
+            })
+
+            diagStep.durationMs = diagResult.durationMs
+            diagStep.args = {
+              command: diagResult.commandLabel,
+              files: Array.from(editedRelativePaths),
+            }
+
+            if (diagResult.passed) {
+              diagStep.status = 'success'
+              diagStep.summary = diagResult.summary
+              this.upsertToolStep(assistantMsg, diagStep)
+              verifiedRevision = editRevision
+              finalStatus = 'done'
+              break
+            }
+
+            selfHealAttempts += 1
+            diagStep.status = 'error'
+            diagStep.outputPreview = diagResult.errorOutput
+            diagStep.error = diagResult.summary
+
+            if (selfHealAttempts <= MAX_SELF_HEAL_ATTEMPTS && step < maxSteps) {
+              diagStep.summary = `${diagResult.summary}，触发自愈修复 (${selfHealAttempts}/${MAX_SELF_HEAL_ATTEMPTS})`
+              this.upsertToolStep(assistantMsg, diagStep)
+
+              llmMessages.push({
+                role: 'assistant',
+                content: stepResult.answer || '',
+              })
+              llmMessages.push({
+                role: 'user',
+                content: [
+                  `【写后静态诊断门禁未通过（自愈第 ${selfHealAttempts}/${MAX_SELF_HEAL_ATTEMPTS} 轮）】`,
+                  `校验命令：${diagResult.commandLabel}`,
+                  `报错输出：\n${diagResult.errorOutput}`,
+                  '请立即使用 edit_file 针对上述静态/语法报错执行最小化修复，无需重复长篇总结。',
+                ].join('\n\n'),
+              })
+              continue
+            }
+
+            diagStep.summary = `${diagResult.summary}（已达 ${MAX_SELF_HEAL_ATTEMPTS} 轮自愈上限）`
+            this.upsertToolStep(assistantMsg, diagStep)
+          }
+
           finalStatus = 'done'
           break
         }
@@ -444,6 +543,10 @@ export class AgentLoopEngine {
             stepItem.changedFilePath = toolResult.changedFilePath
             stepItem.additions = toolResult.additions
             stepItem.deletions = toolResult.deletions
+            if (toolResult.ok && toolResult.changedFilePath) {
+              editRevision += 1
+              editedRelativePaths.add(toolResult.changedFilePath)
+            }
             if (!toolResult.ok) {
               stepItem.error = toolResult.summary
             }
@@ -522,6 +625,19 @@ export class AgentLoopEngine {
           finalStatus === 'stopped' ? 'stopped' : 'done'
       }
 
+      // Plan 模式正常结束时自动解析结构化实施蓝图供前端渲染一键批准交接卡
+      let extractedPlan: ProposedExecutionPlan | null = null
+      let cleanedPlanContent: string | undefined
+      if (mode === 'plan' && finalStatus === 'done' && assistantMsg.content.trim()) {
+        const extracted = extractProposedPlan(assistantMsg.content)
+        if (extracted.plan) {
+          extractedPlan = extracted.plan
+          cleanedPlanContent = extracted.cleanedContent
+          assistantMsg.proposedPlan = extractedPlan
+          assistantMsg.content = cleanedPlanContent
+        }
+      }
+
       const sessionTitle =
         existingSession?.title ||
         params.prompt.trim().slice(0, 36) ||
@@ -546,6 +662,8 @@ export class AgentLoopEngine {
         status: finalStatus,
         error: finalError,
         usage: totalUsage,
+        proposedPlan: extractedPlan,
+        cleanedContent: cleanedPlanContent,
       })
     }
   }
@@ -608,5 +726,78 @@ export class AgentLoopEngine {
     return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
       value,
     )
+  }
+
+  /**
+   * 组装 @folder / @symbol / @diff / @terminal 多维引用上下文块
+   */
+  private async buildContextMentionsBlock(
+    workspaceGuard: WorkspaceGuard,
+    mentions?: ContextMentionPayload[],
+  ): Promise<string> {
+    if (!mentions || mentions.length === 0) return ''
+    const blocks: string[] = []
+
+    for (const item of mentions.slice(0, 8)) {
+      if (item.kind === 'folder') {
+        try {
+          const { absolutePath, relativePath } = workspaceGuard.resolveSafePath(item.value)
+          const entries = await fsp.readdir(absolutePath, { withFileTypes: true })
+          const listing = entries
+            .filter((e) => !['.git', 'node_modules', 'dist'].includes(e.name))
+            .slice(0, 40)
+            .map((e) => (e.isDirectory() ? `${e.name}/` : e.name))
+            .join(', ')
+          blocks.push(`[引用目录 @folder:${relativePath}]\n包含项：${listing || '(空目录)'}`)
+        } catch {
+          // 跳过非法或不存在的目录
+        }
+      } else if (item.kind === 'symbol') {
+        const [relFile, lineRaw] = item.value.split(':')
+        const lineNum = Number.parseInt(lineRaw || '1', 10) || 1
+        try {
+          const { absolutePath, relativePath } = workspaceGuard.resolveSafePath(relFile)
+          const raw = await fsp.readFile(absolutePath, 'utf8')
+          const lines = raw.split(/\r?\n/)
+          const start = Math.max(0, lineNum - 4)
+          const end = Math.min(lines.length, lineNum + 18)
+          const snippet = lines
+            .slice(start, end)
+            .map((l, idx) => `${start + idx + 1}: ${l}`)
+            .join('\n')
+          blocks.push(`[引用符号 ${item.label} (${relativePath}:${lineNum})]\n${snippet}`)
+        } catch {
+          if (item.inlineContent) {
+            blocks.push(`[引用符号 ${item.label}]\n${item.inlineContent.slice(0, 1200)}`)
+          }
+        }
+      } else if (item.kind === 'diff') {
+        const diffText = await new Promise<string>((resolve) => {
+          execFile(
+            'git',
+            ['diff', '--stat', '--patch', 'HEAD'],
+            { cwd: workspaceGuard.getRoot(), windowsHide: true, maxBuffer: 2 * 1024 * 1024 },
+            (err, stdout) => {
+              if (err) {
+                resolve(item.inlineContent || '')
+                return
+              }
+              resolve(String(stdout || '').trim() || item.inlineContent || '')
+            },
+          )
+        })
+        if (diffText) {
+          blocks.push(`[引用未提交 Diff (@diff)]\n${diffText.slice(0, 8000)}`)
+        }
+      } else if (item.kind === 'terminal' && item.inlineContent?.trim()) {
+        blocks.push(
+          `[引用最近终端输出 (@terminal)]\n${item.inlineContent.trim().slice(-6000)}`,
+        )
+      } else if (item.kind === 'file') {
+        blocks.push(`[引用工作区文件]: ${path.posix.normalize(item.value.replace(/\\/g, '/'))}`)
+      }
+    }
+
+    return blocks.join('\n\n')
   }
 }

@@ -1,10 +1,47 @@
+import crypto from 'node:crypto'
 import type { CodeCompletionMessage } from '@erj/shared'
+import type { LocalAgentMessage } from '../../ipc/protocol'
+import type { ILlmProvider } from '../llm/provider.interface'
 
 const DEFAULT_MAX_HISTORY_CHARS = 120_000
 const MAX_SINGLE_TOOL_MESSAGE_CHARS = 16_000
 
 /**
- * 轻量上下文压缩器
+ * 从即将裁剪的早期消息中提炼结构化工作记忆锚点，防止多轮编码后丢失早期约束与改动清单
+ */
+function buildCompactionAnchor(droppedMessages: CodeCompletionMessage[]): string {
+  const userGoals: string[] = []
+  const toolActions: string[] = []
+
+  for (const msg of droppedMessages) {
+    if (msg.role === 'user' && typeof msg.content === 'string') {
+      const clean = msg.content.replace(/\s+/g, ' ').trim()
+      if (clean && userGoals.length < 3) {
+        userGoals.push(clean.slice(0, 140))
+      }
+    } else if (msg.role === 'tool' && msg.name) {
+      const summary =
+        typeof msg.content === 'string'
+          ? msg.content.split(/\r?\n/)[0]?.trim().slice(0, 100) || ''
+          : ''
+      if (toolActions.length < 8) {
+        toolActions.push(`${msg.name}: ${summary}`)
+      }
+    }
+  }
+
+  const lines: string[] = ['[会话工作记忆锚点（已折叠较早轮次以节省上下文窗口）]']
+  if (userGoals.length > 0) {
+    lines.push(`- 历史核心诉求：${userGoals.join(' / ')}`)
+  }
+  if (toolActions.length > 0) {
+    lines.push(`- 已执行工具轨迹：\n  - ${toolActions.join('\n  - ')}`)
+  }
+  return lines.join('\n')
+}
+
+/**
+ * 轻量上下文压缩器（结构化锚点增强版）
  * 防止多步工具输出无限膨胀导致超长上下文跳档计费或触发模型上下文上限
  */
 export function compactConversationMessages(
@@ -39,20 +76,160 @@ export function compactConversationMessages(
   const recentProtectCount = 6
   const compactedBody = body.map((msg, idx) => {
     if (idx < body.length - recentProtectCount && msg.role === 'tool') {
-      const preview =
-        typeof msg.content === 'string' ? msg.content.slice(0, 600) : ''
+      const firstLine =
+        typeof msg.content === 'string'
+          ? msg.content.split(/\r?\n/)[0]?.slice(0, 260) || ''
+          : ''
       return {
         ...msg,
-        content: `${preview}\n... [较早轮次工具输出已折叠以节省上下文]`,
+        content: `[工具 ${msg.name || 'tool'} 输出已折叠] ${firstLine}`,
       }
     }
     return msg
   })
 
   const result = systemMsg ? [systemMsg, ...compactedBody] : compactedBody
-  // 若仍超限，则按时间顺序裁掉最早的非 system 消息，但保留最近 6 条
+  const dropped: CodeCompletionMessage[] = []
+
+  // 若仍超限，则按时间顺序裁掉最早的非 system 消息并聚合为工作记忆锚点
   while (measure(result) > maxTotalChars && result.length > recentProtectCount + 1) {
-    result.splice(systemMsg ? 1 : 0, 1)
+    const removed = result.splice(systemMsg ? 1 : 0, 1)[0]
+    if (removed) dropped.push(removed)
   }
+
+  if (dropped.length > 0) {
+    const anchorMsg: CodeCompletionMessage = {
+      role: 'user',
+      content: buildCompactionAnchor(dropped),
+    }
+    result.splice(systemMsg ? 1 : 0, 0, anchorMsg)
+  }
+
   return result
+}
+
+/**
+ * 无模型调用时的确定性结构化会话摘要生成器（供离线回退与预览沙盒使用）
+ */
+export function buildDeterministicSessionDigest(
+  messages: LocalAgentMessage[],
+): string {
+  const userPrompts: string[] = []
+  const modifiedFiles = new Set<string>()
+  const verifications: string[] = []
+
+  for (const msg of messages) {
+    if (msg.role === 'user' && msg.content.trim()) {
+      userPrompts.push(msg.content.replace(/\s+/g, ' ').trim().slice(0, 140))
+    }
+    for (const step of msg.toolSteps || []) {
+      if (step.changedFilePath) modifiedFiles.add(step.changedFilePath)
+      if (step.name === 'run_command' || step.name === 'diagnostics_gate') {
+        verifications.push(`${step.title} (${step.status}): ${step.summary || ''}`)
+      }
+    }
+  }
+
+  const lastAssistant = [...messages]
+    .reverse()
+    .find((m) => m.role === 'assistant' && m.content.trim())
+
+  return [
+    '### 会话上下文压缩摘要',
+    `- **历史目标数**：共压缩 ${messages.length} 条消息`,
+    userPrompts.length > 0
+      ? `- **核心诉求**：${userPrompts.slice(0, 3).join('；')}`
+      : '',
+    modifiedFiles.size > 0
+      ? `- **已修改文件**：${Array.from(modifiedFiles).join(', ')}`
+      : '- **已修改文件**：暂无磁盘写入',
+    verifications.length > 0
+      ? `- **最近校验记录**：${verifications.slice(-2).join('；')}`
+      : '',
+    lastAssistant
+      ? `- **最新进展结论**：${lastAssistant.content.replace(/\s+/g, ' ').trim().slice(0, 220)}`
+      : '',
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
+/**
+ * 主动触发的 /compact 会话历史结构化压缩（优先调用当前模型提炼，失败自动降级本地摘要）
+ */
+export async function compactSessionHistory(params: {
+  sessionId: string
+  messages: LocalAgentMessage[]
+  provider?: ILlmProvider
+  modelId?: string
+}): Promise<LocalAgentMessage[]> {
+  const { sessionId, messages, provider, modelId } = params
+  if (messages.length <= 2) return messages
+
+  const keepTailCount = Math.min(2, messages.length - 1)
+  const headMessages = messages.slice(0, messages.length - keepTailCount)
+  const tailMessages = messages.slice(-keepTailCount)
+
+  let digestText = buildDeterministicSessionDigest(headMessages)
+
+  if (provider && modelId) {
+    try {
+      const transcript = headMessages
+        .map((m) => {
+          const steps = (m.toolSteps || [])
+            .map((s) => `[${s.name}:${s.status} ${s.changedFilePath || s.summary || ''}]`)
+            .join(' ')
+          return `${m.role.toUpperCase()}: ${m.content.slice(0, 800)} ${steps}`.trim()
+        })
+        .join('\n\n')
+        .slice(0, 18_000)
+
+      const compactReqId = `cg_cmp_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`
+      const res = await provider.streamCompletion(
+        {
+          model: modelId,
+          clientRequestId: compactReqId,
+          sessionId:
+            /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+              sessionId,
+            )
+              ? sessionId
+              : undefined,
+          maxTokens: 600,
+          messages: [
+            {
+              role: 'system',
+              content:
+                '请将以下编码会话提炼为 300 字以内的中文结构化工作记忆摘要，必须保留：1) 用户核心目标与约束；2) 已修改文件路径与关键改动；3) 已通过/未通过的校验结果与遗留待办。不要输出客套话。',
+            },
+            { role: 'user', content: transcript },
+          ],
+        },
+        {
+          onReasoningDelta: () => undefined,
+          onReasoningDone: () => undefined,
+          onAnswerDelta: () => undefined,
+          onCreditsUpdated: () => undefined,
+        },
+        new AbortController().signal,
+      )
+      if (res.answer.trim().length >= 30) {
+        digestText = `### 会话上下文压缩摘要\n\n${res.answer.trim()}`
+      }
+    } catch {
+      // 模型压缩失败时无感回退至本地确定性结构化摘要
+    }
+  }
+
+  const digestMessage: LocalAgentMessage = {
+    id: `msg_cmp_${crypto.randomUUID().slice(0, 10)}`,
+    turnId: `turn_cmp_${crypto.randomUUID().slice(0, 8)}`,
+    role: 'assistant',
+    content: digestText,
+    compactedDigest: true,
+    timestamp: Date.now(),
+    status: 'done',
+  }
+
+  return [digestMessage, ...tailMessages]
 }

@@ -91,6 +91,7 @@ const createPtySession = async () => {
 
 const clearTerminal = () => {
   term?.clear()
+  terminalStore.clearRecentOutput()
 }
 
 defineExpose({
@@ -168,6 +169,7 @@ onMounted(async () => {
       evt.terminalId === terminalStore.activeTerminalId
     ) {
       term?.write(evt.data)
+      terminalStore.appendTerminalOutput(evt.data)
     } else if (
       evt.type === 'terminal:exit' &&
       evt.terminalId === terminalStore.activeTerminalId

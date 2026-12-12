@@ -15,32 +15,43 @@
         </button>
       </div>
 
-      <div v-else-if="mentionMatches.length > 0" class="mention-popover">
+      <div v-else-if="mentionOptions.length > 0" class="mention-popover">
         <button
-          v-for="file in mentionMatches"
-          :key="file"
+          v-for="item in mentionOptions"
+          :key="`${item.kind}:${item.value}`"
           type="button"
-          class="mention-item mono-num"
-          @click="selectMention(file)"
+          class="mention-item"
+          @click="selectMentionOption(item)"
         >
-          @{{ file }}
+          <span :class="['mention-kind-tag', 'mono-num', `mk-${item.kind}`]">
+            {{ mentionKindLabel(item.kind) }}
+          </span>
+          <span class="mention-label mono-num">{{ item.label }}</span>
+          <span v-if="item.hint" class="mention-hint">{{ item.hint }}</span>
         </button>
       </div>
 
-      <div v-if="mentionedFiles.length > 0" class="mentioned-strip">
+      <div v-if="contextMentions.length > 0" class="mentioned-strip">
         <span
-          v-for="file in mentionedFiles"
-          :key="file"
+          v-for="item in contextMentions"
+          :key="`${item.kind}:${item.value}`"
           class="mention-chip mono-num"
         >
-          <span>@{{ file }}</span>
-          <button type="button" class="chip-rm" @click="removeMention(file)">
+          <span>{{ item.label }}</span>
+          <button
+            type="button"
+            class="chip-rm"
+            @click="removeMention(item.kind, item.value)"
+          >
             <X :size="11" :stroke-width="1.6" />
           </button>
         </span>
       </div>
 
-      <div class="composer-box">
+      <div :class="['composer-shell', { 'is-new-session': isNewSession }]">
+        <NewSessionContextBar v-if="isNewSession" />
+
+        <div class="composer-box">
         <textarea
           ref="textareaRef"
           v-model="draft"
@@ -132,14 +143,34 @@
               <template #overlay>
                 <a-menu class="erj-composer-pop-menu erj-model-scroll-menu">
                   <a-menu-item
+                    v-if="layoutStore.dualModelConfig.enabled && !layoutStore.isByokActive"
+                    key="dual-model-banner"
+                    @click="appearanceStore.openSettings('models')"
+                  >
+                    <div class="erj-pop-row">
+                      <span class="erj-pop-desc">
+                        双模型联动 · 当前编辑{{ agentStore.mode === 'plan' ? '规划模型' : '执行模型' }}
+                      </span>
+                    </div>
+                  </a-menu-item>
+                  <a-menu-divider
+                    v-if="layoutStore.dualModelConfig.enabled && !layoutStore.isByokActive"
+                  />
+                  <a-menu-item
                     v-for="m in modelOptions"
                     :key="m.value"
                     @click="selectCloudModel(m.value)"
                   >
                     <div class="erj-pop-row">
                       <span class="erj-pop-title">{{ m.label }}</span>
+                      <span
+                        v-if="dualRoleHint(m.value)"
+                        class="erj-pop-desc mono-num"
+                      >
+                        {{ dualRoleHint(m.value) }}
+                      </span>
                       <Check
-                        v-if="!layoutStore.isByokActive && agentStore.selectedModelId === m.value"
+                        v-if="!layoutStore.isByokActive && agentStore.effectiveModelId === m.value"
                         :size="12.5"
                         :stroke-width="1.8"
                         class="erj-pop-check"
@@ -149,7 +180,7 @@
                   <a-menu-divider />
                   <a-menu-item key="byok-config" @click="appearanceStore.openSettings('models')">
                     <div class="erj-pop-row">
-                      <span class="erj-pop-title">配置自有 API Key (BYOK)...</span>
+                      <span class="erj-pop-title">配置双模型编排 / 自有 Key...</span>
                       <Check
                         v-if="layoutStore.isByokActive"
                         :size="12.5"
@@ -166,6 +197,7 @@
               :percent="agentStore.contextUsagePercent"
               :estimated-tokens="agentStore.estimatedContextTokens"
               :max-tokens="agentStore.maxContextWindow"
+              @compact="handleCompactSession"
             />
 
             <span
@@ -222,13 +254,14 @@
             </button>
           </div>
         </div>
+        </div>
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import {
   ArrowRight,
@@ -243,9 +276,16 @@ import {
   X,
   Zap,
 } from 'lucide-vue-next'
+import type {
+  ContextMentionKind,
+  ContextMentionPayload,
+  WorkspaceSymbolMatch,
+} from '../../../../../electron/ipc/protocol'
 import { useAgentTaskStore } from '@/stores/agentTask'
 import { useAppearanceStore } from '@/stores/appearance'
 import { useAuthStore } from '@/stores/auth'
+import { useDiffReviewStore } from '@/stores/diffReview'
+import { useTerminalStore } from '@/stores/terminal'
 import {
   BUILTIN_SLASH_SKILLS,
   type SlashSkillItem,
@@ -253,6 +293,11 @@ import {
 } from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
 import ContextRingMeter from './ContextRingMeter.vue'
+import NewSessionContextBar from './NewSessionContextBar.vue'
+
+interface MentionOptionItem extends ContextMentionPayload {
+  hint?: string
+}
 
 withDefaults(
   defineProps<{
@@ -267,19 +312,30 @@ const authStore = useAuthStore()
 const appearanceStore = useAppearanceStore()
 const agentStore = useAgentTaskStore()
 const workspaceStore = useWorkspaceStore()
+const diffStore = useDiffReviewStore()
+const terminalStore = useTerminalStore()
 const layoutStore = useWorkbenchLayoutStore()
 
 const textareaRef = ref<HTMLTextAreaElement | null>(null)
 const draft = ref('')
-const mentionedFiles = ref<string[]>([])
+const contextMentions = ref<ContextMentionPayload[]>([])
+const symbolMatches = ref<WorkspaceSymbolMatch[]>([])
+let symbolSearchTimer: ReturnType<typeof setTimeout> | null = null
+
+const isNewSession = computed(() => agentStore.messages.length === 0)
 
 watch(
   () => agentStore.activeSessionId,
   () => {
     draft.value = ''
-    mentionedFiles.value = []
+    contextMentions.value = []
+    symbolMatches.value = []
   },
 )
+
+onBeforeUnmount(() => {
+  if (symbolSearchTimer) clearTimeout(symbolSearchTimer)
+})
 
 const applyStarterPrompt = (prompt: string) => {
   draft.value = prompt
@@ -316,9 +372,19 @@ const activeModelLabel = computed(() => {
   if (layoutStore.isByokActive) {
     return `${layoutStore.byokConfig.modelId} (BYOK)`
   }
-  const hit = modelOptions.value.find((m) => m.value === agentStore.selectedModelId)
-  return hit?.label || '选择模型'
+  const hit = modelOptions.value.find((m) => m.value === agentStore.effectiveModelId)
+  return hit?.label || agentStore.effectiveModelId || '选择模型'
 })
+
+const dualRoleHint = (modelId: string): string => {
+  if (!layoutStore.dualModelConfig.enabled || layoutStore.isByokActive) return ''
+  const isPlanner = layoutStore.dualModelConfig.plannerModelId === modelId
+  const isExecutor = layoutStore.dualModelConfig.executorModelId === modelId
+  if (isPlanner && isExecutor) return '规划/执行'
+  if (isPlanner) return '规划'
+  if (isExecutor) return '执行'
+  return ''
+}
 
 const sandboxLabel = computed(() => {
   if (agentStore.requireEditApproval) return '严格审批'
@@ -358,22 +424,178 @@ const activeMentionQuery = computed(() => {
   return match ? match[1] : null
 })
 
-const mentionMatches = computed(() => {
+watch(activeMentionQuery, (query) => {
+  if (symbolSearchTimer) {
+    clearTimeout(symbolSearchTimer)
+    symbolSearchTimer = null
+  }
+  if (query === null) {
+    symbolMatches.value = []
+    return
+  }
+  const lower = query.toLowerCase()
+  const isExplicitSymbol = lower.startsWith('symbol:')
+  const symKeyword = isExplicitSymbol ? query.slice(7).trim() : query.trim()
+  if (!isExplicitSymbol && symKeyword.length < 2) {
+    symbolMatches.value = []
+    return
+  }
+  symbolSearchTimer = setTimeout(() => {
+    void workspaceStore
+      .searchWorkspaceSymbols(symKeyword)
+      .then((res) => {
+        symbolMatches.value = res.slice(0, 5)
+      })
+      .catch(() => {
+        symbolMatches.value = []
+      })
+  }, 160)
+})
+
+const mentionKindLabel = (kind: ContextMentionKind): string => {
+  switch (kind) {
+    case 'diff':
+      return 'DIFF'
+    case 'terminal':
+      return 'TERM'
+    case 'folder':
+      return 'DIR'
+    case 'symbol':
+      return 'SYM'
+    default:
+      return 'FILE'
+  }
+}
+
+const mentionOptions = computed<MentionOptionItem[]>(() => {
   if (activeMentionQuery.value === null) return []
-  const q = activeMentionQuery.value.toLowerCase()
-  return workspaceStore.flattenedFiles
-    .filter((f) => !mentionedFiles.value.includes(f) && f.toLowerCase().includes(q))
-    .slice(0, 6)
+  const raw = activeMentionQuery.value.trim()
+  const q = raw.toLowerCase()
+  const alreadyPicked = new Set(
+    contextMentions.value.map((item) => `${item.kind}:${item.value}`),
+  )
+  const list: MentionOptionItem[] = []
+
+  // 1. 置顶上下文动作：@diff 与 @terminal
+  if ((!q || 'diff'.includes(q)) && !alreadyPicked.has('diff:working-tree')) {
+    const diffSummary = diffStore.changedFiles
+      .map((f) => `${f.relativePath} (+${f.additions}/-${f.deletions})`)
+      .join('\n')
+    list.push({
+      kind: 'diff',
+      label: '@diff',
+      value: 'working-tree',
+      hint:
+        diffStore.changedFiles.length > 0
+          ? `${diffStore.changedFiles.length} 个未提交变更`
+          : '引用当前 Git 工作树差异',
+      inlineContent: diffSummary || undefined,
+    })
+  }
+  if ((!q || 'terminal'.includes(q)) && !alreadyPicked.has('terminal:recent')) {
+    list.push({
+      kind: 'terminal',
+      label: '@terminal',
+      value: 'recent',
+      hint:
+        terminalStore.recentLines.length > 0
+          ? `最近 ${terminalStore.recentLines.length} 行输出`
+          : '引用终端输出日志',
+      inlineContent: terminalStore.getRecentTerminalSnapshot(),
+    })
+  }
+
+  // 2. 目录引用：@folder:<dir>
+  const folderQuery = q.startsWith('folder:') ? q.slice(7) : q
+  if (!q.startsWith('symbol:')) {
+    for (const dir of workspaceStore.flattenedFolders) {
+      if (alreadyPicked.has(`folder:${dir}`)) continue
+      if (
+        !folderQuery ||
+        dir.toLowerCase().includes(folderQuery) ||
+        'folder'.startsWith(q)
+      ) {
+        list.push({
+          kind: 'folder',
+          label: `@folder:${dir}`,
+          value: dir,
+          hint: '目录结构',
+        })
+        if (list.length >= 5 && !q.startsWith('folder:')) break
+      }
+    }
+  }
+
+  // 3. 符号定义引用：@symbol:<name>
+  for (const sym of symbolMatches.value) {
+    const val = `${sym.relativePath}:${sym.line}`
+    if (alreadyPicked.has(`symbol:${val}`)) continue
+    list.push({
+      kind: 'symbol',
+      label: `@symbol:${sym.name}`,
+      value: val,
+      hint: `${sym.kind} · ${sym.relativePath}:${sym.line}`,
+      inlineContent: sym.preview,
+    })
+  }
+
+  // 4. 文件路径引用
+  if (!q.startsWith('folder:') && !q.startsWith('symbol:')) {
+    for (const file of workspaceStore.flattenedFiles) {
+      if (alreadyPicked.has(`file:${file}`)) continue
+      if (!q || file.toLowerCase().includes(q)) {
+        list.push({
+          kind: 'file',
+          label: `@${file}`,
+          value: file,
+        })
+        if (list.length >= 10) break
+      }
+    }
+  }
+
+  return list.slice(0, 10)
 })
 
 const selectCloudModel = (modelId: string) => {
   if (layoutStore.byokConfig.enabled) {
     layoutStore.updateByokConfig({ enabled: false })
   }
+  if (layoutStore.dualModelConfig.enabled) {
+    if (agentStore.mode === 'plan') {
+      layoutStore.updateDualModelConfig({ plannerModelId: modelId })
+    } else {
+      layoutStore.updateDualModelConfig({ executorModelId: modelId })
+    }
+    return
+  }
   agentStore.selectedModelId = modelId
 }
 
+const handleCompactSession = async () => {
+  if (agentStore.isRunning) return
+  if (agentStore.messages.length <= 2) {
+    message.info('当前会话较短，暂无需压缩上下文')
+    return
+  }
+  try {
+    const ok = await agentStore.compactActiveSession()
+    if (ok) {
+      message.success('已完成会话上下文结构化压缩')
+    } else {
+      message.info('当前会话暂无需压缩')
+    }
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '上下文压缩失败')
+  }
+}
+
 const selectSlashSkill = (skill: SlashSkillItem) => {
+  if (skill.command === '/compact') {
+    draft.value = ''
+    void handleCompactSession()
+    return
+  }
   if (skill.recommendedMode && !agentStore.isRunning) {
     agentStore.mode = skill.recommendedMode
   }
@@ -381,30 +603,44 @@ const selectSlashSkill = (skill: SlashSkillItem) => {
   textareaRef.value?.focus()
 }
 
-const selectMention = (file: string) => {
-  mentionedFiles.value.push(file)
+const selectMentionOption = (item: MentionOptionItem) => {
+  contextMentions.value.push({
+    kind: item.kind,
+    label: item.label,
+    value: item.value,
+    inlineContent: item.inlineContent,
+  })
   draft.value = draft.value.replace(/@[^\s@]*$/, '')
+  textareaRef.value?.focus()
 }
 
-const removeMention = (file: string) => {
-  mentionedFiles.value = mentionedFiles.value.filter((f) => f !== file)
+const removeMention = (kind: ContextMentionKind, value: string) => {
+  contextMentions.value = contextMentions.value.filter(
+    (item) => !(item.kind === kind && item.value === value),
+  )
 }
 
 const handleSend = async () => {
   const text = draft.value.trim()
   if (!text) return
+  if (text === '/compact') {
+    draft.value = ''
+    await handleCompactSession()
+    return
+  }
   if (authStore.isUiPreviewMode) {
     message.info('当前为离线 UI 预览沙盒，登录后或配置 BYOK 即可在桌面端执行真实编码任务')
     return
   }
-  const files = [...mentionedFiles.value]
+  const mentions = [...contextMentions.value]
+  const files = mentions.filter((m) => m.kind === 'file').map((m) => m.value)
   draft.value = ''
-  mentionedFiles.value = []
+  contextMentions.value = []
   try {
-    await agentStore.startTask(text, files)
+    await agentStore.startTask(text, files, { contextMentions: mentions })
   } catch (err) {
     draft.value = text
-    mentionedFiles.value = files
+    contextMentions.value = mentions
     message.error(err instanceof Error ? err.message : '启动编码任务失败')
   }
 }
@@ -477,7 +713,8 @@ const handleKeydown = (e: KeyboardEvent) => {
   padding: 6px 9px;
   border-radius: 7px;
   text-align: left;
-  font-size: 11.5px;
+  font-family: var(--erj-font-body);
+  font-size: var(--erj-font-size-sm, 12.5px);
   color: var(--erj-ink-secondary);
   cursor: pointer;
   display: flex;
@@ -489,6 +726,50 @@ const handleKeydown = (e: KeyboardEvent) => {
 .slash-item:hover {
   background: var(--erj-surface-subtle);
   color: var(--erj-ink-primary);
+}
+
+.mention-kind-tag {
+  min-width: 34px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-muted);
+  font-size: 10px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.mention-kind-tag.mk-diff {
+  color: var(--erj-emerald);
+}
+
+.mention-kind-tag.mk-terminal {
+  color: var(--erj-amber);
+}
+
+.mention-kind-tag.mk-symbol {
+  color: var(--erj-accent);
+}
+
+.mention-label {
+  color: var(--erj-ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mention-hint {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--erj-ink-subtle);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 210px;
 }
 
 .slash-cmd {
@@ -538,6 +819,13 @@ const handleKeydown = (e: KeyboardEvent) => {
   display: inline-flex;
 }
 
+.composer-shell.is-new-session {
+  border-radius: 17px;
+  border: 1px solid var(--erj-border);
+  background: var(--erj-surface-code);
+  padding: 5px;
+}
+
 .composer-box {
   border-radius: 15px;
   border: 1px solid var(--erj-border);
@@ -547,6 +835,11 @@ const handleKeydown = (e: KeyboardEvent) => {
   flex-direction: column;
   gap: 6px;
   transition: border-color 0.16s ease;
+}
+
+.composer-shell.is-new-session .composer-box {
+  border-radius: 13px;
+  background: var(--erj-surface);
 }
 
 .composer-box:focus-within {
@@ -613,13 +906,14 @@ const handleKeydown = (e: KeyboardEvent) => {
 
 .ghost-mode-btn,
 .ghost-model-btn {
-  height: 24px;
-  padding: 0 7px;
+  min-height: 26px;
+  padding: 2px 7px;
   border: none;
   border-radius: 6px;
   background: transparent;
   color: var(--erj-ink-secondary);
-  font-size: 12px;
+  font-family: var(--erj-font-body);
+  font-size: var(--erj-font-size-sm, 12.5px);
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -703,13 +997,14 @@ const handleKeydown = (e: KeyboardEvent) => {
 }
 
 .ghost-policy-btn {
-  height: 24px;
-  padding: 0 7px;
+  min-height: 26px;
+  padding: 2px 7px;
   border: none;
   border-radius: 6px;
   background: transparent;
   color: var(--erj-ink-muted);
-  font-size: 11.5px;
+  font-family: var(--erj-font-body);
+  font-size: var(--erj-font-size-sm, 12.5px);
   font-weight: 500;
   display: inline-flex;
   align-items: center;

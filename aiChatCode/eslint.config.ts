@@ -7,7 +7,14 @@ export default defineConfigWithVueTs(
     name: 'erj-code/files-to-lint',
     files: ['**/*.{ts,mts,vue}'],
   },
-  globalIgnores(['**/dist/**', '**/dist-electron/**', '**/release/**', '**/coverage/**']),
+  globalIgnores([
+    '**/dist/**',
+    '**/dist-electron/**',
+    '**/release/**',
+    '**/coverage/**',
+    '**/test-results/**',
+    '**/playwright-report/**',
+  ]),
   pluginVue.configs['flat/essential'],
   vueTsConfigs.recommended,
   {

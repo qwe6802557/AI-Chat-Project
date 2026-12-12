@@ -40,6 +40,7 @@
       }
     ],
     "icon": "public/favicon.ico",
+    "signAndEditExecutable": false,
     "artifactName": "ERJ-Code-${version}-Setup.${ext}"
   },
   "mac": {

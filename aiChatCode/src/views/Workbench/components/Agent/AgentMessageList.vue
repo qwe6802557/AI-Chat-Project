@@ -28,6 +28,10 @@
           <circle cx="66.5" cy="28.5" r="2.2" fill="currentColor" opacity="0.65" />
         </svg>
 
+        <p class="empty-greeting">
+          很高兴见到你，{{ greetingName }}。接下来做什么？
+        </p>
+
         <div class="empty-shortcuts mono-num">
           <span><kbd>Ctrl+K</kbd> 检索文件</span>
           <span class="dot">·</span>
@@ -88,6 +92,17 @@
             v-html="renderSafeMarkdown(msg.content)"
           />
 
+          <PlanApprovalCard
+            v-if="msg.proposedPlan"
+            :plan="msg.proposedPlan"
+            :executor-model-id="defaultExecutorModelId"
+            :model-options="modelOptions"
+            :disabled="isRunning"
+            @approve="(execId) => emit('approve-plan', msg.id, execId)"
+            @revise="(plan) => emit('revise-plan', plan)"
+            @open-file="(p) => emit('open-file', p)"
+          />
+
           <div v-if="msg.error" class="msg-error">{{ msg.error }}</div>
 
           <div v-if="msg.status === 'stopped'" class="msg-stopped-note">
@@ -112,13 +127,19 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import { ArrowUpRight, Copy } from 'lucide-vue-next'
-import type { FileDiffRecord, LocalAgentMessage } from '../../../../../electron/ipc/protocol'
+import type {
+  FileDiffRecord,
+  LocalAgentMessage,
+  ProposedExecutionPlan,
+} from '../../../../../electron/ipc/protocol'
+import { useAuthStore } from '@/stores/auth'
 import { useDiffReviewStore } from '@/stores/diffReview'
 import { renderSafeMarkdown } from '@/utils/markdown'
 import InlineDiffPreviewCard from './InlineDiffPreviewCard.vue'
+import PlanApprovalCard, { type PlanModelOption } from './PlanApprovalCard.vue'
 import ReasoningCollapseCard from './ReasoningCollapseCard.vue'
 import ToolStepCard from './ToolStepCard.vue'
 
@@ -133,20 +154,32 @@ const props = withDefaults(
     messages: LocalAgentMessage[]
     centered?: boolean
     showInlineDiff?: boolean
+    defaultExecutorModelId?: string
+    modelOptions?: PlanModelOption[]
+    isRunning?: boolean
   }>(),
   {
     centered: false,
     showInlineDiff: true,
+    defaultExecutorModelId: '',
+    modelOptions: () => [],
+    isRunning: false,
   },
 )
 
 const emit = defineEmits<{
   'open-diff': [relativePath: string]
+  'open-file': [relativePath: string]
   'pick-prompt': [prompt: string]
+  'approve-plan': [messageId: string, executorModelId?: string]
+  'revise-plan': [plan: ProposedExecutionPlan]
 }>()
 
+const authStore = useAuthStore()
 const diffStore = useDiffReviewStore()
 const scrollRef = ref<HTMLElement | null>(null)
+
+const greetingName = computed(() => authStore.user?.username || '开发者')
 
 const getInlineDiffsForMessage = (msg: LocalAgentMessage): FileDiffRecord[] => {
   if (!props.showInlineDiff || !msg.toolSteps?.length) return []
@@ -225,11 +258,19 @@ watch(
   width: 68px;
   height: auto;
   display: block;
-  margin: 0 auto 14px;
+  margin: 0 auto 12px;
   color: var(--erj-ink-primary);
   opacity: 0.24;
   user-select: none;
   pointer-events: none;
+}
+
+.empty-greeting {
+  margin: 0 0 12px;
+  font-size: calc(var(--erj-font-size, 14px) + 1.5px);
+  font-weight: 500;
+  color: var(--erj-ink-secondary);
+  letter-spacing: -0.01em;
 }
 
 .empty-shortcuts {

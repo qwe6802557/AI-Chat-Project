@@ -1,17 +1,10 @@
 import { contextBridge, ipcRenderer } from 'electron'
 
-type RuntimePortListener = (port: MessagePort) => void
-
-let cachedPort: MessagePort | null = null
-const portListeners = new Set<RuntimePortListener>()
-
+// contextIsolation: true 下必须通过 window.postMessage 转移列表传递 MessagePort，才能保留完整原型方法
 ipcRenderer.on('erj-code:runtime-port', (event) => {
   const [port] = event.ports
   if (!port) return
-  cachedPort = port
-  for (const listener of portListeners) {
-    listener(port)
-  }
+  window.postMessage({ type: 'erj-code:runtime-port' }, '*', [port])
 })
 
 /**
@@ -32,14 +25,8 @@ const erjCodeAPI = {
     ipcRenderer.invoke('erj-code:load-credentials'),
   clearCredentials: (): Promise<boolean> =>
     ipcRenderer.invoke('erj-code:clear-credentials'),
-  connectRuntimePort: async (listener: RuntimePortListener): Promise<void> => {
-    portListeners.add(listener)
-    if (cachedPort) {
-      listener(cachedPort)
-      return
-    }
-    await ipcRenderer.invoke('erj-code:request-runtime-port')
-  },
+  requestRuntimePort: (): Promise<boolean> =>
+    ipcRenderer.invoke('erj-code:request-runtime-port'),
 }
 
 export type ErjCodeAPI = typeof erjCodeAPI

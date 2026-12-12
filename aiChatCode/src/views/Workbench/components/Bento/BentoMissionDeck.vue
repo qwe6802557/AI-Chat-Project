@@ -110,8 +110,8 @@
               class="overview-row compact"
               @click="openSplitTerminal"
             >
-              <Terminal :size="12" :stroke-width="1.5" class="row-icon" />
-              <span class="row-label mono-num">
+              <Terminal :size="13" :stroke-width="1.5" class="row-icon" />
+              <span class="row-label">
                 {{ isLocalDevHost ? `Vite Dev (${localHostLabel})` : '本地集成终端' }}
               </span>
             </button>
@@ -368,13 +368,15 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
 }
 
 .block-title {
-  font-size: 10.5px;
+  font-family: var(--erj-font-body);
+  font-size: 14px;
   font-weight: 500;
+  line-height: 1.4;
   color: var(--erj-ink-subtle);
 }
 
 .block-count {
-  font-size: 10px;
+  font-size: 13px;
   color: var(--erj-ink-subtle);
 }
 
@@ -386,14 +388,15 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
 }
 
 .overview-row {
-  min-height: 29px;
+  min-height: 30px;
   padding: 4px 7px;
   margin: 0 -7px;
   border: none;
   border-radius: 6px;
   background: transparent;
   color: var(--erj-ink-secondary);
-  font-size: calc(var(--erj-font-size, 14px) - 1.5px);
+  font-family: var(--erj-font-body);
+  font-size: var(--erj-font-size, 14px);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -403,8 +406,9 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
 }
 
 .overview-row.compact {
-  min-height: 26px;
-  font-size: calc(var(--erj-font-size, 14px) - 2px);
+  min-height: 28px;
+  font-family: var(--erj-font-body);
+  font-size: 14px;
 }
 
 .overview-row:hover,
@@ -414,10 +418,12 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
 }
 
 .plain-row {
-  height: 25px;
-  padding: 0 6px;
+  min-height: 28px;
+  padding: 3px 6px;
   margin: 0 -6px;
   border-radius: 6px;
+  font-family: var(--erj-font-body);
+  font-size: 14px;
   display: flex;
   align-items: center;
   gap: 7px;
@@ -494,14 +500,16 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
 }
 
 .block-empty {
-  font-size: 11px;
+  font-family: var(--erj-font-body);
+  font-size: 14px;
+  line-height: 1.45;
   color: var(--erj-ink-subtle);
   padding: 2px 0;
 }
 
 .progress-summary-box {
-  height: 30px;
-  padding: 0 9px;
+  min-height: 32px;
+  padding: 4px 9px;
   border-radius: 7px;
   border: 1px solid var(--erj-border-hairline);
   background: var(--erj-stage-bg);
@@ -525,13 +533,14 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
 }
 
 .summary-state {
-  font-size: 11.5px;
+  font-family: var(--erj-font-body);
+  font-size: 14px;
   font-weight: 500;
   color: var(--erj-ink-primary);
 }
 
 .summary-pct {
-  font-size: 10.5px;
+  font-size: 13px;
   color: var(--erj-ink-subtle);
 }
 
@@ -573,7 +582,9 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 11.5px;
+  font-family: var(--erj-font-body);
+  font-size: 14px;
+  line-height: 1.4;
   color: var(--erj-ink-muted);
 }
 
@@ -603,10 +614,11 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
 }
 
 .overview-foot {
-  height: 30px;
-  padding: 0 12px;
+  min-height: 34px;
+  padding: 5px 12px 7px;
   border-top: 1px solid var(--erj-border-hairline);
-  font-size: 10.5px;
+  font-family: var(--erj-font-body);
+  font-size: 14px;
   color: var(--erj-ink-subtle);
   display: flex;
   align-items: center;

@@ -1,8 +1,15 @@
 <template>
-  <span
+  <button
+    type="button"
     class="context-ring-inline mono-num"
-    :class="{ 'is-warn': percent >= 70, 'is-danger': percent >= 88 }"
+    :class="{
+      'is-warn': percent >= 70,
+      'is-danger': percent >= 88,
+      'is-clickable': percent > 0,
+    }"
+    :disabled="percent <= 0"
     :title="tooltipText"
+    @click="emit('compact')"
   >
     <svg class="ring-svg" viewBox="0 0 20 20" aria-hidden="true">
       <circle class="ring-track" cx="10" cy="10" r="7.2" />
@@ -16,7 +23,7 @@
       />
     </svg>
     <span>{{ percent }}%</span>
-  </span>
+  </button>
 </template>
 
 <script setup lang="ts">
@@ -34,6 +41,10 @@ const props = withDefaults(
   },
 )
 
+const emit = defineEmits<{
+  compact: []
+}>()
+
 const CIRCUMFERENCE = 2 * Math.PI * 7.2
 
 const clamped = computed(() => Math.min(100, Math.max(0, props.percent)))
@@ -45,12 +56,17 @@ const dashOffset = computed(
 const tooltipText = computed(() => {
   const used = props.estimatedTokens.toLocaleString('en-US')
   const limit = Math.round(props.maxTokens / 1000)
-  return `上下文占用估算：${used} / ${limit}k tokens (${clamped.value}%)`
+  const hint = clamped.value > 0 ? ' · 点击或输入 /compact 压缩上下文' : ''
+  return `上下文占用估算：${used} / ${limit}k tokens (${clamped.value}%)${hint}`
 })
 </script>
 
 <style scoped>
 .context-ring-inline {
+  padding: 2px 4px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
   font-size: 11.5px;
   font-weight: 500;
   color: var(--erj-ink-muted);
@@ -58,6 +74,15 @@ const tooltipText = computed(() => {
   align-items: center;
   gap: 5px;
   white-space: nowrap;
+}
+
+.context-ring-inline.is-clickable {
+  cursor: pointer;
+}
+
+.context-ring-inline.is-clickable:hover {
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-primary);
 }
 
 .ring-svg {

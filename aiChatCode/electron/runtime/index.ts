@@ -6,11 +6,14 @@ import type {
   RuntimeEvent,
   RuntimeOutgoingMessage,
   RuntimeRequest,
+  WorkspaceGitBranchesResult,
   WorkspaceGitSummary,
   WorkspaceSearchMatch,
+  WorkspaceSymbolMatch,
   WorkspaceTreeNode,
 } from '../ipc/protocol'
 import { AgentLoopEngine } from './agent/agent-loop.engine'
+import { compactSessionHistory } from './agent/context-compactor'
 import { CheckpointService } from './checkpoint/checkpoint.service'
 import { ErjCloudGatewayProvider } from './llm/cloud-gateway.provider'
 import { OpenAiByokProvider } from './llm/openai-byok.provider'
@@ -183,6 +186,61 @@ function runGitExec(rootPath: string, args: string[]): Promise<string> {
   })
 }
 
+const SAFE_GIT_BRANCH_RE = /^[A-Za-z0-9._/-]{1,120}$/
+
+/**
+ * 严格校验 Git 分支名称，阻断参数注入与非法引用字符
+ */
+function validateSafeGitBranchName(raw: string): string {
+  const clean = raw.trim()
+  if (
+    !clean ||
+    !SAFE_GIT_BRANCH_RE.test(clean) ||
+    clean.startsWith('-') ||
+    clean.startsWith('/') ||
+    clean.endsWith('/') ||
+    clean.endsWith('.lock') ||
+    clean.includes('..') ||
+    clean.includes('@{')
+  ) {
+    throw new Error('非法的 Git 分支名称')
+  }
+  return clean
+}
+
+/**
+ * 读取工作区当前及全部本地 Git 分支列表（当前分支置顶）
+ */
+async function readWorkspaceGitBranches(
+  rootPath: string,
+): Promise<WorkspaceGitBranchesResult> {
+  const status = await readWorkspaceGitStatus(rootPath)
+  if (!status.isGitRepo) {
+    return { isGitRepo: false, current: '', branches: [] }
+  }
+  const raw = await runGitExec(rootPath, ['branch', '--format=%(refname:short)']).catch(
+    () => '',
+  )
+  const seen = new Set<string>()
+  const branches: string[] = []
+  const pushUnique = (name: string) => {
+    const clean = name.trim()
+    if (!clean || seen.has(clean)) return
+    seen.add(clean)
+    branches.push(clean)
+  }
+  if (status.branch) pushUnique(status.branch)
+  for (const line of raw.split(/\r?\n/)) {
+    pushUnique(line)
+    if (branches.length >= 60) break
+  }
+  return {
+    isGitRepo: true,
+    current: status.branch,
+    branches,
+  }
+}
+
 async function searchWorkspaceText(
   rootPath: string,
   query: string,
@@ -225,6 +283,62 @@ async function searchWorkspaceText(
 
   await walk(rootPath, 1)
   return matches
+}
+
+const SYMBOL_DECL_RE =
+  /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(function|class|interface|type|const)\s+([A-Za-z_$][A-Za-z0-9_$]*)/
+
+/**
+ * 扫描工作区代码符号定义（function / class / interface / type / const），供 @symbol 检索使用
+ */
+async function searchWorkspaceSymbols(
+  rootPath: string,
+  query: string,
+  maxResults = 30,
+): Promise<WorkspaceSymbolMatch[]> {
+  const needle = query.trim().toLowerCase()
+  const results: WorkspaceSymbolMatch[] = []
+  const allowedExt = new Set(['.ts', '.tsx', '.js', '.jsx', '.vue', '.mts', '.cts'])
+
+  const walk = async (dirPath: string, depth: number): Promise<void> => {
+    if (depth > 6 || results.length >= maxResults) return
+    const entries = await fsp.readdir(dirPath, { withFileTypes: true }).catch(() => [])
+    for (const entry of entries) {
+      if (results.length >= maxResults) return
+      if (IGNORED_TREE_DIRS.has(entry.name)) continue
+      const fullPath = path.join(dirPath, entry.name)
+      if (entry.isDirectory()) {
+        await walk(fullPath, depth + 1)
+        continue
+      }
+      if (!allowedExt.has(path.extname(entry.name).toLowerCase())) continue
+      const stat = await fsp.stat(fullPath).catch(() => null)
+      if (!stat || stat.size > 384 * 1024) continue
+      const content = await fsp.readFile(fullPath, 'utf8').catch(() => '')
+      if (!content) continue
+      const lines = content.split(/\r?\n/)
+      const relativePath = path.relative(rootPath, fullPath).split(path.sep).join('/')
+      for (let i = 0; i < lines.length; i += 1) {
+        const lineText = lines[i] || ''
+        const m = lineText.match(SYMBOL_DECL_RE)
+        if (!m) continue
+        const kind = m[1] as WorkspaceSymbolMatch['kind']
+        const name = m[2]
+        if (needle && !name.toLowerCase().includes(needle)) continue
+        results.push({
+          name,
+          kind,
+          relativePath,
+          line: i + 1,
+          preview: lineText.trim().slice(0, 120),
+        })
+        if (results.length >= maxResults) return
+      }
+    }
+  }
+
+  await walk(rootPath, 1)
+  return results
 }
 
 function startWorkspaceWatcher(rootPath: string): void {
@@ -295,12 +409,33 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       const guard = requireGuard()
       return readWorkspaceGitStatus(guard.getRoot())
     }
+    case 'workspace:git-branches': {
+      const guard = requireGuard()
+      return readWorkspaceGitBranches(guard.getRoot())
+    }
+    case 'workspace:git-checkout': {
+      const guard = requireGuard()
+      const safeBranch = validateSafeGitBranchName(req.branch)
+      const args = req.create
+        ? ['checkout', '-b', safeBranch]
+        : ['checkout', safeBranch]
+      await runGitExec(guard.getRoot(), args)
+      return readWorkspaceGitStatus(guard.getRoot())
+    }
     case 'workspace:search-text': {
       const guard = requireGuard()
       return searchWorkspaceText(
         guard.getRoot(),
         req.query,
         Math.min(80, Math.max(5, req.maxResults ?? 40)),
+      )
+    }
+    case 'workspace:search-symbols': {
+      const guard = requireGuard()
+      return searchWorkspaceSymbols(
+        guard.getRoot(),
+        req.query,
+        Math.min(50, Math.max(5, req.maxResults ?? 25)),
       )
     }
     case 'workspace:git-stage': {
@@ -348,10 +483,46 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
         provider,
         workspaceGuard: guard,
         mentionedFiles: req.mentionedFiles,
+        contextMentions: req.contextMentions,
+        approvedPlan: req.approvedPlan,
+        enablePostEditDiagnostics: req.enablePostEditDiagnostics,
         requireEditApproval: req.requireEditApproval,
         trustReadonlyCommands: req.trustReadonlyCommands,
       })
       return { started: true, sessionId: req.sessionId }
+    }
+    case 'agent:compact-session': {
+      const guard = requireGuard()
+      const existing = await sessionStore.loadSession(guard.getRoot(), req.sessionId)
+      if (!existing || existing.messages.length <= 2) {
+        return { compacted: false, messages: existing?.messages || [] }
+      }
+      const useByok = Boolean(req.byokConfig?.enabled)
+      const provider = useByok
+        ? new OpenAiByokProvider(
+            req.byokConfig?.baseUrl || '',
+            req.byokConfig?.apiKey || '',
+          )
+        : req.jwtToken
+          ? new ErjCloudGatewayProvider(req.apiBaseUrl, req.jwtToken)
+          : undefined
+      const effectiveModelId =
+        useByok && req.byokConfig?.modelId?.trim()
+          ? req.byokConfig.modelId.trim()
+          : req.modelId
+      const nextMessages = await compactSessionHistory({
+        sessionId: req.sessionId,
+        messages: existing.messages,
+        provider,
+        modelId: effectiveModelId,
+      })
+      await sessionStore.saveSession({
+        ...existing,
+        updatedAt: Date.now(),
+        messageCount: nextMessages.length,
+        messages: nextMessages,
+      })
+      return { compacted: true, messages: nextMessages }
     }
     case 'agent:stop-run': {
       return { stopped: agentEngine.stopRun(req.sessionId) }

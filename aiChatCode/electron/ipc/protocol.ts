@@ -28,12 +28,55 @@ export interface WorkspaceGitSummary {
 }
 
 /**
+ * 工作区本地 Git 分支列表结果
+ */
+export interface WorkspaceGitBranchesResult {
+  isGitRepo: boolean
+  current: string
+  branches: string[]
+}
+
+/**
  * 工作区全文代码检索命中项
  */
 export interface WorkspaceSearchMatch {
   relativePath: string
   line: number
   preview: string
+}
+
+/**
+ * 工作区代码符号定义检索命中项（供 @symbol 快速引用）
+ */
+export interface WorkspaceSymbolMatch {
+  name: string
+  kind: 'function' | 'class' | 'interface' | 'type' | 'const'
+  relativePath: string
+  line: number
+  preview: string
+}
+
+/**
+ * 结构化架构规划蓝图（Plan 模式产出，支持一键批准交接至 Agent 执行）
+ */
+export interface ProposedExecutionPlan {
+  summary: string
+  targetFiles: string[]
+  steps: string[]
+  verificationCommand?: string
+  status: 'pending' | 'executing' | 'completed'
+}
+
+/**
+ * 扩展上下文引用载荷（支持 @file / @folder / @symbol / @diff / @terminal）
+ */
+export type ContextMentionKind = 'file' | 'folder' | 'symbol' | 'diff' | 'terminal'
+
+export interface ContextMentionPayload {
+  kind: ContextMentionKind
+  label: string
+  value: string
+  inlineContent?: string
 }
 
 /**
@@ -113,6 +156,10 @@ export interface LocalAgentMessage {
   toolSteps?: LocalToolStep[]
   usage?: CodeCompletionUsage | null
   charge?: ChatCreditChargeSummary | null
+  mode?: AgentExecutionMode
+  modelId?: string
+  proposedPlan?: ProposedExecutionPlan | null
+  compactedDigest?: boolean
   timestamp: number
   status?: 'streaming' | 'done' | 'stopped' | 'error'
   error?: string
@@ -151,7 +198,10 @@ export type RuntimeRequest =
       content: string
     }
   | { id: string; type: 'workspace:git-status' }
+  | { id: string; type: 'workspace:git-branches' }
+  | { id: string; type: 'workspace:git-checkout'; branch: string; create?: boolean }
   | { id: string; type: 'workspace:search-text'; query: string; maxResults?: number }
+  | { id: string; type: 'workspace:search-symbols'; query: string; maxResults?: number }
   | { id: string; type: 'workspace:git-stage'; paths: string[]; stage: boolean }
   | { id: string; type: 'workspace:git-commit'; message: string }
   | {
@@ -165,8 +215,21 @@ export type RuntimeRequest =
       jwtToken: string
       byokConfig?: ByokProviderConfig
       mentionedFiles?: string[]
+      contextMentions?: ContextMentionPayload[]
+      approvedPlan?: ProposedExecutionPlan
+      enablePostEditDiagnostics?: boolean
+      customDiagnosticsCommand?: string
       requireEditApproval?: boolean
       trustReadonlyCommands?: boolean
+    }
+  | {
+      id: string
+      type: 'agent:compact-session'
+      sessionId: string
+      apiBaseUrl: string
+      jwtToken: string
+      modelId: string
+      byokConfig?: ByokProviderConfig
     }
   | { id: string; type: 'agent:stop-run'; sessionId: string }
   | { id: string; type: 'agent:steer-run'; sessionId: string; message: string }
@@ -286,6 +349,8 @@ export type RuntimeEvent =
       status: 'done' | 'stopped' | 'error' | 'max_steps_reached'
       error?: string
       usage?: CodeCompletionUsage | null
+      proposedPlan?: ProposedExecutionPlan | null
+      cleanedContent?: string
     }
   | {
       kind: 'event'

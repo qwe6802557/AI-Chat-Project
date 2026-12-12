@@ -19,6 +19,11 @@ const APP_ROOT = path.join(__dirname, '..')
 const VITE_DEV_SERVER_URL = process.env['VITE_DEV_SERVER_URL']
 const RENDERER_DIST = path.join(APP_ROOT, 'dist')
 
+const customUserDataDir = process.env['ERJ_CODE_USER_DATA_DIR']?.trim()
+if (customUserDataDir) {
+  app.setPath('userData', customUserDataDir)
+}
+
 let mainWindow: BrowserWindow | null = null
 let runtimeProcess: UtilityProcess | null = null
 
@@ -56,6 +61,10 @@ function attachRuntimePortToWindow(win: BrowserWindow): void {
 
 function registerIpcHandlers(): void {
   ipcMain.handle('erj-code:select-workspace', async () => {
+    const e2eWorkspace = process.env['ERJ_CODE_E2E_WORKSPACE']?.trim()
+    if (e2eWorkspace) {
+      return e2eWorkspace
+    }
     if (!mainWindow) return null
     const result = await dialog.showOpenDialog(mainWindow, {
       title: '选择本地项目工作区',
@@ -177,8 +186,8 @@ app.whenReady().then(() => {
     {
       urls: [
         'https://aichat.yanggenbwebsite.site/*',
-        'http://localhost:3000/*',
-        'http://127.0.0.1:3000/*',
+        'http://localhost:*/*',
+        'http://127.0.0.1:*/*',
       ],
     },
     (details, callback) => {

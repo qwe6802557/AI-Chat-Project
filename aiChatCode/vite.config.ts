@@ -114,31 +114,18 @@ export default defineConfig({
         manualChunks(id: string) {
           const norm = id.replace(/\\/g, '/')
           if (!norm.includes('node_modules')) return undefined
-          if (norm.includes('@ant-design/cssinjs')) return 'ant-cssinjs-vendor'
-          if (norm.includes('@ant-design')) return 'ant-icons-vendor'
-          if (
-            norm.includes('ant-design-vue/es/vc-') ||
-            norm.includes('ant-design-vue/lib/vc-')
-          ) {
-            return 'antdv-vc-vendor'
+          if (norm.includes('ant-design-vue') || norm.includes('@ant-design')) {
+            return 'antdv-vendor'
           }
           if (
-            norm.includes('ant-design-vue/es/theme') ||
-            norm.includes('ant-design-vue/es/style') ||
-            norm.includes('ant-design-vue/es/_util')
+            norm.includes('@codemirror') ||
+            norm.includes('/codemirror/') ||
+            norm.includes('@lezer')
           ) {
-            return 'antdv-theme-vendor'
-          }
-          if (norm.includes('ant-design-vue')) return 'antdv-core-vendor'
-          if (norm.includes('@lezer')) return 'cm-lezer-vendor'
-          if (norm.includes('@codemirror/view')) return 'cm-view-vendor'
-          if (norm.includes('@codemirror/lang-')) return 'cm-langs-vendor'
-          if (norm.includes('@codemirror') || norm.includes('/codemirror/')) {
-            return 'cm-core-vendor'
+            return 'codemirror-vendor'
           }
           if (norm.includes('@xterm')) return 'xterm-vendor'
-          if (norm.includes('highlight.js/lib/languages')) return 'hljs-langs-vendor'
-          if (norm.includes('highlight.js')) return 'hljs-core-vendor'
+          if (norm.includes('highlight.js')) return 'hljs-vendor'
           if (
             norm.includes('marked') ||
             norm.includes('dompurify') ||

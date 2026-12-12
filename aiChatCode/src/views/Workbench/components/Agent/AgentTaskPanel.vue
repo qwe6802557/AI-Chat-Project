@@ -8,8 +8,14 @@
       :messages="agentStore.messages"
       :centered="variant === 'overview'"
       :show-inline-diff="variant === 'overview'"
+      :default-executor-model-id="defaultExecutorModelId"
+      :model-options="modelOptions"
+      :is-running="agentStore.isRunning"
       @open-diff="handleOpenDiff"
+      @open-file="handleOpenFile"
       @pick-prompt="handlePickStarterPrompt"
+      @approve-plan="handleApprovePlan"
+      @revise-plan="handleRevisePlan"
     />
 
     <div
@@ -41,8 +47,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { message } from 'ant-design-vue'
+import type { ProposedExecutionPlan } from '../../../../../electron/ipc/protocol'
 import { useAgentTaskStore } from '@/stores/agentTask'
 import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -65,8 +72,44 @@ const workspaceStore = useWorkspaceStore()
 const layoutStore = useWorkbenchLayoutStore()
 const composerRef = ref<InstanceType<typeof AgentComposerBar> | null>(null)
 
+const modelOptions = computed(() =>
+  agentStore.models.map((m) => ({
+    label: m.plazaMeta?.shortName || m.modelName || m.modelId,
+    value: m.modelId,
+  })),
+)
+
+const defaultExecutorModelId = computed(() =>
+  layoutStore.dualModelConfig.enabled
+    ? layoutStore.dualModelConfig.executorModelId || agentStore.selectedModelId
+    : agentStore.selectedModelId,
+)
+
 const handlePickStarterPrompt = (prompt: string) => {
   composerRef.value?.applyStarterPrompt(prompt)
+}
+
+const handleOpenFile = async (relativePath: string) => {
+  try {
+    await workspaceStore.openFile(relativePath, 'code')
+    layoutStore.switchToSplit('editor')
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '打开文件失败')
+  }
+}
+
+const handleApprovePlan = async (messageId: string, executorModelId?: string) => {
+  try {
+    await agentStore.approveAndExecutePlan(messageId, executorModelId)
+    message.success('已批准蓝图并转入 Agent 模式执行')
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '启动蓝图执行失败')
+  }
+}
+
+const handleRevisePlan = (plan: ProposedExecutionPlan) => {
+  agentStore.mode = 'plan'
+  composerRef.value?.applyStarterPrompt(`针对方案「${plan.summary}」补充修订意见：`)
 }
 
 defineExpose({

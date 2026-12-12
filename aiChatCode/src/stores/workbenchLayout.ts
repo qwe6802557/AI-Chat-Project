@@ -11,6 +11,15 @@ export interface ByokSettingsState extends ByokProviderConfig {
   providerName: string
 }
 
+/**
+ * Plan / Agent 双模型编排配置（高推理规划 + 高吞吐执行）
+ */
+export interface DualModelConfig {
+  enabled: boolean
+  plannerModelId: string
+  executorModelId: string
+}
+
 export interface McpServerEntry {
   id: string
   name: string
@@ -37,6 +46,7 @@ export interface SlashSkillItem {
 const LAYOUT_STORAGE_KEY = 'erj_code_layout_v2'
 const BYOK_STORAGE_KEY = 'erj_code_byok_v1'
 const MCP_STORAGE_KEY = 'erj_code_mcp_v1'
+const DUAL_MODEL_STORAGE_KEY = 'erj_code_dual_model_v1'
 
 export const BUILTIN_RUNTIME_TOOLS: BuiltinToolDescriptor[] = [
   {
@@ -112,7 +122,19 @@ export const BUILTIN_SLASH_SKILLS: SlashSkillItem[] = [
     template: '请对核心路由、服务与本地工具执行链路进行安全审计，核查越权、注入、路径穿越与异常资源释放问题。',
     recommendedMode: 'ask',
   },
+  {
+    command: '/compact',
+    title: '压缩会话上下文',
+    description: '将较早轮次对话与工具输出提炼为结构化检查点摘要，降低 Token 占用',
+    template: '/compact',
+  },
 ]
+
+const DEFAULT_DUAL_MODEL: DualModelConfig = {
+  enabled: false,
+  plannerModelId: '',
+  executorModelId: '',
+}
 
 const DEFAULT_BYOK: ByokSettingsState = {
   enabled: false,
@@ -122,14 +144,42 @@ const DEFAULT_BYOK: ByokSettingsState = {
   modelId: 'deepseek-chat',
 }
 
-function loadDefaultViewMode(): WorkbenchViewMode {
+function loadLayoutPrefs(): {
+  defaultViewMode: WorkbenchViewMode
+  postEditDiagnosticsEnabled: boolean
+} {
   try {
     const raw = localStorage.getItem(LAYOUT_STORAGE_KEY)
-    if (!raw) return 'overview'
-    const parsed = JSON.parse(raw) as { defaultViewMode?: string }
-    return parsed.defaultViewMode === 'split' ? 'split' : 'overview'
+    if (!raw) {
+      return { defaultViewMode: 'overview', postEditDiagnosticsEnabled: true }
+    }
+    const parsed = JSON.parse(raw) as {
+      defaultViewMode?: string
+      postEditDiagnosticsEnabled?: boolean
+    }
+    return {
+      defaultViewMode: parsed.defaultViewMode === 'split' ? 'split' : 'overview',
+      postEditDiagnosticsEnabled: parsed.postEditDiagnosticsEnabled !== false,
+    }
   } catch {
-    return 'overview'
+    return { defaultViewMode: 'overview', postEditDiagnosticsEnabled: true }
+  }
+}
+
+function loadDualModelConfig(): DualModelConfig {
+  try {
+    const raw = localStorage.getItem(DUAL_MODEL_STORAGE_KEY)
+    if (!raw) return { ...DEFAULT_DUAL_MODEL }
+    const parsed = JSON.parse(raw) as Partial<DualModelConfig>
+    return {
+      enabled: Boolean(parsed.enabled),
+      plannerModelId:
+        typeof parsed.plannerModelId === 'string' ? parsed.plannerModelId : '',
+      executorModelId:
+        typeof parsed.executorModelId === 'string' ? parsed.executorModelId : '',
+    }
+  } catch {
+    return { ...DEFAULT_DUAL_MODEL }
   }
 }
 
@@ -174,7 +224,11 @@ function loadMcpServers(): McpServerEntry[] {
  * ERJ Code V2 双形态工作台布局、BYOK 自有模型路由与 MCP/技能中心状态
  */
 export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
-  const defaultViewMode = ref<WorkbenchViewMode>(loadDefaultViewMode())
+  const initialPrefs = loadLayoutPrefs()
+  const defaultViewMode = ref<WorkbenchViewMode>(initialPrefs.defaultViewMode)
+  const postEditDiagnosticsEnabled = ref<boolean>(
+    initialPrefs.postEditDiagnosticsEnabled,
+  )
   const viewMode = ref<WorkbenchViewMode>(defaultViewMode.value)
   const overviewDrawer = ref<OverviewDrawerTab>('none')
   const splitRightTab = ref<SplitRightTab>('changes')
@@ -186,6 +240,7 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
   const mcpModalOpen = ref(false)
 
   const byokConfig = ref<ByokSettingsState>(loadByokSettings())
+  const dualModelConfig = ref<DualModelConfig>(loadDualModelConfig())
   const mcpServers = ref<McpServerEntry[]>(loadMcpServers())
 
   const enabledMcpCount = computed(
@@ -204,7 +259,21 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
     try {
       localStorage.setItem(
         LAYOUT_STORAGE_KEY,
-        JSON.stringify({ defaultViewMode: defaultViewMode.value }),
+        JSON.stringify({
+          defaultViewMode: defaultViewMode.value,
+          postEditDiagnosticsEnabled: postEditDiagnosticsEnabled.value,
+        }),
+      )
+    } catch {
+      // 忽略本地存储异常
+    }
+  }
+
+  const persistDualModel = () => {
+    try {
+      localStorage.setItem(
+        DUAL_MODEL_STORAGE_KEY,
+        JSON.stringify(dualModelConfig.value),
       )
     } catch {
       // 忽略本地存储异常
@@ -240,6 +309,19 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
     defaultViewMode.value = mode
     viewMode.value = mode
     persistLayout()
+  }
+
+  const setPostEditDiagnosticsEnabled = (enabled: boolean) => {
+    postEditDiagnosticsEnabled.value = enabled
+    persistLayout()
+  }
+
+  const updateDualModelConfig = (patch: Partial<DualModelConfig>) => {
+    dualModelConfig.value = {
+      ...dualModelConfig.value,
+      ...patch,
+    }
+    persistDualModel()
   }
 
   const toggleOverviewDrawer = (drawer: Exclude<OverviewDrawerTab, 'none'>) => {
@@ -301,6 +383,7 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
 
   return {
     defaultViewMode,
+    postEditDiagnosticsEnabled,
     viewMode,
     overviewDrawer,
     splitRightTab,
@@ -310,12 +393,14 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
     searchModalOpen,
     mcpModalOpen,
     byokConfig,
+    dualModelConfig,
     mcpServers,
     enabledMcpCount,
     isByokActive,
     switchToOverview,
     switchToSplit,
     setDefaultViewMode,
+    setPostEditDiagnosticsEnabled,
     toggleOverviewDrawer,
     toggleLeftHubCollapsed,
     toggleRightOverview,
@@ -324,6 +409,7 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
     openMcpModal,
     closeMcpModal,
     updateByokConfig,
+    updateDualModelConfig,
     addMcpServer,
     toggleMcpServer,
     removeMcpServer,

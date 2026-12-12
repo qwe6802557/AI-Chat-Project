@@ -481,6 +481,96 @@
                 </div>
 
                 <div class="settings-group">
+                  <div class="group-title">Plan / Agent 双模型编排</div>
+                  <div class="settings-card">
+                    <div class="setting-row">
+                      <div class="row-copy">
+                        <div class="row-title">按执行模式自动切换模型</div>
+                        <div class="row-desc">开启后 Plan 架构规划自动选用高推理模型，批准转入 Agent 执行时自动切换至高速编码模型。</div>
+                      </div>
+                      <div class="seg-pill-group">
+                        <button
+                          type="button"
+                          :class="['seg-pill', { active: !layoutStore.dualModelConfig.enabled }]"
+                          @click="layoutStore.updateDualModelConfig({ enabled: false })"
+                        >
+                          单模型
+                        </button>
+                        <button
+                          type="button"
+                          :class="['seg-pill', { active: layoutStore.dualModelConfig.enabled }]"
+                          @click="layoutStore.updateDualModelConfig({ enabled: true })"
+                        >
+                          双模型联动
+                        </button>
+                      </div>
+                    </div>
+
+                    <div v-if="layoutStore.dualModelConfig.enabled" class="setting-row">
+                      <div class="row-copy">
+                        <div class="row-title">规划模型（Plan）</div>
+                        <div class="row-desc">负责只读代码检索与结构化架构蓝图设计。</div>
+                      </div>
+                      <div class="popover-host">
+                        <button
+                          type="button"
+                          class="token-pill uniform clickable"
+                          @click="toggleMenu('plannerModel')"
+                        >
+                          <span class="pill-value">{{ plannerModelLabel }}</span>
+                          <ChevronDown :size="12.5" :stroke-width="1.55" class="pill-caret" />
+                        </button>
+                        <div v-if="openMenu === 'plannerModel'" class="menu-popover model-pop-scroll">
+                          <button
+                            v-for="m in cloudModelOptions"
+                            :key="`plan-${m.value}`"
+                            type="button"
+                            :class="[
+                              'menu-opt',
+                              { active: layoutStore.dualModelConfig.plannerModelId === m.value },
+                            ]"
+                            @click="pickDualModel('planner', m.value)"
+                          >
+                            {{ m.label }}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div v-if="layoutStore.dualModelConfig.enabled" class="setting-row">
+                      <div class="row-copy">
+                        <div class="row-title">执行模型（Agent / Ask）</div>
+                        <div class="row-desc">负责按蓝图精准改码、执行工具与诊断自愈。</div>
+                      </div>
+                      <div class="popover-host">
+                        <button
+                          type="button"
+                          class="token-pill uniform clickable"
+                          @click="toggleMenu('executorModel')"
+                        >
+                          <span class="pill-value">{{ executorModelLabel }}</span>
+                          <ChevronDown :size="12.5" :stroke-width="1.55" class="pill-caret" />
+                        </button>
+                        <div v-if="openMenu === 'executorModel'" class="menu-popover model-pop-scroll">
+                          <button
+                            v-for="m in cloudModelOptions"
+                            :key="`exec-${m.value}`"
+                            type="button"
+                            :class="[
+                              'menu-opt',
+                              { active: layoutStore.dualModelConfig.executorModelId === m.value },
+                            ]"
+                            @click="pickDualModel('executor', m.value)"
+                          >
+                            {{ m.label }}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="settings-group">
                   <div class="group-title">自有 API Key 直连 (BYOK · 不消耗云端积分)</div>
                   <div class="settings-card">
                     <div class="setting-row">
@@ -566,6 +656,34 @@
                   <h2 class="section-title">终端与安全</h2>
                   <p class="section-subtitle">控制本地高危操作的人工确认策略与终端默认行为。</p>
                 </header>
+                <div class="settings-group">
+                  <div class="group-title">写后静态诊断与自愈门禁</div>
+                  <div class="settings-card">
+                    <div class="setting-row">
+                      <div class="row-copy">
+                        <div class="row-title">自动类型与语法诊断自愈</div>
+                        <div class="row-desc">Agent 改写代码收尾前自动运行最近子包 type-check / 语法校验，报错时最多自动修复 2 轮。</div>
+                      </div>
+                      <div class="seg-pill-group">
+                        <button
+                          type="button"
+                          :class="['seg-pill', { active: layoutStore.postEditDiagnosticsEnabled }]"
+                          @click="layoutStore.setPostEditDiagnosticsEnabled(true)"
+                        >
+                          开启
+                        </button>
+                        <button
+                          type="button"
+                          :class="['seg-pill', { active: !layoutStore.postEditDiagnosticsEnabled }]"
+                          @click="layoutStore.setPostEditDiagnosticsEnabled(false)"
+                        >
+                          关闭
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
                 <div class="settings-group">
                   <div class="group-title">执行权限策略</div>
                   <div class="settings-card">
@@ -653,7 +771,13 @@ const agentStore = useAgentTaskStore()
 const workspaceStore = useWorkspaceStore()
 const layoutStore = useWorkbenchLayoutStore()
 
-type SettingsPopoverKey = 'font' | 'fontSize' | 'lightAccent' | 'darkAccent'
+type SettingsPopoverKey =
+  | 'font'
+  | 'fontSize'
+  | 'lightAccent'
+  | 'darkAccent'
+  | 'plannerModel'
+  | 'executorModel'
 
 const searchKeyword = ref('')
 const showLightPreview = ref(false)
@@ -740,6 +864,34 @@ const pickFont = (preset: UiFontPreset) => {
 
 const pickFontSize = (size: CodeFontSize) => {
   appearanceStore.setCodeFontSize(size)
+  openMenu.value = null
+}
+
+const cloudModelOptions = computed(() =>
+  agentStore.models.map((m) => ({
+    label: m.plazaMeta?.shortName || m.modelName || m.modelId,
+    value: m.modelId,
+  })),
+)
+
+const plannerModelLabel = computed(() => {
+  const id = layoutStore.dualModelConfig.plannerModelId
+  const hit = cloudModelOptions.value.find((m) => m.value === id)
+  return hit?.label || id || '自动选择'
+})
+
+const executorModelLabel = computed(() => {
+  const id = layoutStore.dualModelConfig.executorModelId
+  const hit = cloudModelOptions.value.find((m) => m.value === id)
+  return hit?.label || id || '自动选择'
+})
+
+const pickDualModel = (role: 'planner' | 'executor', modelId: string) => {
+  if (role === 'planner') {
+    layoutStore.updateDualModelConfig({ plannerModelId: modelId })
+  } else {
+    layoutStore.updateDualModelConfig({ executorModelId: modelId })
+  }
   openMenu.value = null
 }
 
@@ -1066,6 +1218,11 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 2px;
   z-index: 30;
+}
+
+.model-pop-scroll {
+  max-height: 240px;
+  overflow-y: auto;
 }
 
 .menu-opt {

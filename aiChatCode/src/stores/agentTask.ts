@@ -3,10 +3,12 @@ import { defineStore } from 'pinia'
 import type { SharedAiModel } from '@erj/shared'
 import type {
   AgentExecutionMode,
+  ContextMentionPayload,
   LocalAgentMessage,
   LocalSessionDetail,
   LocalSessionSummary,
   LocalToolStep,
+  ProposedExecutionPlan,
   RuntimeEvent,
 } from '../../electron/ipc/protocol'
 import { getActiveChatModels } from '@/api/model'
@@ -85,8 +87,25 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     () => runStatus.value === 'running' || runStatus.value === 'awaiting_approval',
   )
 
+  const effectiveModelId = computed(() => {
+    const layoutStore = useWorkbenchLayoutStore()
+    if (layoutStore.isByokActive) {
+      return layoutStore.byokConfig.modelId.trim()
+    }
+    if (layoutStore.dualModelConfig.enabled) {
+      if (mode.value === 'plan') {
+        return layoutStore.dualModelConfig.plannerModelId || selectedModelId.value
+      }
+      return layoutStore.dualModelConfig.executorModelId || selectedModelId.value
+    }
+    return selectedModelId.value
+  })
+
   const selectedModel = computed(
-    () => models.value.find((m) => m.modelId === selectedModelId.value) || null,
+    () =>
+      models.value.find((m) => m.modelId === effectiveModelId.value) ||
+      models.value.find((m) => m.modelId === selectedModelId.value) ||
+      null,
   )
 
   const maxContextWindow = computed(() => selectedModel.value?.contextLength || 128_000)
@@ -156,7 +175,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
       if (msg.role !== 'assistant' || !msg.toolSteps?.length) continue
       for (let j = msg.toolSteps.length - 1; j >= 0; j -= 1) {
         const step = msg.toolSteps[j]
-        if (step.name === 'run_command') {
+        if (step.name === 'run_command' || step.name === 'diagnostics_gate') {
           const cmd =
             typeof step.args.command === 'string'
               ? step.args.command
@@ -194,12 +213,47 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     return Array.from(map.values())
   })
 
+  const ensureDualModelDefaults = () => {
+    const layoutStore = useWorkbenchLayoutStore()
+    if (models.value.length === 0) return
+    const patch: { plannerModelId?: string; executorModelId?: string } = {}
+    const hasPlanner = models.value.some(
+      (m) => m.modelId === layoutStore.dualModelConfig.plannerModelId,
+    )
+    const hasExecutor = models.value.some(
+      (m) => m.modelId === layoutStore.dualModelConfig.executorModelId,
+    )
+    if (!hasPlanner) {
+      const strongPlanner =
+        models.value.find((m) =>
+          /r1|pro|opus|sonnet|reasoner|max/i.test(`${m.modelId} ${m.modelName}`),
+        ) || models.value[0]
+      patch.plannerModelId = strongPlanner.modelId
+    }
+    if (!hasExecutor) {
+      const plannerId = patch.plannerModelId || layoutStore.dualModelConfig.plannerModelId
+      const fastExecutor =
+        models.value.find(
+          (m) =>
+            m.modelId !== plannerId &&
+            /coder|flash|glm|sonnet|chat/i.test(`${m.modelId} ${m.modelName}`),
+        ) ||
+        models.value.find((m) => m.modelId === selectedModelId.value) ||
+        models.value[0]
+      patch.executorModelId = fastExecutor.modelId
+    }
+    if (patch.plannerModelId || patch.executorModelId) {
+      layoutStore.updateDualModelConfig(patch)
+    }
+  }
+
   const loadModels = async () => {
     const res = await getActiveChatModels()
     models.value = Array.isArray(res.data) ? res.data : []
     if (!selectedModelId.value && models.value.length > 0) {
       selectedModelId.value = models.value[0].modelId
     }
+    ensureDualModelDefaults()
   }
 
   const refreshSessions = async () => {
@@ -309,6 +363,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     const diffStore = useDiffReviewStore()
     models.value = [...PREVIEW_MODELS]
     selectedModelId.value = PREVIEW_MODELS[0]?.modelId || ''
+    ensureDualModelDefaults()
     sessions.value = PREVIEW_SESSIONS.map((item) => ({ ...item }))
     activeSessionId.value = 'preview-session-01'
     messages.value = JSON.parse(
@@ -335,7 +390,14 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     diffStore.clearAll()
   }
 
-  const startTask = async (prompt: string, mentionedFiles: string[] = []) => {
+  const startTask = async (
+    prompt: string,
+    mentionedFiles: string[] = [],
+    options?: {
+      contextMentions?: ContextMentionPayload[]
+      approvedPlan?: ProposedExecutionPlan
+    },
+  ) => {
     const authStore = useAuthStore()
     const workspaceStore = useWorkspaceStore()
     const layoutStore = useWorkbenchLayoutStore()
@@ -345,6 +407,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     }
 
     const useByok = layoutStore.byokConfig.enabled
+    const resolvedModelId = effectiveModelId.value
     if (useByok) {
       if (!layoutStore.isByokActive) {
         throw new Error('已启用自有 Key (BYOK)，请先在「模型与自有 Key」完善 Base URL、API Key 与模型 ID')
@@ -353,7 +416,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
       if (!authStore.token) {
         throw new Error('登录凭证无效，请重新登录')
       }
-      if (!selectedModelId.value) {
+      if (!resolvedModelId) {
         throw new Error('请先选择一个可用对话模型')
       }
     }
@@ -366,7 +429,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
       type: 'agent:start-run',
       sessionId: activeSessionId.value,
       prompt,
-      modelId: useByok ? layoutStore.byokConfig.modelId.trim() : selectedModelId.value,
+      modelId: resolvedModelId,
       mode: mode.value,
       apiBaseUrl: authStore.apiBaseUrl,
       jwtToken: authStore.token || '',
@@ -379,9 +442,186 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
           }
         : undefined,
       mentionedFiles,
+      contextMentions: options?.contextMentions,
+      approvedPlan: options?.approvedPlan,
+      enablePostEditDiagnostics: layoutStore.postEditDiagnosticsEnabled,
       requireEditApproval: requireEditApproval.value,
       trustReadonlyCommands: trustReadonlyCommands.value,
     })
+  }
+
+  /**
+   * 批准 Plan 蓝图并自动切换至 Agent 执行模式（支持双模型路由或临时指定执行模型）
+   */
+  const approveAndExecutePlan = async (
+    messageId: string,
+    overrideExecutorModelId?: string,
+  ) => {
+    const authStore = useAuthStore()
+    const layoutStore = useWorkbenchLayoutStore()
+    const target = messages.value.find((m) => m.id === messageId)
+    if (!target?.proposedPlan) return
+
+    if (overrideExecutorModelId) {
+      if (layoutStore.dualModelConfig.enabled) {
+        layoutStore.updateDualModelConfig({ executorModelId: overrideExecutorModelId })
+      } else {
+        selectedModelId.value = overrideExecutorModelId
+      }
+    }
+
+    target.proposedPlan = { ...target.proposedPlan, status: 'executing' }
+    mode.value = 'agent'
+
+    if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
+      const turnId = `preview-exec-${Date.now()}`
+      const execModel = effectiveModelId.value || 'claude-3-5-sonnet'
+      messages.value.push(
+        {
+          id: `msg_u_${turnId}`,
+          turnId,
+          role: 'user',
+          mode: 'agent',
+          modelId: execModel,
+          content: `批准并执行蓝图：${target.proposedPlan.summary}`,
+          timestamp: Date.now(),
+          status: 'done',
+        },
+        {
+          id: `msg_a_${turnId}`,
+          turnId,
+          role: 'assistant',
+          mode: 'agent',
+          modelId: execModel,
+          toolSteps: [
+            {
+              id: `${turnId}-edit`,
+              name: 'edit_file',
+              title: '应用精准补丁',
+              status: 'success',
+              args: { path: target.proposedPlan.targetFiles[0] || 'workspace-guard.ts' },
+              summary: '+14 / -3 行',
+              changedFilePath: target.proposedPlan.targetFiles[0],
+              additions: 14,
+              deletions: 3,
+              durationMs: 36,
+            },
+            {
+              id: `${turnId}-diag-1`,
+              name: 'diagnostics_gate',
+              title: '写后静态诊断门禁',
+              status: 'error',
+              args: { command: 'npm run type-check' },
+              summary: '检测到静态类型错误，触发自愈修复 (1/2)',
+              outputPreview: "TS2345: Argument of type 'string | undefined' is not assignable to parameter of type 'string'.",
+              error: '检测到静态类型错误',
+              durationMs: 418,
+            },
+            {
+              id: `${turnId}-heal`,
+              name: 'edit_file',
+              title: '应用精准补丁',
+              status: 'success',
+              args: { path: target.proposedPlan.targetFiles[0] || 'workspace-guard.ts' },
+              summary: '+2 / -1 行（类型收窄自愈）',
+              changedFilePath: target.proposedPlan.targetFiles[0],
+              additions: 2,
+              deletions: 1,
+              durationMs: 19,
+            },
+            {
+              id: `${turnId}-diag-2`,
+              name: 'diagnostics_gate',
+              title: '写后静态诊断门禁',
+              status: 'success',
+              args: { command: 'npm run type-check' },
+              summary: '静态类型校验通过 (0 错误 · 384ms)',
+              durationMs: 384,
+            },
+          ],
+          content:
+            '已按批准蓝图完成代码落地；写后静态诊断门禁捕获了 1 处可选字符串类型收窄问题，并已在自愈第 1 轮自动修复且复检通过（0 错误）。',
+          usage: { promptTokens: 860, completionTokens: 290, totalTokens: 1150 },
+          timestamp: Date.now() + 100,
+          status: 'done',
+        },
+      )
+      target.proposedPlan = { ...target.proposedPlan, status: 'completed' }
+      runStatus.value = 'idle'
+      return
+    }
+
+    const planSnapshot: ProposedExecutionPlan = {
+      ...target.proposedPlan,
+      status: 'executing',
+    }
+    const execPrompt = `请严格按已批准的实施蓝图（${planSnapshot.summary}）逐步落地代码修改，并在修改完成后通过写后静态诊断门禁验证。`
+    await startTask(execPrompt, planSnapshot.targetFiles, {
+      approvedPlan: planSnapshot,
+    })
+  }
+
+  /**
+   * 主动压缩当前会话上下文（/compact 或点击环形上下文仪触发）
+   */
+  const compactActiveSession = async (): Promise<boolean> => {
+    if (messages.value.length <= 2) return false
+    const authStore = useAuthStore()
+    const layoutStore = useWorkbenchLayoutStore()
+
+    if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
+      const keepTail = messages.value.slice(-1)
+      const head = messages.value.slice(0, -1)
+      const touched = Array.from(
+        new Set(
+          head
+            .flatMap((m) => m.toolSteps || [])
+            .map((s) => s.changedFilePath)
+            .filter((v): v is string => Boolean(v)),
+        ),
+      )
+      const digest: LocalAgentMessage = {
+        id: `msg_cmp_${Date.now()}`,
+        turnId: `turn_cmp_${Date.now()}`,
+        role: 'assistant',
+        compactedDigest: true,
+        content: [
+          '### 会话上下文压缩摘要',
+          `- 已压缩较早轮次共 ${head.length} 条消息，显著释放上下文窗口占用；`,
+          touched.length > 0
+            ? `- 保留已修改文件锚点：${touched.join(', ')}`
+            : '- 保留核心任务目标与架构约束。',
+        ].join('\n'),
+        timestamp: Date.now(),
+        status: 'done',
+      }
+      messages.value = [digest, ...keepTail]
+      return true
+    }
+
+    const res = await runtimeBridge.invoke<{
+      compacted: boolean
+      messages: LocalAgentMessage[]
+    }>({
+      type: 'agent:compact-session',
+      sessionId: activeSessionId.value,
+      apiBaseUrl: authStore.apiBaseUrl,
+      jwtToken: authStore.token || '',
+      modelId: effectiveModelId.value,
+      byokConfig: layoutStore.byokConfig.enabled
+        ? {
+            enabled: true,
+            baseUrl: layoutStore.byokConfig.baseUrl.trim(),
+            apiKey: layoutStore.byokConfig.apiKey.trim(),
+            modelId: layoutStore.byokConfig.modelId.trim(),
+          }
+        : undefined,
+    })
+    if (res.compacted && Array.isArray(res.messages)) {
+      messages.value = res.messages
+      return true
+    }
+    return false
   }
 
   const stopTask = async () => {
@@ -540,9 +780,22 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
             event.status === 'max_steps_reached' ? 'done' : event.status
           target.usage = event.usage ?? target.usage
           target.error = event.error
+          if (typeof event.cleanedContent === 'string') {
+            target.content = event.cleanedContent
+          }
+          if (event.proposedPlan !== undefined) {
+            target.proposedPlan = event.proposedPlan
+          }
           if (target.reasoningStatus === 'thinking') {
             target.reasoningStatus =
               event.status === 'stopped' ? 'stopped' : 'done'
+          }
+        }
+        if (event.status === 'done') {
+          for (const msg of messages.value) {
+            if (msg.proposedPlan?.status === 'executing') {
+              msg.proposedPlan = { ...msg.proposedPlan, status: 'completed' }
+            }
           }
         }
         pendingApproval.value = null
@@ -562,6 +815,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
   return {
     models,
     selectedModelId,
+    effectiveModelId,
     selectedModel,
     maxContextWindow,
     estimatedContextTokens,
@@ -589,6 +843,8 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     selectSession,
     deleteSession,
     startTask,
+    approveAndExecutePlan,
+    compactActiveSession,
     stopTask,
     steerTask,
     decideApproval,

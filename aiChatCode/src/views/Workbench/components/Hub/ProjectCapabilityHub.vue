@@ -7,7 +7,7 @@
     <div class="hub-new-wrap">
       <button
         type="button"
-        class="new-session-btn"
+        :class="['new-session-btn', { 'is-active': agentStore.messages.length === 0 }]"
         :disabled="agentStore.isRunning && !authStore.isUiPreviewMode"
         :title="layoutStore.leftHubCollapsed ? '新建会话' : undefined"
         @click="handleNewTask"
@@ -66,7 +66,10 @@
             <div
               v-for="item in agentStore.pinnedSessions"
               :key="`pin-${item.id}`"
-              :class="['session-row', { active: item.id === agentStore.activeSessionId }]"
+              :class="[
+                'session-row',
+                { active: agentStore.messages.length > 0 && item.id === agentStore.activeSessionId },
+              ]"
               @click="handleSelectSession(item)"
             >
               <span class="session-title" :title="item.title">{{ item.title }}</span>
@@ -97,26 +100,32 @@
           </div>
 
           <div
-            v-for="group in agentStore.groupedSessionsByProject"
+            v-for="group in displayProjectGroups"
             :key="group.workspaceRoot"
             class="project-group"
           >
             <button
               type="button"
-              class="project-head"
-              @click="toggleGroup(group.workspaceRoot)"
+              :class="['project-head', { active: isCurrentWorkspace(group.workspaceRoot) }]"
+              @click="handleProjectHeadClick(group.workspaceRoot, group.sessions.length > 0)"
             >
-              <Folder :size="12.5" :stroke-width="1.5" class="folder-icon" />
+              <Folder :size="13.5" :stroke-width="1.5" class="folder-icon" />
               <span class="project-name" :title="group.workspaceRoot">
                 {{ group.projectName }}
               </span>
             </button>
 
-            <div v-if="!collapsedGroups[group.workspaceRoot]" class="session-list nested">
+            <div
+              v-if="group.sessions.length > 0 && !collapsedGroups[group.workspaceRoot]"
+              class="session-list nested"
+            >
               <div
                 v-for="item in group.sessions.slice(0, 3)"
                 :key="`proj-${item.id}`"
-                :class="['session-row', { active: item.id === agentStore.activeSessionId }]"
+                :class="[
+                'session-row',
+                { active: agentStore.messages.length > 0 && item.id === agentStore.activeSessionId },
+              ]"
                 @click="handleSelectSession(item)"
               >
                 <span class="session-title" :title="item.title">{{ item.title }}</span>
@@ -143,7 +152,10 @@
             </div>
           </div>
 
-          <div v-if="agentStore.sessions.length === 0" class="empty-sessions">
+          <div
+            v-if="displayProjectGroups.length === 0 && agentStore.sessions.length === 0"
+            class="empty-sessions"
+          >
             暂无历史会话
           </div>
         </section>
@@ -164,7 +176,10 @@
             <div
               v-for="item in recentSessions"
               :key="`recent-${item.id}`"
-              :class="['session-row', { active: item.id === agentStore.activeSessionId }]"
+              :class="[
+                'session-row',
+                { active: agentStore.messages.length > 0 && item.id === agentStore.activeSessionId },
+              ]"
               @click="handleSelectSession(item)"
             >
               <span class="session-title" :title="item.title">{{ item.title }}</span>
@@ -322,6 +337,46 @@ const toggleGroup = (workspaceRoot: string) => {
   collapsedGroups[workspaceRoot] = !collapsedGroups[workspaceRoot]
 }
 
+const normalizeWorkspaceKey = (raw: string): string =>
+  raw.trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+
+const isCurrentWorkspace = (workspaceRoot: string): boolean =>
+  Boolean(workspaceStore.workspaceRoot) &&
+  normalizeWorkspaceKey(workspaceRoot) === normalizeWorkspaceKey(workspaceStore.workspaceRoot)
+
+const displayProjectGroups = computed(() => {
+  const seen = new Set<string>()
+  const groups = agentStore.groupedSessionsByProject.map((group) => {
+    seen.add(normalizeWorkspaceKey(group.workspaceRoot))
+    return group
+  })
+  for (const ws of workspaceStore.knownWorkspaces) {
+    const key = normalizeWorkspaceKey(ws.rootPath)
+    if (seen.has(key)) continue
+    seen.add(key)
+    groups.push({
+      projectName: ws.name,
+      workspaceRoot: ws.rootPath,
+      sessions: [],
+    })
+  }
+  return groups
+})
+
+const handleProjectHeadClick = async (workspaceRoot: string, hasSessions: boolean) => {
+  if (hasSessions) {
+    toggleGroup(workspaceRoot)
+  }
+  if (!isCurrentWorkspace(workspaceRoot)) {
+    try {
+      await workspaceStore.switchWorkspaceProject(workspaceRoot)
+      await agentStore.refreshSessions()
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : '切换项目工作区失败')
+    }
+  }
+}
+
 const handleNewTask = () => {
   agentStore.createNewSession()
   layoutStore.switchToOverview()
@@ -387,13 +442,14 @@ const handleExitPreview = () => {
 
 .new-session-btn {
   width: 100%;
-  min-height: 30px;
+  min-height: 32px;
   padding: 5px 9px;
   border: none;
   border-radius: 7px;
   background: var(--erj-surface-subtle);
   color: var(--erj-ink-primary);
-  font-size: calc(var(--erj-font-size, 14px) - 1.5px);
+  font-family: var(--erj-font-body);
+  font-size: var(--erj-font-size, 14px);
   font-weight: 500;
   display: inline-flex;
   align-items: center;
@@ -408,8 +464,13 @@ const handleExitPreview = () => {
   justify-content: center;
 }
 
-.new-session-btn:hover:not(:disabled) {
+.new-session-btn:hover:not(:disabled),
+.new-session-btn.is-active {
   background: var(--erj-pill-active);
+}
+
+.new-session-btn.is-active {
+  font-weight: 600;
 }
 
 .new-session-btn:disabled {
@@ -435,13 +496,14 @@ const handleExitPreview = () => {
 }
 
 .nav-row {
-  min-height: 28px;
+  min-height: 30px;
   padding: 4px 8px;
   border: none;
   border-radius: 6px;
   background: transparent;
   color: var(--erj-ink-secondary);
-  font-size: calc(var(--erj-font-size, 14px) - 1.5px);
+  font-family: var(--erj-font-body);
+  font-size: var(--erj-font-size, 14px);
   font-weight: 400;
   display: flex;
   align-items: center;
@@ -487,16 +549,18 @@ const handleExitPreview = () => {
 }
 
 .section-head {
-  height: 20px;
-  padding: 0 8px;
+  min-height: 24px;
+  padding: 2px 8px;
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
 
 .section-title {
-  font-size: 10.5px;
+  font-family: var(--erj-font-body);
+  font-size: 14px;
   font-weight: 500;
+  line-height: 1.4;
   color: var(--erj-ink-subtle);
 }
 
@@ -530,13 +594,14 @@ const handleExitPreview = () => {
 }
 
 .project-head {
-  height: 26px;
-  padding: 0 8px;
+  min-height: 30px;
+  padding: 4px 8px;
   border: none;
   border-radius: 6px;
   background: transparent;
   color: var(--erj-ink-secondary);
-  font-size: 11.5px;
+  font-family: var(--erj-font-body);
+  font-size: var(--erj-font-size, 14px);
   font-weight: 500;
   display: flex;
   align-items: center;
@@ -545,7 +610,8 @@ const handleExitPreview = () => {
   text-align: left;
 }
 
-.project-head:hover {
+.project-head:hover,
+.project-head.active {
   background: var(--erj-surface-subtle);
   color: var(--erj-ink-primary);
 }
@@ -596,7 +662,8 @@ const handleExitPreview = () => {
 .session-title {
   flex: 1;
   min-width: 0;
-  font-size: calc(var(--erj-font-size, 14px) - 1.5px);
+  font-family: var(--erj-font-body);
+  font-size: var(--erj-font-size, 14px);
   color: var(--erj-ink-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -655,8 +722,9 @@ const handleExitPreview = () => {
 }
 
 .empty-sessions {
-  padding: 10px 8px;
-  font-size: 11px;
+  padding: 8px 8px;
+  font-family: var(--erj-font-body);
+  font-size: var(--erj-font-size, 14px);
   color: var(--erj-ink-subtle);
 }
 
@@ -675,13 +743,14 @@ const handleExitPreview = () => {
 }
 
 .footer-btn {
-  height: 26px;
-  padding: 0 7px;
+  min-height: 28px;
+  padding: 2px 7px;
   border: none;
   border-radius: 6px;
   background: transparent;
   color: var(--erj-ink-muted);
-  font-size: 12px;
+  font-family: var(--erj-font-body);
+  font-size: var(--erj-font-size, 14px);
   font-weight: 400;
   display: inline-flex;
   align-items: center;

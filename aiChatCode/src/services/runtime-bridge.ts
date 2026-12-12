@@ -34,23 +34,50 @@ class RuntimeBridgeService {
     if (this.connectPromise) return this.connectPromise
 
     this.connectPromise = new Promise<void>((resolve, reject) => {
+      const cleanup = () => {
+        window.removeEventListener('message', onWindowMessage)
+      }
       const timeout = setTimeout(() => {
+        cleanup()
         this.connectPromise = null
         reject(new Error('连接本地 Runtime 进程超时'))
       }, 10000)
 
+      const onWindowMessage = (event: MessageEvent) => {
+        const data = event.data as { type?: string } | null
+        const transferredPort = event.ports?.[0]
+        if (
+          event.source !== window ||
+          data?.type !== 'erj-code:runtime-port' ||
+          !transferredPort
+        ) {
+          return
+        }
+        clearTimeout(timeout)
+        cleanup()
+        this.port = transferredPort
+        transferredPort.onmessage = (msgEvent) => {
+          this.handleIncoming(msgEvent.data as RuntimeOutgoingMessage)
+        }
+        transferredPort.start()
+        resolve()
+      }
+
+      window.addEventListener('message', onWindowMessage)
+
       void window.erjCodeAPI!
-        .connectRuntimePort((port) => {
-          clearTimeout(timeout)
-          this.port = port
-          port.onmessage = (msgEvent) => {
-            this.handleIncoming(msgEvent.data as RuntimeOutgoingMessage)
+        .requestRuntimePort()
+        .then((ok) => {
+          if (!ok) {
+            clearTimeout(timeout)
+            cleanup()
+            this.connectPromise = null
+            reject(new Error('主进程未能分配 Runtime 通信端口'))
           }
-          port.start()
-          resolve()
         })
         .catch((err) => {
           clearTimeout(timeout)
+          cleanup()
           this.connectPromise = null
           reject(err instanceof Error ? err : new Error(String(err)))
         })

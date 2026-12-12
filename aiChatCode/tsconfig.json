@@ -24,7 +24,9 @@
     "src/**/*.ts",
     "src/**/*.vue",
     "electron/**/*.ts",
+    "e2e/**/*.ts",
+    "playwright.config.ts",
     "../packages/erj-shared/src/**/*.ts"
   ],
-  "exclude": ["dist", "dist-electron", "release", "node_modules"]
+  "exclude": ["dist", "dist-electron", "release", "node_modules", "test-results"]
 }

@@ -357,8 +357,24 @@ const PREVIEW_SECONDARY_MESSAGES: LocalAgentMessage[] = [
     id: 'preview-msg-asst-2',
     turnId: 'preview-turn-02',
     role: 'assistant',
+    mode: 'plan',
+    modelId: 'deepseek-r1',
     content:
-      '`WorkspaceGuard` 在所有文件工具访问前都会对目标路径执行 `fs.realpath` 规范化，并通过 `path.relative(realRoot, realCandidate)` 校验相对路径不以 `..` 开头且不为跨盘绝对路径，从而阻断目录穿越与软链接逃逸。',
+      '`WorkspaceGuard` 在所有文件工具访问前都会对目标路径执行 `fs.realpath` 规范化，并通过 `path.relative(realRoot, realCandidate)` 校验相对路径不以 `..` 开头且不为跨盘绝对路径，从而阻断目录穿越与软链接逃逸。以下为建议的加固实施方案：',
+    proposedPlan: {
+      summary: '加固 WorkspaceGuard 软链接逃逸防护并补齐跨盘与敏感文件单测',
+      targetFiles: [
+        'aiChatCode/electron/runtime/security/workspace-guard.ts',
+        'aiChatCode/electron/runtime/agent/diagnostics-gate.service.ts',
+      ],
+      steps: [
+        '在 resolveSafePath 入口统一归一化路径分隔符并拦截敏感密钥文件',
+        '对目标文件父目录同步执行 realpath 检查，阻断不存在子路径的软链接绕过',
+        '运行写后静态诊断门禁与 workspace-guard.spec.ts 验证边界用例全通过',
+      ],
+      verificationCommand: 'npx vitest run workspace-guard.spec.ts',
+      status: 'pending',
+    },
     timestamp: Date.now() - 590_000,
     status: 'done',
   },
