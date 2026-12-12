@@ -1,0 +1,210 @@
+import fs from 'node:fs/promises'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  MessageChannelMain,
+  safeStorage,
+  session,
+  shell,
+  utilityProcess,
+  type UtilityProcess,
+} from 'electron'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const APP_ROOT = path.join(__dirname, '..')
+const VITE_DEV_SERVER_URL = process.env['VITE_DEV_SERVER_URL']
+const RENDERER_DIST = path.join(APP_ROOT, 'dist')
+
+let mainWindow: BrowserWindow | null = null
+let runtimeProcess: UtilityProcess | null = null
+
+interface StoredCredentials {
+  encrypted: boolean
+  payload: string
+}
+
+function getCredentialsFilePath(): string {
+  return path.join(app.getPath('userData'), 'credentials.json')
+}
+
+function ensureRuntimeProcess(): UtilityProcess {
+  if (runtimeProcess) return runtimeProcess
+  const runtimeEntry = path.join(__dirname, 'runtime.js')
+  runtimeProcess = utilityProcess.fork(runtimeEntry, [], {
+    serviceName: 'erj-code-runtime',
+    env: {
+      ...process.env,
+      ERJ_CODE_USER_DATA: app.getPath('userData'),
+    },
+  })
+  runtimeProcess.on('exit', () => {
+    runtimeProcess = null
+  })
+  return runtimeProcess
+}
+
+function attachRuntimePortToWindow(win: BrowserWindow): void {
+  const runtime = ensureRuntimeProcess()
+  const { port1, port2 } = new MessageChannelMain()
+  runtime.postMessage({ type: 'attach-renderer-port' }, [port1])
+  win.webContents.postMessage('erj-code:runtime-port', null, [port2])
+}
+
+function registerIpcHandlers(): void {
+  ipcMain.handle('erj-code:select-workspace', async () => {
+    if (!mainWindow) return null
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: '选择本地项目工作区',
+      properties: ['openDirectory'],
+    })
+    if (result.canceled || result.filePaths.length === 0) {
+      return null
+    }
+    return result.filePaths[0]
+  })
+
+  ipcMain.handle('erj-code:request-runtime-port', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (win) {
+      attachRuntimePortToWindow(win)
+      return true
+    }
+    return false
+  })
+
+  ipcMain.handle('erj-code:save-credentials', async (_event, token: string) => {
+    const filePath = getCredentialsFilePath()
+    const canEncrypt = safeStorage.isEncryptionAvailable()
+    const record: StoredCredentials = canEncrypt
+      ? {
+          encrypted: true,
+          payload: safeStorage.encryptString(token).toString('base64'),
+        }
+      : {
+          encrypted: false,
+          payload: Buffer.from(token, 'utf8').toString('base64'),
+        }
+    await fs.writeFile(filePath, JSON.stringify(record), 'utf8')
+    return true
+  })
+
+  ipcMain.handle('erj-code:load-credentials', async () => {
+    try {
+      const raw = await fs.readFile(getCredentialsFilePath(), 'utf8')
+      const parsed = JSON.parse(raw) as StoredCredentials
+      const buf = Buffer.from(parsed.payload, 'base64')
+      if (parsed.encrypted && safeStorage.isEncryptionAvailable()) {
+        return safeStorage.decryptString(buf)
+      }
+      return parsed.encrypted ? null : buf.toString('utf8')
+    } catch {
+      return null
+    }
+  })
+
+  ipcMain.handle('erj-code:clear-credentials', async () => {
+    await fs.rm(getCredentialsFilePath(), { force: true })
+    return true
+  })
+}
+
+function createMainWindow(): void {
+  mainWindow = new BrowserWindow({
+    title: 'ERJ Code',
+    width: 1440,
+    height: 900,
+    minWidth: 1080,
+    minHeight: 700,
+    backgroundColor: '#F4F7FA',
+    show: false,
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      webSecurity: true,
+    },
+  })
+
+  mainWindow.once('ready-to-show', () => {
+    mainWindow?.show()
+  })
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('https:') || url.startsWith('http:')) {
+      void shell.openExternal(url)
+    }
+    return { action: 'deny' }
+  })
+
+  mainWindow.webContents.on('will-navigate', (event, navigationUrl) => {
+    const allowedDev =
+      Boolean(VITE_DEV_SERVER_URL) &&
+      navigationUrl.startsWith(VITE_DEV_SERVER_URL!)
+    const allowedProd = !VITE_DEV_SERVER_URL && navigationUrl.startsWith('file://')
+    if (!allowedDev && !allowedProd) {
+      event.preventDefault()
+      if (navigationUrl.startsWith('https:') || navigationUrl.startsWith('http:')) {
+        void shell.openExternal(navigationUrl)
+      }
+    }
+  })
+
+  if (VITE_DEV_SERVER_URL) {
+    void mainWindow.loadURL(VITE_DEV_SERVER_URL)
+  } else {
+    void mainWindow.loadFile(path.join(RENDERER_DIST, 'index.html'))
+  }
+
+  mainWindow.on('closed', () => {
+    mainWindow = null
+  })
+}
+
+app.whenReady().then(() => {
+  // 统一修正 file:// 协议下访问本地或线上后端时的 Origin 头
+  session.defaultSession.webRequest.onBeforeSendHeaders(
+    {
+      urls: [
+        'https://aichat.yanggenbwebsite.site/*',
+        'http://localhost:3000/*',
+        'http://127.0.0.1:3000/*',
+      ],
+    },
+    (details, callback) => {
+      const headers = { ...details.requestHeaders }
+      const origin = headers.Origin || headers.origin
+      if (!origin || origin === 'null' || origin.startsWith('file://')) {
+        headers.Origin = details.url.startsWith('https://aichat.yanggenbwebsite.site')
+          ? 'https://aichat.yanggenbwebsite.site'
+          : 'http://localhost:5174'
+      }
+      callback({ requestHeaders: headers })
+    },
+  )
+
+  registerIpcHandlers()
+  ensureRuntimeProcess()
+  createMainWindow()
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createMainWindow()
+    }
+  })
+})
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') {
+    app.quit()
+  }
+})
+
+app.on('before-quit', () => {
+  runtimeProcess?.postMessage({ type: 'shutdown' })
+})

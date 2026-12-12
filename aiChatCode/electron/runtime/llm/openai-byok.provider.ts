@@ -1,0 +1,207 @@
+import {
+  createSseParser,
+  type CodeCompletionRequest,
+  type CodeCompletionUsage,
+} from '@erj/shared'
+import type {
+  AssembledToolCall,
+  ILlmProvider,
+  LlmStreamCallbacks,
+  LlmStreamResult,
+} from './provider.interface'
+
+interface OpenAiStreamChunk {
+  choices?: Array<{
+    delta?: {
+      content?: string | null
+      reasoning_content?: string | null
+      tool_calls?: Array<{
+        index?: number
+        id?: string
+        function?: {
+          name?: string
+          arguments?: string
+        }
+      }>
+    }
+    finish_reason?: string | null
+  }>
+  usage?: {
+    prompt_tokens?: number
+    completion_tokens?: number
+    total_tokens?: number
+  }
+}
+
+/**
+ * 用户自有 OpenAI 兼容 API Key (BYOK) 直连推理提供器
+ * 不经由云端积分扣费，直连用户配置的兼容端点进行流式补全与工具调用
+ */
+export class OpenAiByokProvider implements ILlmProvider {
+  readonly name = 'openai-byok'
+
+  constructor(
+    private readonly baseUrl: string,
+    private readonly apiKey: string,
+  ) {}
+
+  private buildEndpoint(): string {
+    const clean = this.baseUrl.trim().replace(/\/+$/, '')
+    if (/\/chat\/completions$/i.test(clean)) return clean
+    if (/\/v\d+$/i.test(clean)) return `${clean}/chat/completions`
+    return `${clean}/v1/chat/completions`
+  }
+
+  async streamCompletion(
+    request: CodeCompletionRequest,
+    callbacks: LlmStreamCallbacks,
+    abortSignal: AbortSignal,
+  ): Promise<LlmStreamResult> {
+    if (!this.baseUrl.trim() || !this.apiKey.trim()) {
+      throw new Error('BYOK 配置不完整：请先填写服务地址 (Base URL) 与 API Key')
+    }
+
+    const endpoint = this.buildEndpoint()
+    const payload: Record<string, unknown> = {
+      model: request.model,
+      messages: request.messages,
+      stream: true,
+      stream_options: { include_usage: true },
+    }
+    if (request.tools && request.tools.length > 0) {
+      payload.tools = request.tools
+      payload.tool_choice = request.toolChoice ?? 'auto'
+    }
+
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+        Authorization: `Bearer ${this.apiKey.trim()}`,
+      },
+      body: JSON.stringify(payload),
+      signal: abortSignal,
+    })
+
+    if (!response.ok) {
+      let errMsg = `BYOK 上游接口请求失败 (HTTP ${response.status})`
+      try {
+        const text = await response.text()
+        const parsed = JSON.parse(text) as { message?: string; error?: { message?: string } }
+        errMsg = parsed.error?.message || parsed.message || errMsg
+      } catch {
+        // 保留默认状态码错误信息
+      }
+      throw new Error(errMsg)
+    }
+
+    if (!response.body) {
+      throw new Error('BYOK 接口未返回可读流响应体')
+    }
+
+    let answer = ''
+    let reasoning = ''
+    let reasoningEnded = false
+    let finishReason: string | null = null
+    let usage: CodeCompletionUsage | null = null
+    const toolCallMap = new Map<number, AssembledToolCall>()
+
+    const parser = createSseParser((rawPayload) => {
+      if (rawPayload === '[DONE]') return
+      let chunk: OpenAiStreamChunk
+      try {
+        chunk = JSON.parse(rawPayload) as OpenAiStreamChunk
+      } catch {
+        return
+      }
+
+      if (chunk.usage) {
+        const promptTokens = chunk.usage.prompt_tokens ?? 0
+        const completionTokens = chunk.usage.completion_tokens ?? 0
+        usage = {
+          promptTokens,
+          completionTokens,
+          totalTokens: chunk.usage.total_tokens ?? promptTokens + completionTokens,
+        }
+      }
+
+      const choice = chunk.choices?.[0]
+      if (!choice) return
+      if (choice.finish_reason) {
+        finishReason = choice.finish_reason
+      }
+
+      const delta = choice.delta
+      if (!delta) return
+
+      if (delta.reasoning_content) {
+        reasoning += delta.reasoning_content
+        callbacks.onReasoningDelta?.(delta.reasoning_content)
+      }
+
+      if (delta.content) {
+        if (reasoning && !reasoningEnded) {
+          reasoningEnded = true
+          callbacks.onReasoningDone?.()
+        }
+        answer += delta.content
+        callbacks.onAnswerDelta?.(delta.content)
+      }
+
+      if (Array.isArray(delta.tool_calls)) {
+        if (reasoning && !reasoningEnded) {
+          reasoningEnded = true
+          callbacks.onReasoningDone?.()
+        }
+        for (const fragment of delta.tool_calls) {
+          const index = fragment.index ?? 0
+          const existing = toolCallMap.get(index)
+          if (!existing) {
+            toolCallMap.set(index, {
+              id: fragment.id || `byok_call_${Date.now()}_${index}`,
+              name: fragment.function?.name || '',
+              arguments: fragment.function?.arguments || '',
+            })
+          } else {
+            if (fragment.id && !existing.id) existing.id = fragment.id
+            if (fragment.function?.name) existing.name += fragment.function.name
+            if (fragment.function?.arguments) {
+              existing.arguments += fragment.function.arguments
+            }
+          }
+        }
+      }
+    })
+
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder('utf-8')
+    try {
+      while (true) {
+        const { value, done } = await reader.read()
+        if (done) break
+        if (value) {
+          parser.push(decoder.decode(value, { stream: true }))
+        }
+      }
+      parser.push(decoder.decode())
+      parser.flush()
+    } finally {
+      reader.releaseLock()
+    }
+
+    if (reasoning && !reasoningEnded) {
+      callbacks.onReasoningDone?.()
+    }
+
+    return {
+      answer,
+      reasoning,
+      toolCalls: Array.from(toolCallMap.values()).filter((tc) => tc.name),
+      finishReason,
+      usage,
+      charge: null,
+      creditsSnapshot: null,
+    }
+  }
+}

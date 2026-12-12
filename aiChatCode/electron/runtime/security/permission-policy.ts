@@ -1,0 +1,128 @@
+import type { PermissionDecision, ToolRiskLevel } from '../../ipc/protocol'
+
+export interface PermissionEvaluation {
+  level: ToolRiskLevel
+  decision: PermissionDecision
+  reason: string
+}
+
+export interface PolicyOptions {
+  requireEditApproval?: boolean
+  trustReadonlyCommands?: boolean
+}
+
+const READONLY_TOOLS = new Set([
+  'list_dir',
+  'read_file',
+  'grep_search',
+  'git_inspect',
+])
+
+const EDIT_TOOLS = new Set(['edit_file', 'write_file'])
+
+/**
+ * 不可逆破坏性命令黑名单（策略层直接 Deny，不予执行）
+ */
+const CRITICAL_COMMAND_PATTERNS: RegExp[] = [
+  /\brm\s+(-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r)\s+(\/|~|\$HOME|c:\\)/i,
+  /\b(format|mkfs|fdisk|diskpart)\b/i,
+  /\bdel\s+\/[sfq]+\s+[a-z]:\\/i,
+  /\bremove-item\b.*-recurse.*-force.*(\\|c:|\/)/i,
+  /\b(curl|wget)\b[^|]*\|\s*(sh|bash|powershell|pwsh)/i,
+  /\breg\s+delete\b/i,
+  /\bshutdown\b|\breboot\b/i,
+]
+
+/**
+ * 可在用户勾选「本会话信任只读测试/检查」后自动放行的只读验证命令前缀
+ */
+const SAFE_READONLY_COMMAND_PREFIXES: RegExp[] = [
+  /^git\s+(status|diff|log|branch|show)\b/i,
+  /^npm\s+(--prefix\s+\S+\s+)?(test|run\s+(test|type-check|lint|build))\b/i,
+  /^npx\s+(vitest|jest|tsc|vue-tsc|eslint)\b/i,
+  /^pytest\b/i,
+  /^flutter\s+(analyze|test)\b/i,
+]
+
+/**
+ * 本地工具三级权限判定引擎（Auto / Ask / Deny）
+ */
+export class PermissionPolicyEngine {
+  evaluate(
+    toolName: string,
+    args: Record<string, unknown>,
+    options: PolicyOptions = {},
+  ): PermissionEvaluation {
+    if (READONLY_TOOLS.has(toolName)) {
+      return {
+        level: 'low',
+        decision: 'auto',
+        reason: '工作区内只读检索工具，默认自动放行',
+      }
+    }
+
+    if (EDIT_TOOLS.has(toolName)) {
+      if (options.requireEditApproval) {
+        return {
+          level: 'medium',
+          decision: 'ask',
+          reason: '已启用文件修改人工确认，写入前需授权并记录 Checkpoint',
+        }
+      }
+      return {
+        level: 'medium',
+        decision: 'auto',
+        reason: '工作区内文件修改自动记录 Checkpoint 快照，支持随时一键回滚',
+      }
+    }
+
+    if (toolName === 'run_command') {
+      const command = String(args.command || '').trim()
+      if (!command) {
+        return {
+          level: 'high',
+          decision: 'deny',
+          reason: '空命令已被策略拦截',
+        }
+      }
+
+      for (const pattern of CRITICAL_COMMAND_PATTERNS) {
+        if (pattern.test(command)) {
+          return {
+            level: 'critical',
+            decision: 'deny',
+            reason: `检测到高危破坏性系统命令特征，策略已强制拒绝执行`,
+          }
+        }
+      }
+
+      // 含有管道链、重定向、分号或命令拼接时一律强制审批
+      const hasShellChaining = /[;&|`$<>]/.test(command)
+      const isSafeReadonlyCheck =
+        !hasShellChaining &&
+        SAFE_READONLY_COMMAND_PREFIXES.some((re) => re.test(command))
+
+      if (isSafeReadonlyCheck && options.trustReadonlyCommands) {
+        return {
+          level: 'medium',
+          decision: 'auto',
+          reason: '已命中本会话信任的只读测试/构建检查命令',
+        }
+      }
+
+      return {
+        level: isSafeReadonlyCheck ? 'medium' : 'high',
+        decision: 'ask',
+        reason: isSafeReadonlyCheck
+          ? '终端检查/测试命令执行需用户确认（可勾选本会话信任此类命令）'
+          : '该终端命令可能修改本地文件、安装依赖或访问网络，需人工审批放行',
+      }
+    }
+
+    return {
+      level: 'high',
+      decision: 'ask',
+      reason: `未分类本地工具 (${toolName}) 默认需人工审批`,
+    }
+  }
+}

@@ -1,0 +1,599 @@
+import { computed, ref } from 'vue'
+import { defineStore } from 'pinia'
+import type { SharedAiModel } from '@erj/shared'
+import type {
+  AgentExecutionMode,
+  LocalAgentMessage,
+  LocalSessionDetail,
+  LocalSessionSummary,
+  LocalToolStep,
+  RuntimeEvent,
+} from '../../electron/ipc/protocol'
+import { getActiveChatModels } from '@/api/model'
+import {
+  PREVIEW_DIFF_RECORD,
+  PREVIEW_MODELS,
+  PREVIEW_PENDING_APPROVAL_STEP,
+  PREVIEW_SESSIONS,
+  PREVIEW_SESSION_DETAILS,
+} from '@/demo/preview-fixtures'
+import { runtimeBridge } from '@/services/runtime-bridge'
+import { useAuthStore } from './auth'
+import { useDiffReviewStore } from './diffReview'
+import { useWorkbenchLayoutStore } from './workbenchLayout'
+import { useWorkspaceStore } from './workspace'
+
+export interface ProjectSessionGroup {
+  projectName: string
+  workspaceRoot: string
+  sessions: LocalSessionSummary[]
+}
+
+export interface ActiveTaskStepsSummary {
+  completed: number
+  total: number
+  percent: number
+  items: LocalToolStep[]
+}
+
+export interface LatestCommandVerification {
+  command: string
+  status: LocalToolStep['status']
+  durationMs?: number
+  outputPreview?: string
+  error?: string
+}
+
+function extractProjectName(workspaceRoot: string): string {
+  const clean = workspaceRoot.replace(/\\/g, '/').replace(/\/+$/, '')
+  return clean.split('/').pop() || clean || '未命名工作区'
+}
+
+function createUuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0
+    const v = c === 'x' ? r : (r & 0x3) | 0x8
+    return v.toString(16)
+  })
+}
+
+export const useAgentTaskStore = defineStore('agentTask', () => {
+  const models = ref<SharedAiModel[]>([])
+  const selectedModelId = ref<string>('')
+  const mode = ref<AgentExecutionMode>('agent')
+  const requireEditApproval = ref(false)
+  const trustReadonlyCommands = ref(false)
+
+  const sessions = ref<LocalSessionSummary[]>([])
+  const activeSessionId = ref<string>(createUuid())
+  const messages = ref<LocalAgentMessage[]>([])
+  const runStatus = ref<
+    'idle' | 'running' | 'awaiting_approval' | 'stopped' | 'max_steps_reached'
+  >('idle')
+  const currentStepIndex = ref(0)
+  const pendingApproval = ref<{
+    sessionId: string
+    messageId: string
+    step: LocalToolStep
+  } | null>(null)
+  const lastError = ref<string>('')
+
+  const isRunning = computed(
+    () => runStatus.value === 'running' || runStatus.value === 'awaiting_approval',
+  )
+
+  const selectedModel = computed(
+    () => models.value.find((m) => m.modelId === selectedModelId.value) || null,
+  )
+
+  const maxContextWindow = computed(() => selectedModel.value?.contextLength || 128_000)
+
+  const estimatedContextTokens = computed(() => {
+    if (messages.value.length === 0) return 0
+    let total = 420
+    for (const msg of messages.value) {
+      if (msg.usage?.totalTokens) {
+        total += msg.usage.totalTokens
+      } else {
+        const stepsLen = (msg.toolSteps || []).reduce(
+          (sum, s) => sum + (s.summary?.length || 0) + (s.outputPreview?.length || 0),
+          0,
+        )
+        const rawChars = msg.content.length + (msg.reasoning?.length || 0) + stepsLen
+        total += Math.ceil(rawChars / 3.5)
+      }
+    }
+    return total
+  })
+
+  const contextUsagePercent = computed(() => {
+    if (estimatedContextTokens.value === 0) return 0
+    const rawPct = Math.round(
+      (estimatedContextTokens.value / maxContextWindow.value) * 100,
+    )
+    return Math.min(100, Math.max(1, rawPct))
+  })
+
+  const latestTurnTelemetry = computed(() => {
+    const layoutStore = useWorkbenchLayoutStore()
+    for (let i = messages.value.length - 1; i >= 0; i -= 1) {
+      const msg = messages.value[i]
+      if (msg.role === 'assistant' && (msg.usage || msg.charge)) {
+        return {
+          totalTokens: msg.usage?.totalTokens ?? 0,
+          credits: msg.charge?.credits ?? null,
+          isByok: layoutStore.isByokActive,
+        }
+      }
+    }
+    return {
+      totalTokens: 0,
+      credits: null as number | null,
+      isByok: layoutStore.isByokActive,
+    }
+  })
+
+  const activeTaskSteps = computed<ActiveTaskStepsSummary>(() => {
+    for (let i = messages.value.length - 1; i >= 0; i -= 1) {
+      const msg = messages.value[i]
+      if (msg.role === 'assistant' && msg.toolSteps && msg.toolSteps.length > 0) {
+        const items = msg.toolSteps
+        const completed = items.filter((s) => s.status === 'success').length
+        const total = items.length
+        const percent = total > 0 ? Math.round((completed / total) * 100) : 0
+        return { completed, total, percent, items }
+      }
+    }
+    return { completed: 0, total: 0, percent: 0, items: [] }
+  })
+
+  const latestCommandVerification = computed<LatestCommandVerification | null>(() => {
+    for (let i = messages.value.length - 1; i >= 0; i -= 1) {
+      const msg = messages.value[i]
+      if (msg.role !== 'assistant' || !msg.toolSteps?.length) continue
+      for (let j = msg.toolSteps.length - 1; j >= 0; j -= 1) {
+        const step = msg.toolSteps[j]
+        if (step.name === 'run_command') {
+          const cmd =
+            typeof step.args.command === 'string'
+              ? step.args.command
+              : step.summary || step.title
+          return {
+            command: cmd,
+            status: step.status,
+            durationMs: step.durationMs,
+            outputPreview: step.outputPreview,
+            error: step.error,
+          }
+        }
+      }
+    }
+    return null
+  })
+
+  const pinnedSessions = computed(() => sessions.value.filter((s) => Boolean(s.pinned)))
+
+  const groupedSessionsByProject = computed<ProjectSessionGroup[]>(() => {
+    const map = new Map<string, ProjectSessionGroup>()
+    for (const item of sessions.value) {
+      const key = item.workspaceRoot.toLowerCase()
+      let group = map.get(key)
+      if (!group) {
+        group = {
+          projectName: extractProjectName(item.workspaceRoot),
+          workspaceRoot: item.workspaceRoot,
+          sessions: [],
+        }
+        map.set(key, group)
+      }
+      group.sessions.push(item)
+    }
+    return Array.from(map.values())
+  })
+
+  const loadModels = async () => {
+    const res = await getActiveChatModels()
+    models.value = Array.isArray(res.data) ? res.data : []
+    if (!selectedModelId.value && models.value.length > 0) {
+      selectedModelId.value = models.value[0].modelId
+    }
+  }
+
+  const refreshSessions = async () => {
+    if (!runtimeBridge.isElectronRuntimeAvailable()) return
+    const workspaceStore = useWorkspaceStore()
+    const roots = [workspaceStore.workspaceRoot, ...workspaceStore.recentWorkspaces].filter(
+      Boolean,
+    )
+    if (roots.length > 1) {
+      sessions.value = await runtimeBridge.invoke<LocalSessionSummary[]>({
+        type: 'agent:list-all-sessions',
+        workspaceRoots: roots,
+      })
+      return
+    }
+    sessions.value = await runtimeBridge.invoke<LocalSessionSummary[]>({
+      type: 'agent:list-sessions',
+    })
+  }
+
+  const togglePinSession = async (item: LocalSessionSummary) => {
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode) {
+      sessions.value = sessions.value.map((s) =>
+        s.id === item.id ? { ...s, pinned: !s.pinned } : s,
+      )
+      return
+    }
+    const res = await runtimeBridge.invoke<{ pinned: boolean }>({
+      type: 'agent:toggle-pin-session',
+      workspaceRoot: item.workspaceRoot,
+      sessionId: item.id,
+    })
+    sessions.value = sessions.value.map((s) =>
+      s.id === item.id ? { ...s, pinned: res.pinned } : s,
+    )
+  }
+
+  const createNewSession = () => {
+    const authStore = useAuthStore()
+    if (isRunning.value && !authStore.isUiPreviewMode) return
+    activeSessionId.value = createUuid()
+    messages.value = []
+    runStatus.value = 'idle'
+    pendingApproval.value = null
+    lastError.value = ''
+  }
+
+  const selectSession = async (sessionId: string, workspaceRoot?: string) => {
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode) {
+      const previewDetail = PREVIEW_SESSION_DETAILS[sessionId]
+      activeSessionId.value = sessionId
+      messages.value = previewDetail
+        ? JSON.parse(JSON.stringify(previewDetail.messages))
+        : []
+      if (sessionId === 'preview-session-01') {
+        runStatus.value = 'awaiting_approval'
+        pendingApproval.value = {
+          sessionId,
+          messageId: 'preview-msg-asst-1',
+          step: { ...PREVIEW_PENDING_APPROVAL_STEP },
+        }
+      } else {
+        runStatus.value = 'idle'
+        pendingApproval.value = null
+      }
+      lastError.value = ''
+      return
+    }
+    if (isRunning.value) return
+    const workspaceStore = useWorkspaceStore()
+    if (
+      workspaceRoot &&
+      workspaceRoot.toLowerCase() !== workspaceStore.workspaceRoot.toLowerCase()
+    ) {
+      await workspaceStore.openWorkspace(workspaceRoot)
+    }
+    const detail = await runtimeBridge.invoke<LocalSessionDetail | null>({
+      type: 'agent:load-session',
+      sessionId,
+    })
+    activeSessionId.value = sessionId
+    messages.value = detail?.messages || []
+    runStatus.value = 'idle'
+    pendingApproval.value = null
+    lastError.value = ''
+  }
+
+  const deleteSession = async (sessionId: string) => {
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode) {
+      sessions.value = sessions.value.filter((s) => s.id !== sessionId)
+      if (activeSessionId.value === sessionId) {
+        createNewSession()
+      }
+      return
+    }
+    await runtimeBridge.invoke({ type: 'agent:delete-session', sessionId })
+    if (activeSessionId.value === sessionId) {
+      createNewSession()
+    }
+    await refreshSessions()
+  }
+
+  const hydratePreviewSession = () => {
+    const diffStore = useDiffReviewStore()
+    models.value = [...PREVIEW_MODELS]
+    selectedModelId.value = PREVIEW_MODELS[0]?.modelId || ''
+    sessions.value = PREVIEW_SESSIONS.map((item) => ({ ...item }))
+    activeSessionId.value = 'preview-session-01'
+    messages.value = JSON.parse(
+      JSON.stringify(PREVIEW_SESSION_DETAILS['preview-session-01'].messages),
+    ) as LocalAgentMessage[]
+    currentStepIndex.value = 3
+    runStatus.value = 'awaiting_approval'
+    pendingApproval.value = {
+      sessionId: 'preview-session-01',
+      messageId: 'preview-msg-asst-1',
+      step: { ...PREVIEW_PENDING_APPROVAL_STEP },
+    }
+    diffStore.recordAgentDiff({ ...PREVIEW_DIFF_RECORD })
+  }
+
+  const resetPreviewSession = () => {
+    const diffStore = useDiffReviewStore()
+    sessions.value = []
+    messages.value = []
+    runStatus.value = 'idle'
+    pendingApproval.value = null
+    currentStepIndex.value = 0
+    lastError.value = ''
+    diffStore.clearAll()
+  }
+
+  const startTask = async (prompt: string, mentionedFiles: string[] = []) => {
+    const authStore = useAuthStore()
+    const workspaceStore = useWorkspaceStore()
+    const layoutStore = useWorkbenchLayoutStore()
+
+    if (!workspaceStore.workspaceRoot) {
+      throw new Error('请先在顶栏选择一个本地项目工作区目录')
+    }
+
+    const useByok = layoutStore.byokConfig.enabled
+    if (useByok) {
+      if (!layoutStore.isByokActive) {
+        throw new Error('已启用自有 Key (BYOK)，请先在「模型与自有 Key」完善 Base URL、API Key 与模型 ID')
+      }
+    } else {
+      if (!authStore.token) {
+        throw new Error('登录凭证无效，请重新登录')
+      }
+      if (!selectedModelId.value) {
+        throw new Error('请先选择一个可用对话模型')
+      }
+    }
+
+    lastError.value = ''
+    runStatus.value = 'running'
+    currentStepIndex.value = 1
+
+    await runtimeBridge.invoke({
+      type: 'agent:start-run',
+      sessionId: activeSessionId.value,
+      prompt,
+      modelId: useByok ? layoutStore.byokConfig.modelId.trim() : selectedModelId.value,
+      mode: mode.value,
+      apiBaseUrl: authStore.apiBaseUrl,
+      jwtToken: authStore.token || '',
+      byokConfig: useByok
+        ? {
+            enabled: true,
+            baseUrl: layoutStore.byokConfig.baseUrl.trim(),
+            apiKey: layoutStore.byokConfig.apiKey.trim(),
+            modelId: layoutStore.byokConfig.modelId.trim(),
+          }
+        : undefined,
+      mentionedFiles,
+      requireEditApproval: requireEditApproval.value,
+      trustReadonlyCommands: trustReadonlyCommands.value,
+    })
+  }
+
+  const stopTask = async () => {
+    await runtimeBridge.invoke({
+      type: 'agent:stop-run',
+      sessionId: activeSessionId.value,
+    })
+    pendingApproval.value = null
+    runStatus.value = 'stopped'
+  }
+
+  const steerTask = async (instruction: string) => {
+    if (!instruction.trim()) return
+    await runtimeBridge.invoke({
+      type: 'agent:steer-run',
+      sessionId: activeSessionId.value,
+      message: instruction.trim(),
+    })
+  }
+
+  const decideApproval = async (
+    decision: 'approved' | 'rejected',
+    trustReadonly = false,
+  ) => {
+    const pending = pendingApproval.value
+    if (!pending?.step.approvalId) return
+    if (trustReadonly) {
+      trustReadonlyCommands.value = true
+    }
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode) {
+      const targetMsg = messages.value.find((m) => m.id === pending.messageId)
+      if (targetMsg?.toolSteps) {
+        targetMsg.toolSteps = targetMsg.toolSteps.map((s) =>
+          s.id === pending.step.id
+            ? {
+                ...s,
+                status: decision === 'approved' ? 'success' : 'rejected',
+                durationMs: decision === 'approved' ? 412 : undefined,
+                outputPreview:
+                  decision === 'approved'
+                    ? 'PASS src/modules/code-gateway/code-gateway.service.spec.ts (4 passed)'
+                    : undefined,
+                error: decision === 'rejected' ? '操作者已终止此次终端命令调用' : undefined,
+              }
+            : s,
+        )
+        targetMsg.status = 'done'
+      }
+      pendingApproval.value = null
+      runStatus.value = 'idle'
+      return
+    }
+    await runtimeBridge.invoke({
+      type: 'agent:decide-approval',
+      approvalId: pending.step.approvalId,
+      decision,
+      trustReadonlyCommands: trustReadonly,
+    })
+    pendingApproval.value = null
+    runStatus.value = 'running'
+  }
+
+  const handleRuntimeEvent = (event: RuntimeEvent) => {
+    const authStore = useAuthStore()
+    const workspaceStore = useWorkspaceStore()
+    const diffReviewStore = useDiffReviewStore()
+
+    if (event.type === 'workspace:tree-changed') {
+      void workspaceStore.refreshTree()
+      void workspaceStore.refreshGitStatus()
+      return
+    }
+
+    if (event.type === 'workspace:file-changed-by-agent') {
+      diffReviewStore.recordAgentDiff(event.diff)
+      workspaceStore.handleAgentDiskChange(event.diff)
+      void workspaceStore.refreshGitStatus()
+      return
+    }
+
+    if (event.type === 'agent:credits-updated') {
+      authStore.updateCreditsSnapshot(event.creditsSnapshot)
+      return
+    }
+
+    if (!('sessionId' in event) || event.sessionId !== activeSessionId.value) {
+      return
+    }
+
+    switch (event.type) {
+      case 'agent:run-started': {
+        messages.value.push(event.userMessage, {
+          id: event.assistantMessageId,
+          turnId: event.turnId,
+          role: 'assistant',
+          content: '',
+          reasoning: '',
+          toolSteps: [],
+          timestamp: Date.now(),
+          status: 'streaming',
+        })
+        runStatus.value = 'running'
+        break
+      }
+      case 'agent:step-started': {
+        currentStepIndex.value = event.stepIndex
+        break
+      }
+      case 'agent:reasoning-delta': {
+        const target = messages.value.find((m) => m.id === event.messageId)
+        if (target) {
+          target.reasoning = `${target.reasoning || ''}${event.delta}`
+          target.reasoningStatus = 'thinking'
+        }
+        break
+      }
+      case 'agent:reasoning-done': {
+        const target = messages.value.find((m) => m.id === event.messageId)
+        if (target && target.reasoning) {
+          target.reasoningStatus = 'done'
+        }
+        break
+      }
+      case 'agent:answer-delta': {
+        const target = messages.value.find((m) => m.id === event.messageId)
+        if (target) {
+          target.content += event.delta
+        }
+        break
+      }
+      case 'agent:tool-step': {
+        const target = messages.value.find((m) => m.id === event.messageId)
+        if (target) {
+          const list = target.toolSteps ? [...target.toolSteps] : []
+          const idx = list.findIndex((s) => s.id === event.step.id)
+          if (idx === -1) list.push(event.step)
+          else list[idx] = event.step
+          target.toolSteps = list
+        }
+        break
+      }
+      case 'agent:approval-required': {
+        runStatus.value = 'awaiting_approval'
+        pendingApproval.value = {
+          sessionId: event.sessionId,
+          messageId: event.messageId,
+          step: event.step,
+        }
+        break
+      }
+      case 'agent:run-finished': {
+        const target = messages.value.find((m) => m.id === event.messageId)
+        if (target) {
+          target.status =
+            event.status === 'max_steps_reached' ? 'done' : event.status
+          target.usage = event.usage ?? target.usage
+          target.error = event.error
+          if (target.reasoningStatus === 'thinking') {
+            target.reasoningStatus =
+              event.status === 'stopped' ? 'stopped' : 'done'
+          }
+        }
+        pendingApproval.value = null
+        lastError.value = event.error || ''
+        runStatus.value =
+          event.status === 'max_steps_reached'
+            ? 'max_steps_reached'
+            : event.status === 'stopped'
+              ? 'stopped'
+              : 'idle'
+        void refreshSessions()
+        break
+      }
+    }
+  }
+
+  return {
+    models,
+    selectedModelId,
+    selectedModel,
+    maxContextWindow,
+    estimatedContextTokens,
+    contextUsagePercent,
+    latestTurnTelemetry,
+    activeTaskSteps,
+    latestCommandVerification,
+    mode,
+    requireEditApproval,
+    trustReadonlyCommands,
+    sessions,
+    pinnedSessions,
+    groupedSessionsByProject,
+    activeSessionId,
+    messages,
+    runStatus,
+    currentStepIndex,
+    pendingApproval,
+    lastError,
+    isRunning,
+    loadModels,
+    refreshSessions,
+    togglePinSession,
+    createNewSession,
+    selectSession,
+    deleteSession,
+    startTask,
+    stopTask,
+    steerTask,
+    decideApproval,
+    handleRuntimeEvent,
+    hydratePreviewSession,
+    resetPreviewSession,
+  }
+})

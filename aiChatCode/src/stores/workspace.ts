@@ -1,0 +1,505 @@
+import { computed, ref } from 'vue'
+import { defineStore } from 'pinia'
+import type {
+  FileDiffRecord,
+  WorkspaceGitSummary,
+  WorkspaceSearchMatch,
+  WorkspaceTreeNode,
+} from '../../electron/ipc/protocol'
+import {
+  PREVIEW_DIFF_RECORD,
+  PREVIEW_FILE_CONTENTS,
+  PREVIEW_FILE_TREE,
+  PREVIEW_GIT_SUMMARY,
+  PREVIEW_WORKSPACE_ROOT,
+} from '@/demo/preview-fixtures'
+import { runtimeBridge } from '@/services/runtime-bridge'
+import { useAuthStore } from './auth'
+import { useDiffReviewStore } from './diffReview'
+
+const RECENT_WORKSPACES_KEY = 'erj_code_recent_workspaces'
+
+export interface OpenEditorTab {
+  relativePath: string
+  name: string
+  content: string
+  savedContent: string
+  isDirty: boolean
+  viewMode: 'code' | 'diff'
+  /** 若用户有未保存修改且 Agent 改写了磁盘，则挂载非破坏性冲突提示 */
+  diskConflict?: FileDiffRecord | null
+}
+
+function loadRecentFromStorage(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_WORKSPACES_KEY)
+    const parsed = raw ? (JSON.parse(raw) as unknown) : []
+    return Array.isArray(parsed)
+      ? parsed.filter((v): v is string => typeof v === 'string').slice(0, 8)
+      : []
+  } catch {
+    return []
+  }
+}
+
+function saveRecentToStorage(list: string[]): void {
+  try {
+    localStorage.setItem(RECENT_WORKSPACES_KEY, JSON.stringify(list.slice(0, 8)))
+  } catch {
+    // 忽略存储异常
+  }
+}
+
+export const useWorkspaceStore = defineStore('workspace', () => {
+  const workspaceRoot = ref<string>('')
+  const recentWorkspaces = ref<string[]>(loadRecentFromStorage())
+  const fileTree = ref<WorkspaceTreeNode[]>([])
+  const treeLoading = ref(false)
+  const gitSummary = ref<WorkspaceGitSummary>({
+    isGitRepo: false,
+    branch: '',
+    dirtyCount: 0,
+    fileStatuses: {},
+    stagedPaths: [],
+    unstagedPaths: [],
+  })
+
+  const openTabs = ref<OpenEditorTab[]>([])
+  const activeTabPath = ref<string>('')
+
+  const activeTab = computed(
+    () => openTabs.value.find((t) => t.relativePath === activeTabPath.value) || null,
+  )
+
+  const workspaceName = computed(() => {
+    if (!workspaceRoot.value) return '未打开工作区'
+    const normalized = workspaceRoot.value.replace(/\\/g, '/').replace(/\/+$/, '')
+    return normalized.split('/').pop() || normalized
+  })
+
+  const flattenedFiles = computed<string[]>(() => {
+    const out: string[] = []
+    const walk = (nodes: WorkspaceTreeNode[]) => {
+      for (const node of nodes) {
+        if (node.type === 'file') out.push(node.relativePath)
+        else if (node.children) walk(node.children)
+      }
+    }
+    walk(fileTree.value)
+    return out
+  })
+
+  const openWorkspace = async (rootPath: string) => {
+    const res = await runtimeBridge.invoke<{ workspaceRoot: string }>({
+      type: 'workspace:set-root',
+      rootPath,
+    })
+    workspaceRoot.value = res.workspaceRoot
+    openTabs.value = []
+    activeTabPath.value = ''
+
+    const nextRecent = [
+      res.workspaceRoot,
+      ...recentWorkspaces.value.filter((p) => p !== res.workspaceRoot),
+    ].slice(0, 8)
+    recentWorkspaces.value = nextRecent
+    saveRecentToStorage(nextRecent)
+
+    await Promise.all([refreshTree(), refreshGitStatus()])
+  }
+
+  const pickAndOpenWorkspace = async (): Promise<boolean> => {
+    if (!window.erjCodeAPI) return false
+    const picked = await window.erjCodeAPI.selectWorkspaceDirectory()
+    if (!picked) return false
+    await openWorkspace(picked)
+    return true
+  }
+
+  const refreshTree = async () => {
+    if (!workspaceRoot.value) return
+    treeLoading.value = true
+    try {
+      fileTree.value = await runtimeBridge.invoke<WorkspaceTreeNode[]>({
+        type: 'workspace:list-tree',
+        maxDepth: 4,
+      })
+    } finally {
+      treeLoading.value = false
+    }
+  }
+
+  const refreshGitStatus = async () => {
+    if (!workspaceRoot.value) return
+    gitSummary.value = await runtimeBridge.invoke<WorkspaceGitSummary>({
+      type: 'workspace:git-status',
+    })
+  }
+
+  const openFile = async (
+    relativePath: string,
+    preferredMode: 'code' | 'diff' = 'code',
+  ) => {
+    const existing = openTabs.value.find((t) => t.relativePath === relativePath)
+    if (existing) {
+      activeTabPath.value = relativePath
+      existing.viewMode = preferredMode
+      return
+    }
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode) {
+      const previewContent = PREVIEW_FILE_CONTENTS[relativePath]
+      if (previewContent === undefined) {
+        throw new Error(`预览沙盒未内置文件: ${relativePath}`)
+      }
+      const name = relativePath.split('/').pop() || relativePath
+      openTabs.value.push({
+        relativePath,
+        name,
+        content: previewContent,
+        savedContent: previewContent,
+        isDirty: false,
+        viewMode: preferredMode,
+        diskConflict: null,
+      })
+      activeTabPath.value = relativePath
+      return
+    }
+    const res = await runtimeBridge.invoke<{ relativePath: string; content: string }>({
+      type: 'workspace:read-file',
+      relativePath,
+    })
+    const name = relativePath.split('/').pop() || relativePath
+    openTabs.value.push({
+      relativePath: res.relativePath,
+      name,
+      content: res.content,
+      savedContent: res.content,
+      isDirty: false,
+      viewMode: preferredMode,
+      diskConflict: null,
+    })
+    activeTabPath.value = res.relativePath
+  }
+
+  const updateTabContent = (relativePath: string, content: string) => {
+    const tab = openTabs.value.find((t) => t.relativePath === relativePath)
+    if (!tab) return
+    tab.content = content
+    tab.isDirty = tab.content !== tab.savedContent
+  }
+
+  const saveTab = async (relativePath: string) => {
+    const tab = openTabs.value.find((t) => t.relativePath === relativePath)
+    if (!tab) return
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode) {
+      tab.savedContent = tab.content
+      tab.isDirty = false
+      tab.diskConflict = null
+      return
+    }
+    await runtimeBridge.invoke({
+      type: 'workspace:write-file',
+      relativePath: tab.relativePath,
+      content: tab.content,
+    })
+    tab.savedContent = tab.content
+    tab.isDirty = false
+    tab.diskConflict = null
+    await refreshGitStatus()
+  }
+
+  const hydratePreviewWorkspace = () => {
+    workspaceRoot.value = PREVIEW_WORKSPACE_ROOT
+    fileTree.value = PREVIEW_FILE_TREE
+    gitSummary.value = {
+      ...PREVIEW_GIT_SUMMARY,
+      fileStatuses: { ...PREVIEW_GIT_SUMMARY.fileStatuses },
+      stagedPaths: [...(PREVIEW_GIT_SUMMARY.stagedPaths || [])],
+      unstagedPaths: [...(PREVIEW_GIT_SUMMARY.unstagedPaths || [])],
+    }
+    const secondaryPath = 'aiChatCode/electron/runtime/security/workspace-guard.ts'
+    openTabs.value = [
+      {
+        relativePath: PREVIEW_DIFF_RECORD.relativePath,
+        name: 'code-gateway.service.ts',
+        content: PREVIEW_DIFF_RECORD.afterContent,
+        savedContent: PREVIEW_DIFF_RECORD.afterContent,
+        isDirty: false,
+        viewMode: 'diff',
+        diskConflict: null,
+      },
+      {
+        relativePath: secondaryPath,
+        name: 'workspace-guard.ts',
+        content: PREVIEW_FILE_CONTENTS[secondaryPath] || '',
+        savedContent: PREVIEW_FILE_CONTENTS[secondaryPath] || '',
+        isDirty: false,
+        viewMode: 'code',
+        diskConflict: null,
+      },
+    ]
+    activeTabPath.value = PREVIEW_DIFF_RECORD.relativePath
+  }
+
+  const resetWorkspaceState = () => {
+    workspaceRoot.value = ''
+    fileTree.value = []
+    gitSummary.value = {
+      isGitRepo: false,
+      branch: '',
+      dirtyCount: 0,
+      fileStatuses: {},
+      stagedPaths: [],
+      unstagedPaths: [],
+    }
+    openTabs.value = []
+    activeTabPath.value = ''
+  }
+
+  const closeTab = (relativePath: string) => {
+    const idx = openTabs.value.findIndex((t) => t.relativePath === relativePath)
+    if (idx === -1) return
+    openTabs.value.splice(idx, 1)
+    if (activeTabPath.value === relativePath) {
+      activeTabPath.value = openTabs.value[Math.max(0, idx - 1)]?.relativePath || ''
+    }
+  }
+
+  const setTabViewMode = (relativePath: string, mode: 'code' | 'diff') => {
+    const tab = openTabs.value.find((t) => t.relativePath === relativePath)
+    if (tab) tab.viewMode = mode
+  }
+
+  /**
+   * 响应 Agent 磁盘改写事件：未脏直接热更新并切至 Diff；已脏则弹出冲突提示保护手改
+   */
+  const handleAgentDiskChange = (diff: FileDiffRecord) => {
+    const existing = openTabs.value.find((t) => t.relativePath === diff.relativePath)
+    if (!existing) {
+      const name = diff.relativePath.split('/').pop() || diff.relativePath
+      openTabs.value.push({
+        relativePath: diff.relativePath,
+        name,
+        content: diff.afterContent,
+        savedContent: diff.afterContent,
+        isDirty: false,
+        viewMode: 'diff',
+        diskConflict: null,
+      })
+      activeTabPath.value = diff.relativePath
+      return
+    }
+
+    if (!existing.isDirty) {
+      existing.content = diff.afterContent
+      existing.savedContent = diff.afterContent
+      existing.viewMode = 'diff'
+      existing.diskConflict = null
+      activeTabPath.value = diff.relativePath
+    } else {
+      existing.diskConflict = diff
+    }
+  }
+
+  const acceptDiskConflict = (relativePath: string) => {
+    const tab = openTabs.value.find((t) => t.relativePath === relativePath)
+    if (!tab || !tab.diskConflict) return
+    tab.content = tab.diskConflict.afterContent
+    tab.savedContent = tab.diskConflict.afterContent
+    tab.isDirty = false
+    tab.viewMode = 'diff'
+    tab.diskConflict = null
+  }
+
+  const dismissDiskConflict = (relativePath: string) => {
+    const tab = openTabs.value.find((t) => t.relativePath === relativePath)
+    if (tab) tab.diskConflict = null
+  }
+
+  const reloadOpenTabFromDisk = async (relativePath: string) => {
+    const tab = openTabs.value.find((t) => t.relativePath === relativePath)
+    if (!tab) return
+    try {
+      const res = await runtimeBridge.invoke<{ relativePath: string; content: string }>({
+        type: 'workspace:read-file',
+        relativePath,
+      })
+      tab.content = res.content
+      tab.savedContent = res.content
+      tab.isDirty = false
+      tab.viewMode = 'code'
+      tab.diskConflict = null
+    } catch {
+      // 文件回滚删除后直接关闭对应标签
+      closeTab(relativePath)
+    }
+  }
+
+  /**
+   * 跨文件全文代码检索（离线预览模式支持在内置源码中检索，Electron 模式走本地 Runtime）
+   */
+  const searchWorkspaceText = async (
+    query: string,
+    maxResults = 36,
+  ): Promise<WorkspaceSearchMatch[]> => {
+    const needle = query.trim().toLowerCase()
+    if (!needle) return []
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode) {
+      const matches: WorkspaceSearchMatch[] = []
+      for (const [relativePath, content] of Object.entries(PREVIEW_FILE_CONTENTS)) {
+        const lines = content.split(/\r?\n/)
+        for (let i = 0; i < lines.length; i += 1) {
+          const line = lines[i] || ''
+          if (line.toLowerCase().includes(needle)) {
+            matches.push({
+              relativePath,
+              line: i + 1,
+              preview: line.trim().slice(0, 140),
+            })
+            if (matches.length >= maxResults) return matches
+          }
+        }
+      }
+      return matches
+    }
+    if (!workspaceRoot.value) return []
+    return runtimeBridge.invoke<WorkspaceSearchMatch[]>({
+      type: 'workspace:search-text',
+      query,
+      maxResults,
+    })
+  }
+
+  /**
+   * Git 暂存 / 取消暂存指定路径
+   */
+  const stageFiles = async (paths: string[], stage: boolean): Promise<void> => {
+    if (paths.length === 0) return
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode) {
+      const staged = new Set(gitSummary.value.stagedPaths || [])
+      const unstaged = new Set(gitSummary.value.unstagedPaths || [])
+      for (const p of paths) {
+        if (stage) {
+          staged.add(p)
+          unstaged.delete(p)
+        } else {
+          staged.delete(p)
+          unstaged.add(p)
+        }
+      }
+      gitSummary.value = {
+        ...gitSummary.value,
+        stagedPaths: Array.from(staged),
+        unstagedPaths: Array.from(unstaged),
+      }
+      return
+    }
+    gitSummary.value = await runtimeBridge.invoke<WorkspaceGitSummary>({
+      type: 'workspace:git-stage',
+      paths,
+      stage,
+    })
+  }
+
+  /**
+   * 提交当前暂存区改动（若暂存区为空则提示先暂存）
+   */
+  const commitChanges = async (commitMessage: string): Promise<string> => {
+    const clean = commitMessage.trim()
+    if (!clean) throw new Error('请输入 Git 提交说明')
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode) {
+      const staged = new Set(gitSummary.value.stagedPaths || [])
+      const remainingUnstaged = (gitSummary.value.unstagedPaths || []).filter(
+        (p) => !staged.has(p),
+      )
+      const nextStatuses: Record<string, string> = {}
+      for (const p of remainingUnstaged) {
+        nextStatuses[p] = gitSummary.value.fileStatuses[p] || 'M'
+      }
+      gitSummary.value = {
+        ...gitSummary.value,
+        dirtyCount: remainingUnstaged.length,
+        fileStatuses: nextStatuses,
+        stagedPaths: [],
+        unstagedPaths: remainingUnstaged,
+      }
+      return `[preview ${gitSummary.value.branch}] ${clean}`
+    }
+    const res = await runtimeBridge.invoke<{
+      output: string
+      summary: WorkspaceGitSummary
+    }>({
+      type: 'workspace:git-commit',
+      message: clean,
+    })
+    gitSummary.value = res.summary
+    return res.output || clean
+  }
+
+  /**
+   * 根据当前变更文件与 Diff 统计生成 Conventional Commit 提交说明草稿
+   */
+  const generateDraftCommitMessage = (): string => {
+    const diffStore = useDiffReviewStore()
+    const changed = diffStore.changedFiles
+    const gitPaths = Object.keys(gitSummary.value.fileStatuses)
+    const primaryPath = changed[0]?.relativePath || gitPaths[0] || ''
+    const segments = primaryPath.split('/').filter(Boolean)
+    const scope =
+      segments.length >= 2
+        ? segments[segments.length - 2]
+        : segments[0]?.replace(/\.[^.]+$/, '') || 'workspace'
+    const fileName = segments[segments.length - 1] || 'changes'
+
+    if (changed.length > 0) {
+      const hasAddedOnly = changed.every((c) => !c.existedBefore)
+      const prefix = hasAddedOnly ? 'feat' : 'fix'
+      const tail =
+        changed.length > 1
+          ? `update ${fileName} and ${changed.length - 1} more files (+${diffStore.totalAdditions}/-${diffStore.totalDeletions})`
+          : `refine ${fileName} (+${changed[0].additions}/-${changed[0].deletions})`
+      return `${prefix}(${scope}): ${tail}`
+    }
+    if (gitPaths.length > 0) {
+      return `chore(${scope}): update ${gitPaths.length} modified workspace file${gitPaths.length > 1 ? 's' : ''}`
+    }
+    return 'chore(workspace): sync local changes'
+  }
+
+  return {
+    workspaceRoot,
+    workspaceName,
+    recentWorkspaces,
+    fileTree,
+    treeLoading,
+    gitSummary,
+    openTabs,
+    activeTabPath,
+    activeTab,
+    flattenedFiles,
+    openWorkspace,
+    pickAndOpenWorkspace,
+    refreshTree,
+    refreshGitStatus,
+    openFile,
+    updateTabContent,
+    saveTab,
+    closeTab,
+    setTabViewMode,
+    handleAgentDiskChange,
+    acceptDiskConflict,
+    dismissDiskConflict,
+    reloadOpenTabFromDisk,
+    searchWorkspaceText,
+    stageFiles,
+    commitChanges,
+    generateDraftCommitMessage,
+    hydratePreviewWorkspace,
+    resetWorkspaceState,
+  }
+})

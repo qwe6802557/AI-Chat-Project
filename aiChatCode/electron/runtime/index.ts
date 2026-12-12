@@ -1,0 +1,473 @@
+import { execFile } from 'node:child_process'
+import fs, { type FSWatcher } from 'node:fs'
+import fsp from 'node:fs/promises'
+import path from 'node:path'
+import type {
+  RuntimeEvent,
+  RuntimeOutgoingMessage,
+  RuntimeRequest,
+  WorkspaceGitSummary,
+  WorkspaceSearchMatch,
+  WorkspaceTreeNode,
+} from '../ipc/protocol'
+import { AgentLoopEngine } from './agent/agent-loop.engine'
+import { CheckpointService } from './checkpoint/checkpoint.service'
+import { ErjCloudGatewayProvider } from './llm/cloud-gateway.provider'
+import { OpenAiByokProvider } from './llm/openai-byok.provider'
+import { SessionStoreService } from './persistence/session-store.service'
+import { WorkspaceGuard } from './security/workspace-guard'
+import { TerminalManagerService } from './terminal/terminal-manager.service'
+import { ToolRegistryService } from './tools/tool-registry.service'
+
+const IGNORED_TREE_DIRS = new Set([
+  '.git',
+  'node_modules',
+  'dist',
+  'dist-electron',
+  'release',
+  'coverage',
+  '.dart_tool',
+  'build',
+])
+
+const storageBaseDir =
+  process.env.ERJ_CODE_USER_DATA || path.join(process.cwd(), '.erj-code-data')
+
+let rendererPort: Electron.MessagePortMain | null = null
+let activeGuard: WorkspaceGuard | null = null
+let activeWatcher: FSWatcher | null = null
+let watchDebounceTimer: ReturnType<typeof setTimeout> | null = null
+
+const checkpointService = new CheckpointService()
+const terminalManager = new TerminalManagerService()
+const toolRegistry = new ToolRegistryService()
+const sessionStore = new SessionStoreService(storageBaseDir)
+
+const sendToRenderer = (msg: RuntimeOutgoingMessage): void => {
+  rendererPort?.postMessage(msg)
+}
+
+const emitEvent = (evt: RuntimeEvent): void => {
+  sendToRenderer(evt)
+}
+
+const agentEngine = new AgentLoopEngine(
+  toolRegistry,
+  checkpointService,
+  terminalManager,
+  sessionStore,
+  emitEvent,
+)
+
+function requireGuard(): WorkspaceGuard {
+  if (!activeGuard) {
+    throw new Error('尚未选择授权工作区目录')
+  }
+  return activeGuard
+}
+
+async function buildDirectoryTree(
+  dirPath: string,
+  rootPath: string,
+  depth: number,
+  maxDepth: number,
+): Promise<WorkspaceTreeNode[]> {
+  if (depth > maxDepth) return []
+  const entries = await fsp.readdir(dirPath, { withFileTypes: true })
+  const sorted = entries
+    .filter((e) => !IGNORED_TREE_DIRS.has(e.name))
+    .sort((a, b) => {
+      if (a.isDirectory() !== b.isDirectory()) {
+        return a.isDirectory() ? -1 : 1
+      }
+      return a.name.localeCompare(b.name)
+    })
+
+  const nodes: WorkspaceTreeNode[] = []
+  for (const entry of sorted.slice(0, 150)) {
+    const fullPath = path.join(dirPath, entry.name)
+    const relativePath = path
+      .relative(rootPath, fullPath)
+      .split(path.sep)
+      .join('/')
+    if (entry.isDirectory()) {
+      const children =
+        depth < maxDepth
+          ? await buildDirectoryTree(fullPath, rootPath, depth + 1, maxDepth)
+          : []
+      nodes.push({
+        name: entry.name,
+        path: fullPath,
+        relativePath,
+        type: 'directory',
+        children,
+      })
+    } else {
+      nodes.push({
+        name: entry.name,
+        path: fullPath,
+        relativePath,
+        type: 'file',
+      })
+    }
+  }
+  return nodes
+}
+
+function readWorkspaceGitStatus(rootPath: string): Promise<WorkspaceGitSummary> {
+  return new Promise((resolve) => {
+    execFile(
+      'git',
+      ['status', '--porcelain', '-b'],
+      { cwd: rootPath, windowsHide: true },
+      (err, stdout) => {
+        if (err) {
+          resolve({
+            isGitRepo: false,
+            branch: '',
+            dirtyCount: 0,
+            fileStatuses: {},
+            stagedPaths: [],
+            unstagedPaths: [],
+          })
+          return
+        }
+        const lines = String(stdout || '').split(/\r?\n/).filter(Boolean)
+        let branch = 'HEAD'
+        const fileStatuses: Record<string, string> = {}
+        const stagedPaths: string[] = []
+        const unstagedPaths: string[] = []
+
+        for (const line of lines) {
+          if (line.startsWith('## ')) {
+            branch = line.slice(3).split('...')[0]?.trim() || 'HEAD'
+            continue
+          }
+          const idxFlag = line[0] || ' '
+          const wtFlag = line[1] || ' '
+          const status = line.slice(0, 2).trim() || 'M'
+          const fileRel = line.slice(3).trim().replace(/^"|"$/g, '')
+          if (fileRel) {
+            fileStatuses[fileRel] = status === '??' ? 'U' : status[0] || 'M'
+            if (idxFlag !== ' ' && idxFlag !== '?') {
+              stagedPaths.push(fileRel)
+            }
+            if (wtFlag !== ' ' || idxFlag === '?') {
+              unstagedPaths.push(fileRel)
+            }
+          }
+        }
+
+        resolve({
+          isGitRepo: true,
+          branch,
+          dirtyCount: Object.keys(fileStatuses).length,
+          fileStatuses,
+          stagedPaths,
+          unstagedPaths,
+        })
+      },
+    )
+  })
+}
+
+function runGitExec(rootPath: string, args: string[]): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile('git', args, { cwd: rootPath, windowsHide: true }, (err, stdout, stderr) => {
+      if (err) {
+        reject(new Error(String(stderr || stdout || err.message).trim() || 'Git 命令执行失败'))
+        return
+      }
+      resolve(String(stdout || '').trim())
+    })
+  })
+}
+
+async function searchWorkspaceText(
+  rootPath: string,
+  query: string,
+  maxResults = 40,
+): Promise<WorkspaceSearchMatch[]> {
+  const needle = query.trim().toLowerCase()
+  if (!needle) return []
+  const matches: WorkspaceSearchMatch[] = []
+
+  const walk = async (dirPath: string, depth: number): Promise<void> => {
+    if (depth > 6 || matches.length >= maxResults) return
+    const entries = await fsp.readdir(dirPath, { withFileTypes: true }).catch(() => [])
+    for (const entry of entries) {
+      if (matches.length >= maxResults) return
+      if (IGNORED_TREE_DIRS.has(entry.name)) continue
+      const fullPath = path.join(dirPath, entry.name)
+      if (entry.isDirectory()) {
+        await walk(fullPath, depth + 1)
+        continue
+      }
+      const stat = await fsp.stat(fullPath).catch(() => null)
+      if (!stat || stat.size > 512 * 1024) continue
+      const content = await fsp.readFile(fullPath, 'utf8').catch(() => '')
+      if (!content || content.includes('\u0000')) continue
+      const lines = content.split(/\r?\n/)
+      const relativePath = path.relative(rootPath, fullPath).split(path.sep).join('/')
+      for (let i = 0; i < lines.length; i += 1) {
+        const lineText = lines[i] || ''
+        if (lineText.toLowerCase().includes(needle)) {
+          matches.push({
+            relativePath,
+            line: i + 1,
+            preview: lineText.trim().slice(0, 140),
+          })
+          if (matches.length >= maxResults) return
+        }
+      }
+    }
+  }
+
+  await walk(rootPath, 1)
+  return matches
+}
+
+function startWorkspaceWatcher(rootPath: string): void {
+  activeWatcher?.close()
+  activeWatcher = null
+  try {
+    activeWatcher = fs.watch(
+      rootPath,
+      { recursive: process.platform !== 'linux' },
+      (_eventType, filename) => {
+        if (filename) {
+          const normalized = String(filename).replace(/\\/g, '/')
+          const firstSeg = normalized.split('/')[0] || ''
+          if (IGNORED_TREE_DIRS.has(firstSeg)) return
+        }
+        if (watchDebounceTimer) clearTimeout(watchDebounceTimer)
+        watchDebounceTimer = setTimeout(() => {
+          emitEvent({
+            kind: 'event',
+            type: 'workspace:tree-changed',
+            workspaceRoot: rootPath,
+          })
+        }, 250)
+      },
+    )
+  } catch {
+    // 某些文件系统不支持递归 watch，静默降级为手动刷新
+  }
+}
+
+async function handleRequest(req: RuntimeRequest): Promise<unknown> {
+  switch (req.type) {
+    case 'workspace:set-root': {
+      const guard = new WorkspaceGuard(req.rootPath)
+      activeGuard = guard
+      startWorkspaceWatcher(guard.getRoot())
+      return { workspaceRoot: guard.getRoot() }
+    }
+    case 'workspace:list-tree': {
+      const guard = requireGuard()
+      return buildDirectoryTree(
+        guard.getRoot(),
+        guard.getRoot(),
+        1,
+        Math.min(5, Math.max(1, req.maxDepth ?? 3)),
+      )
+    }
+    case 'workspace:read-file': {
+      const guard = requireGuard()
+      const { absolutePath, relativePath } = guard.resolveSafePath(
+        req.relativePath,
+        { allowSensitive: true },
+      )
+      const content = await fsp.readFile(absolutePath, 'utf8')
+      return { relativePath, content }
+    }
+    case 'workspace:write-file': {
+      const guard = requireGuard()
+      const { absolutePath, relativePath } = guard.resolveSafePath(
+        req.relativePath,
+        { allowSensitive: true },
+      )
+      await fsp.mkdir(path.dirname(absolutePath), { recursive: true })
+      await fsp.writeFile(absolutePath, req.content, 'utf8')
+      return { relativePath, saved: true }
+    }
+    case 'workspace:git-status': {
+      const guard = requireGuard()
+      return readWorkspaceGitStatus(guard.getRoot())
+    }
+    case 'workspace:search-text': {
+      const guard = requireGuard()
+      return searchWorkspaceText(
+        guard.getRoot(),
+        req.query,
+        Math.min(80, Math.max(5, req.maxResults ?? 40)),
+      )
+    }
+    case 'workspace:git-stage': {
+      const guard = requireGuard()
+      const safeRelPaths = req.paths.map(
+        (p) => guard.resolveSafePath(p, { allowSensitive: true }).relativePath,
+      )
+      if (safeRelPaths.length === 0) {
+        return readWorkspaceGitStatus(guard.getRoot())
+      }
+      const gitArgs = req.stage
+        ? ['add', '--', ...safeRelPaths]
+        : ['restore', '--staged', '--', ...safeRelPaths]
+      await runGitExec(guard.getRoot(), gitArgs)
+      return readWorkspaceGitStatus(guard.getRoot())
+    }
+    case 'workspace:git-commit': {
+      const guard = requireGuard()
+      const cleanMessage = req.message.trim()
+      if (!cleanMessage) {
+        throw new Error('请填写非空的 Git 提交说明')
+      }
+      const output = await runGitExec(guard.getRoot(), ['commit', '-m', cleanMessage])
+      const summary = await readWorkspaceGitStatus(guard.getRoot())
+      return { output, summary }
+    }
+    case 'agent:start-run': {
+      const guard = requireGuard()
+      const useByok = Boolean(req.byokConfig?.enabled)
+      const provider = useByok
+        ? new OpenAiByokProvider(
+            req.byokConfig?.baseUrl || '',
+            req.byokConfig?.apiKey || '',
+          )
+        : new ErjCloudGatewayProvider(req.apiBaseUrl, req.jwtToken)
+      const effectiveModelId =
+        useByok && req.byokConfig?.modelId?.trim()
+          ? req.byokConfig.modelId.trim()
+          : req.modelId
+      void agentEngine.executeRun({
+        sessionId: req.sessionId,
+        prompt: req.prompt,
+        modelId: effectiveModelId,
+        mode: req.mode,
+        provider,
+        workspaceGuard: guard,
+        mentionedFiles: req.mentionedFiles,
+        requireEditApproval: req.requireEditApproval,
+        trustReadonlyCommands: req.trustReadonlyCommands,
+      })
+      return { started: true, sessionId: req.sessionId }
+    }
+    case 'agent:stop-run': {
+      return { stopped: agentEngine.stopRun(req.sessionId) }
+    }
+    case 'agent:steer-run': {
+      return { steered: agentEngine.steerRun(req.sessionId, req.message) }
+    }
+    case 'agent:decide-approval': {
+      return {
+        decided: agentEngine.decideApproval(
+          req.approvalId,
+          req.decision,
+          req.trustReadonlyCommands,
+        ),
+      }
+    }
+    case 'agent:list-sessions': {
+      const guard = requireGuard()
+      return sessionStore.listSessions(guard.getRoot())
+    }
+    case 'agent:list-all-sessions': {
+      const roots = [...req.workspaceRoots]
+      if (activeGuard) roots.unshift(activeGuard.getRoot())
+      return sessionStore.listSessionsAcrossWorkspaces(roots)
+    }
+    case 'agent:toggle-pin-session': {
+      const pinned = await sessionStore.togglePinSession(
+        req.workspaceRoot,
+        req.sessionId,
+      )
+      return { pinned }
+    }
+    case 'agent:load-session': {
+      const guard = requireGuard()
+      return sessionStore.loadSession(guard.getRoot(), req.sessionId)
+    }
+    case 'agent:delete-session': {
+      const guard = requireGuard()
+      await sessionStore.deleteSession(guard.getRoot(), req.sessionId)
+      return { deleted: true }
+    }
+    case 'checkpoint:revert-file': {
+      return checkpointService.revertFile(req.turnId, req.relativePath)
+    }
+    case 'checkpoint:revert-turn': {
+      const reverted = await checkpointService.revertTurn(req.turnId)
+      return { reverted }
+    }
+    case 'terminal:create': {
+      const cwd = activeGuard ? activeGuard.getRoot() : process.cwd()
+      return terminalManager.createSession(
+        { cwd, cols: req.cols, rows: req.rows },
+        {
+          onData: (terminalId, data) => {
+            emitEvent({ kind: 'event', type: 'terminal:data', terminalId, data })
+          },
+          onExit: (terminalId, exitCode) => {
+            emitEvent({
+              kind: 'event',
+              type: 'terminal:exit',
+              terminalId,
+              exitCode,
+            })
+          },
+        },
+      )
+    }
+    case 'terminal:write': {
+      terminalManager.write(req.terminalId, req.data)
+      return { ok: true }
+    }
+    case 'terminal:resize': {
+      terminalManager.resize(req.terminalId, req.cols, req.rows)
+      return { ok: true }
+    }
+    case 'terminal:kill': {
+      terminalManager.kill(req.terminalId)
+      return { ok: true }
+    }
+    default:
+      throw new Error('不支持的 Runtime 请求类型')
+  }
+}
+
+// 绑定 Electron UtilityProcess 父端口，接收主进程转交的直连 MessagePort
+if (process.parentPort) {
+  process.parentPort.on('message', (event) => {
+    const data = event.data as { type?: string } | undefined
+    if (data?.type === 'attach-renderer-port' && event.ports[0]) {
+      rendererPort?.close()
+      rendererPort = event.ports[0]
+      rendererPort.on('message', (msgEvent) => {
+        const req = msgEvent.data as RuntimeRequest
+        void handleRequest(req)
+          .then((result) => {
+            sendToRenderer({
+              id: req.id,
+              kind: 'response',
+              ok: true,
+              data: result,
+            })
+          })
+          .catch((error: unknown) => {
+            sendToRenderer({
+              id: req.id,
+              kind: 'response',
+              ok: false,
+              error: error instanceof Error ? error.message : String(error),
+            })
+          })
+      })
+      rendererPort.start()
+    } else if (data?.type === 'shutdown') {
+      activeWatcher?.close()
+      terminalManager.disposeAll()
+      process.exit(0)
+    }
+  })
+}

@@ -1,0 +1,259 @@
+<template>
+  <div class="workbench-shell" :class="{ 'is-resizing': Boolean(resizingSide) }">
+    <ProjectCapabilityHub :width="effectiveLeftWidth" />
+
+    <div
+      v-if="!layoutStore.leftHubCollapsed"
+      class="sash-v"
+      :class="{ active: resizingSide === 'left' }"
+      title="拖拽调节左侧栏宽度"
+      @pointerdown="(e) => startHorizontalResize('left', e)"
+    />
+
+    <div class="main-plane">
+      <StageTopHeader />
+
+      <!-- 形态一：全景 Agent 协同 + 右侧单一「概览」面板 -->
+      <main v-if="layoutStore.viewMode === 'overview'" class="plane-body overview-body">
+        <div class="overview-center-col">
+          <AgentTaskPanel ref="agentPanelRef" variant="overview" />
+          <BottomDockPanel v-if="terminalStore.dockVisible" />
+        </div>
+
+        <template v-if="layoutStore.rightOverviewVisible">
+          <div
+            class="sash-v"
+            :class="{ active: resizingSide === 'bento' }"
+            title="拖拽调节右侧概览面板宽度"
+            @pointerdown="(e) => startHorizontalResize('bento', e)"
+          />
+          <BentoMissionDeck :width="bentoDeckWidth" />
+        </template>
+      </main>
+
+      <!-- 形态二：分屏代码 Diff 审查与 Git 交付 -->
+      <main v-else class="plane-body split-body">
+        <AgentTaskPanel
+          ref="agentPanelRef"
+          variant="split"
+          :width="splitAgentWidth"
+        />
+
+        <div
+          class="sash-v"
+          :class="{ active: resizingSide === 'splitAgent' }"
+          title="拖拽调节中栏对话区宽度"
+          @pointerdown="(e) => startHorizontalResize('splitAgent', e)"
+        />
+
+        <SplitReviewStage />
+      </main>
+    </div>
+
+    <WorkspaceSearchModal />
+    <McpSkillsModal @apply-skill="handleApplySkill" />
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { runtimeBridge } from '@/services/runtime-bridge'
+import { useAgentTaskStore } from '@/stores/agentTask'
+import { useAuthStore } from '@/stores/auth'
+import { useTerminalStore } from '@/stores/terminal'
+import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
+import { useWorkspaceStore } from '@/stores/workspace'
+import AgentTaskPanel from './components/Agent/AgentTaskPanel.vue'
+import BentoMissionDeck from './components/Bento/BentoMissionDeck.vue'
+import ProjectCapabilityHub from './components/Hub/ProjectCapabilityHub.vue'
+import McpSkillsModal from './components/Modals/McpSkillsModal.vue'
+import WorkspaceSearchModal from './components/Modals/WorkspaceSearchModal.vue'
+import SplitReviewStage from './components/SplitStage/SplitReviewStage.vue'
+import BottomDockPanel from './components/Terminal/BottomDockPanel.vue'
+import StageTopHeader from './components/TopBar/StageTopHeader.vue'
+
+type ResizeTarget = 'left' | 'bento' | 'splitAgent'
+
+const authStore = useAuthStore()
+const agentStore = useAgentTaskStore()
+const workspaceStore = useWorkspaceStore()
+const terminalStore = useTerminalStore()
+const layoutStore = useWorkbenchLayoutStore()
+
+const agentPanelRef = ref<InstanceType<typeof AgentTaskPanel> | null>(null)
+
+const leftHubWidth = ref(224)
+const bentoDeckWidth = ref(264)
+const splitAgentWidth = ref(352)
+const resizingSide = ref<ResizeTarget | null>(null)
+let resizeStartX = 0
+let resizeInitialWidth = 0
+let unsubscribeRuntime: (() => void) | null = null
+
+const effectiveLeftWidth = computed(() =>
+  layoutStore.viewMode === 'split'
+    ? Math.min(leftHubWidth.value, 196)
+    : leftHubWidth.value,
+)
+
+const clamp = (val: number, min: number, max: number) => Math.min(max, Math.max(min, val))
+
+const onPointerMove = (e: PointerEvent) => {
+  if (!resizingSide.value) return
+  const delta = e.clientX - resizeStartX
+  if (resizingSide.value === 'left') {
+    leftHubWidth.value = clamp(resizeInitialWidth + delta, 180, 320)
+  } else if (resizingSide.value === 'bento') {
+    bentoDeckWidth.value = clamp(resizeInitialWidth - delta, 232, 360)
+  } else {
+    splitAgentWidth.value = clamp(resizeInitialWidth + delta, 290, 500)
+  }
+}
+
+const stopResize = () => {
+  resizingSide.value = null
+  window.removeEventListener('pointermove', onPointerMove)
+  window.removeEventListener('pointerup', stopResize)
+}
+
+const startHorizontalResize = (side: ResizeTarget, e: PointerEvent) => {
+  e.preventDefault()
+  resizingSide.value = side
+  resizeStartX = e.clientX
+  resizeInitialWidth =
+    side === 'left'
+      ? effectiveLeftWidth.value
+      : side === 'bento'
+        ? bentoDeckWidth.value
+        : splitAgentWidth.value
+  window.addEventListener('pointermove', onPointerMove)
+  window.addEventListener('pointerup', stopResize)
+}
+
+const handleApplySkill = (prompt: string) => {
+  agentPanelRef.value?.applyStarterPrompt(prompt)
+}
+
+const handleGlobalKeydown = (e: KeyboardEvent) => {
+  const key = e.key.toLowerCase()
+  if ((e.ctrlKey || e.metaKey) && key === 'j') {
+    e.preventDefault()
+    terminalStore.toggleDock()
+    return
+  }
+  if ((e.ctrlKey || e.metaKey) && key === 'k') {
+    e.preventDefault()
+    if (layoutStore.searchModalOpen) layoutStore.closeSearchModal()
+    else layoutStore.openSearchModal()
+    return
+  }
+  if (e.altKey && e.key === '1') {
+    e.preventDefault()
+    layoutStore.switchToOverview()
+    return
+  }
+  if (e.altKey && e.key === '2') {
+    e.preventDefault()
+    layoutStore.switchToSplit('editor')
+  }
+}
+
+onMounted(async () => {
+  window.addEventListener('keydown', handleGlobalKeydown)
+
+  if (authStore.isUiPreviewMode) {
+    workspaceStore.hydratePreviewWorkspace()
+    agentStore.hydratePreviewSession()
+    return
+  }
+
+  unsubscribeRuntime = runtimeBridge.onEvent((evt) => {
+    agentStore.handleRuntimeEvent(evt)
+  })
+
+  await agentStore.loadModels().catch(() => undefined)
+
+  if (runtimeBridge.isElectronRuntimeAvailable()) {
+    await runtimeBridge.ensureConnected().catch(() => undefined)
+    const lastDir = workspaceStore.recentWorkspaces[0]
+    if (lastDir && !workspaceStore.workspaceRoot) {
+      await workspaceStore.openWorkspace(lastDir).catch(() => undefined)
+      await agentStore.refreshSessions().catch(() => undefined)
+    }
+  }
+})
+
+onBeforeUnmount(() => {
+  stopResize()
+  window.removeEventListener('keydown', handleGlobalKeydown)
+  unsubscribeRuntime?.()
+})
+</script>
+
+<style scoped>
+.workbench-shell {
+  width: 100%;
+  height: 100%;
+  max-height: 100dvh;
+  display: flex;
+  background: var(--erj-stage-bg);
+  overflow: hidden;
+}
+
+.workbench-shell.is-resizing {
+  user-select: none;
+  cursor: col-resize;
+}
+
+.main-plane {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--erj-stage-bg);
+  overflow: hidden;
+}
+
+.plane-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.overview-center-col {
+  flex: 1;
+  min-width: 380px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.sash-v {
+  width: 5px;
+  margin: 0 -2px;
+  position: relative;
+  z-index: 12;
+  cursor: col-resize;
+  flex-shrink: 0;
+}
+
+.sash-v::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 1px;
+  background: transparent;
+  transition: background-color 0.14s ease, width 0.14s ease;
+}
+
+.sash-v:hover::after,
+.sash-v.active::after {
+  width: 2px;
+  background: var(--erj-accent);
+}
+</style>

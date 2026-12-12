@@ -1,0 +1,116 @@
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { useAgentTaskStore } from '../agentTask'
+import { useAuthStore } from '../auth'
+
+describe('useAgentTaskStore', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  it('正确消费 Runtime 流式事件并同步积分快照与审批态', () => {
+    const authStore = useAuthStore()
+    authStore.user = {
+      id: 'u-1',
+      username: 'dev',
+      credits: { total: 100, consumed: 0, remaining: 100, reserved: 0 },
+    }
+    const agentStore = useAgentTaskStore()
+    const sid = agentStore.activeSessionId
+
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:run-started',
+      sessionId: sid,
+      turnId: 't1',
+      userMessage: {
+        id: 'm-user',
+        turnId: 't1',
+        role: 'user',
+        content: '检查代码',
+        timestamp: Date.now(),
+      },
+      assistantMessageId: 'm-ai',
+    })
+
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:reasoning-delta',
+      sessionId: sid,
+      messageId: 'm-ai',
+      delta: '先检索入口文件',
+    })
+
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:approval-required',
+      sessionId: sid,
+      messageId: 'm-ai',
+      step: {
+        id: 'call_1',
+        name: 'run_command',
+        title: '执行终端命令',
+        status: 'pending_approval',
+        args: { command: 'npm test' },
+        approvalId: 'apr_123',
+        riskLevel: 'medium',
+      },
+    })
+
+    expect(agentStore.runStatus).toBe('awaiting_approval')
+    expect(agentStore.pendingApproval?.step.approvalId).toBe('apr_123')
+
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:credits-updated',
+      creditsSnapshot: { total: 100, consumed: 10, remaining: 90, reserved: 0 },
+    })
+    expect(authStore.credits.remaining).toBe(90)
+
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:answer-delta',
+      sessionId: sid,
+      messageId: 'm-ai',
+      delta: '已完成检查',
+    })
+
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:run-finished',
+      sessionId: sid,
+      messageId: 'm-ai',
+      status: 'done',
+      usage: { promptTokens: 50, completionTokens: 20, totalTokens: 70 },
+    })
+
+    expect(agentStore.runStatus).toBe('idle')
+    expect(agentStore.messages[1]?.content).toBe('已完成检查')
+    expect(agentStore.messages[1]?.reasoningStatus).toBe('done')
+  })
+
+  it('正确推导上下文占比、任务步骤矩阵与跨项目置顶会话分组', async () => {
+    const authStore = useAuthStore()
+    authStore.enterUiPreview()
+    const agentStore = useAgentTaskStore()
+    agentStore.hydratePreviewSession()
+
+    expect(authStore.credits.remaining).toBe(2450)
+    expect(agentStore.contextUsagePercent).toBeGreaterThan(0)
+    expect(agentStore.latestTurnTelemetry.totalTokens).toBe(1600)
+    expect(agentStore.latestTurnTelemetry.credits).toBe(4)
+
+    expect(agentStore.activeTaskSteps.total).toBe(3)
+    expect(agentStore.activeTaskSteps.completed).toBe(2)
+    expect(agentStore.activeTaskSteps.percent).toBe(67)
+
+    expect(agentStore.pinnedSessions).toHaveLength(1)
+    expect(agentStore.groupedSessionsByProject).toHaveLength(2)
+
+    await agentStore.togglePinSession(agentStore.sessions[0])
+    expect(agentStore.pinnedSessions).toHaveLength(0)
+
+    agentStore.mode = 'plan'
+    expect(agentStore.mode).toBe('plan')
+  })
+})

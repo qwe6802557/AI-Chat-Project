@@ -1,0 +1,331 @@
+import { computed, ref } from 'vue'
+import { defineStore } from 'pinia'
+import type { AgentExecutionMode, ByokProviderConfig } from '../../electron/ipc/protocol'
+
+export type WorkbenchViewMode = 'overview' | 'split'
+export type OverviewDrawerTab = 'none' | 'files' | 'terminal'
+export type SplitRightTab = 'changes' | 'files'
+export type SplitCenterMode = 'editor' | 'terminal'
+
+export interface ByokSettingsState extends ByokProviderConfig {
+  providerName: string
+}
+
+export interface McpServerEntry {
+  id: string
+  name: string
+  transport: 'stdio' | 'sse'
+  endpoint: string
+  enabled: boolean
+}
+
+export interface BuiltinToolDescriptor {
+  name: string
+  title: string
+  category: 'readonly' | 'write' | 'terminal'
+  description: string
+}
+
+export interface SlashSkillItem {
+  command: string
+  title: string
+  description: string
+  template: string
+  recommendedMode?: AgentExecutionMode
+}
+
+const LAYOUT_STORAGE_KEY = 'erj_code_layout_v2'
+const BYOK_STORAGE_KEY = 'erj_code_byok_v1'
+const MCP_STORAGE_KEY = 'erj_code_mcp_v1'
+
+export const BUILTIN_RUNTIME_TOOLS: BuiltinToolDescriptor[] = [
+  {
+    name: 'list_dir',
+    title: '目录树扫描',
+    category: 'readonly',
+    description: '安全枚举工作区内目录结构，自动忽略依赖与构建产物。',
+  },
+  {
+    name: 'read_file',
+    title: '源码片段读取',
+    category: 'readonly',
+    description: '按行范围精准读取源码内容，避免无关上下文污染。',
+  },
+  {
+    name: 'grep_search',
+    title: '正则与符号检索',
+    category: 'readonly',
+    description: '跨文件检索标识符、调用链与报错关键字。',
+  },
+  {
+    name: 'git_inspect',
+    title: 'Git 状态与差异检查',
+    category: 'readonly',
+    description: '读取分支、未提交状态与统一 Diff 摘要。',
+  },
+  {
+    name: 'edit_file',
+    title: '精准块级补丁',
+    category: 'write',
+    description: '自动建立 Checkpoint 基线后执行最小范围精准替换。',
+  },
+  {
+    name: 'write_file',
+    title: '受控文件写入',
+    category: 'write',
+    description: '经 WorkspaceGuard 越界校验并留存快照后创建或覆写文件。',
+  },
+  {
+    name: 'run_command',
+    title: '终端受控执行',
+    category: 'terminal',
+    description: '经 HITL 三级权限引擎审批后运行测试、构建或脚本。',
+  },
+]
+
+export const BUILTIN_SLASH_SKILLS: SlashSkillItem[] = [
+  {
+    command: '/plan',
+    title: '架构与实施规划',
+    description: '切入只读 Plan 模式，梳理影响范围并输出分步实施清单',
+    template: '请先检索相关源码，不要修改文件，输出一份包含影响文件、核心改动点与验证步骤的详细实施方案：',
+    recommendedMode: 'plan',
+  },
+  {
+    command: '/review-diff',
+    title: '未提交 Diff 审查',
+    description: '扫描当前工作区改动，定位类型隐患、边界异常与安全风险',
+    template: '请审查当前工作区全部未提交改动，重点检查边界条件、类型安全、错误处理与可维护性，并给出具体修复建议。',
+    recommendedMode: 'ask',
+  },
+  {
+    command: '/fix-tests',
+    title: '定位并修复失败单测',
+    description: '运行测试套件、分析失败根因并生成最小化块级修复补丁',
+    template: '请运行当前模块单元测试，定位失败用例的根本原因并生成最小改动的修复 Diff，修复后复跑测试验证通过。',
+    recommendedMode: 'agent',
+  },
+  {
+    command: '/security-audit',
+    title: '路径与权限安全审计',
+    description: '检查接口鉴权、输入校验、路径穿越与敏感信息泄漏风险',
+    template: '请对核心路由、服务与本地工具执行链路进行安全审计，核查越权、注入、路径穿越与异常资源释放问题。',
+    recommendedMode: 'ask',
+  },
+]
+
+const DEFAULT_BYOK: ByokSettingsState = {
+  enabled: false,
+  providerName: 'OpenAI / DeepSeek 兼容接口',
+  baseUrl: 'https://api.deepseek.com/v1',
+  apiKey: '',
+  modelId: 'deepseek-chat',
+}
+
+function loadDefaultViewMode(): WorkbenchViewMode {
+  try {
+    const raw = localStorage.getItem(LAYOUT_STORAGE_KEY)
+    if (!raw) return 'overview'
+    const parsed = JSON.parse(raw) as { defaultViewMode?: string }
+    return parsed.defaultViewMode === 'split' ? 'split' : 'overview'
+  } catch {
+    return 'overview'
+  }
+}
+
+function loadByokSettings(): ByokSettingsState {
+  try {
+    const raw = localStorage.getItem(BYOK_STORAGE_KEY)
+    if (!raw) return { ...DEFAULT_BYOK }
+    const parsed = JSON.parse(raw) as Partial<ByokSettingsState>
+    return {
+      enabled: Boolean(parsed.enabled),
+      providerName:
+        typeof parsed.providerName === 'string' && parsed.providerName.trim()
+          ? parsed.providerName
+          : DEFAULT_BYOK.providerName,
+      baseUrl:
+        typeof parsed.baseUrl === 'string' && parsed.baseUrl.trim()
+          ? parsed.baseUrl
+          : DEFAULT_BYOK.baseUrl,
+      apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
+      modelId:
+        typeof parsed.modelId === 'string' && parsed.modelId.trim()
+          ? parsed.modelId
+          : DEFAULT_BYOK.modelId,
+    }
+  } catch {
+    return { ...DEFAULT_BYOK }
+  }
+}
+
+function loadMcpServers(): McpServerEntry[] {
+  try {
+    const raw = localStorage.getItem(MCP_STORAGE_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw) as unknown
+    return Array.isArray(parsed) ? (parsed as McpServerEntry[]) : []
+  } catch {
+    return []
+  }
+}
+
+/**
+ * ERJ Code V2 双形态工作台布局、BYOK 自有模型路由与 MCP/技能中心状态
+ */
+export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
+  const defaultViewMode = ref<WorkbenchViewMode>(loadDefaultViewMode())
+  const viewMode = ref<WorkbenchViewMode>(defaultViewMode.value)
+  const overviewDrawer = ref<OverviewDrawerTab>('none')
+  const splitRightTab = ref<SplitRightTab>('changes')
+  const splitCenterMode = ref<SplitCenterMode>('editor')
+  const leftHubCollapsed = ref(false)
+  const rightOverviewVisible = ref(true)
+
+  const searchModalOpen = ref(false)
+  const mcpModalOpen = ref(false)
+
+  const byokConfig = ref<ByokSettingsState>(loadByokSettings())
+  const mcpServers = ref<McpServerEntry[]>(loadMcpServers())
+
+  const enabledMcpCount = computed(
+    () => mcpServers.value.filter((item) => item.enabled).length,
+  )
+
+  const isByokActive = computed(
+    () =>
+      byokConfig.value.enabled &&
+      Boolean(byokConfig.value.baseUrl.trim()) &&
+      Boolean(byokConfig.value.apiKey.trim()) &&
+      Boolean(byokConfig.value.modelId.trim()),
+  )
+
+  const persistLayout = () => {
+    try {
+      localStorage.setItem(
+        LAYOUT_STORAGE_KEY,
+        JSON.stringify({ defaultViewMode: defaultViewMode.value }),
+      )
+    } catch {
+      // 忽略本地存储异常
+    }
+  }
+
+  const persistByok = () => {
+    try {
+      localStorage.setItem(BYOK_STORAGE_KEY, JSON.stringify(byokConfig.value))
+    } catch {
+      // 忽略本地存储异常
+    }
+  }
+
+  const persistMcp = () => {
+    try {
+      localStorage.setItem(MCP_STORAGE_KEY, JSON.stringify(mcpServers.value))
+    } catch {
+      // 忽略本地存储异常
+    }
+  }
+
+  const switchToOverview = () => {
+    viewMode.value = 'overview'
+  }
+
+  const switchToSplit = (centerMode: SplitCenterMode = 'editor') => {
+    viewMode.value = 'split'
+    splitCenterMode.value = centerMode
+  }
+
+  const setDefaultViewMode = (mode: WorkbenchViewMode) => {
+    defaultViewMode.value = mode
+    viewMode.value = mode
+    persistLayout()
+  }
+
+  const toggleOverviewDrawer = (drawer: Exclude<OverviewDrawerTab, 'none'>) => {
+    overviewDrawer.value = overviewDrawer.value === drawer ? 'none' : drawer
+  }
+
+  const toggleLeftHubCollapsed = () => {
+    leftHubCollapsed.value = !leftHubCollapsed.value
+  }
+
+  const toggleRightOverview = () => {
+    rightOverviewVisible.value = !rightOverviewVisible.value
+  }
+
+  const openSearchModal = () => {
+    searchModalOpen.value = true
+  }
+
+  const closeSearchModal = () => {
+    searchModalOpen.value = false
+  }
+
+  const openMcpModal = () => {
+    mcpModalOpen.value = true
+  }
+
+  const closeMcpModal = () => {
+    mcpModalOpen.value = false
+  }
+
+  const updateByokConfig = (patch: Partial<ByokSettingsState>) => {
+    byokConfig.value = {
+      ...byokConfig.value,
+      ...patch,
+    }
+    persistByok()
+  }
+
+  const addMcpServer = (input: Omit<McpServerEntry, 'id'>) => {
+    const entry: McpServerEntry = {
+      ...input,
+      id: `mcp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    }
+    mcpServers.value = [entry, ...mcpServers.value]
+    persistMcp()
+  }
+
+  const toggleMcpServer = (id: string) => {
+    mcpServers.value = mcpServers.value.map((item) =>
+      item.id === id ? { ...item, enabled: !item.enabled } : item,
+    )
+    persistMcp()
+  }
+
+  const removeMcpServer = (id: string) => {
+    mcpServers.value = mcpServers.value.filter((item) => item.id !== id)
+    persistMcp()
+  }
+
+  return {
+    defaultViewMode,
+    viewMode,
+    overviewDrawer,
+    splitRightTab,
+    splitCenterMode,
+    leftHubCollapsed,
+    rightOverviewVisible,
+    searchModalOpen,
+    mcpModalOpen,
+    byokConfig,
+    mcpServers,
+    enabledMcpCount,
+    isByokActive,
+    switchToOverview,
+    switchToSplit,
+    setDefaultViewMode,
+    toggleOverviewDrawer,
+    toggleLeftHubCollapsed,
+    toggleRightOverview,
+    openSearchModal,
+    closeSearchModal,
+    openMcpModal,
+    closeMcpModal,
+    updateByokConfig,
+    addMcpServer,
+    toggleMcpServer,
+    removeMcpServer,
+  }
+})

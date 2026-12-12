@@ -1,0 +1,303 @@
+import type {
+  ChatCreditChargeSummary,
+  CodeCompletionUsage,
+  UserCreditsSnapshot,
+} from '@erj/shared'
+
+/**
+ * 工作区目录树节点
+ */
+export interface WorkspaceTreeNode {
+  name: string
+  path: string
+  relativePath: string
+  type: 'file' | 'directory'
+  children?: WorkspaceTreeNode[]
+}
+
+/**
+ * Git 单文件状态与工作区摘要
+ */
+export interface WorkspaceGitSummary {
+  isGitRepo: boolean
+  branch: string
+  dirtyCount: number
+  fileStatuses: Record<string, string>
+  stagedPaths?: string[]
+  unstagedPaths?: string[]
+}
+
+/**
+ * 工作区全文代码检索命中项
+ */
+export interface WorkspaceSearchMatch {
+  relativePath: string
+  line: number
+  preview: string
+}
+
+/**
+ * Agent 运行模式：自主编码 / 架构规划（只读） / 快速问答（只读）
+ */
+export type AgentExecutionMode = 'agent' | 'plan' | 'ask'
+
+/**
+ * 用户自有 OpenAI 兼容 API Key (BYOK) 推理路由配置
+ */
+export interface ByokProviderConfig {
+  enabled: boolean
+  baseUrl: string
+  apiKey: string
+  modelId: string
+}
+
+/**
+ * 工具调用风险级别与权限决策
+ */
+export type ToolRiskLevel = 'low' | 'medium' | 'high' | 'critical'
+export type PermissionDecision = 'auto' | 'ask' | 'deny'
+
+/**
+ * 本地工具调用进度项
+ */
+export interface LocalToolStep {
+  id: string
+  name: string
+  title: string
+  status:
+    | 'calling'
+    | 'pending_approval'
+    | 'executing'
+    | 'success'
+    | 'error'
+    | 'rejected'
+  args: Record<string, unknown>
+  summary?: string
+  outputPreview?: string
+  error?: string
+  durationMs?: number
+  riskLevel?: ToolRiskLevel
+  riskReason?: string
+  approvalId?: string
+  changedFilePath?: string
+  additions?: number
+  deletions?: number
+}
+
+/**
+ * Checkpoint 文件差异快照
+ */
+export interface FileDiffRecord {
+  turnId: string
+  filePath: string
+  relativePath: string
+  existedBefore: boolean
+  beforeContent: string
+  afterContent: string
+  additions: number
+  deletions: number
+  patch: string
+  updatedAt: number
+}
+
+/**
+ * 会话轮次消息（用于本地持久化与 UI 渲染）
+ */
+export interface LocalAgentMessage {
+  id: string
+  turnId: string
+  role: 'user' | 'assistant'
+  content: string
+  reasoning?: string
+  reasoningStatus?: 'thinking' | 'done' | 'stopped'
+  toolSteps?: LocalToolStep[]
+  usage?: CodeCompletionUsage | null
+  charge?: ChatCreditChargeSummary | null
+  timestamp: number
+  status?: 'streaming' | 'done' | 'stopped' | 'error'
+  error?: string
+}
+
+/**
+ * 本地编码任务会话摘要
+ */
+export interface LocalSessionSummary {
+  id: string
+  title: string
+  workspaceRoot: string
+  updatedAt: number
+  messageCount: number
+  pinned?: boolean
+}
+
+/**
+ * 本地编码任务会话详情
+ */
+export interface LocalSessionDetail extends LocalSessionSummary {
+  messages: LocalAgentMessage[]
+}
+
+/**
+ * Renderer -> Runtime 请求协议
+ */
+export type RuntimeRequest =
+  | { id: string; type: 'workspace:set-root'; rootPath: string }
+  | { id: string; type: 'workspace:list-tree'; maxDepth?: number }
+  | { id: string; type: 'workspace:read-file'; relativePath: string }
+  | {
+      id: string
+      type: 'workspace:write-file'
+      relativePath: string
+      content: string
+    }
+  | { id: string; type: 'workspace:git-status' }
+  | { id: string; type: 'workspace:search-text'; query: string; maxResults?: number }
+  | { id: string; type: 'workspace:git-stage'; paths: string[]; stage: boolean }
+  | { id: string; type: 'workspace:git-commit'; message: string }
+  | {
+      id: string
+      type: 'agent:start-run'
+      sessionId: string
+      prompt: string
+      modelId: string
+      mode: AgentExecutionMode
+      apiBaseUrl: string
+      jwtToken: string
+      byokConfig?: ByokProviderConfig
+      mentionedFiles?: string[]
+      requireEditApproval?: boolean
+      trustReadonlyCommands?: boolean
+    }
+  | { id: string; type: 'agent:stop-run'; sessionId: string }
+  | { id: string; type: 'agent:steer-run'; sessionId: string; message: string }
+  | {
+      id: string
+      type: 'agent:decide-approval'
+      approvalId: string
+      decision: 'approved' | 'rejected'
+      trustReadonlyCommands?: boolean
+    }
+  | { id: string; type: 'agent:list-sessions' }
+  | { id: string; type: 'agent:list-all-sessions'; workspaceRoots: string[] }
+  | {
+      id: string
+      type: 'agent:toggle-pin-session'
+      workspaceRoot: string
+      sessionId: string
+    }
+  | { id: string; type: 'agent:load-session'; sessionId: string }
+  | { id: string; type: 'agent:delete-session'; sessionId: string }
+  | { id: string; type: 'checkpoint:revert-file'; turnId: string; relativePath: string }
+  | { id: string; type: 'checkpoint:revert-turn'; turnId: string }
+  | { id: string; type: 'terminal:create'; cols?: number; rows?: number }
+  | { id: string; type: 'terminal:write'; terminalId: string; data: string }
+  | {
+      id: string
+      type: 'terminal:resize'
+      terminalId: string
+      cols: number
+      rows: number
+    }
+  | { id: string; type: 'terminal:kill'; terminalId: string }
+
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
+  ? Omit<T, K>
+  : never
+
+/**
+ * 分布式 Omit，保留联合类型各分支的专属字段用于 Renderer RPC 调用
+ */
+export type RuntimeRequestPayload = DistributiveOmit<RuntimeRequest, 'id'>
+
+/**
+ * Runtime -> Renderer 响应与主动推送事件协议
+ */
+export type RuntimeResponse =
+  | { id: string; kind: 'response'; ok: true; data: unknown }
+  | { id: string; kind: 'response'; ok: false; error: string }
+
+export type RuntimeEvent =
+  | { kind: 'event'; type: 'workspace:tree-changed'; workspaceRoot: string }
+  | {
+      kind: 'event'
+      type: 'workspace:file-changed-by-agent'
+      diff: FileDiffRecord
+    }
+  | {
+      kind: 'event'
+      type: 'agent:run-started'
+      sessionId: string
+      turnId: string
+      userMessage: LocalAgentMessage
+      assistantMessageId: string
+    }
+  | {
+      kind: 'event'
+      type: 'agent:step-started'
+      sessionId: string
+      turnId: string
+      stepIndex: number
+    }
+  | {
+      kind: 'event'
+      type: 'agent:reasoning-delta'
+      sessionId: string
+      messageId: string
+      delta: string
+    }
+  | {
+      kind: 'event'
+      type: 'agent:reasoning-done'
+      sessionId: string
+      messageId: string
+    }
+  | {
+      kind: 'event'
+      type: 'agent:answer-delta'
+      sessionId: string
+      messageId: string
+      delta: string
+    }
+  | {
+      kind: 'event'
+      type: 'agent:tool-step'
+      sessionId: string
+      messageId: string
+      step: LocalToolStep
+    }
+  | {
+      kind: 'event'
+      type: 'agent:approval-required'
+      sessionId: string
+      messageId: string
+      step: LocalToolStep
+    }
+  | {
+      kind: 'event'
+      type: 'agent:credits-updated'
+      creditsSnapshot: UserCreditsSnapshot
+      charge?: ChatCreditChargeSummary | null
+    }
+  | {
+      kind: 'event'
+      type: 'agent:run-finished'
+      sessionId: string
+      messageId: string
+      status: 'done' | 'stopped' | 'error' | 'max_steps_reached'
+      error?: string
+      usage?: CodeCompletionUsage | null
+    }
+  | {
+      kind: 'event'
+      type: 'terminal:data'
+      terminalId: string
+      data: string
+    }
+  | {
+      kind: 'event'
+      type: 'terminal:exit'
+      terminalId: string
+      exitCode: number
+    }
+
+export type RuntimeOutgoingMessage = RuntimeResponse | RuntimeEvent

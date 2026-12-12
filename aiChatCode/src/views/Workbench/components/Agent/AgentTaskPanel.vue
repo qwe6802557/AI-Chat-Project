@@ -1,0 +1,172 @@
+<template>
+  <section
+    class="agent-stage-pane"
+    :class="`variant-${variant}`"
+    :style="variant === 'split' && width ? { width: `${width}px` } : undefined"
+  >
+    <AgentMessageList
+      :messages="agentStore.messages"
+      :centered="variant === 'overview'"
+      :show-inline-diff="variant === 'overview'"
+      @open-diff="handleOpenDiff"
+      @pick-prompt="handlePickStarterPrompt"
+    />
+
+    <div
+      v-if="agentStore.pendingApproval"
+      class="approval-dock"
+      :class="{ centered: variant === 'overview' }"
+    >
+      <div class="approval-inner">
+        <LocalApprovalCard
+          :step="agentStore.pendingApproval.step"
+          @decide="handleApprovalDecide"
+        />
+      </div>
+    </div>
+
+    <div
+      v-if="agentStore.runStatus === 'max_steps_reached'"
+      class="resume-bar"
+      :class="{ centered: variant === 'overview' }"
+    >
+      <span>已达到单轮 20 步上限，已自动暂停保护积分。</span>
+      <button type="button" class="resume-btn" @click="handleContinue">
+        继续执行
+      </button>
+    </div>
+
+    <AgentComposerBar ref="composerRef" :compact="variant === 'split'" />
+  </section>
+</template>
+
+<script setup lang="ts">
+import { ref } from 'vue'
+import { message } from 'ant-design-vue'
+import { useAgentTaskStore } from '@/stores/agentTask'
+import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
+import { useWorkspaceStore } from '@/stores/workspace'
+import AgentComposerBar from './AgentComposerBar.vue'
+import AgentMessageList from './AgentMessageList.vue'
+import LocalApprovalCard from './LocalApprovalCard.vue'
+
+withDefaults(
+  defineProps<{
+    width?: number
+    variant?: 'overview' | 'split'
+  }>(),
+  {
+    variant: 'overview',
+  },
+)
+
+const agentStore = useAgentTaskStore()
+const workspaceStore = useWorkspaceStore()
+const layoutStore = useWorkbenchLayoutStore()
+const composerRef = ref<InstanceType<typeof AgentComposerBar> | null>(null)
+
+const handlePickStarterPrompt = (prompt: string) => {
+  composerRef.value?.applyStarterPrompt(prompt)
+}
+
+defineExpose({
+  applyStarterPrompt: handlePickStarterPrompt,
+})
+
+const handleOpenDiff = async (relativePath: string) => {
+  try {
+    await workspaceStore.openFile(relativePath, 'diff')
+    layoutStore.switchToSplit('editor')
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '打开分屏 Diff 失败')
+  }
+}
+
+const handleApprovalDecide = async (
+  decision: 'approved' | 'rejected',
+  trustReadonly: boolean,
+) => {
+  try {
+    await agentStore.decideApproval(decision, trustReadonly)
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '提交审批失败')
+  }
+}
+
+const handleContinue = async () => {
+  try {
+    await agentStore.startTask('请继续完成刚才暂停的剩余步骤并执行验证。')
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '继续执行失败')
+  }
+}
+</script>
+
+<style scoped>
+.agent-stage-pane {
+  height: 100%;
+  min-height: 0;
+  background: var(--erj-stage-bg);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.agent-stage-pane.variant-overview {
+  flex: 1;
+  min-width: 380px;
+}
+
+.agent-stage-pane.variant-split {
+  width: 352px;
+  min-width: 290px;
+  flex-shrink: 0;
+  border-right: 1px solid var(--erj-border-hairline);
+}
+
+.approval-dock {
+  padding: 0 12px 6px;
+  flex-shrink: 0;
+}
+
+.approval-dock.centered {
+  padding: 0 24px 6px;
+}
+
+.approval-dock.centered .approval-inner {
+  max-width: 740px;
+  margin: 0 auto;
+}
+
+.resume-bar {
+  margin: 0 12px 6px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--erj-bento-card-bg);
+  border: 1px solid var(--erj-border);
+  color: var(--erj-ink-secondary);
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.resume-bar.centered {
+  max-width: 740px;
+  width: calc(100% - 48px);
+  margin: 0 auto 6px;
+}
+
+.resume-btn {
+  height: 24px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 6px;
+  background: var(--erj-accent);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+</style>
