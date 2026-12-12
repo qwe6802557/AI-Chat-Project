@@ -5,6 +5,7 @@ import {
   Get,
   Query,
   Res,
+  Header,
   HttpStatus,
   HttpException,
   UseGuards,
@@ -21,6 +22,7 @@ import {
 } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { ResponseDto } from '../../common/dto/response.dto';
 import { startSseHeartbeat } from '../../common/utils/sse-heartbeat.util';
 import { ChatService } from './chat.service';
 import { CreateChatDto, DecideApprovalDto, SteerChatDto } from './dto';
@@ -230,6 +232,7 @@ export class ChatController {
    * 查询当前用户正在后台运行的全部流式会话摘要（用于页面刷新恢复与侧边栏状态提示）
    */
   @Get('runs/active')
+  @Header('Cache-Control', 'no-store')
   @ApiOperation({
     summary: '获取当前用户活跃的后台流式任务列表',
     description:
@@ -241,11 +244,7 @@ export class ChatController {
       throw new ForbiddenException('未授权，请先登录');
     }
     const runs = await this.runManager.listActiveRunsForUser(currentUserId);
-    return {
-      code: 0,
-      data: runs,
-      message: '获取成功',
-    };
+    return ResponseDto.success(runs, '获取成功');
   }
 
   /**
@@ -373,16 +372,15 @@ export class ChatController {
       sessionId,
       currentUserId,
     );
-    return {
-      code: 0,
-      data: {
+    return ResponseDto.success(
+      {
         sessionId,
         ...result,
       },
-      message: result.cancelled
+      result.cancelled
         ? '已停止流式生成并释放预占积分'
         : '该会话当前无进行中的生成任务',
-    };
+    );
   }
 
   private applySseHeaders(res: Response): void {

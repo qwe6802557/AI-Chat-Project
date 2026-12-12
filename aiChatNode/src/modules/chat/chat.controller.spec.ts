@@ -1,6 +1,9 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, type ExecutionContext } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
+import { lastValueFrom, of } from 'rxjs';
 import type { Response } from 'express';
+import { ResponseDto } from '../../common/dto/response.dto';
+import { TransformInterceptor } from '../../common/interceptors/transform.interceptor';
 import { ChatController } from './chat.controller';
 import { ChatService } from './chat.service';
 import { ActiveStreamRegistry } from './services/active-stream.registry';
@@ -315,26 +318,57 @@ describe('ChatController', () => {
     expect(res.end).toHaveBeenCalled();
   });
 
-  it('GET /runs/active、GET /sessions/:id/stream(不存在回退) 与 POST /sessions/:id/cancel 接口正常响应', async () => {
-    const activeRes = await controller.getActiveRuns('current-user');
-    expect(activeRes.code).toBe(0);
-    expect(activeRes.data).toEqual([]);
+  it('GET /runs/active、GET /sessions/:id/stream(不存在回退) 与 POST /sessions/:id/cancel 接口正常响应且不被 TransformInterceptor 二次包装', async () => {
+    const interceptor = new TransformInterceptor();
+    const mockCtx = {
+      switchToHttp: () => ({
+        getRequest: () => ({ url: '/chat/runs/active' }),
+      }),
+    } as unknown as ExecutionContext;
 
+    const activeRes = await controller.getActiveRuns('current-user');
+    expect(activeRes).toBeInstanceOf(ResponseDto);
+    const interceptedActive = (await lastValueFrom(
+      interceptor.intercept(mockCtx, { handle: () => of(activeRes) }),
+    )) as ResponseDto<unknown>;
+    expect(interceptedActive.code).toBe(0);
+    expect(Array.isArray(interceptedActive.data)).toBe(true);
+    expect(interceptedActive.data).toEqual([]);
+
+    const writeMock = jest.fn();
+    const endMock = jest.fn();
     const res = {
       on: jest.fn(),
       off: jest.fn(),
       setHeader: jest.fn(),
-      write: jest.fn(),
-      end: jest.fn(),
+      write: writeMock,
+      end: endMock,
       writableEnded: false,
     } as unknown as Response;
 
-    await controller.subscribeSessionStream('non-existent', res, undefined, 'current-user');
-    expect(res.write).toHaveBeenCalledWith(expect.stringContaining('run_not_found'));
-    expect(res.end).toHaveBeenCalled();
+    await controller.subscribeSessionStream(
+      'non-existent',
+      res,
+      undefined,
+      'current-user',
+    );
+    expect(writeMock).toHaveBeenCalledWith(
+      expect.stringContaining('run_not_found'),
+    );
+    expect(endMock).toHaveBeenCalled();
 
-    const cancelRes = await controller.cancelSessionStream('non-existent', 'current-user');
-    expect(cancelRes.code).toBe(0);
-    expect(cancelRes.data.cancelled).toBe(false);
+    const cancelRes = await controller.cancelSessionStream(
+      'non-existent',
+      'current-user',
+    );
+    expect(cancelRes).toBeInstanceOf(ResponseDto);
+    const interceptedCancel = (await lastValueFrom(
+      interceptor.intercept(mockCtx, { handle: () => of(cancelRes) }),
+    )) as ResponseDto<unknown>;
+    expect(interceptedCancel.code).toBe(0);
+    expect(interceptedCancel.data).toEqual({
+      sessionId: 'non-existent',
+      cancelled: false,
+    });
   });
 });
