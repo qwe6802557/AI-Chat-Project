@@ -283,6 +283,11 @@ class ChatRepository {
     );
   }
 
+  /// 显式停止指定会话的后台流式生成并释放服务端预占积分
+  Future<void> cancelActiveSession(String sessionId) async {
+    await _client.dio.post(ApiConstants.chatSessionCancel(sessionId));
+  }
+
   Future<void> deleteSession(String sessionId, {String? userId}) async {
     await _client.dio.post(
       '/chat/session/delete',

@@ -19,14 +19,19 @@
       <div class="reasoning-heading">
         <span
           class="reasoning-badge"
-          :class="{ 'is-thinking': isWorking, 'is-issue': panelHasIssue }"
+          :class="{
+            'is-thinking': isWorking,
+            'is-issue': panelHasIssue,
+            'is-stopped': isStopped,
+          }"
         >
           <Loader2 v-if="toolSummary.isRunning" class="is-spinning" :size="13" :stroke-width="1.8" />
           <AlertCircle v-else-if="panelHasIssue" :size="13" :stroke-width="1.8" />
+          <Square v-else-if="isStopped" :size="10" :stroke-width="2" />
           <CheckCircle2 v-else :size="13" :stroke-width="1.8" />
         </span>
         <span :class="['reasoning-label', { 'is-shimmer': isWorking }]">
-          {{ isWorking ? '深度思考中' : '已深度思考' }}
+          {{ isWorking ? '深度思考中' : isStopped ? '思考已中断' : '已深度思考' }}
         </span>
         <span v-if="durationLabel" class="reasoning-duration">{{ durationLabel }}</span>
 
@@ -95,7 +100,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { AlertCircle, CheckCircle2, ChevronRight, Loader2 } from 'lucide-vue-next'
+import { AlertCircle, CheckCircle2, ChevronRight, Loader2, Square } from 'lucide-vue-next'
 import type { ToolCallItem } from '@/interface/chat'
 import type { MessageReasoning } from '@/interface/conversation'
 import { partitionToolCalls, summarizeRegularToolCalls } from '../utils/toolCallSummary'
@@ -118,6 +123,7 @@ const hasRegularTools = computed(() => toolSummary.value.count > 0)
 
 const isStreaming = computed(() => props.reasoning.status === 'streaming')
 const isWorking = computed(() => isStreaming.value || toolSummary.value.isRunning)
+const isStopped = computed(() => !isWorking.value && props.reasoning.status === 'stopped')
 const panelHasIssue = computed(() => !isWorking.value && toolSummary.value.hasIssue)
 const shouldRender = computed(
   () => Boolean(props.reasoning.content) || isStreaming.value || hasRegularTools.value,
@@ -320,6 +326,11 @@ onBeforeUnmount(() => {
   &.is-issue {
     background: var(--erj-coral-soft);
     color: var(--erj-error);
+  }
+
+  &.is-stopped {
+    background: #f1f5f9;
+    color: #64748b;
   }
 }
 

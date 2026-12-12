@@ -989,6 +989,12 @@ class ChatNotifier extends StateNotifier<ChatState> {
     _cancelStreamFlushTimer();
     _cancelToken?.cancel('User stopped generation');
     _streamSubscription?.cancel();
+    final sessionId = state.activeSessionId;
+    if (sessionId != null && sessionId.isNotEmpty) {
+      unawaited(
+        _repository.cancelActiveSession(sessionId).catchError((_) {}),
+      );
+    }
     state = state.copyWith(isGenerating: false);
   }
 

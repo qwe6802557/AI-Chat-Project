@@ -10,6 +10,10 @@ export type { UserInfo } from '@/types/user'
 export { useConversationStore } from './conversation'
 export type { Conversation, Message, MessageAttachment } from '@/interface/conversation'
 
+// 全局多会话流式运行管理
+export { useChatStreamStore } from './chatStream'
+export type { ActiveSessionRunUIState } from './chatStream'
+
 // 知识库管理
 export { useKnowledgeStore } from './knowledge'
 

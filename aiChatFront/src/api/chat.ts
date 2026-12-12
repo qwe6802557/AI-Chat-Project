@@ -6,6 +6,7 @@ import { useAuthStore } from '@/stores'
 import { getApiBaseUrl } from '@/utils/common'
 import logger from '@/utils/logger'
 import type {
+  ActiveChatRunSummary,
   BackendChatSession,
   SendMessageParams,
   ChatMessageResponse,
@@ -24,6 +25,8 @@ import type {
 } from '@/interface/chat'
 
 export type {
+  ActiveChatRunSummary,
+  ActiveChatRunSnapshot,
   BackendAttachment,
   BackendChatSession,
   BackendChatMessage,
@@ -42,79 +45,239 @@ export type {
   UpdateSessionTitleParams,
   UploadedFileResponse,
 } from '@/interface/chat'
+
+export interface StreamErrorMeta {
+  /** 是否属于可尝试断线重连的网络/连接中断，而非业务错误 */
+  retryable?: boolean
+}
+
+export interface StreamCallbacks {
+  onChunk: (chunk: StreamChunk) => void
+  onComplete: (chunk: StreamChunk) => void
+  onError: (error: string, meta?: StreamErrorMeta) => void
+}
+
+const extractStreamErrorMessage = (rawBody: string): string | null => {
+  const body = rawBody.trim()
+  if (!body) {
+    return null
+  }
+
+  const lines = body.split('\n')
+  for (const line of lines) {
+    if (!line.startsWith('data: ')) {
+      continue
+    }
+
+    try {
+      const payload = JSON.parse(line.slice(6)) as { error?: string; message?: string }
+      if (payload.error || payload.message) {
+        return payload.error || payload.message || null
+      }
+    } catch {
+      continue
+    }
+  }
+
+  try {
+    const payload = JSON.parse(body) as { error?: string; message?: string }
+    return payload.error || payload.message || null
+  } catch {
+    return null
+  }
+}
+
+const normalizeStreamChunk = (chunk: StreamChunk): StreamChunk => {
+  if (chunk.type) {
+    return chunk
+  }
+
+  if (chunk.error) {
+    return {
+      ...chunk,
+      type: 'error',
+    }
+  }
+
+  if (chunk.message !== undefined) {
+    return {
+      ...chunk,
+      type: 'done',
+    }
+  }
+
+  return {
+    ...chunk,
+    type: 'answer_delta',
+  }
+}
+
+/**
+ * 消费 fetch SSE 响应流，统一供 POST /chat/stream 与重连 GET /chat/sessions/:id/stream 复用
+ */
+async function consumeSseResponse(params: {
+  response: Response
+  abortSignal: AbortSignal
+  fallbackSessionId: string
+  fallbackModel: string
+  callbacks: StreamCallbacks
+}): Promise<void> {
+  const { response, abortSignal, fallbackSessionId, fallbackModel, callbacks } = params
+
+  if (!response.ok) {
+    const rawErrorBody = await response.text()
+    const streamErrorMessage = extractStreamErrorMessage(rawErrorBody)
+    const retryable = response.status >= 502 && response.status <= 504
+    callbacks.onError(
+      streamErrorMessage || `HTTP error! status: ${response.status}`,
+      { retryable },
+    )
+    return
+  }
+
+  const reader = response.body?.getReader()
+  const decoder = new TextDecoder()
+
+  if (!reader) {
+    callbacks.onError('无法读取响应流', { retryable: true })
+    return
+  }
+
+  let fullMessage = ''
+  let buffer = ''
+  let latestUsage: StreamChunk['usage'] | undefined
+  let latestModel = fallbackModel
+  let latestCreditsSnapshot: StreamChunk['creditsSnapshot'] | undefined
+  let latestCharge: StreamChunk['charge'] | undefined
+  let latestReasoning: StreamChunk['reasoning'] | undefined
+  let latestSources: StreamChunk['sources'] | undefined
+  let latestTraceId: string | null | undefined
+  let receivedTerminal = false
+
+  while (true) {
+    if (abortSignal.aborted) {
+      return
+    }
+    const { done, value } = await reader.read()
+
+    if (done) break
+
+    buffer += decoder.decode(value, { stream: true })
+
+    const lines = buffer.split('\n')
+    buffer = lines.pop() || ''
+
+    for (const line of lines) {
+      if (!line.startsWith('data: ')) {
+        continue
+      }
+      const dataStr = line.slice(6)
+
+      try {
+        const chunk = normalizeStreamChunk(JSON.parse(dataStr) as StreamChunk)
+
+        if (chunk.error || chunk.type === 'error') {
+          receivedTerminal = true
+          callbacks.onError(chunk.error || '流式请求失败', { retryable: false })
+          return
+        }
+
+        if (chunk.type === 'run_snapshot' && chunk.snapshot) {
+          fullMessage = chunk.snapshot.content || ''
+          latestModel = chunk.snapshot.model || latestModel
+          latestUsage = chunk.snapshot.usage || latestUsage
+          latestCreditsSnapshot = chunk.snapshot.creditsSnapshot || latestCreditsSnapshot
+          latestCharge = chunk.snapshot.charge || latestCharge
+          latestReasoning = chunk.snapshot.reasoning || latestReasoning
+          latestSources = chunk.snapshot.sources || latestSources
+          latestTraceId = chunk.snapshot.traceId || latestTraceId
+          callbacks.onChunk(chunk)
+          if (
+            chunk.snapshot.status === 'completed' ||
+            chunk.snapshot.status === 'cancelled' ||
+            chunk.snapshot.status === 'error'
+          ) {
+            receivedTerminal = true
+            return
+          }
+          continue
+        }
+
+        if (chunk.type === 'cancelled' || chunk.type === 'run_not_found') {
+          receivedTerminal = true
+          callbacks.onChunk(chunk)
+          return
+        }
+
+        if (chunk.usage) latestUsage = chunk.usage
+        if (chunk.model) latestModel = chunk.model
+        if (chunk.creditsSnapshot) latestCreditsSnapshot = chunk.creditsSnapshot
+        if (chunk.charge) latestCharge = chunk.charge
+        if (chunk.reasoning) latestReasoning = chunk.reasoning
+        if (chunk.sources) latestSources = chunk.sources
+        if (chunk.traceId) latestTraceId = chunk.traceId
+
+        if (chunk.type === 'answer_delta' && chunk.delta) {
+          fullMessage += chunk.delta
+        }
+
+        callbacks.onChunk(chunk)
+
+        if (chunk.type === 'done') {
+          receivedTerminal = true
+          callbacks.onComplete({
+            ...chunk,
+            traceId: chunk.traceId || latestTraceId,
+            message: chunk.message || fullMessage,
+            model: chunk.model || latestModel,
+            usage: chunk.usage || latestUsage,
+            charge: chunk.charge || latestCharge,
+            creditsSnapshot: chunk.creditsSnapshot || latestCreditsSnapshot,
+            reasoning: chunk.reasoning || latestReasoning,
+            sources: chunk.sources || latestSources,
+          })
+          return
+        }
+      } catch (e) {
+        logger.debug('解析 SSE 数据失败:', e, dataStr)
+      }
+    }
+  }
+
+  if (!receivedTerminal && !abortSignal.aborted) {
+    if (fullMessage) {
+      callbacks.onComplete({
+        type: 'done',
+        sessionId: fallbackSessionId,
+        message: fullMessage,
+        model: latestModel,
+        usage: latestUsage,
+        creditsSnapshot: latestCreditsSnapshot,
+        charge: latestCharge,
+        reasoning: latestReasoning,
+        sources: latestSources,
+        finish_reason: null,
+      })
+    } else {
+      // 未收到终态即 EOF，提示外层可触发退避重连
+      callbacks.onError('流式连接意外断开，正在尝试恢复...', { retryable: true })
+    }
+  }
+}
+
 export function sendMessage(data: SendMessageParams) {
   return request.post<never, ResponseData<ChatMessageResponse>>('/chat/create', data)
 }
 
 export function sendStreamMessage(
   data: SendMessageParams,
-  callbacks: {
-    onChunk: (chunk: StreamChunk) => void
-    onComplete: (chunk: StreamChunk) => void
-    onError: (error: string) => void
-  }
+  callbacks: StreamCallbacks,
 ): StreamRequestController {
   const baseURL = getApiBaseUrl()
   const authStore = useAuthStore()
   const token = authStore.getToken()
   const abortController = new AbortController()
 
-  const extractStreamErrorMessage = (rawBody: string): string | null => {
-    const body = rawBody.trim()
-    if (!body) {
-      return null
-    }
-
-    const lines = body.split('\n')
-    for (const line of lines) {
-      if (!line.startsWith('data: ')) {
-        continue
-      }
-
-      try {
-        const payload = JSON.parse(line.slice(6)) as { error?: string; message?: string }
-        if (payload.error || payload.message) {
-          return payload.error || payload.message || null
-        }
-      } catch {
-        continue
-      }
-    }
-
-    try {
-      const payload = JSON.parse(body) as { error?: string; message?: string }
-      return payload.error || payload.message || null
-    } catch {
-      return null
-    }
-  }
-
-  const normalizeStreamChunk = (chunk: StreamChunk): StreamChunk => {
-    if (chunk.type) {
-      return chunk
-    }
-
-    if (chunk.error) {
-      return {
-        ...chunk,
-        type: 'error',
-      }
-    }
-
-    if (chunk.message !== undefined) {
-      return {
-        ...chunk,
-        type: 'done',
-      }
-    }
-
-    return {
-      ...chunk,
-      type: 'answer_delta',
-    }
-  }
-
-  // 使用fetch发送并接收SSE流
   const fetchStream = async () => {
     try {
       const response = await fetch(`${baseURL}/chat/stream`, {
@@ -127,145 +290,97 @@ export function sendStreamMessage(
         signal: abortController.signal,
       })
 
-      if (!response.ok) {
-        const rawErrorBody = await response.text()
-        const streamErrorMessage = extractStreamErrorMessage(rawErrorBody)
-        throw new Error(streamErrorMessage || `HTTP error! status: ${response.status}`)
-      }
-
-      const reader = response.body?.getReader()
-      const decoder = new TextDecoder()
-
-      if (!reader) {
-        throw new Error('无法读取响应流')
-      }
-
-      let fullMessage = ''
-      let buffer = ''
-      let latestUsage: StreamChunk['usage'] | undefined
-      let latestModel = data.model || 'GLM-5'
-      let latestCreditsSnapshot: StreamChunk['creditsSnapshot'] | undefined
-      let latestCharge: StreamChunk['charge'] | undefined
-      let latestReasoning: StreamChunk['reasoning'] | undefined
-      let latestSources: StreamChunk['sources'] | undefined
-      let latestTraceId: string | null | undefined
-
-      while (true) {
-        if (abortController.signal.aborted) {
-          return
-        }
-        const { done, value } = await reader.read()
-
-        if (done) break
-
-        // 解码数据块
-        buffer += decoder.decode(value, { stream: true })
-
-        // 处理SSE数据-可能包含多条消息
-        const lines = buffer.split('\n')
-        buffer = lines.pop() || '' // 保留最后一行不完整的数据
-
-        for (const line of lines) {
-          if (line.startsWith('data: ')) {
-            const dataStr = line.slice(6) // 去掉 "data: " 前缀
-
-            try {
-              const chunk = normalizeStreamChunk(JSON.parse(dataStr) as StreamChunk)
-
-              // 检查是否有错误
-              if (chunk.error || chunk.type === 'error') {
-                callbacks.onError(chunk.error || '流式请求失败')
-                return
-              }
-
-              if (chunk.usage) {
-                latestUsage = chunk.usage
-              }
-
-              if (chunk.model) {
-                latestModel = chunk.model
-              }
-
-              if (chunk.creditsSnapshot) {
-                latestCreditsSnapshot = chunk.creditsSnapshot
-              }
-
-              if (chunk.charge) {
-                latestCharge = chunk.charge
-              }
-
-              if (chunk.reasoning) {
-                latestReasoning = chunk.reasoning
-              }
-
-              if (chunk.sources) {
-                latestSources = chunk.sources
-              }
-
-              if (chunk.traceId) {
-                latestTraceId = chunk.traceId
-              }
-
-              if (chunk.type === 'answer_delta' && chunk.delta) {
-                fullMessage += chunk.delta
-              }
-
-              callbacks.onChunk(chunk)
-
-              // 只在收到最终汇总事件时结束，避免错过 finish_reason 之后的 usage chunk
-              if (chunk.type === 'done') {
-                callbacks.onComplete({
-                  ...chunk,
-                  traceId: chunk.traceId || latestTraceId,
-                  message: chunk.message || fullMessage,
-                  model: chunk.model || latestModel,
-                  usage: chunk.usage || latestUsage,
-                  charge: chunk.charge || latestCharge,
-                  creditsSnapshot: chunk.creditsSnapshot || latestCreditsSnapshot,
-                  reasoning: chunk.reasoning || latestReasoning,
-                  sources: chunk.sources || latestSources,
-                })
-                return
-              }
-            } catch (e) {
-              logger.debug('解析 SSE 数据失败:', e, dataStr)
-            }
-          }
-        }
-      }
-
-      if (fullMessage) {
-        callbacks.onComplete({
-          type: 'done',
-          sessionId: data.sessionId || '',
-          message: fullMessage,
-          model: latestModel,
-          usage: latestUsage,
-          creditsSnapshot: latestCreditsSnapshot,
-          charge: latestCharge,
-          reasoning: latestReasoning,
-          sources: latestSources,
-          finish_reason: null,
-        })
-      }
+      await consumeSseResponse({
+        response,
+        abortSignal: abortController.signal,
+        fallbackSessionId: data.sessionId || '',
+        fallbackModel: data.model || 'GLM-5',
+        callbacks,
+      })
     } catch (error: unknown) {
-      // 主动取消-不视为错误
       if (error instanceof DOMException && error.name === 'AbortError') {
         return
       }
       logger.debug('流式请求失败:', error)
-      const errorMessage =
-        error instanceof Error ? error.message : '流式请求失败'
-      callbacks.onError(errorMessage)
+      const errorMessage = error instanceof Error ? error.message : '流式请求失败'
+      callbacks.onError(errorMessage, { retryable: true })
     }
   }
 
-  // 启动流式请求
-  fetchStream()
+  void fetchStream()
 
   return {
     close: () => abortController.abort(),
   }
+}
+
+/**
+ * 重连订阅指定会话的后台流式运行（首帧下发 run_snapshot，随后无缝推送实时增量）
+ */
+export function subscribeSessionStream(
+  sessionId: string,
+  options: { afterSeq?: number } | undefined,
+  callbacks: StreamCallbacks,
+): StreamRequestController {
+  const baseURL = getApiBaseUrl()
+  const authStore = useAuthStore()
+  const token = authStore.getToken()
+  const abortController = new AbortController()
+  const afterSeq = options?.afterSeq && options.afterSeq > 0 ? `?afterSeq=${options.afterSeq}` : ''
+
+  const connect = async () => {
+    try {
+      const response = await fetch(
+        `${baseURL}/chat/sessions/${encodeURIComponent(sessionId)}/stream${afterSeq}`,
+        {
+          method: 'GET',
+          headers: {
+            Accept: 'text/event-stream',
+            Authorization: token ? `Bearer ${token}` : '',
+          },
+          signal: abortController.signal,
+        },
+      )
+
+      await consumeSseResponse({
+        response,
+        abortSignal: abortController.signal,
+        fallbackSessionId: sessionId,
+        fallbackModel: '',
+        callbacks,
+      })
+    } catch (error: unknown) {
+      if (error instanceof DOMException && error.name === 'AbortError') {
+        return
+      }
+      logger.debug('重连流式订阅失败:', error)
+      const errorMessage = error instanceof Error ? error.message : '重连流式订阅失败'
+      callbacks.onError(errorMessage, { retryable: true })
+    }
+  }
+
+  void connect()
+
+  return {
+    close: () => abortController.abort(),
+  }
+}
+
+/**
+ * 查询当前用户正在后台运行的全部流式会话摘要
+ */
+export function getActiveChatRuns() {
+  return request.get<never, ResponseData<ActiveChatRunSummary[]>>('/chat/runs/active')
+}
+
+/**
+ * 显式停止指定会话的后台流式生成并释放预占积分
+ */
+export function cancelSessionStream(sessionId: string) {
+  return request.post<
+    never,
+    ResponseData<{ sessionId: string; cancelled: boolean; runId?: string }>
+  >(`/chat/sessions/${encodeURIComponent(sessionId)}/cancel`)
 }
 
 export function getHistory(params: GetHistoryParams) {

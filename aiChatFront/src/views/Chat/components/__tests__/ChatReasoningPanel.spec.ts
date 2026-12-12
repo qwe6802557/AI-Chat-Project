@@ -79,6 +79,26 @@ describe('ChatReasoningPanel', () => {
     expect(wrapper.find('.reasoning-duration').text()).toBe('用时 1.2s')
   })
 
+  it('思考中途被主动中断时显示「思考已中断」与中性停止徽章，避免误显绿色已完成', () => {
+    const wrapper = mount(ChatReasoningPanel, {
+      props: {
+        messageId: 'msg-stopped-reasoning',
+        reasoning: {
+          mode: 'raw',
+          source: 'provider_block',
+          title: '思考过程',
+          content: '推导到一半被用户取消',
+          status: 'stopped',
+        },
+      },
+      global: globalOptions,
+    })
+
+    expect(wrapper.find('.reasoning-label').text()).toBe('思考已中断')
+    expect(wrapper.find('.reasoning-badge').classes()).toContain('is-stopped')
+    expect(wrapper.find('.reasoning-panel').classes()).not.toContain('streaming')
+  })
+
   it('历史已完成消息默认折叠且不伪造耗时，点击后懒挂载展开', async () => {
     const wrapper = mount(ChatReasoningPanel, {
       props: {

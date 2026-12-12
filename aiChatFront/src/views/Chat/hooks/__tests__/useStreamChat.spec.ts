@@ -5,10 +5,12 @@ import { createPinia, setActivePinia } from 'pinia'
 
 const {
   mockSendStreamMessage,
+  mockCancelSessionStream,
   mockCreateSession,
   mockMessageError,
 } = vi.hoisted(() => ({
   mockSendStreamMessage: vi.fn(),
+  mockCancelSessionStream: vi.fn(),
   mockCreateSession: vi.fn(),
   mockMessageError: vi.fn(),
 }))
@@ -18,6 +20,7 @@ vi.mock('@/api/chat', async () => {
   return {
     ...actual,
     sendStreamMessage: mockSendStreamMessage,
+    cancelSessionStream: mockCancelSessionStream,
     createSession: mockCreateSession,
   }
 })
@@ -38,9 +41,14 @@ describe('useStreamChat', () => {
       data: { id: 'session-1' },
       message: 'ok',
     })
+    mockCancelSessionStream.mockResolvedValue({
+      code: 0,
+      data: { sessionId: 'session-1', cancelled: true },
+      message: 'ok',
+    })
   })
 
-  it('cancels active stream when conversation id changes', async () => {
+  it('keeps active stream running in background when conversation id changes and stops only on explicit cancel', async () => {
     const { useConversationStore } = await import('@/stores')
     const store = useConversationStore()
     store.createConversation()
@@ -106,9 +114,22 @@ describe('useStreamChat', () => {
     store.currentConversationId = 'session-2'
     await nextTick()
 
+    // 切走会话后 session-1 保持后台运行，不触发 close
+    expect(close).not.toHaveBeenCalled()
+    let assistantMessage = store.getConversationById('session-1')?.messages.find((item) => item.role === 'assistant')
+    expect(assistantMessage?.streaming).toBe(true)
+
+    // 切回后显式取消才中断并通知后端 cancel
+    store.currentConversationId = 'session-1'
+    await nextTick()
+    const cancelApi = wrapper.vm as unknown as { cancelCurrentStream: (pause?: boolean) => Promise<void> }
+    await cancelApi.cancelCurrentStream(true)
+
     expect(close).toHaveBeenCalledTimes(1)
-    const assistantMessage = store.getConversationById('session-1')?.messages.find((item) => item.role === 'assistant')
+    expect(mockCancelSessionStream).toHaveBeenCalledWith('session-1')
+    assistantMessage = store.getConversationById('session-1')?.messages.find((item) => item.role === 'assistant')
     expect(assistantMessage?.streaming).toBe(false)
+    expect(assistantMessage?.stopped).toBe(true)
   })
 
   it('passes webSearch option and updates message with search_start and search_sources events', async () => {

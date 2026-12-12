@@ -13,6 +13,9 @@ const {
   mockUpdateSessionTitle,
   mockClearAllSessions,
   mockSendStreamMessage,
+  mockGetActiveChatRuns,
+  mockCancelSessionStream,
+  mockSubscribeSessionStream,
   mockMessageWarning,
   mockMessageError,
   mockMessageInfo,
@@ -29,6 +32,9 @@ const {
   mockUpdateSessionTitle: vi.fn(),
   mockClearAllSessions: vi.fn(),
   mockSendStreamMessage: vi.fn(),
+  mockGetActiveChatRuns: vi.fn(),
+  mockCancelSessionStream: vi.fn(),
+  mockSubscribeSessionStream: vi.fn(),
   mockMessageWarning: vi.fn(),
   mockMessageError: vi.fn(),
   mockMessageInfo: vi.fn(),
@@ -75,6 +81,9 @@ vi.mock('@/api/chat', async () => {
     updateSessionTitle: mockUpdateSessionTitle,
     clearAllSessions: mockClearAllSessions,
     sendStreamMessage: mockSendStreamMessage,
+    getActiveChatRuns: mockGetActiveChatRuns,
+    cancelSessionStream: mockCancelSessionStream,
+    subscribeSessionStream: mockSubscribeSessionStream,
   }
 })
 
@@ -241,6 +250,16 @@ describe('ChatPage integration', () => {
     localStorage.clear()
     sessionStorage.clear()
 
+    mockGetActiveChatRuns.mockResolvedValue({
+      code: 0,
+      data: [],
+      message: 'ok',
+    })
+    mockCancelSessionStream.mockResolvedValue({
+      code: 0,
+      data: { sessionId: 'session-1', cancelled: true },
+      message: 'ok',
+    })
     mockGetCurrentUserAccount.mockResolvedValue({
       code: 0,
       data: {
@@ -754,7 +773,7 @@ describe('ChatPage integration', () => {
     expect(mockSendStreamMessage).toHaveBeenCalledTimes(2)
   })
 
-  it('closes active stream when user starts a new chat during streaming', async () => {
+  it('keeps background stream alive when user starts a new chat during streaming and cancels only on explicit stop', async () => {
     const close = vi.fn()
     let streamCallbacks:
       | {
@@ -772,7 +791,7 @@ describe('ChatPage integration', () => {
     })
 
     const { wrapper } = await mountChatPage()
-    const { useConversationStore } = await import('@/stores')
+    const { useConversationStore, useChatStreamStore } = await import('@/stores')
 
     await wrapper.find('.send-text').trigger('click')
     await flushPromises()
@@ -784,16 +803,30 @@ describe('ChatPage integration', () => {
     await nextTick()
     await waitForRaf()
 
+    // 新建对话不再强杀旧会话的后台流
     await wrapper.find('.sidebar-new-chat').trigger('click')
     await flushPromises()
 
-    expect(close).toHaveBeenCalledTimes(1)
+    expect(close).not.toHaveBeenCalled()
+    expect(mockCancelSessionStream).not.toHaveBeenCalled()
     const store = useConversationStore()
+    const streamStore = useChatStreamStore()
     expect(store.currentConversationId.startsWith('temp-')).toBe(true)
+    expect(wrapper.find('.loading-probe').text()).toBe('false')
+    expect(streamStore.hasActiveRun('session-1')).toBe(true)
 
     const oldConversation = store.getConversationById('session-1')
     const assistantMessage = oldConversation?.messages.find((item) => item.role === 'assistant')
-    expect(assistantMessage?.streaming).toBe(false)
+    expect(assistantMessage?.streaming).toBe(true)
+
+    // 切回原会话并显式点击停止才调用后端 cancel 接口
+    await store.selectConversation('session-1')
+    await nextTick()
+    expect(wrapper.find('.loading-probe').text()).toBe('true')
+    await wrapper.find('.stop-generation').trigger('click')
+    await flushPromises()
+    expect(mockCancelSessionStream).toHaveBeenCalledWith('session-1')
+    expect(close).toHaveBeenCalledTimes(1)
   })
 
   it('orders default 6 enabled chat models with clean short names from top to bottom', async () => {

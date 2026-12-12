@@ -204,10 +204,63 @@ export interface ChatMessageResponse {
 }
 
 /**
+ * 后台运行中的流式会话轻量摘要（GET /chat/runs/active）
+ */
+export interface ActiveChatRunSummary {
+  runId: string
+  sessionId: string
+  status: 'running' | 'awaiting_approval' | 'completed' | 'cancelled' | 'error'
+  model: string
+  startedAt: number
+  updatedAt: number
+  lastSeq: number
+  hasPendingApproval: boolean
+}
+
+/**
+ * 后台运行完整恢复快照（GET /chat/sessions/:sessionId/stream 首帧 run_snapshot）
+ */
+export interface ActiveChatRunSnapshot {
+  runId: string
+  sessionId: string
+  userId: string
+  userMessage: string
+  model: string
+  status: 'running' | 'awaiting_approval' | 'completed' | 'cancelled' | 'error'
+  startedAt: number
+  updatedAt: number
+  lastSeq: number
+  traceId: string | null
+  content: string
+  reasoning: (BackendReasoning & { status?: 'streaming' | 'done' | 'stopped' }) | null
+  toolCalls: ToolCallItem[]
+  agentTimeline: SwarmTimelineEvent[]
+  sources: SearchSource[]
+  searchQuery?: string
+  searchStatus?: 'searching' | 'done'
+  memoryRecall?: StreamChunk['memoryRecall'] | null
+  steers: Array<{
+    id: string
+    message: string
+    loopIndex: number
+    timestamp: number
+  }>
+  failover?: StreamChunk['failover']
+  usage?: UsageStats
+  charge?: ChatChargeSummary
+  creditsSnapshot?: UserCredits
+  durationMs?: number
+  error?: string | null
+}
+
+/**
  * 流式聊天数据块
  */
 export interface StreamChunk {
   type?:
+    | 'run_snapshot'
+    | 'run_not_found'
+    | 'cancelled'
     | 'trace_started'
     | 'search_start'
     | 'search_sources'
@@ -226,6 +279,10 @@ export interface StreamChunk {
     | 'failover_notice'
     | 'done'
     | 'error'
+  seq?: number
+  runId?: string
+  reason?: string
+  snapshot?: ActiveChatRunSnapshot
   traceId?: string | null
   timelineEvent?: SwarmTimelineEvent
   agentTimeline?: SwarmTimelineEvent[] | null

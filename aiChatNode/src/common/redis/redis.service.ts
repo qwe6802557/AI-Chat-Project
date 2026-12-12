@@ -187,6 +187,27 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * 向 Redis 集合添加成员（用于维护单用户活跃后台流索引）
+   */
+  async sAdd(key: string, value: string): Promise<number> {
+    return this.client.sAdd(key, value);
+  }
+
+  /**
+   * 从 Redis 集合移除成员
+   */
+  async sRem(key: string, value: string): Promise<number> {
+    return this.client.sRem(key, value);
+  }
+
+  /**
+   * 读取 Redis 集合全部成员
+   */
+  async sMembers(key: string): Promise<string[]> {
+    return this.client.sMembers(key);
+  }
+
+  /**
    * 发布 Pub/Sub 频道消息
    */
   async publish(channel: string, message: string): Promise<number> {

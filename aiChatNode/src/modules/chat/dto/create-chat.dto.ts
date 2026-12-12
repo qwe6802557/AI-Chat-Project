@@ -273,6 +273,19 @@ export class CreateChatDto {
   stream?: boolean;
 
   /**
+   * 客户端断开 HTTP 连接时是否在服务端保持后台继续执行（默认 true，显式停止请调用 cancel 接口）
+   */
+  @ApiProperty({
+    description: '断连保活标志（默认 true，切换会话或刷新页面不中断后台生成）',
+    example: true,
+    required: false,
+    default: true,
+  })
+  @IsOptional()
+  @IsBoolean({ message: '断连保活标志必须是布尔值' })
+  detachOnDisconnect?: boolean;
+
+  /**
    * 附件文件列表（可选，用于多模态输入）
    */
   @ApiProperty({

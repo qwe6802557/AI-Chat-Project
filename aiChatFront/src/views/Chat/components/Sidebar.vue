@@ -49,6 +49,21 @@
             />
 
             <div v-else class="conversation-content">
+              <span
+                v-if="props.activeRunStates?.[conversation.id]"
+                :class="[
+                  'session-live-dot',
+                  props.activeRunStates[conversation.id]?.status === 'awaiting_approval'
+                    ? 'is-approval'
+                    : 'is-running',
+                ]"
+                :title="
+                  props.activeRunStates[conversation.id]?.status === 'awaiting_approval'
+                    ? '等待工具审批'
+                    : '后台生成中'
+                "
+                aria-label="后台运行中"
+              />
               <span class="conversation-title">{{ conversation.title }}</span>
               <span
                 v-if="conversation.knowledgeBaseIds && conversation.knowledgeBaseIds.length > 0"
@@ -107,6 +122,7 @@ import {
   Trash2,
 } from 'lucide-vue-next'
 import type { Conversation } from '@/interface/conversation'
+import type { ActiveSessionRunUIState } from '@/stores/chatStream'
 import { useMobileSidebar } from '@/hooks/useMobileSidebar'
 
 defineOptions({
@@ -116,6 +132,7 @@ defineOptions({
 interface Props {
   conversations: Conversation[]
   currentConversationId: string
+  activeRunStates?: Record<string, ActiveSessionRunUIState>
   isClearing?: boolean
   isInitialLoading?: boolean
 }
@@ -393,6 +410,38 @@ const handleDeleteConversation = (conversation: Conversation) => {
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
+      }
+
+      .session-live-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 999px;
+        flex-shrink: 0;
+        margin-top: 2px;
+
+        &.is-running {
+          background: #2563eb;
+          box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.45);
+          animation: session-dot-pulse 1.8s ease-in-out infinite;
+        }
+
+        &.is-approval {
+          background: #d97706;
+          box-shadow: 0 0 0 0 rgba(217, 119, 6, 0.5);
+          animation: session-dot-pulse 1.4s ease-in-out infinite;
+        }
+      }
+
+      @keyframes session-dot-pulse {
+        0%,
+        100% {
+          transform: scale(1);
+          box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.4);
+        }
+        50% {
+          transform: scale(1.15);
+          box-shadow: 0 0 0 4px rgba(37, 99, 235, 0);
+        }
       }
 
       .kb-session-badge {

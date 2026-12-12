@@ -5,6 +5,7 @@
  */
 import { ref, computed } from 'vue'
 import { defineStore } from 'pinia'
+import { useChatStreamStore } from './chatStream'
 import { useIndexedDbStorage } from '@/hooks/useIndexedDbStorage'
 import { getApiBaseUrl, generateUUID } from '@/utils/common'
 import logger from '@/utils/logger'
@@ -439,9 +440,15 @@ export const useConversationStore = defineStore('conversation', () => {
     setCurrentConversationId(id)
 
     const targetConversation = conversations.value.find(c => c.id === id)
+    const chatStreamStore = useChatStreamStore()
+    const hasLiveLocalStream =
+      chatStreamStore.hasActiveRun(id) &&
+      Boolean(targetConversation && targetConversation.messages.length > 0)
+
     if (
       targetConversation &&
       targetConversation.sessionId &&
+      !hasLiveLocalStream &&
       (
         targetConversation.messages.length === 0 ||
         hasPersistedAttachments(targetConversation)
@@ -480,7 +487,22 @@ export const useConversationStore = defineStore('conversation', () => {
         const conversation = conversations.value.find(c => c.id === sessionId)
         if (conversation) {
           if (page === 1) {
-            conversation.messages = frontendMessages
+            const chatStreamStore = useChatStreamStore()
+            const activeRun = chatStreamStore.getActiveRunState(sessionId)
+            // 若该会话存在未落库的活跃后台流，合并保留尾部进行中消息，防止覆盖抹除实时思考/正文
+            const inFlightMessages = activeRun
+              ? conversation.messages.filter(
+                  (m) =>
+                    m.streaming ||
+                    (activeRun.runId && m.runId === activeRun.runId) ||
+                    m.id === activeRun.userMessageId ||
+                    m.id === activeRun.assistantMessageId,
+                )
+              : []
+            conversation.messages =
+              inFlightMessages.length > 0
+                ? [...frontendMessages, ...inFlightMessages]
+                : frontendMessages
           } else {
             conversation.messages = [...frontendMessages, ...conversation.messages]
           }

@@ -4,6 +4,7 @@
       <Sidebar
         :conversations="conversations"
         :current-conversation-id="currentConversationId"
+        :active-run-states="activeRunStates"
         :is-clearing="isClearing"
         :is-initial-loading="isInitialLoading"
         @new-chat="handleNewConversation"
@@ -162,8 +163,21 @@ const workspaceStyle = computed(() => {
   }
 })
 
-// 流式聊天
-const { loading, sendSteer, isQueuePaused, resumeQueue, sendMessage, cancelCurrentStream, retryMessage } = useStreamChat()
+// 流式聊天（委托全局多会话流管理器，支持切会话/切页面/刷新 F5 无缝保活）
+const {
+  loading,
+  activeRunStates,
+  sendSteer,
+  isQueuePaused,
+  resumeQueue,
+  sendMessage,
+  cancelCurrentStream,
+  cancelSessionStream,
+  cancelAllStreams,
+  retryMessage,
+  syncActiveRuns,
+  attachSessionRun,
+} = useStreamChat()
 
 const isChatModel = (model: { modelId?: string; category?: string } | null | undefined): boolean => {
   if (!model?.modelId) {
@@ -321,7 +335,7 @@ const handleSendQueuedNow = async (item: import('@/interface/conversation').Queu
   if (currentConversationId.value) {
     conversationStore.removeQueuedMessage(currentConversationId.value, item.id)
   }
-  cancelCurrentStream(false)
+  await cancelCurrentStream(false)
   await handleSendMessage(item.prompt, {
     fileIds: item.fileIds,
     serverFiles: item.serverFiles,
@@ -507,24 +521,27 @@ const handleModelChange = (modelId: string) => {
 }
 
 /**
- * 新建对话
+ * 新建对话（不中断其他正在后台生成的会话）
  */
 const handleNewConversation = () => {
-  cancelCurrentStream()
   artifactStore.clearArtifacts()
   conversationStore.createConversation()
   hasMoreMessages.value = false
 }
 
 /**
- * 选择对话
+ * 选择对话（保留原会话后台流式生成；若目标会话有服务端活跃任务且未挂接，自动重连续流）
  */
 const handleSelectConversation = async (conversationId: string) => {
   if (conversationId === currentConversationId.value) return
 
-  cancelCurrentStream()
   artifactStore.clearArtifacts()
   const paginationInfo = await conversationStore.selectConversation(conversationId)
+
+  const remoteRun = activeRunStates.value[conversationId]
+  if (remoteRun && !remoteRun.attached) {
+    attachSessionRun(conversationId, remoteRun.runId)
+  }
 
   if (paginationInfo) {
     hasMoreMessages.value = paginationInfo.hasMore
@@ -555,8 +572,9 @@ const handleRenameConversation = async (conversationId: string, title: string) =
 const handleDeleteConversation = async (conversationId: string) => {
   const deletingCurrentConversation = conversationId === currentConversationId.value
 
-  if (deletingCurrentConversation) {
-    cancelCurrentStream()
+  // 仅中止被删除会话自身的后台流，不影响其他正在生成的会话
+  if (activeRunStates.value[conversationId]) {
+    cancelSessionStream(conversationId)
   }
 
   await conversationStore.deleteConversation(conversationId)
@@ -584,7 +602,7 @@ const handleClearConversations = async () => {
   isClearing.value = true
 
   try {
-    cancelCurrentStream()
+    cancelAllStreams()
     const result = await conversationStore.clearAllConversations(userId || undefined)
     if (result) {
       conversationStore.createConversation()
@@ -602,7 +620,7 @@ const handleClearConversations = async () => {
  * 退出登录
  */
 const handleLogout = async () => {
-  cancelCurrentStream()
+  cancelAllStreams()
   authStore.clearAuth()
   await router.push('/login')
   conversationStore.resetLocalState()
@@ -640,6 +658,9 @@ onMounted(async () => {
       if (paginationInfo) {
         hasMoreMessages.value = paginationInfo.hasMore
       }
+
+      // 同步服务端活跃后台任务，实现 F5 刷新后无缝自动续流与侧边栏状态恢复
+      await syncActiveRuns()
     } finally {
       isBootSyncing.value = false
     }
@@ -661,6 +682,7 @@ onActivated(async () => {
   if (rawActiveChatModels.value.length > 0) {
     syncModelOptionsFromPreferences()
   }
+  void syncActiveRuns()
   try {
     const res = await getCurrentUserAccount()
     if (res?.data?.user?.credits) {

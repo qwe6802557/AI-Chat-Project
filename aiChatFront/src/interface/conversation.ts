@@ -25,7 +25,7 @@ export interface MessageReasoning {
   source: 'provider_summary' | 'provider_block' | 'extracted_tag' | 'none'
   title?: string
   content: string
-  status?: 'streaming' | 'done'
+  status?: 'streaming' | 'done' | 'stopped'
 }
 
 export interface ConversationUsageSummary {
@@ -81,6 +81,8 @@ export interface Message {
   role: 'user' | 'assistant'
   content: string
   timestamp: number
+  /** 关联的后台运行 ID（clientRequestId），用于 F5 刷新后快照与消息精准去重 */
+  runId?: string
   streaming?: boolean
   model?: string
   failover?: FailoverInfo | null

@@ -4,6 +4,7 @@ import type { Response } from 'express';
 import { ChatController } from './chat.controller';
 import { ChatService } from './chat.service';
 import { ActiveStreamRegistry } from './services/active-stream.registry';
+import { ChatStreamRunManagerService } from './services/chat-stream-run-manager.service';
 import type { CreateChatDto } from './dto';
 
 async function* createStreamChunks() {
@@ -63,13 +64,12 @@ describe('ChatController', () => {
     releaseReservedChatChargeSafely: jest.fn(),
   };
 
-  const activeStreamRegistry = {
-    get: jest.fn(),
-    steer: jest.fn(),
-  };
+  let activeStreamRegistry: ActiveStreamRegistry;
+  let runManager: ChatStreamRunManagerService;
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    activeStreamRegistry = new ActiveStreamRegistry();
 
     const module: TestingModule = await Test.createTestingModule({
       controllers: [ChatController],
@@ -82,10 +82,16 @@ describe('ChatController', () => {
           provide: ActiveStreamRegistry,
           useValue: activeStreamRegistry,
         },
+        ChatStreamRunManagerService,
       ],
     }).compile();
 
     controller = module.get(ChatController);
+    runManager = module.get(ChatStreamRunManagerService);
+  });
+
+  afterEach(async () => {
+    await runManager.onModuleDestroy();
   });
 
   it('rejects create when current user is missing', async () => {
@@ -307,5 +313,28 @@ describe('ChatController', () => {
       expect.stringContaining('模型思考过程已耗尽输出长度上限'),
     );
     expect(res.end).toHaveBeenCalled();
+  });
+
+  it('GET /runs/active、GET /sessions/:id/stream(不存在回退) 与 POST /sessions/:id/cancel 接口正常响应', async () => {
+    const activeRes = await controller.getActiveRuns('current-user');
+    expect(activeRes.code).toBe(0);
+    expect(activeRes.data).toEqual([]);
+
+    const res = {
+      on: jest.fn(),
+      off: jest.fn(),
+      setHeader: jest.fn(),
+      write: jest.fn(),
+      end: jest.fn(),
+      writableEnded: false,
+    } as unknown as Response;
+
+    await controller.subscribeSessionStream('non-existent', res, undefined, 'current-user');
+    expect(res.write).toHaveBeenCalledWith(expect.stringContaining('run_not_found'));
+    expect(res.end).toHaveBeenCalled();
+
+    const cancelRes = await controller.cancelSessionStream('non-existent', 'current-user');
+    expect(cancelRes.code).toBe(0);
+    expect(cancelRes.data.cancelled).toBe(false);
   });
 });

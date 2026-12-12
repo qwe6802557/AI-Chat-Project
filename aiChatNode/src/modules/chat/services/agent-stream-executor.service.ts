@@ -56,19 +56,35 @@ export class AgentStreamExecutorService {
     const timeoutMs = params.timeoutMs ?? 120000;
     let approvalWaitMs = 0;
 
-    // 绑定/复用 AbortController
-    const abortController = new AbortController();
-    if (params.options?.abortSignal) {
-      params.options.abortSignal.addEventListener('abort', () => abortController.abort(), { once: true });
+    // 优先复用后台运行管理器已注册的活跃流句柄，避免过早注销或覆盖 abortController
+    const existingHandle = this.activeStreamRegistry.get(sessionId);
+    const ownsRegistryHandle = !existingHandle || existingHandle.userId !== userId;
+    const abortController = ownsRegistryHandle
+      ? new AbortController()
+      : existingHandle.abortController;
+    if (
+      params.options?.abortSignal &&
+      params.options.abortSignal !== abortController.signal
+    ) {
+      if (params.options.abortSignal.aborted) {
+        abortController.abort();
+      } else {
+        params.options.abortSignal.addEventListener(
+          'abort',
+          () => abortController.abort(),
+          { once: true },
+        );
+      }
     }
 
-    // 注册到活跃流注册表
-    this.activeStreamRegistry.register({
-      sessionId,
-      userId,
-      abortController,
-      steerQueue: [],
-    });
+    if (ownsRegistryHandle) {
+      this.activeStreamRegistry.register({
+        sessionId,
+        userId,
+        abortController,
+        steerQueue: [],
+      });
+    }
 
     let loopCount = 0;
     let hasInjectedPptDeadlineHint = false;
@@ -444,8 +460,10 @@ export class AgentStreamExecutorService {
           })),
         );
       }
-      // 无论何种退出路径，必定注销活跃流句柄，严防内存泄漏
-      this.activeStreamRegistry.unregister(sessionId);
+      // 仅当句柄由本执行器独立创建时才注销，避免提前移除后台运行管理器的活跃句柄
+      if (ownsRegistryHandle) {
+        this.activeStreamRegistry.unregister(sessionId);
+      }
     }
   }
 }

@@ -10,7 +10,6 @@ import {
   UseGuards,
   ForbiddenException,
   Param,
-  Optional,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -26,13 +25,8 @@ import { startSseHeartbeat } from '../../common/utils/sse-heartbeat.util';
 import { ChatService } from './chat.service';
 import { CreateChatDto, DecideApprovalDto, SteerChatDto } from './dto';
 import { ActiveStreamRegistry } from './services/active-stream.registry';
-import { TraceContextService } from '../observability/services/trace-context.service';
-import type { SwarmTimelineEvent } from './services/swarm-orchestrator.service';
+import { ChatStreamRunManagerService } from './services/chat-stream-run-manager.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import type {
-  CompletionChunk,
-  CompletionUsageStats,
-} from './types/completion.types';
 
 @ApiTags('聊天消息')
 @UseGuards(JwtAuthGuard)
@@ -42,8 +36,7 @@ export class ChatController {
   constructor(
     private readonly chatService: ChatService,
     private readonly activeStreamRegistry: ActiveStreamRegistry,
-    @Optional()
-    private readonly traceContext?: TraceContextService,
+    private readonly runManager: ChatStreamRunManagerService,
   ) {}
 
   /**
@@ -152,501 +145,251 @@ export class ChatController {
     }
 
     createChatDto.userId = currentUserId;
+    const detachOnDisconnect = createChatDto.detachOnDisconnect !== false;
 
-    const streamStartTime = Date.now();
-    const abortController = new AbortController();
-    let clientClosed = false;
-    const onClose = () => {
-      clientClosed = true;
-      abortController.abort();
+    let started: { runId: string; sessionId: string };
+    try {
+      started = await this.runManager.startRun(createChatDto, currentUserId);
+    } catch (error: unknown) {
+      const errorData = JSON.stringify({
+        error: this.runManager.formatStreamErrorMessage(error),
+      });
+      if (!res.writableEnded) {
+        if (!res.headersSent) {
+          const status =
+            error instanceof HttpException
+              ? error.getStatus()
+              : HttpStatus.INTERNAL_SERVER_ERROR;
+          res.status(status);
+        }
+        res.setHeader('Content-Type', 'text/event-stream');
+        res.write(`data: ${errorData}\n\n`);
+        res.end();
+      }
+      return;
+    }
+
+    this.applySseHeaders(res);
+    const stopHeartbeat = startSseHeartbeat(res);
+
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      let subscription: ReturnType<
+        ChatStreamRunManagerService['subscribeToLocalRun']
+      > = null;
+
+      const finish = (closeResponse: boolean) => {
+        if (settled) return;
+        settled = true;
+        subscription?.unsubscribe();
+        stopHeartbeat();
+        if (typeof res.off === 'function') {
+          res.off('close', onClientClose);
+          res.off('error', onClientClose);
+        }
+        if (closeResponse && !res.writableEnded) {
+          res.end();
+        }
+        resolve();
+      };
+
+      const onClientClose = () => {
+        finish(false);
+        if (!detachOnDisconnect) {
+          void this.runManager.cancelBySession(
+            started.sessionId,
+            currentUserId,
+            '客户端中断流式响应，释放预占积分',
+          );
+        }
+      };
+
+      res.on('close', onClientClose);
+      res.on('error', onClientClose);
+
+      subscription = this.runManager.subscribeToLocalRun(started.runId, {
+        replayFromSnapshot: false,
+        afterSeq: 0,
+        onEvent: (evt) => {
+          if (!res.writableEnded) {
+            res.write(`data: ${JSON.stringify(evt.payload)}\n\n`);
+          }
+        },
+        onEnd: () => {
+          finish(true);
+        },
+      });
+
+      if (!subscription) {
+        finish(true);
+      }
+    });
+  }
+
+  /**
+   * 查询当前用户正在后台运行的全部流式会话摘要（用于页面刷新恢复与侧边栏状态提示）
+   */
+  @Get('runs/active')
+  @ApiOperation({
+    summary: '获取当前用户活跃的后台流式任务列表',
+    description:
+      '返回当前用户所有正在生成或等待审批的后台会话摘要，供前端侧边栏实时状态与 F5 断线恢复使用。',
+  })
+  @ApiResponse({ status: 200, description: '获取成功' })
+  async getActiveRuns(@CurrentUser('id') currentUserId?: string) {
+    if (!currentUserId) {
+      throw new ForbiddenException('未授权，请先登录');
+    }
+    const runs = await this.runManager.listActiveRunsForUser(currentUserId);
+    return {
+      code: 0,
+      data: runs,
+      message: '获取成功',
     };
-    res.on('close', onClose);
-    res.on('error', onClose);
+  }
 
-    // 设置 SSE 响应头
+  /**
+   * 断线重连并订阅指定会话的后台流式运行（首帧下发 run_snapshot，随后无缝续传实时增量）
+   */
+  @Get('sessions/:sessionId/stream')
+  @ApiOperation({
+    summary: '重连订阅指定会话的后台流式生成',
+    description:
+      '适用于切换会话、刷新浏览器或弱网重连后恢复正在运行中的对话流。首帧推送完整快照，之后推送增量事件直至结束。',
+  })
+  @ApiQuery({
+    name: 'afterSeq',
+    required: false,
+    description: '客户端已收到的最大事件序号（可选）',
+  })
+  async subscribeSessionStream(
+    @Param('sessionId') sessionId: string,
+    @Res() res: Response,
+    @Query('afterSeq') afterSeqRaw?: string,
+    @CurrentUser('id') currentUserId?: string,
+  ) {
+    if (!currentUserId) {
+      throw new ForbiddenException('未授权，请先登录');
+    }
+
+    const parsedSeq = afterSeqRaw ? Number.parseInt(afterSeqRaw, 10) : 0;
+    const afterSeq =
+      Number.isInteger(parsedSeq) && parsedSeq > 0 ? parsedSeq : 0;
+
+    this.applySseHeaders(res);
+    const stopHeartbeat = startSseHeartbeat(res);
+
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      let unsubscribeFn: (() => void) | null = null;
+
+      const finish = (closeResponse: boolean) => {
+        if (settled) return;
+        settled = true;
+        unsubscribeFn?.();
+        stopHeartbeat();
+        if (typeof res.off === 'function') {
+          res.off('close', onClientClose);
+          res.off('error', onClientClose);
+        }
+        if (closeResponse && !res.writableEnded) {
+          res.end();
+        }
+        resolve();
+      };
+
+      const onClientClose = () => {
+        // 重连订阅端断开连接仅退订，绝不取消后台任务
+        finish(false);
+      };
+
+      res.on('close', onClientClose);
+      res.on('error', onClientClose);
+
+      void this.runManager
+        .subscribeBySession(sessionId, currentUserId, {
+          afterSeq,
+          onEvent: (evt) => {
+            if (!res.writableEnded) {
+              res.write(`data: ${JSON.stringify(evt.payload)}\n\n`);
+            }
+          },
+          onEnd: () => {
+            finish(true);
+          },
+        })
+        .then((sub) => {
+          if (settled) {
+            sub?.unsubscribe();
+            return;
+          }
+          if (!sub) {
+            if (!res.writableEnded) {
+              res.write(
+                `data: ${JSON.stringify({
+                  type: 'run_not_found',
+                  sessionId,
+                })}\n\n`,
+              );
+            }
+            finish(true);
+            return;
+          }
+          unsubscribeFn = sub.unsubscribe;
+        })
+        .catch((error: unknown) => {
+          if (!res.writableEnded) {
+            res.write(
+              `data: ${JSON.stringify({
+                type: 'error',
+                sessionId,
+                error: this.runManager.formatStreamErrorMessage(error),
+              })}\n\n`,
+            );
+          }
+          finish(true);
+        });
+    });
+  }
+
+  /**
+   * 显式取消指定会话正在运行的后台生成任务并返还预占积分
+   */
+  @Post('sessions/:sessionId/cancel')
+  @ApiOperation({
+    summary: '显式停止指定会话的后台流式生成',
+    description:
+      '真正中止服务端上游模型推理与工具执行循环，并安全退还该次请求的预占积分。',
+  })
+  @ApiResponse({ status: 200, description: '取消指令已受理' })
+  async cancelSessionStream(
+    @Param('sessionId') sessionId: string,
+    @CurrentUser('id') currentUserId?: string,
+  ) {
+    if (!currentUserId) {
+      throw new ForbiddenException('未授权，请先登录');
+    }
+    const result = await this.runManager.cancelBySession(
+      sessionId,
+      currentUserId,
+    );
+    return {
+      code: 0,
+      data: {
+        sessionId,
+        ...result,
+      },
+      message: result.cancelled
+        ? '已停止流式生成并释放预占积分'
+        : '该会话当前无进行中的生成任务',
+    };
+  }
+
+  private applySseHeaders(res: Response): void {
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('Connection', 'keep-alive');
     res.setHeader('X-Accel-Buffering', 'no'); // 禁用 Nginx 缓冲
-
-    let sessionId = createChatDto.sessionId || '';
-    let userId = createChatDto.userId || '';
-    let userMessage = createChatDto.message;
-    let modelId = createChatDto.model || '';
-    let clientRequestId = createChatDto.clientRequestId || '';
-    let attachmentIds: string[] = [];
-    let chargeFinalized = false;
-    let hasActiveCharge = false;
-
-    const executeStreamCycle = async (activeTraceId: string | null) => {
-      let stopHeartbeat: (() => void) | null = null;
-      try {
-        // 获取流和上下文信息
-        const streamContext = await this.chatService.createStream(
-          createChatDto,
-          {
-            abortSignal: abortController.signal,
-          },
-        );
-        stopHeartbeat = startSseHeartbeat(res);
-        const { stream } = streamContext;
-        sessionId = streamContext.sessionId;
-        userId = streamContext.userId;
-        userMessage = streamContext.userMessage;
-        modelId = streamContext.modelId;
-        clientRequestId = streamContext.clientRequestId;
-        attachmentIds = streamContext.attachmentIds;
-        hasActiveCharge = true;
-
-        if (activeTraceId && !res.writableEnded) {
-          res.write(
-            `data: ${JSON.stringify({
-              type: 'trace_started',
-              sessionId,
-              traceId: activeTraceId,
-            })}\n\n`,
-          );
-        }
-
-        if (streamContext.searchResult && !res.writableEnded) {
-          res.write(
-            `data: ${JSON.stringify({
-              type: 'search_start',
-              sessionId,
-              query: streamContext.searchResult.query,
-            })}\n\n`,
-          );
-          if (streamContext.searchResult.sources.length > 0) {
-            res.write(
-              `data: ${JSON.stringify({
-                type: 'search_sources',
-                sessionId,
-                sources: streamContext.searchResult.sources,
-              })}\n\n`,
-            );
-          }
-        }
-
-        let fullMessage = '';
-        let finalFinishReason: string | null = null;
-        let finalUsage: CompletionUsageStats | undefined;
-        let finalReasoning:
-          | {
-              mode: 'summary' | 'raw' | 'omitted';
-              source:
-                | 'provider_summary'
-                | 'provider_block'
-                | 'extracted_tag'
-                | 'none';
-              title?: string;
-              content: string;
-            }
-          | null
-          | undefined;
-        let reasoningBuffer = '';
-        let activeFailover: Record<string, unknown> | null = null;
-        const collectedTimeline: SwarmTimelineEvent[] = [];
-        let finalCharge:
-          | {
-              id: string;
-              clientRequestId: string;
-              modelId: string;
-              billingMode: string;
-              credits: number;
-              status: string;
-            }
-          | undefined;
-        let finalCreditsSnapshot:
-          | {
-              total: number;
-              consumed: number;
-              remaining: number;
-              reserved: number;
-            }
-          | undefined;
-
-        // 遍历流式响应
-        for await (const chunk of stream) {
-          if (clientClosed) break;
-
-          if (chunk.finish_reason) {
-            finalFinishReason = chunk.finish_reason;
-          }
-          if (chunk.usage) {
-            finalUsage = chunk.usage;
-          }
-
-          let sseData: Record<string, unknown> | null = null;
-
-          switch ((chunk as CompletionChunk).type) {
-            case 'failover_notice':
-              activeFailover = (chunk.failover as any) || null;
-              if (chunk.failover?.activeModelId) {
-                modelId = chunk.failover.activeModelId;
-              }
-              sseData = {
-                type: 'failover_notice',
-                sessionId,
-                failover: chunk.failover,
-              };
-              break;
-            case 'tool_call_start':
-              sseData = {
-                type: 'tool_call_start',
-                sessionId,
-                toolCall: chunk.toolCall,
-              };
-              break;
-            case 'tool_call_result':
-              sseData = {
-                type: 'tool_call_result',
-                sessionId,
-                toolCall: chunk.toolCall,
-              };
-              break;
-            case 'tool_approval_required':
-              sseData = {
-                type: 'tool_approval_required',
-                sessionId,
-                toolCall: chunk.toolCall,
-              };
-              break;
-            case 'agent_timeline_event': {
-              const timelineEvt = chunk.timelineEvent as
-                | SwarmTimelineEvent
-                | undefined;
-              if (timelineEvt?.id) {
-                const idx = collectedTimeline.findIndex(
-                  (t) => t.id === timelineEvt.id,
-                );
-                if (idx >= 0) {
-                  collectedTimeline[idx] = timelineEvt;
-                } else {
-                  collectedTimeline.push(timelineEvt);
-                }
-              }
-              sseData = {
-                type: 'agent_timeline_event',
-                sessionId,
-                timelineEvent: timelineEvt,
-              };
-              break;
-            }
-            case 'steer_applied':
-              sseData = {
-                type: 'steer_applied',
-                sessionId,
-                steer: chunk.steer,
-              };
-              break;
-            case 'memory_recalled':
-              sseData = {
-                type: 'memory_recalled',
-                sessionId,
-                memoryRecall: chunk.memoryRecall,
-              };
-              break;
-            case 'reasoning_start':
-              finalReasoning = {
-                mode: chunk.reasoning?.mode || 'raw',
-                source: chunk.reasoning?.source || 'extracted_tag',
-                title: chunk.reasoning?.title,
-                content: '',
-              };
-              sseData = {
-                type: 'reasoning_start',
-                sessionId,
-                reasoning: {
-                  mode: finalReasoning.mode,
-                  source: finalReasoning.source,
-                  title: finalReasoning.title,
-                },
-              };
-              break;
-            case 'reasoning_delta': {
-              const delta =
-                chunk.delta?.content || (chunk as any).reasoning?.content || '';
-              reasoningBuffer += delta;
-              if (finalReasoning) {
-                finalReasoning.content = reasoningBuffer;
-              }
-              sseData = {
-                type: 'reasoning_delta',
-                sessionId,
-                delta,
-              };
-              break;
-            }
-            case 'reasoning_done':
-              if (finalReasoning) {
-                finalReasoning.content = reasoningBuffer;
-              }
-              sseData = {
-                type: 'reasoning_done',
-                sessionId,
-              };
-              break;
-            case 'answer_delta':
-            default: {
-              const delta = chunk.delta?.content || '';
-              if (delta) {
-                fullMessage += delta;
-                sseData = {
-                  type: 'answer_delta',
-                  delta,
-                  finish_reason: chunk.finish_reason,
-                  sessionId,
-                  usage: chunk.usage,
-                };
-              }
-              break;
-            }
-          }
-
-          if (!res.writableEnded && sseData) {
-            res.write(`data: ${JSON.stringify(sseData)}\n\n`);
-          }
-        }
-
-        if (clientClosed) {
-          if (hasActiveCharge && clientRequestId && !chargeFinalized) {
-            await this.chatService.releaseReservedChatChargeSafely({
-              userId,
-              clientRequestId,
-              sessionId,
-              failureReason: '客户端中断流式响应，释放预占积分',
-            });
-          }
-          return;
-        }
-
-        const durationMs = Date.now() - streamStartTime;
-
-        // 防止模型未输出正文（如思考耗尽 max_tokens 或工具收口异常）时静默落库空回复并扣费
-        if (!fullMessage.trim()) {
-          const emptyReason = this.resolveEmptyStreamReason({
-            finishReason: finalFinishReason,
-            hasReasoning: reasoningBuffer.trim().length > 0,
-            hasToolExecutions: Boolean(streamContext.toolExecutions?.length),
-          });
-
-          if (
-            hasActiveCharge &&
-            userId &&
-            clientRequestId &&
-            !chargeFinalized
-          ) {
-            await this.chatService.releaseReservedChatChargeSafely({
-              userId,
-              clientRequestId,
-              sessionId,
-              failureReason: emptyReason,
-            });
-            chargeFinalized = true;
-          }
-
-          this.traceContext?.markCurrentTraceOutcome('failed', emptyReason);
-
-          if (!res.writableEnded) {
-            res.write(
-              `data: ${JSON.stringify({
-                traceId: activeTraceId || null,
-                error: emptyReason,
-              })}\n\n`,
-            );
-            res.end();
-          }
-          return;
-        }
-
-        if (finalFinishReason || fullMessage) {
-          const finalizeResult =
-            activeTraceId || collectedTimeline.length > 0
-              ? await this.chatService.saveStreamMessage(
-                  userId,
-                  sessionId,
-                  clientRequestId,
-                  userMessage,
-                  fullMessage,
-                  finalReasoning || null,
-                  modelId,
-                  finalUsage,
-                  attachmentIds,
-                  durationMs,
-                  streamContext.searchResult?.sources || null,
-                  streamContext.toolExecutions || null,
-                  activeTraceId,
-                  collectedTimeline.length > 0 ? collectedTimeline : null,
-                )
-              : await this.chatService.saveStreamMessage(
-                  userId,
-                  sessionId,
-                  clientRequestId,
-                  userMessage,
-                  fullMessage,
-                  finalReasoning || null,
-                  modelId,
-                  finalUsage,
-                  attachmentIds,
-                  durationMs,
-                  streamContext.searchResult?.sources || null,
-                  streamContext.toolExecutions || null,
-                );
-          chargeFinalized = true;
-          finalCharge = finalizeResult.charge;
-          finalCreditsSnapshot = finalizeResult.creditsSnapshot;
-        }
-
-        if (!res.writableEnded && (finalFinishReason || finalUsage)) {
-          const finalData = JSON.stringify({
-            type: 'done',
-            delta: '',
-            finish_reason: finalFinishReason,
-            sessionId,
-            traceId: activeTraceId || null,
-            message: fullMessage,
-            reasoning: finalReasoning || null,
-            model: modelId,
-            failover: activeFailover || null,
-            usage: finalUsage,
-            durationMs,
-            charge: finalCharge,
-            creditsSnapshot: finalCreditsSnapshot,
-            sources: streamContext.searchResult?.sources || null,
-            toolCalls: streamContext.toolExecutions || null,
-            agentTimeline:
-              collectedTimeline.length > 0 ? collectedTimeline : null,
-          });
-          res.write(`data: ${finalData}\n\n`);
-        }
-
-        // 结束响应
-        if (!res.writableEnded) {
-          res.end();
-        }
-      } catch (error: unknown) {
-        if (clientClosed || abortController.signal.aborted) {
-          return;
-        }
-
-        if (hasActiveCharge && userId && clientRequestId && !chargeFinalized) {
-          await this.chatService.releaseReservedChatChargeSafely({
-            userId,
-            clientRequestId,
-            sessionId,
-            failureReason:
-              error instanceof Error
-                ? error.message
-                : '流式请求失败，释放预占积分',
-          });
-        }
-
-        // 需在首次写入响应体之前设置 HTTP 状态码，避免 ERR_HTTP_HEADERS_SENT
-        const errorData = JSON.stringify({
-          traceId: activeTraceId || null,
-          error: this.formatStreamErrorMessage(error),
-        });
-
-        if (!res.writableEnded) {
-          if (!res.headersSent) {
-            const status =
-              error instanceof HttpException
-                ? error.getStatus()
-                : HttpStatus.INTERNAL_SERVER_ERROR;
-            res.status(status);
-          }
-          res.write(`data: ${errorData}\n\n`);
-          res.end();
-        }
-      } finally {
-        stopHeartbeat?.();
-        if (typeof res.off === 'function') {
-          res.off('close', onClose);
-          res.off('error', onClose);
-        }
-      }
-    };
-
-    if (this.traceContext) {
-      await this.traceContext.runWithTrace(
-        {
-          userId: currentUserId,
-          source: createChatDto.workflowId ? 'workflow_chat' : 'web_chat',
-          workflowId: createChatDto.workflowId || null,
-          roleId: createChatDto.roleId || null,
-          sessionId: createChatDto.sessionId || null,
-          title: createChatDto.message?.slice(0, 80) || 'Web 对话',
-        },
-        async (traceId) => executeStreamCycle(traceId),
-      );
-    } else {
-      await executeStreamCycle(null);
-    }
-  }
-
-  /**
-   * 依据流结束原因与上下文构造空正文诊断提示
-   */
-  private resolveEmptyStreamReason(params: {
-    finishReason: string | null;
-    hasReasoning: boolean;
-    hasToolExecutions: boolean;
-  }): string {
-    if (params.finishReason === 'length' && params.hasReasoning) {
-      return '模型思考过程已耗尽输出长度上限，未能生成正文，请重试或切换模型';
-    }
-    if (params.finishReason === 'length') {
-      return '模型输出已达长度上限且未返回正文，请精简问题后重试';
-    }
-    if (params.hasToolExecutions) {
-      return '工具已执行完成，但模型未返回最终回答正文，请点击重新生成';
-    }
-    return '模型本次未返回有效正文内容，请稍后重试或切换模型';
-  }
-
-  /**
-   * 将上游流式异常收敛为面向用户的中文错误提示
-   */
-  private formatStreamErrorMessage(error: unknown): string {
-    const rawMessage =
-      error instanceof Error ? error.message : String(error ?? '');
-    const status =
-      (
-        error as {
-          status?: number;
-          statusCode?: number;
-          response?: { status?: number };
-        }
-      )?.status ??
-      (error as { statusCode?: number })?.statusCode ??
-      (error as { response?: { status?: number } })?.response?.status;
-
-    if (/[\u4e00-\u9fa5]/.test(rawMessage)) {
-      return rawMessage;
-    }
-
-    if (
-      status === 403 ||
-      /no valid authorization|lacks an active order|insufficient quota|order is invalid/i.test(
-        rawMessage,
-      )
-    ) {
-      return '模型服务授权失败（403）：当前 API Key 缺少有效模型订单、额度不足或未授权该模型，请检查供应商控制台配置';
-    }
-
-    if (status === 401) {
-      return '模型服务鉴权失败（401）：请检查供应商 API Key 配置';
-    }
-
-    if (status === 429) {
-      return '模型服务请求频率超限（429），请稍后重试';
-    }
-
-    if (status === 502 || status === 503 || status === 504) {
-      return '上游模型服务暂时不可用，请稍后重试';
-    }
-
-    return rawMessage || '流式请求失败';
   }
 
   /**
