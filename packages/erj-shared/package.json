@@ -1,0 +1,12 @@
+{
+  "name": "@erj/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./tokens.css": "./src/styles/tokens.css",
+    "./types": "./src/types/api-contracts.ts",
+    "./sse": "./src/sse/sse-parser.ts"
+  }
+}

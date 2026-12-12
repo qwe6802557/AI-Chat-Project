@@ -21,6 +21,7 @@ import { ChannelModule } from './modules/channel/channel.module';
 import { MemoryModule } from './modules/memory/memory.module';
 import { ObservabilityModule } from './modules/observability/observability.module';
 import { WorkflowModule } from './modules/workflow/workflow.module';
+import { CodeGatewayModule } from './modules/code-gateway/code-gateway.module';
 import { DatabaseSeederService } from './common/services/database-seeder.service';
 import { RedisModule } from './common/redis/redis.module';
 import { buildBullRedisConnection } from './common/redis/redis-connection.util';
@@ -77,6 +78,7 @@ import { buildDatabaseCoreOptions } from './config/database-options';
     MemoryModule,
     ObservabilityModule,
     WorkflowModule,
+    CodeGatewayModule,
   ],
   controllers: [AppController],
   providers: [AppService, DatabaseSeederService],
