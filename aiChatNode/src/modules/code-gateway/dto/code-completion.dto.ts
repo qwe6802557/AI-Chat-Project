@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMinSize,
   IsArray,
@@ -28,6 +28,9 @@ export class CodeCompletionMessageDto {
 
   @ApiPropertyOptional({ description: '文本或多模态内容数组' })
   @IsOptional()
+  @Transform(({ obj }) => (obj as Record<string, unknown>)?.content, {
+    toClassOnly: true,
+  })
   content?: string | Array<Record<string, unknown>> | null;
 
   @ApiPropertyOptional({ description: '工具或发言者名称' })
@@ -43,6 +46,9 @@ export class CodeCompletionMessageDto {
   @ApiPropertyOptional({ description: '助手发起的工具调用列表' })
   @IsOptional()
   @IsArray()
+  @Transform(({ obj }) => (obj as Record<string, unknown>)?.tool_calls, {
+    toClassOnly: true,
+  })
   tool_calls?: Array<Record<string, unknown>>;
 }
 
@@ -82,10 +88,16 @@ export class CreateCodeCompletionDto {
   @ApiPropertyOptional({ description: '本地工具 Function Calling Schema 列表' })
   @IsOptional()
   @IsArray()
+  @Transform(({ obj }) => (obj as Record<string, unknown>)?.tools, {
+    toClassOnly: true,
+  })
   tools?: Array<Record<string, unknown>>;
 
   @ApiPropertyOptional({ description: '工具选择策略' })
   @IsOptional()
+  @Transform(({ obj }) => (obj as Record<string, unknown>)?.toolChoice, {
+    toClassOnly: true,
+  })
   toolChoice?: 'auto' | 'none' | 'required' | Record<string, unknown>;
 
   @ApiPropertyOptional({ description: '采样温度 (0-2)' })

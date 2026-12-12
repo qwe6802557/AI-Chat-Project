@@ -1,11 +1,35 @@
 import { spawn } from 'node:child_process'
 import crypto from 'node:crypto'
+import { createRequire } from 'node:module'
+import { pathToFileURL } from 'node:url'
 import type {
   CommandExecResult,
   ITerminalBackend,
   ITerminalInstance,
   TerminalSpawnOptions,
 } from './terminal-backend.interface'
+
+type NodePtyModule = typeof import('node-pty')
+
+/**
+ * 兼容 Electron ASAR 打包态的 node-pty 加载器
+ * 显式定位到 app.asar.unpacked 磁盘入口，确保内部 Worker 与 conpty_console_list_agent 子进程可正常拉起
+ */
+async function loadNodePtyModule(): Promise<NodePtyModule> {
+  const req = createRequire(import.meta.url)
+  const resolvedEntry = req.resolve('node-pty')
+  const unpackedEntry = resolvedEntry.replace('app.asar', 'app.asar.unpacked')
+  const loaded = (await import(pathToFileURL(unpackedEntry).href)) as
+    | NodePtyModule
+    | { default?: NodePtyModule }
+  if ('spawn' in loaded && typeof loaded.spawn === 'function') {
+    return loaded
+  }
+  if ('default' in loaded && loaded.default && typeof loaded.default.spawn === 'function') {
+    return loaded.default
+  }
+  throw new Error('无法加载 node-pty 原生模块入口')
+}
 
 const MAX_COMMAND_OUTPUT_BYTES = 24 * 1024
 const HEAD_BYTES = 8 * 1024
@@ -75,7 +99,7 @@ class NodePtyBackend implements ITerminalBackend {
     id: string,
     options: TerminalSpawnOptions,
   ): Promise<ITerminalInstance> {
-    const ptyModule = await import('node-pty')
+    const ptyModule = await loadNodePtyModule()
     const shell = options.shell || resolveDefaultShell()
     const args =
       process.platform === 'win32' && shell.toLowerCase().includes('powershell')

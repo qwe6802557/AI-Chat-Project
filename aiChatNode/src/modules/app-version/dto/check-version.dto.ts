@@ -12,7 +12,7 @@ export class CheckVersionDto {
   version?: string;
 
   /**
-   * 客户端平台类型 (android | ios | windows | web)
+   * 客户端平台类型 (android | ios | windows | windows-code | erj-code | web)
    */
   @IsOptional()
   @IsString()

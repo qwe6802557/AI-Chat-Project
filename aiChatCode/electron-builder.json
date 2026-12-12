@@ -1,17 +1,36 @@
 {
   "appId": "site.erjchat.code",
   "productName": "ERJ Code",
+  "copyright": "Copyright © 2026 ERJ Chat",
+  "asar": true,
+  "npmRebuild": false,
+  "compression": "maximum",
+  "afterPack": "electron/after-pack.cjs",
   "directories": {
     "output": "release/${version}"
   },
   "files": [
     "dist/**/*",
     "dist-electron/**/*",
-    "package.json"
+    "package.json",
+    "!dist/logo.png",
+    "!**/*.map",
+    "!**/*.pdb",
+    "!**/*.ipdb",
+    "!**/*.iobj",
+    "!**/*.lib",
+    "!**/*.exp",
+    "!**/node_modules/node-pty/deps/**",
+    "!**/node_modules/node-pty/src/**",
+    "!**/node_modules/node-pty/third_party/**",
+    "!**/node_modules/node-pty/prebuilds/win32-arm64/**",
+    "!**/node_modules/node-pty/prebuilds/darwin-*/**",
+    "!**/node_modules/node-pty/prebuilds/linux-*/**"
   ],
   "asarUnpack": [
     "**/node_modules/node-pty/**",
-    "**/node_modules/@vscode/ripgrep/**"
+    "**/node_modules/node-addon-api/**",
+    "**/node_modules/@vscode/ripgrep*/**"
   ],
   "win": {
     "target": [
@@ -19,16 +38,29 @@
         "target": "nsis",
         "arch": ["x64"]
       }
-    ]
+    ],
+    "icon": "public/favicon.ico",
+    "artifactName": "ERJ-Code-${version}-Setup.${ext}"
   },
   "mac": {
-    "target": ["dmg", "zip"]
+    "target": ["dmg", "zip"],
+    "icon": "public/favicon.ico",
+    "artifactName": "ERJ-Code-${version}-mac.${ext}"
   },
   "linux": {
-    "target": ["AppImage", "deb"]
+    "target": ["AppImage", "deb"],
+    "icon": "public/favicon.ico",
+    "artifactName": "ERJ-Code-${version}-linux.${ext}"
   },
   "nsis": {
     "oneClick": false,
-    "allowToChangeInstallationDirectory": true
+    "allowToChangeInstallationDirectory": true,
+    "allowElevation": true,
+    "installerIcon": "public/favicon.ico",
+    "uninstallerIcon": "public/favicon.ico",
+    "installerHeaderIcon": "public/favicon.ico",
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "shortcutName": "ERJ Code"
   }
 }

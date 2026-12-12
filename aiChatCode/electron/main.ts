@@ -113,8 +113,13 @@ function registerIpcHandlers(): void {
 }
 
 function createMainWindow(): void {
+  const iconPath = path.join(
+    VITE_DEV_SERVER_URL ? path.join(APP_ROOT, 'public') : RENDERER_DIST,
+    'favicon.ico',
+  )
   mainWindow = new BrowserWindow({
     title: 'ERJ Code',
+    icon: iconPath,
     width: 1440,
     height: 900,
     minWidth: 1080,

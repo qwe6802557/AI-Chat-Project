@@ -378,6 +378,35 @@
                     </div>
                   </div>
                 </div>
+
+                <div v-if="matchesFilter('通用 版本 更新 安装包 下载 erj code')" class="settings-group">
+                  <div class="group-title">应用版本与更新</div>
+                  <div class="settings-card">
+                    <div class="setting-row">
+                      <div class="row-copy">
+                        <div class="row-title">当前客户端版本</div>
+                        <div class="row-desc mono-num">{{ versionStatusText }}</div>
+                      </div>
+                      <div class="version-actions">
+                        <button
+                          type="button"
+                          class="token-pill clickable"
+                          :disabled="checkingVersion"
+                          @click="handleCheckVersion"
+                        >
+                          {{ checkingVersion ? '检测中...' : '检查更新' }}
+                        </button>
+                        <button
+                          type="button"
+                          class="token-pill clickable"
+                          @click="handleOpenInstallerDownload"
+                        >
+                          下载安装包
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </template>
 
               <!-- 快捷键 -->
@@ -599,6 +628,11 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ChevronDown, ChevronRight, Search, X } from 'lucide-vue-next'
 import { DEFAULT_CLOUD_API_BASE, DEFAULT_LOCAL_API_BASE } from '@/api/request'
+import {
+  type AppVersionCheckResult,
+  CURRENT_APP_VERSION,
+  checkDesktopVersion,
+} from '@/api/version'
 import ThemeModeSegment from '@/components/ThemeModeSegment.vue'
 import { useAgentTaskStore } from '@/stores/agentTask'
 import {
@@ -625,6 +659,43 @@ const searchKeyword = ref('')
 const showLightPreview = ref(false)
 const showDarkPreview = ref(false)
 const openMenu = ref<SettingsPopoverKey | null>(null)
+const checkingVersion = ref(false)
+const versionCheckError = ref('')
+const latestVersionInfo = ref<AppVersionCheckResult | null>(null)
+
+const versionStatusText = computed(() => {
+  if (versionCheckError.value) {
+    return `ERJ Code v${CURRENT_APP_VERSION} · 检测失败：${versionCheckError.value}`
+  }
+  if (!latestVersionInfo.value) {
+    return `ERJ Code v${CURRENT_APP_VERSION} · Windows x64 桌面编码智能体`
+  }
+  const info = latestVersionInfo.value
+  if (info.hasUpdate) {
+    return `发现新版本 v${info.latestVersion}（当前 v${info.currentVersion} · ${info.packageSize}）`
+  }
+  return `当前已是最新版本 v${info.latestVersion}（${info.packageSize}）`
+})
+
+const handleCheckVersion = async () => {
+  if (checkingVersion.value) return
+  checkingVersion.value = true
+  versionCheckError.value = ''
+  try {
+    latestVersionInfo.value = await checkDesktopVersion()
+  } catch (err) {
+    versionCheckError.value = err instanceof Error ? err.message : '网络异常'
+  } finally {
+    checkingVersion.value = false
+  }
+}
+
+const handleOpenInstallerDownload = () => {
+  const url =
+    latestVersionInfo.value?.downloadUrl ||
+    `${authStore.apiBaseUrl}/downloads/ERJ-Code-latest-Setup.exe`
+  window.open(url, '_blank', 'noopener,noreferrer')
+}
 
 const UI_FONT_OPTIONS: UiFontPreset[] = ['Instrument Sans', 'Plus Jakarta Sans', 'System UI']
 const CODE_FONT_SIZES: CodeFontSize[] = [12, 14, 16]
@@ -1070,6 +1141,18 @@ onBeforeUnmount(() => {
 
 .token-pill.clickable:hover {
   border-color: var(--erj-border);
+}
+
+.token-pill.clickable:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.version-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
 .swatch-pair {

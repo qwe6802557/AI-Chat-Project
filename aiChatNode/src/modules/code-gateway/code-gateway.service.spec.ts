@@ -1,8 +1,9 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import {
   CodeGatewayService,
   type CodeGatewayStreamPayload,
 } from './code-gateway.service';
+import { CreateCodeCompletionDto } from './dto/code-completion.dto';
 import type { CompletionChunk } from '../chat/types/completion.types';
 import { ChatCreditChargeStatus } from '../credits/types/credits.types';
 
@@ -225,5 +226,62 @@ describe('CodeGatewayService', () => {
     ).rejects.toThrow(BadRequestException);
 
     expect(creditsService.reserveChatCharge).not.toHaveBeenCalled();
+  });
+
+  it('在全局 ValidationPipe 开启 enableImplicitConversion 时应原样保留 tools 与 tool_calls 一维数组', async () => {
+    const pipe = new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: false,
+      transform: true,
+      transformOptions: { enableImplicitConversion: true },
+    });
+
+    const rawBody = {
+      model: 'z-ai/glm-5.4',
+      clientRequestId: 'cg_pipe_regression_1',
+      messages: [
+        {
+          role: 'assistant',
+          content: null,
+          tool_calls: [
+            {
+              id: 'call_1',
+              type: 'function',
+              function: { name: 'read_file', arguments: '{"path":"package.json"}' },
+            },
+          ],
+        },
+      ],
+      tools: [
+        {
+          type: 'function',
+          function: {
+            name: 'read_file',
+            description: 'Read local file',
+            parameters: {
+              type: 'object',
+              properties: { path: { type: 'string' } },
+              required: ['path'],
+            },
+          },
+        },
+      ],
+      toolChoice: 'auto',
+      unknownField: 'should_be_stripped',
+    };
+
+    const transformed = (await pipe.transform(rawBody, {
+      type: 'body',
+      metatype: CreateCodeCompletionDto,
+    })) as CreateCodeCompletionDto & { unknownField?: string };
+
+    expect(transformed.unknownField).toBeUndefined();
+    expect(Array.isArray(transformed.tools)).toBe(true);
+    expect(Array.isArray(transformed.tools?.[0])).toBe(false);
+    expect((transformed.tools?.[0] as { type?: string })?.type).toBe('function');
+    expect(Array.isArray(transformed.messages[0]?.tool_calls)).toBe(true);
+    expect(Array.isArray(transformed.messages[0]?.tool_calls?.[0])).toBe(false);
+    expect(transformed.messages[0]?.content).toBeNull();
+    expect(transformed.toolChoice).toBe('auto');
   });
 });

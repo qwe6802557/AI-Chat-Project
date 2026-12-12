@@ -34,11 +34,34 @@ export class AppVersionService {
    * 获取最新版本信息与配置
    */
   getLatestVersionInfo(platform = 'android'): AppVersionInfo {
-    const isAndroid = platform.toLowerCase() === 'android';
+    const normalizedPlatform = (platform || 'android').trim().toLowerCase();
     const baseUrl = this.configService.get<string>(
       'APP_URL',
       'https://aichat.yanggenbwebsite.site',
     );
+
+    if (
+      normalizedPlatform === 'windows-code' ||
+      normalizedPlatform === 'erj-code' ||
+      normalizedPlatform === 'code'
+    ) {
+      return {
+        latestVersion: '0.1.0',
+        latestVersionCode: 1,
+        minSupportedVersion: '0.1.0',
+        downloadUrl: `${baseUrl}/downloads/ERJ-Code-latest-Setup.exe`,
+        packageSize: '87.98 MB',
+        releaseNotes: [
+          '首发 ERJ Code 桌面编码智能体工作台，采用独立 UtilityProcess 本地 Runtime 与三级安全权限引擎',
+          '内置 7 大本地编码工具、Checkpoint 快照回滚、CodeMirror 6 块级 Diff 审阅与 node-pty 原生终端',
+          '支持浅色与曜石深色双主题、Agent/Plan/Ask 独立模式切换、三档字号联动及云端网关/自有 Key 双路由',
+        ],
+        forceUpdate: false,
+        publishedAt: '2026-12-13T03:30:00.000Z',
+      };
+    }
+
+    const isAndroid = normalizedPlatform === 'android';
 
     return {
       latestVersion: '1.5.0',
