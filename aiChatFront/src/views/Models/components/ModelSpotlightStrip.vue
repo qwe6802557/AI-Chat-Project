@@ -68,7 +68,7 @@
           <span class="rank-badge">{{ idx + 1 }}</span>
           <span class="rank-name">{{ resolveDisplayShortName(item) }}</span>
           <span class="rank-meta">
-            {{ Number(item.creditCost ?? 10) === 0 ? '0 积分' : `${item.creditCost ?? 10} 积分` }}
+            {{ formatCompactCreditTag(item.creditCost, item.billingMode, item.plazaMeta) }}
             · {{ formatTokenLength(item.contextLength) }}
           </span>
         </li>
@@ -95,7 +95,7 @@ import { computed } from 'vue'
 import { ArrowRight } from 'lucide-vue-next'
 import modelsDualEngineSculpture from '@/assets/visuals/models-dual-engine.webp'
 import type { BackendAiModel } from '@/interface/model'
-import { formatTokenLength, resolveDisplayShortName } from '../utils/modelPlazaFilter'
+import { formatCompactCreditTag, formatTokenLength, resolveDisplayShortName } from '../utils/modelPlazaFilter'
 
 defineOptions({
   name: 'ModelSpotlightStrip',

@@ -34,6 +34,35 @@ const readReasoningField = (carrier: unknown): string => {
   return '';
 };
 
+/**
+ * 判断模型上游是否已弃用 temperature 参数（实测 Anthropic Claude 5.x 如 haiku-5.5 会拒绝 temperature）
+ */
+const shouldOmitTemperature = (model: string): boolean => {
+  return /^anthropic\/claude-(haiku|sonnet|opus|fable)-5(\.|$)/i.test(
+    model.trim(),
+  );
+};
+
+/**
+ * 提取 OpenAI 兼容 usage 中的缓存命中输入 Token 数
+ */
+const readCachedPromptTokens = (usage: unknown): number | undefined => {
+  if (!usage || typeof usage !== 'object') {
+    return undefined;
+  }
+  const record = usage as Record<string, unknown>;
+  const details = record.prompt_tokens_details as
+    | Record<string, unknown>
+    | undefined;
+  const cached =
+    typeof details?.cached_tokens === 'number'
+      ? details.cached_tokens
+      : typeof record.cache_read_input_tokens === 'number'
+        ? record.cache_read_input_tokens
+        : undefined;
+  return cached !== undefined && cached > 0 ? cached : undefined;
+};
+
 const normalizeOpenAiError = (
   providerName: string,
   error: unknown,
@@ -92,7 +121,9 @@ export class OpenAICompatibleAdapter implements IProviderAdapter {
         {
           model,
           messages: messages as OpenAI.Chat.ChatCompletionMessageParam[],
-          temperature: options?.temperature ?? 0.7,
+          ...(!shouldOmitTemperature(model)
+            ? { temperature: options?.temperature ?? 0.7 }
+            : {}),
           max_tokens: options?.maxTokens ?? 8192,
           stream: false,
           ...(options?.tools?.length ? { tools: options.tools } : {}),
@@ -115,7 +146,9 @@ export class OpenAICompatibleAdapter implements IProviderAdapter {
     const basePayload: OpenAI.Chat.ChatCompletionCreateParamsStreaming = {
       model,
       messages: messages as OpenAI.Chat.ChatCompletionMessageParam[],
-      temperature: options?.temperature ?? 0.7,
+      ...(!shouldOmitTemperature(model)
+        ? { temperature: options?.temperature ?? 0.7 }
+        : {}),
       max_tokens: options?.maxTokens ?? 8192,
       stream: true,
       stream_options: {
@@ -210,6 +243,7 @@ export class OpenAICompatibleAdapter implements IProviderAdapter {
     const completionTokens = completion.usage?.completion_tokens || 0;
     const totalTokens =
       completion.usage?.total_tokens || promptTokens + completionTokens;
+    const cachedPromptTokens = readCachedPromptTokens(completion.usage);
     const rawReasoning = readReasoningField(message);
 
     return {
@@ -219,6 +253,7 @@ export class OpenAICompatibleAdapter implements IProviderAdapter {
         promptTokens,
         completionTokens,
         totalTokens,
+        ...(cachedPromptTokens !== undefined ? { cachedPromptTokens } : {}),
       },
       reasoning: rawReasoning
         ? {
@@ -313,6 +348,7 @@ export class OpenAICompatibleAdapter implements IProviderAdapter {
 
         const promptTokens = chunk.usage.prompt_tokens || 0;
         const completionTokens = chunk.usage.completion_tokens || 0;
+        const cachedPromptTokens = readCachedPromptTokens(chunk.usage);
         yield {
           type: 'done',
           delta: {},
@@ -320,6 +356,7 @@ export class OpenAICompatibleAdapter implements IProviderAdapter {
             promptTokens,
             completionTokens,
             totalTokens: chunk.usage.total_tokens || promptTokens + completionTokens,
+            ...(cachedPromptTokens !== undefined ? { cachedPromptTokens } : {}),
           },
           finish_reason: finishReason,
         };

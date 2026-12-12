@@ -64,7 +64,7 @@
             <div class="telemetry-cell">
               <span class="cell-label">透明积分消耗</span>
               <strong :class="['cell-value', { 'is-mint': isFree }]">
-                {{ formatCreditBadge(model.creditCost) }}
+                {{ formatCreditBadge(model.creditCost, model.billingMode, model.plazaMeta) }}
               </strong>
             </div>
             <div class="telemetry-cell">
@@ -74,6 +74,9 @@
               </strong>
             </div>
           </div>
+          <p v-if="pricingRuleSummary" class="recommended-callout" style="margin-top: 12px">
+            <strong>阶梯按量说明：</strong>{{ pricingRuleSummary }}
+          </p>
         </section>
 
         <!-- 3. 能力矩阵与模型简介 -->
@@ -155,6 +158,7 @@ import ArchitecturalDrawerHeader from '@/components/common/ArchitecturalDrawerHe
 import {
   buildOpenAiCodeSnippet,
   formatCreditBadge,
+  formatPricingRuleSummary,
   formatTokenLength,
   resolveCapabilityTags,
   resolveDisplayShortName,
@@ -202,6 +206,9 @@ const drawerWidth = computed(() => {
 const shortName = computed(() => (props.model ? resolveDisplayShortName(props.model) : ''))
 const vendorName = computed(() => (props.model ? resolveDisplayVendor(props.model) : ''))
 const isFree = computed(() => Number(props.model?.creditCost ?? 10) === 0)
+const pricingRuleSummary = computed(() =>
+  props.model ? formatPricingRuleSummary(props.model) : null,
+)
 const capabilityTags = computed(() => (props.model ? resolveCapabilityTags(props.model) : []))
 const routeMeta = computed(() =>
   props.model

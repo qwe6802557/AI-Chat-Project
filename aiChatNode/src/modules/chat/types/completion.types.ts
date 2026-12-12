@@ -88,6 +88,8 @@ export interface CompletionUsageStats {
   promptTokens: number;
   completionTokens: number;
   totalTokens: number;
+  /** 上游返回的命中缓存输入 Token 数（用于阶梯按量计费的缓存折扣折算） */
+  cachedPromptTokens?: number;
   estimatedInputCost?: number;
   estimatedOutputCost?: number;
   estimatedTotalCost?: number;

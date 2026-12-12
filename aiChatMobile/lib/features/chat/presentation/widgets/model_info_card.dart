@@ -143,7 +143,7 @@ class ModelInfoCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(StitchTokens.radiusFull),
                   ),
                   child: Text(
-                    '${model.cost} 算力点/次',
+                    model.costLabel,
                     style: const TextStyle(
                       fontSize: 11.0,
                       fontWeight: FontWeight.w600,

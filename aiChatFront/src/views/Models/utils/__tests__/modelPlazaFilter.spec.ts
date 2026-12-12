@@ -3,6 +3,9 @@ import type { BackendAiModel } from '@/interface/model'
 import {
   buildOpenAiCodeSnippet,
   filterAndSortPlazaModels,
+  formatCompactCreditTag,
+  formatCreditBadge,
+  formatPricingRuleSummary,
   formatTokenLength,
   resolveDisplayShortName,
   resolveDisplayVendor,
@@ -133,5 +136,46 @@ describe('modelPlazaFilter utilities', () => {
     const snippet = buildOpenAiCodeSnippet({ modelId: 'z-ai/glm-5.4' }, 'python')
     expect(snippet).toContain('https://aichat.yanggenbwebsite.site/v1')
     expect(snippet).toContain('model="z-ai/glm-5.4"')
+  })
+
+  it('recognizes overseas vendors and formats tiered dynamic billing badges cleanly', () => {
+    expect(resolveDisplayVendor(makeModel({ modelId: 'anthropic/claude-haiku-5.5' }))).toBe(
+      'Anthropic',
+    )
+    expect(resolveDisplayVendor(makeModel({ modelId: 'openai/gpt-6-luna' }))).toBe('OpenAI')
+    expect(resolveDisplayVendor(makeModel({ modelId: 'google/gemini-3.8-flash' }))).toBe('Google')
+    expect(resolveDisplayVendor(makeModel({ modelId: 'meta/muse-spark-1.3-contributor' }))).toBe(
+      'Meta',
+    )
+
+    const haiku = makeModel({
+      modelId: 'anthropic/claude-haiku-5.5',
+      creditCost: 10,
+      billingMode: 'token_usage_with_reserve',
+      inputPrice: 0.1,
+      outputPrice: 0.45,
+      plazaMeta: {
+        pricingRule: {
+          minCredits: 10,
+          cachedInputRatio: 0.1,
+          longContextThreshold: 100000,
+          longContextInputPrice: 0.45,
+          longContextOutputPrice: 2.2,
+          longContextMinCredits: 35,
+          billingBadge: '10 积分起 · >100K 阶梯',
+        },
+      },
+    })
+
+    expect(formatCreditBadge(haiku.creditCost, haiku.billingMode, haiku.plazaMeta)).toBe(
+      '10 积分起 · >100K 阶梯',
+    )
+    expect(formatCompactCreditTag(haiku.creditCost, haiku.billingMode, haiku.plazaMeta)).toBe(
+      '10 积分起',
+    )
+    const summary = formatPricingRuleSummary(haiku)
+    expect(summary).toContain('100K')
+    expect(summary).toContain('保底 35 积分')
+    expect(summary).toContain('10%')
   })
 })

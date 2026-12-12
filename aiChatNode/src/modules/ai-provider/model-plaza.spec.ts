@@ -9,11 +9,11 @@ import {
   QINIU_RETIRED_MODEL_IDS,
 } from './constants/qiniu-models';
 
-describe('Model Plaza metadata & Qiniu 46-model catalog', () => {
-  it('contains exactly 46 unique Qiniu active OpenAI-compatible chat models', () => {
-    expect(QINIU_ACTIVE_CHAT_MODELS).toHaveLength(46);
+describe('Model Plaza metadata & Qiniu 50-model catalog', () => {
+  it('contains exactly 50 unique Qiniu active OpenAI-compatible chat models (46 domestic + 4 overseas)', () => {
+    expect(QINIU_ACTIVE_CHAT_MODELS).toHaveLength(50);
     const ids = new Set(QINIU_ACTIVE_CHAT_MODELS.map((m) => m.modelId));
-    expect(ids.size).toBe(46);
+    expect(ids.size).toBe(50);
   });
 
   it('places the 6 default user chat models first in exact order with clean short names', () => {
@@ -74,5 +74,43 @@ describe('Model Plaza metadata & Qiniu 46-model catalog', () => {
     expect(meta.tags).toEqual(
       expect.arrayContaining(['深度思考', '视觉理解', '工具调用', '1M 上下文']),
     );
+  });
+
+  it('registers the 4 overseas Qiniu models with Scheme A tiered rules and keeps Muse Spark pre-registered disabled', () => {
+    const byId = new Map(QINIU_ACTIVE_CHAT_MODELS.map((m) => [m.modelId, m]));
+
+    const haiku = byId.get('anthropic/claude-haiku-5.5');
+    expect(haiku?.billingMode).toBe('token_usage_with_reserve');
+    expect(haiku?.creditCost).toBe(10);
+    expect(haiku?.plazaMeta.pricingRule?.longContextThreshold).toBe(100000);
+    expect(haiku?.plazaMeta.pricingRule?.longContextMinCredits).toBe(35);
+
+    const luna = byId.get('openai/gpt-6-luna');
+    expect(luna?.billingMode).toBe('token_usage_with_reserve');
+    expect(luna?.creditCost).toBe(10);
+    expect(luna?.plazaMeta.pricingRule?.longContextThreshold).toBe(272000);
+
+    const gemini = byId.get('google/gemini-3.8-flash');
+    expect(gemini?.billingMode).toBe('token_usage_with_reserve');
+    expect(gemini?.creditCost).toBe(15);
+    expect(gemini?.supportsVision).toBe(true);
+
+    const muse = byId.get('meta/muse-spark-1.3-contributor');
+    expect(muse?.billingMode).toBe('flat_per_request');
+    expect(muse?.creditCost).toBe(5);
+    expect(muse?.defaultActive).toBe(false);
+
+    expect(resolveModelVendor({ modelId: 'anthropic/claude-haiku-5.5' })).toBe('Anthropic');
+    expect(resolveModelVendor({ modelId: 'openai/gpt-6-luna' })).toBe('OpenAI');
+    expect(resolveModelVendor({ modelId: 'google/gemini-3.8-flash' })).toBe('Google');
+    expect(resolveModelVendor({ modelId: 'meta/muse-spark-1.3-contributor' })).toBe('Meta');
+
+    const effective = resolveEffectivePlazaMeta({
+      modelId: haiku!.modelId,
+      modelName: haiku!.modelName,
+      creditCost: haiku!.creditCost,
+      plazaMeta: haiku!.plazaMeta,
+    });
+    expect(effective.pricingRule?.billingBadge).toBe('10 积分起 · >100K 阶梯');
   });
 });

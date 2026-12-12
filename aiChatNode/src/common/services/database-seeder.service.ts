@@ -588,12 +588,15 @@ export class DatabaseSeederService implements OnModuleInit {
         summary[result === 'created' ? 'createdModels' : 'skippedModels'] += 1;
       }
 
-      // ===== 幂等同步七牛云 46 款 OpenAI 兼容在役对话模型并下架退役项 =====
+      // ===== 幂等同步七牛云 50 款 OpenAI 兼容在役对话模型并下架退役项 =====
       const qiniuSync = await this.aiModelService.syncQiniuActiveModels(
         qiniuProvider.id,
       );
       summary.createdModels += qiniuSync.created;
-      summary.skippedModels += Math.max(0, 46 - qiniuSync.created);
+      summary.skippedModels += Math.max(
+        0,
+        QINIU_ACTIVE_CHAT_MODELS.length - qiniuSync.created,
+      );
     }
 
     const SILICONFLOW_VIDEO_MODELS = [
@@ -774,10 +777,10 @@ export class DatabaseSeederService implements OnModuleInit {
       summary[result === 'created' ? 'createdModels' : 'skippedModels'] += 1;
     }
 
-    // 同步数据库中内置历史聊天模型计费模式（保留七牛云分档 0/5/10/15 积分与讯飞自定义积分）
+    // 同步数据库中内置历史聊天模型计费模式（保留七牛云种子配置的固定档/阶梯按量模式与讯飞自定义积分）
     try {
-      const qiniuManagedIds = new Set(
-        QINIU_ACTIVE_CHAT_MODELS.map((item) => item.modelId),
+      const qiniuSeedMap = new Map(
+        QINIU_ACTIVE_CHAT_MODELS.map((item) => [item.modelId, item]),
       );
       const allModels = await this.aiModelService.findAll();
       for (const m of allModels) {
@@ -789,10 +792,13 @@ export class DatabaseSeederService implements OnModuleInit {
           !m.modelId.startsWith('spark-') &&
           !m.modelId.startsWith('xfyun-')
         ) {
-          if (qiniuManagedIds.has(m.modelId)) {
-            if (m.billingMode !== DEFAULT_CHAT_BILLING_MODE) {
+          const qiniuSeed = qiniuSeedMap.get(m.modelId);
+          if (qiniuSeed) {
+            const expectedBillingMode =
+              qiniuSeed.billingMode ?? DEFAULT_CHAT_BILLING_MODE;
+            if (m.billingMode !== expectedBillingMode) {
               await this.aiModelService.update(m.id, {
-                billingMode: DEFAULT_CHAT_BILLING_MODE,
+                billingMode: expectedBillingMode,
               });
             }
             continue;

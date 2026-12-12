@@ -340,6 +340,18 @@ class ChatRepository {
     final modelName = (raw['modelName'] as String?)?.trim();
     final description = (raw['description'] as String?)?.trim();
     final creditCost = (raw['creditCost'] as num?)?.toInt() ?? ApiConstants.chatMessageCost;
+    final billingMode = (raw['billingMode'] as String?)?.trim() ?? 'flat_per_request';
+    final plazaMeta = raw['plazaMeta'];
+    String? billingBadge;
+    if (plazaMeta is Map<String, dynamic>) {
+      final pricingRule = plazaMeta['pricingRule'];
+      if (pricingRule is Map<String, dynamic>) {
+        final badge = (pricingRule['billingBadge'] as String?)?.trim();
+        if (badge != null && badge.isNotEmpty) {
+          billingBadge = badge;
+        }
+      }
+    }
     final contextLen = (raw['contextLength'] as num?)?.toInt() ?? 0;
     final isDefault = raw['isDefault'] == true;
     final lower = modelId.toLowerCase();
@@ -387,6 +399,8 @@ class ChatRepository {
       latency: base?.latency ?? '50ms',
       contextWindow: contextWindow,
       cost: creditCost,
+      billingMode: billingMode,
+      billingBadge: billingBadge,
       icon: icon,
       isDefault: isDefault,
     );

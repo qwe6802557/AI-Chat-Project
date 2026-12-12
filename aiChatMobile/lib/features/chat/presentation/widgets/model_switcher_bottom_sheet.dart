@@ -17,6 +17,8 @@ class ModelInfo {
   final String latency;
   final String contextWindow;
   final int cost;
+  final String billingMode;
+  final String? billingBadge;
   final IconData icon;
   final bool isDefault;
 
@@ -29,9 +31,23 @@ class ModelInfo {
     required this.latency,
     required this.contextWindow,
     required this.cost,
+    this.billingMode = 'flat_per_request',
+    this.billingBadge,
     required this.icon,
     this.isDefault = false,
   });
+
+  /// 透明费用展示文案（区分免费、固定档与阶梯按量起步价）
+  String get costLabel {
+    if (cost <= 0) return '0 算力点 · 免费';
+    if (billingBadge != null && billingBadge!.trim().isNotEmpty) {
+      return billingBadge!.trim();
+    }
+    if (billingMode == 'token_usage_with_reserve') {
+      return '$cost 算力点起';
+    }
+    return '$cost 算力点/次';
+  }
 }
 
 const List<ModelInfo> kAvailableChatModels = [

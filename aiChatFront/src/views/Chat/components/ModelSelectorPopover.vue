@@ -39,7 +39,7 @@
           </div>
           <div class="header-right">
             <span v-if="selectedModelOption" class="header-credit-hint">
-              {{ selectedModelOption.reserveCredits ?? 10 }} 积分/次
+              {{ selectedCreditHint }}
             </span>
             <button
               type="button"
@@ -125,7 +125,7 @@
                 <span
                   :class="['model-cost-tag', { 'is-free': (model.reserveCredits ?? 10) === 0 }]"
                 >
-                  {{ model.reserveCredits ?? 10 }} 积分
+                  {{ formatOptionCostTag(model) }}
                 </span>
                 <CheckOutlined v-if="selectedModel === model.value" class="selected-check" />
               </div>
@@ -195,6 +195,8 @@ export interface ModelOptionItem {
   inputPrice?: number
   outputPrice?: number
   reserveCredits?: number
+  billingMode?: string
+  billingBadge?: string
   reasoningCapability?: string
   reasoningBadgeLabel?: string
   supportsVision?: boolean
@@ -304,6 +306,26 @@ const filteredModels = computed<ModelOptionItem[]>(() => {
 const selectedModelOption = computed(() =>
   props.modelOptions.find((m) => m.value === props.selectedModel) || null,
 )
+
+const formatOptionCostTag = (model: ModelOptionItem): string => {
+  const credits = model.reserveCredits ?? 10
+  if (credits <= 0) return '0 积分'
+  if (model.billingMode === 'token_usage_with_reserve' || model.billingBadge) {
+    return `${credits} 积分起`
+  }
+  return `${credits} 积分`
+}
+
+const selectedCreditHint = computed(() => {
+  const current = selectedModelOption.value
+  if (!current) return ''
+  if (current.billingBadge) return current.billingBadge
+  const credits = current.reserveCredits ?? 10
+  if (current.billingMode === 'token_usage_with_reserve') {
+    return `${credits} 积分起`
+  }
+  return `${credits} 积分/次`
+})
 
 const currentDisplayLabel = computed(() => {
   return selectedModelOption.value?.label || props.selectedModel

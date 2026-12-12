@@ -36,6 +36,8 @@ import {
   type ModelReasoningProfile,
 } from '../utils/reasoning-profile.util';
 import { resolveEffectiveSupportsVision } from '../utils/vision-profile.util';
+import { calculateUsageCostBreakdown } from '../utils/chat-pricing.util';
+import type { AiModelTieredPricingRule } from '../../ai-provider/types/model-plaza.types';
 import { TraceContextService } from '../../observability/services/trace-context.service';
 
 export interface CircuitBreakerState {
@@ -357,24 +359,32 @@ export class AIClientService {
     pricing: {
       inputPrice: number;
       outputPrice: number;
+      pricingRule?: AiModelTieredPricingRule | null;
     },
   ): CompletionUsageStats {
     const promptTokens = Number(usage.promptTokens || 0);
     const completionTokens = Number(usage.completionTokens || 0);
     const totalTokens =
       Number(usage.totalTokens || 0) || promptTokens + completionTokens;
-    const estimatedInputCost =
-      (promptTokens / 1000) * Number(pricing.inputPrice || 0);
-    const estimatedOutputCost =
-      (completionTokens / 1000) * Number(pricing.outputPrice || 0);
+    const breakdown = calculateUsageCostBreakdown({
+      promptTokens,
+      completionTokens,
+      cachedPromptTokens: usage.cachedPromptTokens,
+      inputPrice: Number(pricing.inputPrice || 0),
+      outputPrice: Number(pricing.outputPrice || 0),
+      pricingRule: pricing.pricingRule,
+    });
 
     return {
       promptTokens,
       completionTokens,
       totalTokens,
-      estimatedInputCost,
-      estimatedOutputCost,
-      estimatedTotalCost: estimatedInputCost + estimatedOutputCost,
+      ...(usage.cachedPromptTokens !== undefined
+        ? { cachedPromptTokens: usage.cachedPromptTokens }
+        : {}),
+      estimatedInputCost: breakdown.estimatedInputCost,
+      estimatedOutputCost: breakdown.estimatedOutputCost,
+      estimatedTotalCost: breakdown.estimatedTotalCost,
     };
   }
 
@@ -790,6 +800,7 @@ export class AIClientService {
         usage: this.buildUsageWithEstimatedCost(completion.usage, {
           inputPrice: Number(model.inputPrice || 0),
           outputPrice: Number(model.outputPrice || 0),
+          pricingRule: model.plazaMeta?.pricingRule,
         }),
       };
     } catch (error: any) {
@@ -856,6 +867,7 @@ export class AIClientService {
       usage: this.buildUsageWithEstimatedCost(completion.usage, {
         inputPrice: Number(fallbackModel.inputPrice || 0),
         outputPrice: Number(fallbackModel.outputPrice || 0),
+        pricingRule: fallbackModel.plazaMeta?.pricingRule,
       }),
       failover: failoverMeta
         ? {
@@ -964,6 +976,7 @@ export class AIClientService {
           {
             inputPrice: Number(model.inputPrice || 0),
             outputPrice: Number(model.outputPrice || 0),
+            pricingRule: model.plazaMeta?.pricingRule,
           },
         );
       } catch (error: any) {
@@ -1060,6 +1073,7 @@ export class AIClientService {
           {
             inputPrice: Number(fallbackModel.inputPrice || 0),
             outputPrice: Number(fallbackModel.outputPrice || 0),
+            pricingRule: fallbackModel.plazaMeta?.pricingRule,
           },
         );
         for await (const chunk of decorated) {
@@ -1087,6 +1101,7 @@ export class AIClientService {
     pricing: {
       inputPrice: number;
       outputPrice: number;
+      pricingRule?: AiModelTieredPricingRule | null;
     },
   ): AsyncIterable<CompletionChunk> {
     for await (const chunk of stream) {
@@ -1425,8 +1440,8 @@ export class AIClientService {
         [{ role: 'user', content: 'hi' }],
         upstreamModelId,
         {
-          maxTokens: 5,
-          temperature: 0.1,
+          // 预留 64 tokens 避免内置推理模型（如 Gemini 3.8 Flash）因推理耗尽预算导致探活空正文
+          maxTokens: 64,
           abortSignal: abortController.signal,
         },
       );

@@ -54,6 +54,12 @@ import {
   type ExtractedAssistantReasoning,
 } from './utils/assistant-content.util';
 import { resolveEffectiveSupportsVision } from './utils/vision-profile.util';
+import {
+  calculateActualChargeCredits,
+  calculateReserveCredits,
+  resolveActivePricingTier,
+} from './utils/chat-pricing.util';
+import type { AiModelTieredPricingRule } from '../ai-provider/types/model-plaza.types';
 import { WebSearchService } from '../web-search/web-search.service';
 import type { SearchSource, WebSearchResult } from '../web-search/types/web-search.types';
 import { ToolRegistryService } from '../tools/tools.registry.service';
@@ -119,6 +125,7 @@ interface ResolvedChatModelConfig {
   maxOutput: number;
   providerName?: string | null;
   supportsVision: boolean;
+  pricingRule?: AiModelTieredPricingRule | null;
 }
 
 @Injectable()
@@ -197,6 +204,7 @@ export class ChatService {
         category: model.category,
         supportsVision: model.supportsVision,
       }),
+      pricingRule: model.plazaMeta?.pricingRule || null,
     };
   }
 
@@ -250,57 +258,40 @@ export class ChatService {
     model: ResolvedChatModelConfig;
     maxTokens?: number;
   }): number {
-    if (params.model.billingMode === 'flat_per_request') {
-      return params.model.reserveCredits || DEFAULT_CHAT_MODEL_CREDIT_COST;
-    }
-
     const promptTokens = this.estimatePromptTokens(params.messages);
     const outputTokenBudget =
       params.maxTokens ||
       params.model.maxOutput ||
       this.DEFAULT_OUTPUT_TOKEN_BUDGET;
-    const estimatedPromptCost =
-      (promptTokens / 1000) * Number(params.model.inputPrice || 0);
-    const estimatedOutputCost =
-      (outputTokenBudget / 1000) * Number(params.model.outputPrice || 0);
-    const estimatedCredits = Math.ceil(
-      estimatedPromptCost + estimatedOutputCost,
-    );
 
-    return Math.max(params.model.reserveCredits, estimatedCredits);
+    return calculateReserveCredits({
+      promptTokens,
+      outputTokenBudget,
+      billingMode: params.model.billingMode,
+      reserveCredits: params.model.reserveCredits,
+      defaultFlatCredits: DEFAULT_CHAT_MODEL_CREDIT_COST,
+      inputPrice: Number(params.model.inputPrice || 0),
+      outputPrice: Number(params.model.outputPrice || 0),
+      pricingRule: params.model.pricingRule,
+    });
   }
 
   private estimateActualChargeCredits(
     usage: CompletionUsageStats | null | undefined,
     model: Pick<
       ResolvedChatModelConfig,
-      'inputPrice' | 'outputPrice' | 'billingMode' | 'reserveCredits'
+      'inputPrice' | 'outputPrice' | 'billingMode' | 'reserveCredits' | 'pricingRule'
     >,
   ): number | undefined {
-    if (model.billingMode === 'flat_per_request') {
-      return model.reserveCredits ?? DEFAULT_CHAT_MODEL_CREDIT_COST;
-    }
-
-    if (!usage) {
-      return undefined;
-    }
-
-    const promptTokens = Number(usage.promptTokens || 0);
-    const completionTokens = Number(usage.completionTokens || 0);
-    if (promptTokens <= 0 && completionTokens <= 0) {
-      return 0;
-    }
-
-    const estimatedTotalCost =
-      usage.estimatedTotalCost ??
-      (promptTokens / 1000) * Number(model.inputPrice || 0) +
-        (completionTokens / 1000) * Number(model.outputPrice || 0);
-
-    if (estimatedTotalCost <= 0) {
-      return 0;
-    }
-
-    return Math.max(1, Math.ceil(estimatedTotalCost));
+    return calculateActualChargeCredits({
+      usage,
+      billingMode: model.billingMode,
+      reserveCredits: model.reserveCredits,
+      defaultFlatCredits: DEFAULT_CHAT_MODEL_CREDIT_COST,
+      inputPrice: Number(model.inputPrice || 0),
+      outputPrice: Number(model.outputPrice || 0),
+      pricingRule: model.pricingRule,
+    });
   }
 
   private async reserveChatCharge(params: {
@@ -1638,14 +1629,21 @@ export class ChatService {
     usage?: CompletionUsageStats | null;
     chargeModel: Pick<
       ResolvedChatModelConfig,
-      'inputPrice' | 'outputPrice' | 'billingMode' | 'reserveCredits'
+      'inputPrice' | 'outputPrice' | 'billingMode' | 'reserveCredits' | 'pricingRule'
     >;
     isOrchestrated: boolean;
   }): number | undefined {
     if (params.isOrchestrated && this.traceContext) {
       const traceUsage = this.traceContext.getCurrentUsageSummary();
       if (traceUsage.estimatedCredits > 0) {
-        return Math.max(1, Math.ceil(traceUsage.estimatedCredits));
+        const tier = resolveActivePricingTier({
+          promptTokens: traceUsage.promptTokens,
+          inputPrice: Number(params.chargeModel.inputPrice || 0),
+          outputPrice: Number(params.chargeModel.outputPrice || 0),
+          pricingRule: params.chargeModel.pricingRule,
+        });
+        const floor = tier.minCredits > 0 ? tier.minCredits : 1;
+        return Math.max(floor, Math.ceil(traceUsage.estimatedCredits));
       }
     }
     return this.estimateActualChargeCredits(params.usage, params.chargeModel);

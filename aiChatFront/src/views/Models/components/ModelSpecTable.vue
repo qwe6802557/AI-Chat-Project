@@ -67,7 +67,7 @@
             </td>
             <td class="col-num">
               <span :class="['credit-num', { 'is-free': Number(model.creditCost ?? 10) === 0 }]">
-                {{ Number(model.creditCost ?? 10) === 0 ? '0 积分' : `${model.creditCost ?? 10} 积分` }}
+                {{ formatCompactCreditTag(model.creditCost, model.billingMode, model.plazaMeta) }}
               </span>
             </td>
 
@@ -150,6 +150,7 @@ import {
 } from '@ant-design/icons-vue'
 import type { BackendAiModel } from '@/interface/model'
 import {
+  formatCompactCreditTag,
   formatTokenLength,
   resolveCapabilityTags,
   resolveDisplayShortName,

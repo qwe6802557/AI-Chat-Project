@@ -14,6 +14,14 @@ export interface QiniuChatModelSeed {
   supportsReasoning: boolean;
   description: string;
   plazaMeta: AiModelPlazaMeta;
+  /** 可选计费模式（未指定时默认走 flat_per_request 固定积分档） */
+  billingMode?: 'flat_per_request' | 'token_usage_with_reserve';
+  /** 按量计费常规区输入单价（积分 / 1k tokens） */
+  inputPrice?: number;
+  /** 按量计费常规区输出单价（积分 / 1k tokens） */
+  outputPrice?: number;
+  /** 首次同步入库时的默认启用状态（未指定默认 true；权限待开通模型设为 false） */
+  defaultActive?: boolean;
 }
 
 /**
@@ -26,7 +34,7 @@ export const QINIU_RETIRED_MODEL_IDS: readonly string[] = [
 ];
 
 /**
- * 七牛云 46 款 OpenAI 兼容在役对话/多模态模型清单（全额走 Token 融合包或免费额度）
+ * 七牛云 50 款 OpenAI 兼容在役对话/多模态模型清单（含 46 款国产及开源主力 + 4 款海外进阶模型，全额走 Token 融合包或免费额度）
  * 排序 1~6 对应用户默认开启的 6 款推荐对话模型
  */
 export const QINIU_ACTIVE_CHAT_MODELS: readonly QiniuChatModelSeed[] = [
@@ -997,6 +1005,128 @@ export const QINIU_ACTIVE_CHAT_MODELS: readonly QiniuChatModelSeed[] = [
       supportsToolCalling: true,
       inputModalities: ['text', 'image'],
       recommendedFor: '高性价比快速对话与轻量推理',
+    },
+  },
+
+  // ===== 海外进阶模型（仅上架模型广场由用户按需开启；采用方案 A 阶梯保底按量或固定档） =====
+  {
+    modelId: 'anthropic/claude-haiku-5.5',
+    modelName: 'Claude Haiku 5.5',
+    contextLength: 200000,
+    maxOutput: 65536,
+    billingMode: 'token_usage_with_reserve',
+    creditCost: 10,
+    inputPrice: 0.1,
+    outputPrice: 0.45,
+    sortOrder: 51,
+    supportsVision: true,
+    supportsReasoning: true,
+    description:
+      'Anthropic Claude Haiku 5.5 高速多模态推理模型，支持 200K 上下文、视觉理解、内置思考与精准工具调用；常规对话 10 积分起，>100K 长上下文按阶梯按量计费。',
+    plazaMeta: {
+      shortName: 'Claude Haiku 5.5',
+      vendor: 'Anthropic',
+      badges: ['海外', '上新'],
+      tags: ['深度思考', '视觉理解', '工具调用', 'AI 编程'],
+      supportsToolCalling: true,
+      inputModalities: ['text', 'image'],
+      recommendedFor: '高速编程、精准工具调用与 200K 长上下文分析',
+      pricingRule: {
+        minCredits: 10,
+        cachedInputRatio: 0.1,
+        longContextThreshold: 100000,
+        longContextInputPrice: 0.45,
+        longContextOutputPrice: 2.2,
+        longContextMinCredits: 35,
+        billingBadge: '10 积分起 · >100K 阶梯',
+      },
+    },
+  },
+  {
+    modelId: 'openai/gpt-6-luna',
+    modelName: 'GPT-6 Luna',
+    contextLength: 1000000,
+    maxOutput: 65536,
+    billingMode: 'token_usage_with_reserve',
+    creditCost: 10,
+    inputPrice: 0.1,
+    outputPrice: 0.45,
+    sortOrder: 52,
+    supportsVision: true,
+    supportsReasoning: true,
+    description:
+      'OpenAI GPT-6 Luna 超长上下文多模态推理模型，支持 1M 上下文、视觉理解、内置思考与工具调用；常规区（≤272K）10 积分起，>272K 超长上下文自动切阶梯按量计费。',
+    plazaMeta: {
+      shortName: 'GPT-6 Luna',
+      vendor: 'OpenAI',
+      badges: ['海外', '上新'],
+      tags: ['深度思考', '视觉理解', '工具调用', '1M 上下文', 'AI 编程'],
+      supportsToolCalling: true,
+      inputModalities: ['text', 'image'],
+      recommendedFor: '超长文档解析、高性价比 Agent 编排与工程编程',
+      pricingRule: {
+        minCredits: 10,
+        cachedInputRatio: 0.1,
+        longContextThreshold: 272000,
+        longContextInputPrice: 0.18,
+        longContextOutputPrice: 0.65,
+        longContextMinCredits: 30,
+        billingBadge: '10 积分起 · >272K 阶梯',
+      },
+    },
+  },
+  {
+    modelId: 'google/gemini-3.8-flash',
+    modelName: 'Gemini 3.8 Flash',
+    contextLength: 1000000,
+    maxOutput: 65536,
+    billingMode: 'token_usage_with_reserve',
+    creditCost: 15,
+    inputPrice: 0.65,
+    outputPrice: 3.25,
+    sortOrder: 53,
+    supportsVision: true,
+    supportsReasoning: true,
+    description:
+      'Google Gemini 3.8 Flash 原生多模态推理模型，支持 1M 上下文、高精度视觉理解、内置深度思考与工具调用；15 积分起步，全区间按实际 Token 平滑按量计费。',
+    plazaMeta: {
+      shortName: 'Gemini 3.8 Flash',
+      vendor: 'Google',
+      badges: ['海外', '上新'],
+      tags: ['深度思考', '视觉理解', '工具调用', '1M 上下文'],
+      supportsToolCalling: true,
+      inputModalities: ['text', 'image'],
+      recommendedFor: '高精度图文识别、1M 长上下文多模态分析与深度思考',
+      pricingRule: {
+        minCredits: 15,
+        cachedInputRatio: 0.1,
+        billingBadge: '15 积分起 · 按量',
+      },
+    },
+  },
+  {
+    modelId: 'meta/muse-spark-1.3-contributor',
+    modelName: 'Muse Spark 1.3',
+    contextLength: 128000,
+    maxOutput: 16384,
+    billingMode: 'flat_per_request',
+    creditCost: 5,
+    inputPrice: 0,
+    outputPrice: 0,
+    sortOrder: 54,
+    defaultActive: false,
+    supportsVision: false,
+    supportsReasoning: false,
+    description:
+      'Meta Muse Spark 1.3 轻量高速海外对话模型（固定 5 积分/次，预注册停用；待七牛云侧开放账号调用权限后可在后台一键启用）。',
+    plazaMeta: {
+      shortName: 'Muse Spark 1.3',
+      vendor: 'Meta',
+      badges: ['海外', '待授权'],
+      tags: ['工具调用'],
+      supportsToolCalling: true,
+      inputModalities: ['text'],
+      recommendedFor: '轻量快速英文与多语种问答（需七牛账号权限开通）',
     },
   },
 ];

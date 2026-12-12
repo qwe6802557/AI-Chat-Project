@@ -1,4 +1,24 @@
 /**
+ * 阶梯按量积分计费规则（存放在 ai_models.plazaMeta.pricingRule，零迁移扩展）
+ */
+export interface AiModelTieredPricingRule {
+  /** 常规区最小保底积分（起步价） */
+  minCredits: number;
+  /** 缓存命中输入折算倍率（如 0.1 表示缓存 Token 按 1/10 计费） */
+  cachedInputRatio?: number;
+  /** 长上下文跳档阈值（promptTokens 超过该值切换长上下文单价与保底） */
+  longContextThreshold?: number;
+  /** 长上下文区输入单价（积分 / 1k tokens） */
+  longContextInputPrice?: number;
+  /** 长上下文区输出单价（积分 / 1k tokens） */
+  longContextOutputPrice?: number;
+  /** 长上下文区最小保底积分 */
+  longContextMinCredits?: number;
+  /** 前端展示短标签，如 "10 积分起 · >100K 阶梯" */
+  billingBadge?: string;
+}
+
+/**
  * 模型广场扩展元数据（存于 ai_models.plazaMeta JSONB）
  */
 export interface AiModelPlazaMeta {
@@ -16,6 +36,8 @@ export interface AiModelPlazaMeta {
   inputModalities?: string[];
   /** 适用场景一句话建议 */
   recommendedFor?: string;
+  /** 阶梯按量计费规则（仅 token_usage_with_reserve 阶梯模型配置） */
+  pricingRule?: AiModelTieredPricingRule;
 }
 
 /**
@@ -128,7 +150,16 @@ export function resolveModelVendor(params: {
   if (id.startsWith('edge-')) {
     return 'Microsoft';
   }
-  if (id.includes('gemini')) {
+  if (id.startsWith('anthropic/') || id.includes('claude')) {
+    return 'Anthropic';
+  }
+  if (id.startsWith('openai/') || id.startsWith('gpt-')) {
+    return 'OpenAI';
+  }
+  if (id.startsWith('meta/') || id.includes('muse-')) {
+    return 'Meta';
+  }
+  if (id.startsWith('google/') || id.includes('gemini')) {
     return 'Google';
   }
 
@@ -153,7 +184,7 @@ export function resolveEffectivePlazaMeta(params: {
     AiModelPlazaMeta,
     'shortName' | 'vendor' | 'badges' | 'tags' | 'supportsToolCalling' | 'inputModalities'
   >
-> & { recommendedFor?: string } {
+> & { recommendedFor?: string; pricingRule?: AiModelTieredPricingRule } {
   const existing = params.plazaMeta || {};
   const shortName = resolveModelShortName(params);
   const vendor = resolveModelVendor(params);
@@ -198,5 +229,6 @@ export function resolveEffectivePlazaMeta(params: {
     supportsToolCalling: Boolean(existing.supportsToolCalling),
     inputModalities,
     ...(existing.recommendedFor ? { recommendedFor: existing.recommendedFor } : {}),
+    ...(existing.pricingRule ? { pricingRule: existing.pricingRule } : {}),
   };
 }

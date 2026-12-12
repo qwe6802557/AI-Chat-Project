@@ -78,6 +78,8 @@ interface ChatModelOption {
   inputPrice: number
   outputPrice: number
   reserveCredits: number
+  billingMode?: string
+  billingBadge?: string
   reasoningCapability?: 'none' | 'summary' | 'raw'
   reasoningStrategy?: 'provider_preferred' | 'summary_preferred'
   reasoningBadgeLabel?: string
@@ -364,6 +366,8 @@ const toChatModelOption = (model: BackendAiModel): ChatModelOption & { isDefault
   inputPrice: Number(model.inputPrice ?? 0),
   outputPrice: Number(model.outputPrice ?? 0),
   reserveCredits: Number(model.creditCost ?? 10),
+  billingMode: model.billingMode,
+  billingBadge: model.plazaMeta?.pricingRule?.billingBadge,
   reasoningCapability: model.reasoningCapability || 'none',
   reasoningStrategy: model.reasoningStrategy,
   reasoningBadgeLabel: model.reasoningBadgeLabel,

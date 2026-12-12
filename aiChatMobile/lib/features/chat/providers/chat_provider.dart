@@ -593,8 +593,18 @@ class ChatNotifier extends StateNotifier<ChatState> {
     final trimmed = text.trim();
     if ((trimmed.isEmpty && attachmentsToSend.isEmpty) || state.isGenerating) return;
 
-    if (state.creditsRemaining < ApiConstants.chatMessageCost) {
-      state = state.copyWith(errorMessage: '积分余额不足，单次对话需消耗 10 积分');
+    final matchedModels = state.availableModels.where((m) => m.id == state.selectedModel);
+    final requiredCredits = matchedModels.isNotEmpty
+        ? matchedModels.first.cost
+        : ApiConstants.chatMessageCost;
+    if (requiredCredits > 0 && state.creditsRemaining < requiredCredits) {
+      final isDynamic = matchedModels.isNotEmpty &&
+          matchedModels.first.billingMode == 'token_usage_with_reserve';
+      state = state.copyWith(
+        errorMessage: isDynamic
+            ? '积分余额不足，该模型起步需消耗 $requiredCredits 积分'
+            : '积分余额不足，单次对话需消耗 $requiredCredits 积分',
+      );
       return;
     }
 

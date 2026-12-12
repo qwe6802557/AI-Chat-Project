@@ -51,7 +51,7 @@
     <!-- 积分、上下文与能力微胶囊行 -->
     <div class="card-tags-row">
       <span :class="['tag-chip', isFree ? 'is-free-badge' : 'is-neutral-badge']">
-        {{ isFree ? '0 积分免费' : `${model.creditCost ?? 10} 积分` }}
+        {{ formatCompactCreditTag(model.creditCost, model.billingMode, model.plazaMeta, '0 积分免费') }}
       </span>
       <span class="tag-chip is-neutral-badge">
         {{ (model.category || 'chat') === 'chat' ? formatTokenLength(model.contextLength) : routeMeta.categoryLabel }}
@@ -91,6 +91,7 @@ import { message } from 'ant-design-vue'
 import { ArrowRight, Check, Copy } from 'lucide-vue-next'
 import type { BackendAiModel } from '@/interface/model'
 import {
+  formatCompactCreditTag,
   formatTokenLength,
   resolveCapabilityTags,
   resolveDisplayShortName,

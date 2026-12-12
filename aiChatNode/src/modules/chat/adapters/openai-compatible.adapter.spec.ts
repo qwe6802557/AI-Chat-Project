@@ -134,4 +134,38 @@ describe('OpenAICompatibleAdapter & DynamicOpenAIAdapterRegistry', () => {
       } as AiProvider),
     ).toThrow(BadRequestException);
   });
+
+  it('针对 Anthropic Claude 5.x 自动省略 temperature 并透传 cached_tokens 缓存命中量', async () => {
+    const createMock = jest.fn().mockResolvedValue({
+      model: 'anthropic/claude-haiku-5.5',
+      choices: [{ message: { content: 'OK' } }],
+      usage: {
+        prompt_tokens: 120000,
+        completion_tokens: 500,
+        total_tokens: 120500,
+        prompt_tokens_details: { cached_tokens: 60000 },
+      },
+    });
+    const fakeClient = {
+      chat: { completions: { create: createMock } },
+      models: { list: jest.fn() },
+    } as unknown as OpenAI;
+
+    const adapter = new OpenAICompatibleAdapter({
+      providerName: 'Qiniu',
+      baseUrl: 'https://api.qnaigc.com/v1',
+      apiKey: 'sk-test-key',
+      client: fakeClient,
+    });
+
+    const completion = await adapter.createChatCompletion(
+      [{ role: 'user', content: 'hi' }],
+      'anthropic/claude-haiku-5.5',
+      { temperature: 0.7 },
+    );
+
+    const requestPayload = createMock.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(requestPayload).not.toHaveProperty('temperature');
+    expect(completion.usage.cachedPromptTokens).toBe(60000);
+  });
 });

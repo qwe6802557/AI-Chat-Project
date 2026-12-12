@@ -69,6 +69,16 @@ export interface FetchProviderModelsResult {
   models: UpstreamModelItem[]
 }
 
+export interface AiModelTieredPricingRule {
+  minCredits: number
+  cachedInputRatio?: number
+  longContextThreshold?: number
+  longContextInputPrice?: number
+  longContextOutputPrice?: number
+  longContextMinCredits?: number
+  billingBadge?: string
+}
+
 export interface AiModelPlazaMeta {
   shortName?: string
   vendor?: string
@@ -77,6 +87,7 @@ export interface AiModelPlazaMeta {
   supportsToolCalling?: boolean
   inputModalities?: string[]
   recommendedFor?: string
+  pricingRule?: AiModelTieredPricingRule
 }
 
 /** 新用户默认启用并按顺序展示的 6 款对话模型 */

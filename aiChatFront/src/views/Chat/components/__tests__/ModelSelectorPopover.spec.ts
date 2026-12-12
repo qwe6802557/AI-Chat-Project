@@ -143,4 +143,32 @@ describe('ModelSelectorPopover', () => {
     await wrapper.find('[data-model-id="deepseek-r1"]').trigger('click')
     expect(wrapper.emitted('update:selectedModel')?.[0]).toEqual(['deepseek-r1'])
   })
+
+  it('对阶梯按量模型展示起步积分标签与完整阶梯费率提示', () => {
+    const wrapper = createMount({
+      selectedModel: 'anthropic/claude-haiku-5.5',
+      modelOptions: [
+        {
+          label: 'Claude Haiku 5.5',
+          value: 'anthropic/claude-haiku-5.5',
+          reserveCredits: 10,
+          billingMode: 'token_usage_with_reserve',
+          billingBadge: '10 积分起 · >100K 阶梯',
+          supportsVision: true,
+        },
+        {
+          label: 'GLM 5.4',
+          value: 'z-ai/glm-5.4',
+          reserveCredits: 15,
+          billingMode: 'flat_per_request',
+        },
+      ],
+    })
+
+    expect(wrapper.find('.header-credit-hint').text()).toBe('10 积分起 · >100K 阶梯')
+    expect(wrapper.find('[data-model-id="anthropic/claude-haiku-5.5"] .model-cost-tag').text()).toBe(
+      '10 积分起',
+    )
+    expect(wrapper.find('[data-model-id="z-ai/glm-5.4"] .model-cost-tag').text()).toBe('15 积分')
+  })
 })

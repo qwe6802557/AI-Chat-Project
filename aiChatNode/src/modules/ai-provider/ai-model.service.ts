@@ -17,7 +17,7 @@ import {
   QINIU_ACTIVE_CHAT_MODELS,
   QINIU_RETIRED_MODEL_IDS,
 } from './constants/qiniu-models';
-import { DEFAULT_MODEL_BILLING_MODE } from '../credits/types/credits.types';
+import { DEFAULT_CHAT_BILLING_MODE } from '../credits/types/credits.types';
 
 @Injectable()
 export class AiModelService {
@@ -501,8 +501,11 @@ export class AiModelService {
       }
     }
 
-    // 2. 幂等创建或回填 46 款在役模型
+    // 2. 幂等创建或回填 50 款在役模型（含海外阶梯按量模型与预注册模型）
     for (const seed of QINIU_ACTIVE_CHAT_MODELS) {
+      const seedBillingMode = seed.billingMode ?? DEFAULT_CHAT_BILLING_MODE;
+      const seedInputPrice = Number(seed.inputPrice ?? 0);
+      const seedOutputPrice = Number(seed.outputPrice ?? 0);
       const existing = await this.findByModelIdOrNull(seed.modelId);
       if (!existing) {
         const entity = this.modelRepository.create({
@@ -513,25 +516,25 @@ export class AiModelService {
           category: 'chat',
           contextLength: seed.contextLength,
           maxOutput: seed.maxOutput,
-          inputPrice: 0,
-          outputPrice: 0,
+          inputPrice: seedInputPrice,
+          outputPrice: seedOutputPrice,
           availability: 100,
           tps: 0,
-          billingMode: DEFAULT_MODEL_BILLING_MODE,
+          billingMode: seedBillingMode,
           creditCost: seed.creditCost,
           sortOrder: seed.sortOrder,
           supportsVision: seed.supportsVision,
           supportsReasoning: seed.supportsReasoning,
           description: seed.description,
           plazaMeta: seed.plazaMeta,
-          isActive: true,
+          isActive: seed.defaultActive ?? true,
         });
         await this.modelRepository.save(entity);
         created += 1;
         continue;
       }
 
-      // 已有模型保留管理员手动调整的 isActive 状态；仅在缺失或规格升级时同步元数据与四档配额
+      // 已有模型保留管理员手动调整的 isActive 状态；仅在缺失或规格/计费规则升级时同步元数据与配额
       const mergedPlazaMeta = {
         ...seed.plazaMeta,
         ...(existing.plazaMeta || {}),
@@ -554,13 +557,24 @@ export class AiModelService {
             : seed.plazaMeta.inputModalities,
         recommendedFor:
           existing.plazaMeta?.recommendedFor || seed.plazaMeta.recommendedFor,
+        ...(seed.plazaMeta.pricingRule
+          ? { pricingRule: seed.plazaMeta.pricingRule }
+          : {}),
       };
+
+      const pricingRuleChanged =
+        JSON.stringify(existing.plazaMeta?.pricingRule || null) !==
+        JSON.stringify(seed.plazaMeta.pricingRule || null);
 
       const needsPatch =
         !existing.plazaMeta ||
         existing.contextLength !== seed.contextLength ||
         existing.maxOutput !== seed.maxOutput ||
         existing.creditCost !== seed.creditCost ||
+        existing.billingMode !== seedBillingMode ||
+        Number(existing.inputPrice || 0) !== seedInputPrice ||
+        Number(existing.outputPrice || 0) !== seedOutputPrice ||
+        pricingRuleChanged ||
         existing.sortOrder !== seed.sortOrder ||
         existing.supportsReasoning !== seed.supportsReasoning ||
         (seed.supportsVision && !existing.supportsVision);
@@ -571,6 +585,9 @@ export class AiModelService {
           contextLength: seed.contextLength,
           maxOutput: seed.maxOutput,
           creditCost: seed.creditCost,
+          billingMode: seedBillingMode,
+          inputPrice: seedInputPrice,
+          outputPrice: seedOutputPrice,
           sortOrder: seed.sortOrder,
           supportsReasoning: seed.supportsReasoning,
           supportsVision: existing.supportsVision || seed.supportsVision,

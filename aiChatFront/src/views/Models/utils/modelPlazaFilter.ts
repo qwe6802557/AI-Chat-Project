@@ -48,6 +48,9 @@ const VENDOR_TOKEN_MAP: Record<string, VendorVisualToken> = {
   SenseTime: { monogram: 'SN', bg: '#F8FAFC', color: '#334155', border: '#E2E8F0' },
   Xiaomi: { monogram: 'MI', bg: '#FFFBEB', color: '#B45309', border: '#FDE68A' },
   xAI: { monogram: 'xA', bg: '#F1F5F9', color: '#0F172A', border: '#CBD5E1' },
+  Anthropic: { monogram: 'CL', bg: '#FFF7ED', color: '#C2410C', border: '#FED7AA' },
+  OpenAI: { monogram: 'OA', bg: '#ECFDF5', color: '#047857', border: '#A7F3D0' },
+  Meta: { monogram: 'MT', bg: '#EFF6FF', color: '#1D4ED8', border: '#BFDBFE' },
   Google: { monogram: 'GM', bg: '#EFF6FF', color: '#1D4ED8', border: '#BFDBFE' },
   iFLYTEK: { monogram: 'SP', bg: '#F1F5F9', color: '#1E293B', border: '#CBD5E1' },
   Microsoft: { monogram: 'MS', bg: '#F8FAFC', color: '#334155', border: '#CBD5E1' },
@@ -119,7 +122,10 @@ export function resolveDisplayVendor(
   if (id.startsWith('kwai-kolors/')) return 'Kwai'
   if (id.startsWith('spark-') || id.startsWith('xfyun-')) return 'iFLYTEK'
   if (id.startsWith('edge-')) return 'Microsoft'
-  if (id.includes('gemini')) return 'Google'
+  if (id.startsWith('anthropic/') || id.includes('claude')) return 'Anthropic'
+  if (id.startsWith('openai/') || id.startsWith('gpt-')) return 'OpenAI'
+  if (id.startsWith('meta/') || id.includes('muse-')) return 'Meta'
+  if (id.startsWith('google/') || id.includes('gemini')) return 'Google'
 
   return model.provider?.name?.trim() || 'Other'
 }
@@ -157,14 +163,71 @@ export function formatTokenLength(tokens?: number | null): string {
 }
 
 /**
- * 格式化单次积分消耗文案
+ * 格式化单次积分消耗文案（支持固定档与阶梯按量保底模式）
  */
-export function formatCreditBadge(creditCost?: number | null): string {
+export function formatCreditBadge(
+  creditCost?: number | null,
+  billingMode?: string | null,
+  plazaMeta?: BackendAiModel['plazaMeta'],
+): string {
   const cost = Number(creditCost ?? 10)
   if (!Number.isFinite(cost) || cost <= 0) {
     return '0 积分 · 免费'
   }
+  const customBadge = plazaMeta?.pricingRule?.billingBadge?.trim()
+  if (customBadge) {
+    return customBadge
+  }
+  if (billingMode === 'token_usage_with_reserve') {
+    return `${cost} 积分起 · 按量`
+  }
   return `${cost} 积分 / 次`
+}
+
+/**
+ * 格式化卡片/表格/下拉框中的紧凑积分胶囊文案
+ */
+export function formatCompactCreditTag(
+  creditCost?: number | null,
+  billingMode?: string | null,
+  plazaMeta?: BackendAiModel['plazaMeta'],
+  freeLabel = '0 积分',
+): string {
+  const cost = Number(creditCost ?? 10)
+  if (!Number.isFinite(cost) || cost <= 0) {
+    return freeLabel
+  }
+  const isDynamic =
+    billingMode === 'token_usage_with_reserve' || Boolean(plazaMeta?.pricingRule)
+  return isDynamic ? `${cost} 积分起` : `${cost} 积分`
+}
+
+/**
+ * 生成模型详情抽屉中的阶梯按量计费明细说明
+ */
+export function formatPricingRuleSummary(
+  model: Pick<BackendAiModel, 'inputPrice' | 'outputPrice' | 'creditCost' | 'plazaMeta'>,
+): string | null {
+  const rule = model.plazaMeta?.pricingRule
+  if (!rule) return null
+
+  const baseIn = Number(model.inputPrice ?? 0)
+  const baseOut = Number(model.outputPrice ?? 0)
+  const basePart = `常规区输入 ${baseIn} / 输出 ${baseOut} 积分·每千 Token（起步保底 ${rule.minCredits} 积分）`
+
+  const longPart =
+    rule.longContextThreshold &&
+    rule.longContextInputPrice !== undefined &&
+    rule.longContextOutputPrice !== undefined
+      ? `；超过 ${formatTokenLength(rule.longContextThreshold)} 上下文自动切长上下文阶梯（输入 ${rule.longContextInputPrice} / 输出 ${rule.longContextOutputPrice} 积分·每千 Token${rule.longContextMinCredits ? `，保底 ${rule.longContextMinCredits} 积分` : ''}）`
+      : '；全区间按实际 Token 平滑结算，预占多退少补'
+
+  const cachePart =
+    rule.cachedInputRatio !== undefined && rule.cachedInputRatio < 1
+      ? `；缓存命中输入按 ${Math.round(rule.cachedInputRatio * 100)}% 折算。`
+      : '。'
+
+  return `${basePart}${longPart}${cachePart}`
 }
 
 /**

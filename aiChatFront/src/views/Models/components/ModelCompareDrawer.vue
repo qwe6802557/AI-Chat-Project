@@ -98,7 +98,7 @@
                   :key="`${model.modelId}-credit`"
                   :class="['mono-cell', { 'is-best': Number(model.creditCost ?? 10) === minCredit }]"
                 >
-                  {{ formatCreditBadge(model.creditCost) }}
+                  {{ formatCreditBadge(model.creditCost, model.billingMode, model.plazaMeta) }}
                 </td>
               </tr>
 
