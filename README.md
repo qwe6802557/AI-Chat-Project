@@ -10,6 +10,20 @@
 - **aiChatMobile**：跨平台原生移动客户端，覆盖移动场景下的对话、语音交互、知识库检索与热更新分发。
 - **aiChatNode**：后端服务，拆分为 API 进程与独立队列 Worker 进程，承担流式对话调度、工具执行、异步文档解析、记忆提取与计费账本。
 
+## 界面预览
+
+在线体验：[aichat.yanggenbwebsite.site](https://aichat.yanggenbwebsite.site/)
+
+![产品首页](assets/screenshots/landing.png)
+
+| 多模态对话工作台 | RAG 知识库与混合检索 |
+| :---: | :---: |
+| ![多模态对话工作台](assets/screenshots/chat.png) | ![RAG 知识库与混合检索](assets/screenshots/knowledge.png) |
+
+| 可视化 DAG 工作流编排 | 全链路观测（Trace） |
+| :---: | :---: |
+| ![可视化 DAG 工作流编排](assets/screenshots/workflow.png) | ![全链路观测](assets/screenshots/trace.png) |
+
 ## 主要功能
 
 - **多模态对话**：支持 SSE 流式输出、深度思考过程展示、图片与文档附件解析、联网检索及 Markdown/代码高亮；推理任务与 HTTP 连接解耦，切换会话、刷新页面或弱网断连后可自动续传，并支持多会话后台并发。
@@ -36,7 +50,7 @@ aiChatProjects/
 ├── aiChatFront/          # Vue 3 Web 前端与 Electron 桌面端
 ├── aiChatMobile/         # Flutter 移动端（Android / iOS）
 ├── aiChatNode/           # NestJS 后端（API 服务与独立 Worker）
-├── deploy/               # Docker Compose 与 Nginx 部署配置
+├── assets/screenshots/   # README 界面预览截图
 ├── .github/workflows/    # CI 检查与多端构建流水线
 └── package.json          # 根目录并发开发脚本
 ```
@@ -50,7 +64,7 @@ aiChatProjects/
 - Redis `>= 7`
 - Flutter `>= 3.24.0` / Dart `>= 3.5.0`（仅开发移动端时需要）
 
-本地开发前需先启动 PostgreSQL（含 `pgvector` 扩展）与 Redis 服务，生产环境的容器编排示例可参考 `deploy/docker-compose.yml`。
+本地开发前需先启动 PostgreSQL（含 `pgvector` 扩展）与 Redis 服务。
 
 ### 安装与配置
 
@@ -118,13 +132,10 @@ flutter test
 flutter build apk --release
 ```
 
-## 部署参考
+## 部署说明
 
-生产环境配置位于 `deploy/` 目录：
-
-- `deploy/docker-compose.yml`：PostgreSQL（`pgvector`）与 Redis 编排配置。
-- `deploy/nginx-aichat.conf`：静态资源缓存、SPA 路由回退及 SSE 流式代理配置。
-- 后端支持通过环境变量 `APP_PROCESS_ROLE`（`api` / `worker` / `all`）拆分 API 进程与队列 Worker 进程，配合数据库迁移脚本（`npm --prefix aiChatNode run migration:run`）部署运行。
+- 前端构建产物位于 `aiChatFront/dist`，使用 Nginx 等反向代理时建议为流式接口（如 `/chat/`）关闭响应缓冲（`proxy_buffering off`）。
+- 后端支持通过环境变量 `APP_PROCESS_ROLE`（`api` / `worker` / `all`）拆分 API 进程与队列 Worker 进程，首次上线或升级前执行数据库迁移（`npm --prefix aiChatNode run migration:run`）。
 
 ## License
 
