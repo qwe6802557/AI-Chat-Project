@@ -1,7 +1,6 @@
 <template>
   <div v-if="content" class="reasoning-trace" :class="`status-${status}`">
     <button type="button" class="trace-trigger" @click="expanded = !expanded">
-      <Brain :size="13" :stroke-width="1.5" class="trace-icon" />
       <span class="trace-label">{{ statusLabel }}</span>
       <ChevronRight :size="12" :stroke-width="1.6" :class="['chevron', { rotated: expanded }]" />
     </button>
@@ -11,7 +10,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Brain, ChevronRight } from 'lucide-vue-next'
+import { ChevronRight } from 'lucide-vue-next'
 import { useAppearanceStore } from '@/stores/appearance'
 
 const props = withDefaults(
@@ -38,9 +37,9 @@ watch(
 )
 
 const statusLabel = computed(() => {
-  if (props.status === 'thinking') return '深度思考中...'
+  if (props.status === 'thinking') return '思考中...'
   if (props.status === 'stopped') return '思考已中断'
-  return '已深度思考'
+  return '思考过程'
 })
 </script>
 
@@ -58,7 +57,7 @@ const statusLabel = computed(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--erj-font-size-sm, 12.5px);
   font-weight: 400;
   color: var(--erj-ink-muted);
   cursor: pointer;
@@ -70,12 +69,7 @@ const statusLabel = computed(() => {
   color: var(--erj-ink-primary);
 }
 
-.trace-icon {
-  color: var(--erj-ink-subtle);
-  flex-shrink: 0;
-}
-
-.status-thinking .trace-icon {
+.status-thinking .trace-label {
   color: var(--erj-accent);
 }
 
@@ -89,14 +83,12 @@ const statusLabel = computed(() => {
 }
 
 .trace-body {
-  margin: 4px 0 6px 6px;
-  padding: 4px 0 4px 12px;
+  margin: 4px 0 6px 4px;
+  padding: 2px 0 2px 12px;
   border-left: 1px solid var(--erj-border);
-  font-size: 11.5px;
-  line-height: 1.6;
+  font-size: calc(var(--erj-code-font-size, 14px) - 1.5px);
+  line-height: 1.65;
   color: var(--erj-ink-muted);
   white-space: pre-wrap;
-  max-height: 210px;
-  overflow-y: auto;
 }
 </style>

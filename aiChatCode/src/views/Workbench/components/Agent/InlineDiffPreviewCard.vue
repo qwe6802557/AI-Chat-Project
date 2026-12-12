@@ -162,7 +162,7 @@ const handleRollback = async () => {
 .diff-preview-body {
   padding: 6px 0;
   background: var(--erj-surface-code);
-  font-size: 11.5px;
+  font-size: calc(var(--erj-code-font-size, 14px) - 1.5px);
   line-height: 1.55;
   overflow-x: auto;
 }

@@ -113,16 +113,19 @@ const formattedArgs = computed(() => {
 .tool-trace {
   display: flex;
   flex-direction: column;
+  max-width: 100%;
 }
 
 .trace-row {
-  min-height: 26px;
-  padding: 2px 4px;
-  margin: 0 -4px;
+  min-height: 24px;
+  padding: 2px 5px;
+  margin: 0 -5px;
   border-radius: 6px;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
+  width: fit-content;
+  max-width: 100%;
   cursor: pointer;
   transition: background-color 0.13s ease;
 }
@@ -146,16 +149,16 @@ const formattedArgs = computed(() => {
 }
 
 .trace-title {
-  font-size: 12px;
+  font-size: var(--erj-font-size-sm, 12.5px);
   font-weight: 500;
   color: var(--erj-ink-secondary);
   white-space: nowrap;
 }
 
 .trace-summary {
-  flex: 1;
   min-width: 0;
-  font-size: 11.5px;
+  max-width: 380px;
+  font-size: calc(var(--erj-font-size-sm, 12.5px) - 0.5px);
   color: var(--erj-ink-muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -165,7 +168,7 @@ const formattedArgs = computed(() => {
 .trace-right {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
 }
 
@@ -226,7 +229,7 @@ const formattedArgs = computed(() => {
   border-radius: 7px;
   background: var(--erj-surface-code);
   border: 1px solid var(--erj-border-hairline);
-  font-size: 11px;
+  font-size: calc(var(--erj-code-font-size, 14px) - 1.5px);
   color: var(--erj-ink-muted);
   max-height: 150px;
   overflow: auto;

@@ -422,6 +422,38 @@ export const PREVIEW_SESSIONS: LocalSessionSummary[] = [
     messageCount: 2,
     pinned: false,
   },
+  {
+    id: 'preview-session-04',
+    title: '重构 SSE 流式跨块边界解析器',
+    workspaceRoot: PREVIEW_WORKSPACE_ROOT,
+    updatedAt: Date.now() - 5_400_000,
+    messageCount: 2,
+    pinned: false,
+  },
+  {
+    id: 'preview-session-05',
+    title: '优化 CodeMirror 6 双主题 Compartment 热切换',
+    workspaceRoot: PREVIEW_WORKSPACE_ROOT,
+    updatedAt: Date.now() - 18_000_000,
+    messageCount: 2,
+    pinned: false,
+  },
+  {
+    id: 'preview-session-06',
+    title: '排查 node-pty Windows 终端尺寸同步',
+    workspaceRoot: PREVIEW_WORKSPACE_ROOT,
+    updatedAt: Date.now() - 86_400_000,
+    messageCount: 2,
+    pinned: false,
+  },
+  {
+    id: 'preview-session-07',
+    title: '补齐云笔记附件上传签名校验单测',
+    workspaceRoot: PREVIEW_SECONDARY_WORKSPACE_ROOT,
+    updatedAt: Date.now() - 172_800_000,
+    messageCount: 2,
+    pinned: false,
+  },
 ]
 
 export const PREVIEW_SESSION_DETAILS: Record<string, LocalSessionDetail> = {
@@ -435,6 +467,22 @@ export const PREVIEW_SESSION_DETAILS: Record<string, LocalSessionDetail> = {
   },
   'preview-session-03': {
     ...PREVIEW_SESSIONS[2],
+    messages: PREVIEW_CLOUD_NOTES_MESSAGES,
+  },
+  'preview-session-04': {
+    ...PREVIEW_SESSIONS[3],
+    messages: PREVIEW_SECONDARY_MESSAGES,
+  },
+  'preview-session-05': {
+    ...PREVIEW_SESSIONS[4],
+    messages: PREVIEW_SECONDARY_MESSAGES,
+  },
+  'preview-session-06': {
+    ...PREVIEW_SESSIONS[5],
+    messages: PREVIEW_SECONDARY_MESSAGES,
+  },
+  'preview-session-07': {
+    ...PREVIEW_SESSIONS[6],
     messages: PREVIEW_CLOUD_NOTES_MESSAGES,
   },
 }

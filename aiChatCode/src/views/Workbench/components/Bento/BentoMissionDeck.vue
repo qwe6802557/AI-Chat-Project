@@ -4,8 +4,16 @@
       <div class="overview-scroll">
         <!-- 分区 1：概览导航（无框纯列表，对齐 Antigravity 右侧概览） -->
         <section class="rail-block">
-          <div class="block-head">
+          <div class="block-head space-between">
             <span class="block-title">概览</span>
+            <button
+              type="button"
+              class="head-icon-btn"
+              title="隐藏右侧概览面板"
+              @click="layoutStore.toggleRightOverview()"
+            >
+              <PanelRightClose :size="12.5" :stroke-width="1.5" />
+            </button>
           </div>
 
           <div class="nav-rows">
@@ -25,7 +33,6 @@
             >
               <Folder :size="13.5" :stroke-width="1.5" class="row-icon" />
               <span class="row-label">文件</span>
-              <span class="row-meta mono-num">{{ workspaceStore.flattenedFiles.length }}</span>
             </button>
 
             <button
@@ -35,13 +42,11 @@
             >
               <SquareTerminal :size="13.5" :stroke-width="1.5" class="row-icon" />
               <span class="row-label">终端</span>
-              <span class="row-meta mono-num">{{ terminalStore.backendLabel || 'pty' }}</span>
             </button>
 
             <button type="button" class="overview-row" @click="layoutStore.openMcpModal()">
               <Blocks :size="13.5" :stroke-width="1.5" class="row-icon" />
-              <span class="row-label">MCP 与技能</span>
-              <span class="row-meta mono-num">{{ 7 + layoutStore.enabledMcpCount }}</span>
+              <span class="row-label">插件</span>
             </button>
           </div>
 
@@ -63,24 +68,24 @@
               :key="cp.turnId"
               class="plain-row"
             >
-              <History :size="12.5" :stroke-width="1.5" class="row-icon" />
+              <History :size="12" :stroke-width="1.5" class="row-icon" />
               <span class="row-label mono-num" :title="cp.summary">
                 {{ cp.label }} · {{ cp.summary }}
               </span>
               <button
                 type="button"
                 class="undo-icon-btn"
-                title="回退此 Checkpoint 轮次改动"
+                title="回退此快照轮次改动"
                 @click="handleRevertCheckpoint(cp.turnId, cp.label)"
               >
-                <RotateCcw :size="12" :stroke-width="1.55" />
+                <RotateCcw :size="11.5" :stroke-width="1.55" />
               </button>
             </div>
           </div>
           <div v-else class="block-empty">暂无文件变更快照</div>
         </section>
 
-        <!-- 分区 3：后台任务与网关 -->
+        <!-- 分区 3：后台任务 -->
         <section class="rail-block">
           <div class="block-head">
             <span class="block-title">后台任务</span>
@@ -94,7 +99,7 @@
               :title="activeEndpointLabel"
               @click="appearanceStore.openSettings('models')"
             >
-              <Radio :size="12.5" :stroke-width="1.5" class="row-icon online" />
+              <Radio :size="12" :stroke-width="1.5" class="row-icon" />
               <span class="row-label">
                 {{ layoutStore.isByokActive ? 'BYOK 直连推理' : 'ERJ 云端网关' }}
               </span>
@@ -105,7 +110,7 @@
               class="overview-row compact"
               @click="openSplitTerminal"
             >
-              <Terminal :size="12.5" :stroke-width="1.5" class="row-icon" />
+              <Terminal :size="12" :stroke-width="1.5" class="row-icon" />
               <span class="row-label mono-num">
                 {{ isLocalDevHost ? `Vite Dev (${localHostLabel})` : '本地集成终端' }}
               </span>
@@ -113,7 +118,7 @@
           </div>
         </section>
 
-        <!-- 分区 4：任务进度（与实际工具步骤 1:1 严格对齐） -->
+        <!-- 分区 4：任务进度（24 根纤细垂直刻度条，对齐 Antigravity） -->
         <section class="rail-block">
           <div class="block-head">
             <span class="block-title">任务进度</span>
@@ -127,11 +132,11 @@
               <div class="summary-left">
                 <CheckCircle2
                   v-if="agentStore.activeTaskSteps.percent === 100"
-                  :size="13.5"
+                  :size="13"
                   :stroke-width="1.6"
                   class="summary-icon ok"
                 />
-                <Clock3 v-else :size="13.5" :stroke-width="1.6" class="summary-icon" />
+                <Clock3 v-else :size="13" :stroke-width="1.6" class="summary-icon" />
                 <span class="summary-state">
                   {{ agentStore.activeTaskSteps.percent === 100 ? '已完成' : '执行中' }}
                 </span>
@@ -141,11 +146,17 @@
               </span>
             </div>
 
-            <div class="dot-track" aria-hidden="true">
+            <div class="tick-track" aria-hidden="true">
               <span
-                v-for="idx in 18"
+                v-for="idx in 24"
                 :key="idx"
-                :class="['track-dot', { filled: idx <= filledMatrixDots }]"
+                :class="[
+                  'track-tick',
+                  {
+                    filled: idx <= filledTicks,
+                    complete: agentStore.activeTaskSteps.percent === 100,
+                  },
+                ]"
               />
             </div>
 
@@ -157,23 +168,23 @@
               >
                 <Check
                   v-if="step.status === 'success'"
-                  :size="12"
+                  :size="11.5"
                   :stroke-width="1.8"
                   class="step-mark ok"
                 />
                 <Clock3
                   v-else-if="step.status === 'pending_approval'"
-                  :size="12"
+                  :size="11.5"
                   :stroke-width="1.6"
                   class="step-mark warn"
                 />
                 <XCircle
                   v-else-if="step.status === 'error' || step.status === 'rejected'"
-                  :size="12"
+                  :size="11.5"
                   :stroke-width="1.6"
                   class="step-mark err"
                 />
-                <Loader2 v-else :size="12" :stroke-width="1.6" class="step-mark" />
+                <Loader2 v-else :size="11.5" :stroke-width="1.6" class="step-mark" />
 
                 <span class="step-name" :title="step.summary || step.title">
                   {{ step.title }}
@@ -186,9 +197,9 @@
       </div>
 
       <footer class="overview-foot mono-num">
-        <span>工具调用 {{ agentStore.activeTaskSteps.total }}</span>
-        <span v-if="agentStore.latestTurnTelemetry.totalTokens > 0">
-          {{ formatTokens(agentStore.latestTurnTelemetry.totalTokens) }}
+        <span class="foot-calls">
+          <span>工具调用 {{ agentStore.activeTaskSteps.total }}</span>
+          <ChevronRight :size="11" :stroke-width="1.6" />
         </span>
       </footer>
     </div>
@@ -202,11 +213,13 @@ import {
   Blocks,
   Check,
   CheckCircle2,
+  ChevronRight,
   Clock3,
   Folder,
   GitCompare,
   History,
   Loader2,
+  PanelRightClose,
   Radio,
   RotateCcw,
   SquareTerminal,
@@ -234,8 +247,8 @@ const workspaceStore = useWorkspaceStore()
 const terminalStore = useTerminalStore()
 const layoutStore = useWorkbenchLayoutStore()
 
-const filledMatrixDots = computed(() =>
-  Math.round((agentStore.activeTaskSteps.percent / 100) * 18),
+const filledTicks = computed(() =>
+  Math.round((agentStore.activeTaskSteps.percent / 100) * 24),
 )
 
 const isLocalDevHost = computed(() => {
@@ -253,9 +266,6 @@ const activeEndpointLabel = computed(() => {
   }
   return authStore.apiBaseUrl.replace(/^https?:\/\//, '')
 })
-
-const formatTokens = (n: number) =>
-  n >= 1000 ? `${(n / 1000).toFixed(1)}k tok` : `${n} tok`
 
 const openSplitDiff = async () => {
   const firstDiff = diffStore.changedFiles[0]
@@ -285,8 +295,8 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
 
 <style scoped>
 .overview-rail {
-  width: 264px;
-  min-width: 232px;
+  width: 224px;
+  min-width: 204px;
   height: 100%;
   padding: 0;
   display: flex;
@@ -301,8 +311,7 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
   border-radius: 0;
   border: none;
   border-left: 1px solid var(--erj-border-hairline);
-  border-top: 1px solid var(--erj-border-hairline);
-  background: var(--erj-bento-card-bg);
+  background: var(--erj-rail-bg);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -318,11 +327,11 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
 }
 
 .rail-block {
-  padding: 11px 12px;
+  padding: 10px 12px;
   border-bottom: 1px solid var(--erj-border-hairline);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
 
 .rail-block:last-child {
@@ -336,14 +345,36 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
   margin-bottom: 2px;
 }
 
+.block-head.space-between {
+  justify-content: space-between;
+}
+
+.head-icon-btn {
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--erj-ink-subtle);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.head-icon-btn:hover {
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-primary);
+}
+
 .block-title {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 500;
   color: var(--erj-ink-subtle);
 }
 
 .block-count {
-  font-size: 10.5px;
+  font-size: 10px;
   color: var(--erj-ink-subtle);
 }
 
@@ -355,14 +386,14 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
 }
 
 .overview-row {
-  height: 29px;
-  padding: 0 7px;
+  min-height: 29px;
+  padding: 4px 7px;
   margin: 0 -7px;
   border: none;
-  border-radius: 7px;
+  border-radius: 6px;
   background: transparent;
   color: var(--erj-ink-secondary);
-  font-size: 12.5px;
+  font-size: calc(var(--erj-font-size, 14px) - 1.5px);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -372,8 +403,8 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
 }
 
 .overview-row.compact {
-  height: 26px;
-  font-size: 12px;
+  min-height: 26px;
+  font-size: calc(var(--erj-font-size, 14px) - 2px);
 }
 
 .overview-row:hover,
@@ -383,10 +414,10 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
 }
 
 .plain-row {
-  height: 26px;
+  height: 25px;
   padding: 0 6px;
   margin: 0 -6px;
-  border-radius: 7px;
+  border-radius: 6px;
   display: flex;
   align-items: center;
   gap: 7px;
@@ -399,10 +430,6 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
 .row-icon {
   color: var(--erj-ink-muted);
   flex-shrink: 0;
-}
-
-.row-icon.online {
-  color: var(--erj-mint);
 }
 
 .row-label {
@@ -434,17 +461,11 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
   color: var(--erj-coral);
 }
 
-.row-meta {
-  font-size: 11px;
-  color: var(--erj-ink-subtle);
-  flex-shrink: 0;
-}
-
 .undo-icon-btn {
-  width: 20px;
-  height: 20px;
+  width: 19px;
+  height: 19px;
   border: none;
-  border-radius: 5px;
+  border-radius: 4px;
   background: transparent;
   color: var(--erj-ink-subtle);
   display: inline-flex;
@@ -473,15 +494,15 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
 }
 
 .block-empty {
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--erj-ink-subtle);
   padding: 2px 0;
 }
 
 .progress-summary-box {
-  height: 32px;
-  padding: 0 10px;
-  border-radius: 8px;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 7px;
   border: 1px solid var(--erj-border-hairline);
   background: var(--erj-stage-bg);
   display: flex;
@@ -492,7 +513,7 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
 .summary-left {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
 }
 
 .summary-icon {
@@ -504,34 +525,39 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
 }
 
 .summary-state {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
   color: var(--erj-ink-primary);
 }
 
 .summary-pct {
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--erj-ink-subtle);
 }
 
-.dot-track {
+.tick-track {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 4px 2px 2px;
+  padding: 5px 1px 3px;
 }
 
-.track-dot {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
+.track-tick {
+  width: 2px;
+  height: 8px;
+  border-radius: 1px;
   background: var(--erj-border-strong);
-  opacity: 0.45;
+  opacity: 0.35;
 }
 
-.track-dot.filled {
-  background: var(--erj-ink-muted);
-  opacity: 0.95;
+.track-tick.filled {
+  background: var(--erj-accent);
+  opacity: 0.9;
+}
+
+.track-tick.filled.complete {
+  background: var(--erj-mint);
+  opacity: 0.85;
 }
 
 .step-list {
@@ -540,13 +566,13 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
 
 .step-item {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   font-size: 11.5px;
   color: var(--erj-ink-muted);
 }
@@ -577,14 +603,20 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
 }
 
 .overview-foot {
-  height: 32px;
+  height: 30px;
   padding: 0 12px;
   border-top: 1px solid var(--erj-border-hairline);
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--erj-ink-subtle);
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-shrink: 0;
+}
+
+.foot-calls {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
 }
 </style>

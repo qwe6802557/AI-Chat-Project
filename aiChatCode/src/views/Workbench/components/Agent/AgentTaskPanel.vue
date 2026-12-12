@@ -134,7 +134,7 @@ const handleContinue = async () => {
 }
 
 .approval-dock.centered .approval-inner {
-  max-width: 740px;
+  max-width: 680px;
   margin: 0 auto;
 }
 
@@ -153,7 +153,7 @@ const handleContinue = async () => {
 }
 
 .resume-bar.centered {
-  max-width: 740px;
+  max-width: 680px;
   width: calc(100% - 48px);
   margin: 0 auto 6px;
 }

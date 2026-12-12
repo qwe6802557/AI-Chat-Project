@@ -120,7 +120,7 @@ watch(
   () => appearanceStore.codeFontSize,
   (nextSize) => {
     if (term) {
-      term.options.fontSize = Math.max(11.5, nextSize - 0.5)
+      term.options.fontSize = nextSize
       requestAnimationFrame(() => fitAddon?.fit())
     }
   },
@@ -132,7 +132,7 @@ onMounted(async () => {
     cursorBlink: true,
     // xterm Canvas 测量不支持 CSS var(...)，必须传入真实等宽字体栈
     fontFamily: "'JetBrains Mono', Consolas, 'Courier New', monospace",
-    fontSize: Math.max(11.5, appearanceStore.codeFontSize - 0.5),
+    fontSize: appearanceStore.codeFontSize,
     lineHeight: 1.5,
     theme: resolveTheme(terminalStore.themeMode),
   })

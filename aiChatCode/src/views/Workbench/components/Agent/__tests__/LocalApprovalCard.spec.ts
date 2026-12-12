@@ -19,7 +19,7 @@ describe('LocalApprovalCard', () => {
       },
     })
 
-    expect(wrapper.text()).toContain('HIGH RISK')
+    expect(wrapper.text()).toContain('执行终端命令')
     expect(wrapper.text()).toContain('npm test')
 
     const checkbox = wrapper.find('input[type="checkbox"]')

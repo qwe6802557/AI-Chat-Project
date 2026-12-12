@@ -7,7 +7,7 @@ export type ResolvedTheme = 'light' | 'dark'
 export type ContrastMode = 'default' | 'high'
 export type SessionDetailMode = 'default' | 'detailed'
 export type UiFontPreset = 'Plus Jakarta Sans' | 'Instrument Sans' | 'System UI'
-export type CodeFontSize = 12 | 13 | 14 | 15
+export type CodeFontSize = 12 | 14 | 16
 
 export interface PersistedAppearanceState {
   themePreference: ThemePreference
@@ -15,11 +15,13 @@ export interface PersistedAppearanceState {
   sessionDetailMode: SessionDetailMode
   uiFontPreset: UiFontPreset
   codeFontSize: CodeFontSize
+  fontScaleVersion?: number
   lightAccent: string
   darkAccent: string
 }
 
 const STORAGE_KEY = 'erj_code_appearance_v1'
+const FONT_SCALE_VERSION = 2
 
 export const LIGHT_ACCENT_PRESETS = ['#2F75C3', '#2563EB', '#0284C7', '#059669'] as const
 export const DARK_ACCENT_PRESETS = ['#2F71E3', '#3B82F6', '#38BDF8', '#10B981'] as const
@@ -38,7 +40,8 @@ const DEFAULT_STATE: PersistedAppearanceState = {
   contrast: 'default',
   sessionDetailMode: 'default',
   uiFontPreset: 'Instrument Sans',
-  codeFontSize: 13,
+  codeFontSize: 14,
+  fontScaleVersion: FONT_SCALE_VERSION,
   lightAccent: '#2F75C3',
   darkAccent: '#2F71E3',
 }
@@ -63,12 +66,13 @@ function readPersistedAppearance(): PersistedAppearanceState {
           ? parsed.uiFontPreset
           : DEFAULT_STATE.uiFontPreset,
       codeFontSize:
-        parsed.codeFontSize === 12 ||
-        parsed.codeFontSize === 13 ||
-        parsed.codeFontSize === 14 ||
-        parsed.codeFontSize === 15
+        parsed.fontScaleVersion === FONT_SCALE_VERSION &&
+        (parsed.codeFontSize === 12 ||
+          parsed.codeFontSize === 14 ||
+          parsed.codeFontSize === 16)
           ? parsed.codeFontSize
           : DEFAULT_STATE.codeFontSize,
+      fontScaleVersion: FONT_SCALE_VERSION,
       lightAccent:
         typeof parsed.lightAccent === 'string' && parsed.lightAccent.startsWith('#')
           ? parsed.lightAccent
@@ -132,6 +136,7 @@ export const useAppearanceStore = defineStore('appearance', () => {
         sessionDetailMode: sessionDetailMode.value,
         uiFontPreset: uiFontPreset.value,
         codeFontSize: codeFontSize.value,
+        fontScaleVersion: FONT_SCALE_VERSION,
         lightAccent: lightAccent.value,
         darkAccent: darkAccent.value,
       }
@@ -149,6 +154,8 @@ export const useAppearanceStore = defineStore('appearance', () => {
       root.style.colorScheme = resolvedTheme.value
       root.style.setProperty('--erj-accent', activeAccent.value)
       root.style.setProperty('--erj-font-body', UI_FONT_STACKS[uiFontPreset.value])
+      root.style.setProperty('--erj-font-size', `${codeFontSize.value}px`)
+      root.style.setProperty('--erj-font-size-sm', `${codeFontSize.value - 1.5}px`)
       root.style.setProperty('--erj-code-font-size', `${codeFontSize.value}px`)
     }
     if (syncTerminal) {

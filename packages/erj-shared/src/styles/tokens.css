@@ -80,7 +80,9 @@
   --erj-term-light-fg: #0A0A0C;
   --erj-term-dark-bg: #0B0B0E;
   --erj-term-dark-fg: #E4E4E7;
-  --erj-code-font-size: 13px;
+  --erj-font-size: 14px;
+  --erj-font-size-sm: 12.5px;
+  --erj-code-font-size: 14px;
 
   --erj-font-display: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
   --erj-font-body: 'Instrument Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;

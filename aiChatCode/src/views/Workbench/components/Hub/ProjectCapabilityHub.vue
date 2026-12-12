@@ -4,71 +4,39 @@
     :class="{ 'is-collapsed': layoutStore.leftHubCollapsed }"
     :style="panelStyle"
   >
-    <div class="hub-top-bar">
-      <ErjBrandLogo size="sm" :show-text="!layoutStore.leftHubCollapsed" />
-
-      <div v-if="!layoutStore.leftHubCollapsed" class="top-icon-group">
-        <button
-          type="button"
-          class="ghost-icon"
-          title="工作区全局检索 (Ctrl+K)"
-          @click="layoutStore.openSearchModal()"
-        >
-          <Search :size="14" :stroke-width="1.55" />
-        </button>
-        <button
-          type="button"
-          class="ghost-icon"
-          title="收起左侧边栏"
-          @click="layoutStore.toggleLeftHubCollapsed()"
-        >
-          <PanelLeftClose :size="14" :stroke-width="1.55" />
-        </button>
-      </div>
-      <button
-        v-else
-        type="button"
-        class="ghost-icon"
-        title="展开左侧边栏"
-        @click="layoutStore.toggleLeftHubCollapsed()"
-      >
-        <PanelLeftOpen :size="14" :stroke-width="1.55" />
-      </button>
-    </div>
-
     <div class="hub-new-wrap">
       <button
         type="button"
         class="new-session-btn"
         :disabled="agentStore.isRunning && !authStore.isUiPreviewMode"
-        :title="layoutStore.leftHubCollapsed ? '新建编码任务' : undefined"
+        :title="layoutStore.leftHubCollapsed ? '新建会话' : undefined"
         @click="handleNewTask"
       >
         <Plus :size="14" :stroke-width="1.65" />
-        <span v-if="!layoutStore.leftHubCollapsed">新建编码任务</span>
+        <span v-if="!layoutStore.leftHubCollapsed">新建会话</span>
       </button>
     </div>
 
     <div class="hub-scroll">
-      <nav class="nav-list" aria-label="能力入口">
+      <nav class="nav-list" aria-label="工作区能力入口">
         <button
           type="button"
           class="nav-row"
-          :title="layoutStore.leftHubCollapsed ? '工作区检索 (Ctrl+K)' : undefined"
+          :title="layoutStore.leftHubCollapsed ? '文件检索 (Ctrl+K)' : undefined"
           @click="layoutStore.openSearchModal()"
         >
-          <Search :size="14" :stroke-width="1.5" class="nav-icon" />
-          <span v-if="!layoutStore.leftHubCollapsed" class="nav-label">工作区检索</span>
+          <Search :size="13.5" :stroke-width="1.5" class="nav-icon" />
+          <span v-if="!layoutStore.leftHubCollapsed" class="nav-label">文件检索</span>
         </button>
 
         <button
           type="button"
           class="nav-row"
-          :title="layoutStore.leftHubCollapsed ? 'MCP 与技能' : undefined"
+          :title="layoutStore.leftHubCollapsed ? '插件与技能' : undefined"
           @click="layoutStore.openMcpModal()"
         >
-          <Blocks :size="14" :stroke-width="1.5" class="nav-icon" />
-          <span v-if="!layoutStore.leftHubCollapsed" class="nav-label">MCP 与技能</span>
+          <Blocks :size="13.5" :stroke-width="1.5" class="nav-icon" />
+          <span v-if="!layoutStore.leftHubCollapsed" class="nav-label">插件</span>
         </button>
 
         <button
@@ -77,8 +45,8 @@
           :title="layoutStore.leftHubCollapsed ? '模型与自有 Key' : undefined"
           @click="appearanceStore.openSettings('models')"
         >
-          <KeyRound :size="14" :stroke-width="1.5" class="nav-icon" />
-          <span v-if="!layoutStore.leftHubCollapsed" class="nav-label">模型与 Key</span>
+          <KeyRound :size="13.5" :stroke-width="1.5" class="nav-icon" />
+          <span v-if="!layoutStore.leftHubCollapsed" class="nav-label">模型</span>
           <span
             v-if="!layoutStore.leftHubCollapsed && layoutStore.isByokActive"
             class="byok-inline mono-num"
@@ -92,7 +60,7 @@
         <section v-if="agentStore.pinnedSessions.length > 0" class="rail-section">
           <div class="section-head">
             <span class="section-title">已置顶</span>
-            <span class="section-meta mono-num">{{ agentStore.pinnedSessions.length }}</span>
+            <Pin :size="11" :stroke-width="1.5" class="section-pin" />
           </div>
           <div class="session-list">
             <div
@@ -109,7 +77,7 @@
                 title="取消置顶"
                 @click.stop="agentStore.togglePinSession(item)"
               >
-                <PinOff :size="12" :stroke-width="1.55" />
+                <PinOff :size="11.5" :stroke-width="1.55" />
               </button>
             </div>
           </div>
@@ -124,7 +92,7 @@
               title="打开本地项目目录"
               @click="handlePickWorkspace"
             >
-              <Plus :size="12.5" :stroke-width="1.6" />
+              <Plus :size="12" :stroke-width="1.55" />
             </button>
           </div>
 
@@ -138,7 +106,7 @@
               class="project-head"
               @click="toggleGroup(group.workspaceRoot)"
             >
-              <Folder :size="13" :stroke-width="1.5" class="folder-icon" />
+              <Folder :size="12.5" :stroke-width="1.5" class="folder-icon" />
               <span class="project-name" :title="group.workspaceRoot">
                 {{ group.projectName }}
               </span>
@@ -146,7 +114,7 @@
 
             <div v-if="!collapsedGroups[group.workspaceRoot]" class="session-list nested">
               <div
-                v-for="item in group.sessions"
+                v-for="item in group.sessions.slice(0, 3)"
                 :key="`proj-${item.id}`"
                 :class="['session-row', { active: item.id === agentStore.activeSessionId }]"
                 @click="handleSelectSession(item)"
@@ -157,18 +125,18 @@
                   <button
                     type="button"
                     class="hover-act"
-                    :title="item.pinned ? '取消置顶' : '置顶此任务'"
+                    :title="item.pinned ? '取消置顶' : '置顶此会话'"
                     @click.stop="agentStore.togglePinSession(item)"
                   >
-                    <Pin :size="11.5" :stroke-width="1.55" />
+                    <Pin :size="11" :stroke-width="1.55" />
                   </button>
                   <button
                     type="button"
                     class="hover-act danger"
-                    title="删除任务记录"
+                    title="删除会话记录"
                     @click.stop="agentStore.deleteSession(item.id)"
                   >
-                    <Trash2 :size="11.5" :stroke-width="1.55" />
+                    <Trash2 :size="11" :stroke-width="1.55" />
                   </button>
                 </div>
               </div>
@@ -176,7 +144,50 @@
           </div>
 
           <div v-if="agentStore.sessions.length === 0" class="empty-sessions">
-            暂无历史编码任务
+            暂无历史会话
+          </div>
+        </section>
+
+        <section v-if="recentSessions.length > 0" class="rail-section">
+          <div class="section-head">
+            <span class="section-title">会话</span>
+            <button
+              type="button"
+              class="section-plus"
+              title="新建会话"
+              @click="handleNewTask"
+            >
+              <Plus :size="12" :stroke-width="1.55" />
+            </button>
+          </div>
+          <div class="session-list">
+            <div
+              v-for="item in recentSessions"
+              :key="`recent-${item.id}`"
+              :class="['session-row', { active: item.id === agentStore.activeSessionId }]"
+              @click="handleSelectSession(item)"
+            >
+              <span class="session-title" :title="item.title">{{ item.title }}</span>
+              <span class="session-time mono-num">{{ formatAge(item.updatedAt) }}</span>
+              <div class="hover-acts">
+                <button
+                  type="button"
+                  class="hover-act"
+                  title="置顶此会话"
+                  @click.stop="agentStore.togglePinSession(item)"
+                >
+                  <Pin :size="11" :stroke-width="1.55" />
+                </button>
+                <button
+                  type="button"
+                  class="hover-act danger"
+                  title="删除会话记录"
+                  @click.stop="agentStore.deleteSession(item.id)"
+                >
+                  <Trash2 :size="11" :stroke-width="1.55" />
+                </button>
+              </div>
+            </div>
           </div>
         </section>
       </template>
@@ -190,7 +201,7 @@
         aria-label="打开设置"
         @click="appearanceStore.openSettings('appearance')"
       >
-        <Settings :size="14" :stroke-width="1.55" />
+        <Settings :size="13.5" :stroke-width="1.5" />
         <span v-if="!layoutStore.leftHubCollapsed">设置</span>
       </button>
 
@@ -201,7 +212,7 @@
             class="credits-ghost mono-num"
             :title="`账户 ${authStore.user?.username || 'developer'} · 点击切换节点或刷新余额`"
           >
-            {{ formattedCredits }} 积分
+            {{ formattedCredits }}
           </button>
           <template #overlay>
             <a-menu>
@@ -217,7 +228,7 @@
                 key="refresh"
                 @click="authStore.refreshAccount()"
               >
-                刷新账户余额
+                刷新账户余额（{{ formattedCredits }} 积分）
               </a-menu-item>
               <a-menu-item
                 v-if="authStore.isUiPreviewMode"
@@ -240,7 +251,7 @@
           title="退出离线预览返回登录"
           @click="handleExitPreview"
         >
-          <LogOut :size="13" :stroke-width="1.55" />
+          <LogOut :size="12.5" :stroke-width="1.5" />
         </button>
       </div>
     </footer>
@@ -255,8 +266,6 @@ import {
   Folder,
   KeyRound,
   LogOut,
-  PanelLeftClose,
-  PanelLeftOpen,
   Pin,
   PinOff,
   Plus,
@@ -266,7 +275,6 @@ import {
 } from 'lucide-vue-next'
 import type { LocalSessionSummary } from '../../../../../electron/ipc/protocol'
 import { DEFAULT_CLOUD_API_BASE, DEFAULT_LOCAL_API_BASE } from '@/api/request'
-import ErjBrandLogo from '@/components/ErjBrandLogo.vue'
 import { useAgentTaskStore } from '@/stores/agentTask'
 import { useAppearanceStore } from '@/stores/appearance'
 import { useAuthStore } from '@/stores/auth'
@@ -286,13 +294,17 @@ const layoutStore = useWorkbenchLayoutStore()
 const collapsedGroups = reactive<Record<string, boolean>>({})
 
 const panelStyle = computed(() => {
-  if (layoutStore.leftHubCollapsed) return { width: '54px' }
+  if (layoutStore.leftHubCollapsed) return { width: '50px' }
   if (props.width) return { width: `${props.width}px` }
   return undefined
 })
 
 const isCloud = computed(() => authStore.apiBaseUrl === DEFAULT_CLOUD_API_BASE)
 const isLocal = computed(() => authStore.apiBaseUrl === DEFAULT_LOCAL_API_BASE)
+
+const recentSessions = computed(() =>
+  agentStore.sessions.filter((item) => !item.pinned).slice(0, 8),
+)
 
 const formattedCredits = computed(() =>
   Number(authStore.credits.remaining || 0).toLocaleString('en-US'),
@@ -352,8 +364,8 @@ const handleExitPreview = () => {
 
 <style scoped>
 .project-hub {
-  width: 224px;
-  min-width: 184px;
+  width: 192px;
+  min-width: 172px;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -365,70 +377,28 @@ const handleExitPreview = () => {
 }
 
 .project-hub.is-collapsed {
-  min-width: 54px;
-}
-
-.hub-top-bar {
-  height: 38px;
-  padding: 0 8px 0 12px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-  flex-shrink: 0;
-}
-
-.project-hub.is-collapsed .hub-top-bar {
-  height: auto;
-  padding: 10px 6px 6px;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.top-icon-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.ghost-icon {
-  width: 26px;
-  height: 26px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--erj-ink-muted);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease;
-}
-
-.ghost-icon:hover {
-  background: var(--erj-surface-subtle);
-  color: var(--erj-ink-primary);
+  min-width: 50px;
 }
 
 .hub-new-wrap {
-  padding: 4px 10px 8px;
+  padding: 8px 8px 6px;
   flex-shrink: 0;
 }
 
 .new-session-btn {
   width: 100%;
-  height: 32px;
-  padding: 0 10px;
+  min-height: 30px;
+  padding: 5px 9px;
   border: none;
-  border-radius: 8px;
+  border-radius: 7px;
   background: var(--erj-surface-subtle);
   color: var(--erj-ink-primary);
-  font-size: 12.5px;
+  font-size: calc(var(--erj-font-size, 14px) - 1.5px);
   font-weight: 500;
   display: inline-flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 8px;
+  gap: 7px;
   cursor: pointer;
   transition: background-color 0.14s ease;
 }
@@ -455,7 +425,7 @@ const handleExitPreview = () => {
   padding: 0 8px 12px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
 .nav-list {
@@ -465,17 +435,17 @@ const handleExitPreview = () => {
 }
 
 .nav-row {
-  height: 30px;
-  padding: 0 8px;
+  min-height: 28px;
+  padding: 4px 8px;
   border: none;
-  border-radius: 7px;
+  border-radius: 6px;
   background: transparent;
   color: var(--erj-ink-secondary);
-  font-size: 12.5px;
+  font-size: calc(var(--erj-font-size, 14px) - 1.5px);
   font-weight: 400;
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   cursor: pointer;
   text-align: left;
   transition: background-color 0.13s ease, color 0.13s ease;
@@ -517,7 +487,7 @@ const handleExitPreview = () => {
 }
 
 .section-head {
-  height: 22px;
+  height: 20px;
   padding: 0 8px;
   display: flex;
   align-items: center;
@@ -525,19 +495,18 @@ const handleExitPreview = () => {
 }
 
 .section-title {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 500;
   color: var(--erj-ink-subtle);
 }
 
-.section-meta {
-  font-size: 10.5px;
+.section-pin {
   color: var(--erj-ink-subtle);
 }
 
 .section-plus {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   border: none;
   border-radius: 5px;
   background: transparent;
@@ -557,21 +526,21 @@ const handleExitPreview = () => {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  margin-bottom: 4px;
+  margin-bottom: 2px;
 }
 
 .project-head {
-  height: 28px;
+  height: 26px;
   padding: 0 8px;
   border: none;
-  border-radius: 7px;
+  border-radius: 6px;
   background: transparent;
   color: var(--erj-ink-secondary);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   cursor: pointer;
   text-align: left;
 }
@@ -601,14 +570,14 @@ const handleExitPreview = () => {
 }
 
 .session-list.nested {
-  padding-left: 14px;
+  padding-left: 12px;
 }
 
 .session-row {
   position: relative;
-  height: 28px;
-  padding: 0 8px;
-  border-radius: 7px;
+  min-height: 27px;
+  padding: 3px 7px;
+  border-radius: 6px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -627,7 +596,7 @@ const handleExitPreview = () => {
 .session-title {
   flex: 1;
   min-width: 0;
-  font-size: 12px;
+  font-size: calc(var(--erj-font-size, 14px) - 1.5px);
   color: var(--erj-ink-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -640,7 +609,7 @@ const handleExitPreview = () => {
 }
 
 .session-time {
-  font-size: 10.5px;
+  font-size: 10px;
   color: var(--erj-ink-subtle);
   flex-shrink: 0;
 }
@@ -660,10 +629,10 @@ const handleExitPreview = () => {
 }
 
 .hover-act {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   border: none;
-  border-radius: 5px;
+  border-radius: 4px;
   background: transparent;
   color: var(--erj-ink-muted);
   display: none;
@@ -686,15 +655,14 @@ const handleExitPreview = () => {
 }
 
 .empty-sessions {
-  padding: 12px 8px;
-  font-size: 11.5px;
+  padding: 10px 8px;
+  font-size: 11px;
   color: var(--erj-ink-subtle);
 }
 
 .hub-footer {
-  height: 40px;
-  padding: 0 8px;
-  border-top: 1px solid var(--erj-border-hairline);
+  height: 36px;
+  padding: 0 8px 4px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -707,14 +675,14 @@ const handleExitPreview = () => {
 }
 
 .footer-btn {
-  height: 28px;
-  padding: 0 8px;
+  height: 26px;
+  padding: 0 7px;
   border: none;
-  border-radius: 7px;
+  border-radius: 6px;
   background: transparent;
   color: var(--erj-ink-muted);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 400;
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -733,13 +701,13 @@ const handleExitPreview = () => {
 }
 
 .credits-ghost {
-  height: 24px;
-  padding: 0 6px;
+  height: 22px;
+  padding: 0 5px;
   border: none;
-  border-radius: 6px;
+  border-radius: 5px;
   background: transparent;
   color: var(--erj-ink-subtle);
-  font-size: 11px;
+  font-size: 10.5px;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -747,5 +715,23 @@ const handleExitPreview = () => {
 .credits-ghost:hover {
   background: var(--erj-surface-subtle);
   color: var(--erj-ink-secondary);
+}
+
+.ghost-icon {
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--erj-ink-subtle);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.ghost-icon:hover {
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-primary);
 }
 </style>

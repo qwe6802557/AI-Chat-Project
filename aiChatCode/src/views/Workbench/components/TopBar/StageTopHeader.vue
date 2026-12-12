@@ -1,79 +1,117 @@
 <template>
   <header class="stage-top-header">
     <div class="header-left">
-      <a-dropdown :trigger="['click']">
-        <button type="button" class="breadcrumb-btn" title="切换或打开本地工作区目录">
-          <span class="crumb-root">{{ workspaceStore.workspaceName }}</span>
-          <span v-if="activeContextLabel" class="crumb-sep">/</span>
-          <span v-if="activeContextLabel" class="crumb-leaf">{{ activeContextLabel }}</span>
-        </button>
-        <template #overlay>
-          <a-menu>
-            <a-menu-item key="pick" @click="handlePickWorkspace">
-              打开本地项目目录...
-            </a-menu-item>
-            <a-menu-divider v-if="workspaceStore.recentWorkspaces.length > 0" />
-            <a-menu-item
-              v-for="dir in workspaceStore.recentWorkspaces"
-              :key="dir"
-              @click="handleOpenRecent(dir)"
-            >
-              <span class="mono-num">{{ dir }}</span>
-            </a-menu-item>
-          </a-menu>
-        </template>
-      </a-dropdown>
+      <div class="nav-cluster">
+        <a-dropdown :trigger="['click']">
+          <button type="button" class="brand-menu-btn" title="切换或打开本地工作区目录">
+            <ErjBrandLogo compact :show-text="false" />
+            <ChevronDown :size="11" :stroke-width="1.65" class="brand-caret" />
+          </button>
+          <template #overlay>
+            <a-menu>
+              <a-menu-item key="pick" @click="handlePickWorkspace">
+                打开本地项目目录...
+              </a-menu-item>
+              <a-menu-divider v-if="workspaceStore.recentWorkspaces.length > 0" />
+              <a-menu-item
+                v-for="dir in workspaceStore.recentWorkspaces"
+                :key="dir"
+                @click="handleOpenRecent(dir)"
+              >
+                <span class="mono-num">{{ dir }}</span>
+              </a-menu-item>
+            </a-menu>
+          </template>
+        </a-dropdown>
 
-      <span
-        v-if="workspaceStore.gitSummary.isGitRepo"
-        class="branch-inline mono-num"
-        :title="`当前分支 ${workspaceStore.gitSummary.branch}（${workspaceStore.gitSummary.dirtyCount} 处变更）`"
-      >
-        {{ workspaceStore.gitSummary.branch }}{{ workspaceStore.gitSummary.dirtyCount > 0 ? '*' : '' }}
-      </span>
-    </div>
-
-    <div class="header-right">
-      <div class="view-mode-ghost" role="tablist" aria-label="工作台视图形态">
         <button
           type="button"
-          role="tab"
-          :aria-selected="layoutStore.viewMode === 'overview'"
-          :class="['ghost-seg-btn', { active: layoutStore.viewMode === 'overview' }]"
-          title="全景 Agent 协同 (Alt+1)"
-          @click="layoutStore.switchToOverview()"
+          :class="['ghost-icon-btn', { active: !layoutStore.leftHubCollapsed }]"
+          title="展开 / 收起左侧边栏"
+          @click="layoutStore.toggleLeftHubCollapsed()"
         >
-          <LayoutDashboard :size="13" :stroke-width="1.6" />
-          <span>全景协同</span>
+          <PanelLeft :size="14" :stroke-width="1.5" />
         </button>
+
         <button
           type="button"
-          role="tab"
-          :aria-selected="layoutStore.viewMode === 'split'"
-          :class="['ghost-seg-btn', { active: layoutStore.viewMode === 'split' }]"
-          title="分屏代码审查与 Git 交付 (Alt+2)"
-          @click="layoutStore.switchToSplit('editor')"
+          class="ghost-icon-btn"
+          :disabled="!canGoPrevSession"
+          title="上一个会话"
+          @click="stepSession(-1)"
         >
-          <Columns2 :size="13" :stroke-width="1.6" />
-          <span>分屏审查</span>
-          <span v-if="diffStore.changedFiles.length > 0" class="diff-count mono-num">
-            {{ diffStore.changedFiles.length }}
-          </span>
+          <ArrowLeft :size="13.5" :stroke-width="1.5" />
+        </button>
+
+        <button
+          type="button"
+          class="ghost-icon-btn"
+          :disabled="!canGoNextSession"
+          title="下一个会话"
+          @click="stepSession(1)"
+        >
+          <ArrowRight :size="13.5" :stroke-width="1.5" />
+        </button>
+
+        <button
+          type="button"
+          class="ghost-icon-btn"
+          title="工作区全局检索 (Ctrl+K)"
+          @click="layoutStore.openSearchModal()"
+        >
+          <Search :size="13.5" :stroke-width="1.5" />
         </button>
       </div>
 
-      <span class="header-divider" aria-hidden="true" />
+      <div class="breadcrumb-line" :title="`${workspaceStore.workspaceName} / ${activeContextLabel}`">
+        <span class="crumb-root">{{ workspaceStore.workspaceName }}</span>
+        <span v-if="activeContextLabel" class="crumb-sep">/</span>
+        <span v-if="activeContextLabel" class="crumb-leaf">{{ activeContextLabel }}</span>
+      </div>
+    </div>
 
-      <ThemeModeSegment ghost tooltip-placement="bottom" />
+    <div class="header-right">
+      <button
+        type="button"
+        :class="['ghost-icon-btn', { active: terminalStore.dockVisible }]"
+        title="显示 / 隐藏集成终端 (Ctrl+J)"
+        @click="terminalStore.toggleDock()"
+      >
+        <SquareTerminal :size="14" :stroke-width="1.5" />
+      </button>
+
+      <button
+        type="button"
+        :class="['ghost-icon-btn', { active: layoutStore.viewMode === 'split' }]"
+        :title="layoutStore.viewMode === 'split' ? '返回全景视图 (Alt+1)' : '分屏代码审查与 Git 交付 (Alt+2)'"
+        @click="toggleSplitMode"
+      >
+        <Columns2 :size="14" :stroke-width="1.5" />
+        <span
+          v-if="diffStore.changedFiles.length > 0 && layoutStore.viewMode !== 'split'"
+          class="icon-dot"
+          aria-hidden="true"
+        />
+      </button>
 
       <button
         v-if="layoutStore.viewMode === 'overview'"
         type="button"
         :class="['ghost-icon-btn', { active: layoutStore.rightOverviewVisible }]"
-        title="显示 / 隐藏右侧概览面板"
+        title="显示 / 隐藏右侧概览栏"
         @click="layoutStore.toggleRightOverview()"
       >
-        <PanelRight :size="14" :stroke-width="1.55" />
+        <PanelRight :size="14" :stroke-width="1.5" />
+      </button>
+
+      <button
+        type="button"
+        class="ghost-icon-btn"
+        :title="appearanceStore.isDark ? '切换为浅色主题（完整外观设置 Ctrl+,）' : '切换为深色主题（完整外观设置 Ctrl+,）'"
+        @click="toggleQuickTheme"
+      >
+        <Sun v-if="appearanceStore.isDark" :size="13.5" :stroke-width="1.55" />
+        <Moon v-else :size="13.5" :stroke-width="1.55" />
       </button>
     </div>
   </header>
@@ -82,18 +120,33 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { message } from 'ant-design-vue'
-import { Columns2, LayoutDashboard, PanelRight } from 'lucide-vue-next'
-import ThemeModeSegment from '@/components/ThemeModeSegment.vue'
+import {
+  ArrowLeft,
+  ArrowRight,
+  ChevronDown,
+  Columns2,
+  Moon,
+  PanelLeft,
+  PanelRight,
+  Search,
+  SquareTerminal,
+  Sun,
+} from 'lucide-vue-next'
+import ErjBrandLogo from '@/components/ErjBrandLogo.vue'
 import { useAgentTaskStore } from '@/stores/agentTask'
+import { useAppearanceStore } from '@/stores/appearance'
 import { useAuthStore } from '@/stores/auth'
 import { useDiffReviewStore } from '@/stores/diffReview'
+import { useTerminalStore } from '@/stores/terminal'
 import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
 
 const authStore = useAuthStore()
+const appearanceStore = useAppearanceStore()
 const workspaceStore = useWorkspaceStore()
 const agentStore = useAgentTaskStore()
 const diffStore = useDiffReviewStore()
+const terminalStore = useTerminalStore()
 const layoutStore = useWorkbenchLayoutStore()
 
 const activeContextLabel = computed(() => {
@@ -105,6 +158,40 @@ const activeContextLabel = computed(() => {
   }
   return workspaceStore.activeTab?.name || ''
 })
+
+const currentSessionIndex = computed(() =>
+  agentStore.sessions.findIndex((s) => s.id === agentStore.activeSessionId),
+)
+
+const canGoPrevSession = computed(
+  () => currentSessionIndex.value >= 0 && currentSessionIndex.value < agentStore.sessions.length - 1,
+)
+
+const canGoNextSession = computed(() => currentSessionIndex.value > 0)
+
+const stepSession = async (direction: -1 | 1) => {
+  const idx = currentSessionIndex.value
+  if (idx < 0) return
+  const target = agentStore.sessions[idx - direction]
+  if (!target) return
+  try {
+    await agentStore.selectSession(target.id, target.workspaceRoot)
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '切换会话失败')
+  }
+}
+
+const toggleSplitMode = () => {
+  if (layoutStore.viewMode === 'split') {
+    layoutStore.switchToOverview()
+  } else {
+    layoutStore.switchToSplit('editor')
+  }
+}
+
+const toggleQuickTheme = () => {
+  appearanceStore.setThemePreference(appearanceStore.isDark ? 'light' : 'dark')
+}
 
 const handlePickWorkspace = async () => {
   try {
@@ -131,15 +218,18 @@ const handleOpenRecent = async (dir: string) => {
 
 <style scoped>
 .stage-top-header {
-  height: 38px;
-  padding: 0 14px;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px 0 8px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   background: var(--erj-stage-bg);
+  border-bottom: 1px solid var(--erj-border-hairline);
   flex-shrink: 0;
   overflow: hidden;
+  user-select: none;
 }
 
 .header-left {
@@ -147,33 +237,48 @@ const handleOpenRecent = async (dir: string) => {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 14px;
   overflow: hidden;
 }
 
-.breadcrumb-btn {
+.nav-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.brand-menu-btn {
   height: 26px;
-  padding: 0 6px;
-  margin-left: -6px;
+  padding: 0 5px;
   border: none;
   border-radius: 6px;
   background: transparent;
-  color: var(--erj-ink-secondary);
-  font-size: 12px;
-  font-weight: 500;
+  color: var(--erj-ink-muted);
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 3px;
   cursor: pointer;
-  min-width: 0;
-  max-width: 420px;
-  overflow: hidden;
   transition: background-color 0.14s ease, color 0.14s ease;
 }
 
-.breadcrumb-btn:hover {
+.brand-menu-btn:hover {
   background: var(--erj-surface-subtle);
   color: var(--erj-ink-primary);
+}
+
+.brand-caret {
+  opacity: 0.72;
+}
+
+.breadcrumb-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 480px;
+  font-size: 12px;
+  overflow: hidden;
 }
 
 .crumb-root {
@@ -195,68 +300,17 @@ const handleOpenRecent = async (dir: string) => {
   white-space: nowrap;
 }
 
-.branch-inline {
-  font-size: 11px;
-  color: var(--erj-ink-subtle);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
 .header-right {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
-.view-mode-ghost {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-}
-
-.ghost-seg-btn {
-  height: 24px;
-  padding: 0 8px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--erj-ink-muted);
-  font-size: 11.5px;
-  font-weight: 500;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background-color 0.14s ease, color 0.14s ease;
-}
-
-.ghost-seg-btn:hover {
-  background: var(--erj-surface-subtle);
-  color: var(--erj-ink-primary);
-}
-
-.ghost-seg-btn.active {
-  background: var(--erj-pill-active);
-  color: var(--erj-ink-primary);
-}
-
-.diff-count {
-  font-size: 10.5px;
-  color: var(--erj-ink-muted);
-}
-
-.header-divider {
-  width: 1px;
-  height: 14px;
-  background: var(--erj-border);
-  margin: 0 2px;
+  flex-shrink: 0;
 }
 
 .ghost-icon-btn {
-  width: 24px;
-  height: 24px;
+  position: relative;
+  width: 26px;
+  height: 26px;
   border: none;
   border-radius: 6px;
   background: transparent;
@@ -268,9 +322,28 @@ const handleOpenRecent = async (dir: string) => {
   transition: background-color 0.14s ease, color 0.14s ease;
 }
 
-.ghost-icon-btn:hover,
-.ghost-icon-btn.active {
+.ghost-icon-btn:hover:not(:disabled) {
   background: var(--erj-surface-subtle);
   color: var(--erj-ink-primary);
+}
+
+.ghost-icon-btn.active {
+  background: var(--erj-pill-active);
+  color: var(--erj-ink-primary);
+}
+
+.ghost-icon-btn:disabled {
+  opacity: 0.32;
+  cursor: default;
+}
+
+.icon-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--erj-accent);
 }
 </style>

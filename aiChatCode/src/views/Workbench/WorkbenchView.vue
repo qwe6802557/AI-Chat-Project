@@ -1,53 +1,55 @@
 <template>
   <div class="workbench-shell" :class="{ 'is-resizing': Boolean(resizingSide) }">
-    <ProjectCapabilityHub :width="effectiveLeftWidth" />
+    <StageTopHeader />
 
-    <div
-      v-if="!layoutStore.leftHubCollapsed"
-      class="sash-v"
-      :class="{ active: resizingSide === 'left' }"
-      title="拖拽调节左侧栏宽度"
-      @pointerdown="(e) => startHorizontalResize('left', e)"
-    />
+    <div class="workbench-body">
+      <ProjectCapabilityHub :width="effectiveLeftWidth" />
 
-    <div class="main-plane">
-      <StageTopHeader />
+      <div
+        v-if="!layoutStore.leftHubCollapsed"
+        class="sash-v"
+        :class="{ active: resizingSide === 'left' }"
+        title="拖拽调节左侧栏宽度"
+        @pointerdown="(e) => startHorizontalResize('left', e)"
+      />
 
-      <!-- 形态一：全景 Agent 协同 + 右侧单一「概览」面板 -->
-      <main v-if="layoutStore.viewMode === 'overview'" class="plane-body overview-body">
-        <div class="overview-center-col">
-          <AgentTaskPanel ref="agentPanelRef" variant="overview" />
-          <BottomDockPanel v-if="terminalStore.dockVisible" />
-        </div>
+      <div class="main-plane">
+        <!-- 形态一：全景 Agent 协同 + 右侧单一「概览」面板 -->
+        <main v-if="layoutStore.viewMode === 'overview'" class="plane-body overview-body">
+          <div class="overview-center-col">
+            <AgentTaskPanel ref="agentPanelRef" variant="overview" />
+            <BottomDockPanel v-if="terminalStore.dockVisible" />
+          </div>
 
-        <template v-if="layoutStore.rightOverviewVisible">
+          <template v-if="layoutStore.rightOverviewVisible">
+            <div
+              class="sash-v"
+              :class="{ active: resizingSide === 'bento' }"
+              title="拖拽调节右侧概览面板宽度"
+              @pointerdown="(e) => startHorizontalResize('bento', e)"
+            />
+            <BentoMissionDeck :width="bentoDeckWidth" />
+          </template>
+        </main>
+
+        <!-- 形态二：分屏代码 Diff 审查与 Git 交付 -->
+        <main v-else class="plane-body split-body">
+          <AgentTaskPanel
+            ref="agentPanelRef"
+            variant="split"
+            :width="splitAgentWidth"
+          />
+
           <div
             class="sash-v"
-            :class="{ active: resizingSide === 'bento' }"
-            title="拖拽调节右侧概览面板宽度"
-            @pointerdown="(e) => startHorizontalResize('bento', e)"
+            :class="{ active: resizingSide === 'splitAgent' }"
+            title="拖拽调节中栏对话区宽度"
+            @pointerdown="(e) => startHorizontalResize('splitAgent', e)"
           />
-          <BentoMissionDeck :width="bentoDeckWidth" />
-        </template>
-      </main>
 
-      <!-- 形态二：分屏代码 Diff 审查与 Git 交付 -->
-      <main v-else class="plane-body split-body">
-        <AgentTaskPanel
-          ref="agentPanelRef"
-          variant="split"
-          :width="splitAgentWidth"
-        />
-
-        <div
-          class="sash-v"
-          :class="{ active: resizingSide === 'splitAgent' }"
-          title="拖拽调节中栏对话区宽度"
-          @pointerdown="(e) => startHorizontalResize('splitAgent', e)"
-        />
-
-        <SplitReviewStage />
-      </main>
+          <SplitReviewStage />
+        </main>
+      </div>
     </div>
 
     <WorkspaceSearchModal />
@@ -82,9 +84,9 @@ const layoutStore = useWorkbenchLayoutStore()
 
 const agentPanelRef = ref<InstanceType<typeof AgentTaskPanel> | null>(null)
 
-const leftHubWidth = ref(224)
-const bentoDeckWidth = ref(264)
-const splitAgentWidth = ref(352)
+const leftHubWidth = ref(192)
+const bentoDeckWidth = ref(224)
+const splitAgentWidth = ref(430)
 const resizingSide = ref<ResizeTarget | null>(null)
 let resizeStartX = 0
 let resizeInitialWidth = 0
@@ -92,7 +94,7 @@ let unsubscribeRuntime: (() => void) | null = null
 
 const effectiveLeftWidth = computed(() =>
   layoutStore.viewMode === 'split'
-    ? Math.min(leftHubWidth.value, 196)
+    ? Math.min(leftHubWidth.value, 184)
     : leftHubWidth.value,
 )
 
@@ -102,11 +104,11 @@ const onPointerMove = (e: PointerEvent) => {
   if (!resizingSide.value) return
   const delta = e.clientX - resizeStartX
   if (resizingSide.value === 'left') {
-    leftHubWidth.value = clamp(resizeInitialWidth + delta, 180, 320)
+    leftHubWidth.value = clamp(resizeInitialWidth + delta, 172, 280)
   } else if (resizingSide.value === 'bento') {
-    bentoDeckWidth.value = clamp(resizeInitialWidth - delta, 232, 360)
+    bentoDeckWidth.value = clamp(resizeInitialWidth - delta, 204, 320)
   } else {
-    splitAgentWidth.value = clamp(resizeInitialWidth + delta, 290, 500)
+    splitAgentWidth.value = clamp(resizeInitialWidth + delta, 320, 560)
   }
 }
 
@@ -196,7 +198,15 @@ onBeforeUnmount(() => {
   height: 100%;
   max-height: 100dvh;
   display: flex;
+  flex-direction: column;
   background: var(--erj-stage-bg);
+  overflow: hidden;
+}
+
+.workbench-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
   overflow: hidden;
 }
 

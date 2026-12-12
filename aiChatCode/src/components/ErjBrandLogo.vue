@@ -1,9 +1,9 @@
 <template>
-  <span :class="['erj-brand-logo', `size-${size}`]">
+  <span :class="['erj-brand-logo', `size-${size}`, { 'is-compact': compact }]">
     <span class="brand-glyph" aria-hidden="true">
       <img :src="brandLogoUrl" alt="" class="brand-logo-img" />
     </span>
-    <span class="brand-copy">
+    <span v-if="showText" class="brand-copy">
       <span class="brand-name-row">
         <span class="brand-wordmark">ERJ Code</span>
         <span v-if="badge" class="brand-badge mono-num">{{ badge }}</span>
@@ -21,11 +21,15 @@ withDefaults(
     size?: 'sm' | 'md'
     badge?: string
     subtitle?: string
+    showText?: boolean
+    compact?: boolean
   }>(),
   {
     size: 'sm',
     badge: '',
     subtitle: '',
+    showText: true,
+    compact: false,
   },
 )
 </script>
@@ -39,17 +43,23 @@ withDefaults(
 }
 
 .brand-glyph {
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
   overflow: hidden;
   background: #070708;
-  border: 1px solid rgba(56, 189, 248, 0.24);
+  border: 1px solid var(--erj-border);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: var(--erj-shadow-subtle);
+}
+
+.is-compact .brand-glyph {
+  width: 19px;
+  height: 19px;
+  border-radius: 5px;
+  border-color: transparent;
 }
 
 .brand-logo-img {

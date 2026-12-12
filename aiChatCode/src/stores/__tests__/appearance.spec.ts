@@ -17,7 +17,10 @@ describe('useAppearanceStore', () => {
 
     appearance.initAppearance()
     expect(appearance.resolvedTheme).toBe('light')
+    expect(appearance.codeFontSize).toBe(14)
     expect(document.documentElement.dataset.theme).toBe('light')
+    expect(document.documentElement.style.getPropertyValue('--erj-font-size')).toBe('14px')
+    expect(document.documentElement.style.getPropertyValue('--erj-code-font-size')).toBe('14px')
 
     appearance.setThemePreference('dark')
     expect(appearance.resolvedTheme).toBe('dark')
@@ -26,15 +29,26 @@ describe('useAppearanceStore', () => {
     expect(terminal.themeMode).toBe('slate-dark')
 
     appearance.setContrast('high')
-    appearance.setCodeFontSize(14)
+    appearance.setCodeFontSize(16)
     expect(document.documentElement.dataset.contrast).toBe('high')
-    expect(document.documentElement.style.getPropertyValue('--erj-code-font-size')).toBe('14px')
+    expect(document.documentElement.style.getPropertyValue('--erj-font-size')).toBe('16px')
+    expect(document.documentElement.style.getPropertyValue('--erj-code-font-size')).toBe('16px')
 
     // 重新实例化 Store 验证持久化恢复
     setActivePinia(createPinia())
     const restored = useAppearanceStore()
     expect(restored.themePreference).toBe('dark')
     expect(restored.contrast).toBe('high')
-    expect(restored.codeFontSize).toBe(14)
+    expect(restored.codeFontSize).toBe(16)
+
+    // 模拟旧版无 fontScaleVersion 的 13px 缓存自动迁移至默认 14px
+    localStorage.setItem(
+      'erj_code_appearance_v1',
+      JSON.stringify({ themePreference: 'dark', codeFontSize: 13 }),
+    )
+    setActivePinia(createPinia())
+    const migrated = useAppearanceStore()
+    expect(migrated.themePreference).toBe('dark')
+    expect(migrated.codeFontSize).toBe(14)
   })
 })

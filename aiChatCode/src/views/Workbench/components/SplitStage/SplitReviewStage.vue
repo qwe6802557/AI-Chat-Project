@@ -1,6 +1,6 @@
 <template>
   <section class="split-review-island">
-    <!-- 分屏代码区顶栏：宽松多文件标签页 + 终端标签（形态与主题已上提至全局 38px 通栏） -->
+    <!-- 行 1：极简多文件标签栏（去除冗余 Diff 胶囊） -->
     <header class="split-top-bar">
       <div class="split-tabs-scroll">
         <div
@@ -16,11 +16,8 @@
           ]"
           @click="selectEditorTab(tab.relativePath)"
         >
-          <span
-            v-if="diffStore.getDiffByPath(tab.relativePath)"
-            class="tab-diff-pill"
-          >
-            Diff
+          <span :class="['ft-tag', 'mono-num', fileTypeBadge(tab.relativePath).cls]">
+            {{ fileTypeBadge(tab.relativePath).label }}
           </span>
           <span class="tab-name">{{ tab.name }}</span>
           <span v-if="tab.isDirty" class="dirty-dot" title="存在未保存修改" />
@@ -30,7 +27,7 @@
             title="关闭标签"
             @click.stop="workspaceStore.closeTab(tab.relativePath)"
           >
-            <X :size="11.5" :stroke-width="1.6" />
+            <X :size="11" :stroke-width="1.6" />
           </button>
         </div>
 
@@ -39,101 +36,101 @@
           :class="['stage-tab terminal-tab', { active: layoutStore.splitCenterMode === 'terminal' }]"
           @click="layoutStore.splitCenterMode = 'terminal'"
         >
-          <SquareTerminal :size="12.5" :stroke-width="1.6" />
+          <SquareTerminal :size="12" :stroke-width="1.55" />
           <span>终端</span>
-          <span class="mono-num tab-sub">{{ terminalStore.backendLabel || 'node-pty' }}</span>
         </button>
       </div>
     </header>
 
-    <!-- Git 交付与 Checkpoint 安全工具条 -->
+    <!-- 行 2：Antigravity 极简 Uncommitted + Commit 栏 -->
     <div class="git-delivery-bar">
       <div class="git-bar-left">
-        <span class="git-branch-chip mono-num">
-          <GitBranch :size="12" :stroke-width="1.7" />
-          <span>{{ workspaceStore.gitSummary.branch || 'workspace' }}</span>
-        </span>
         <span class="git-summary-text mono-num">
-          未提交变更
+          <span class="summary-label">未提交更改</span>
           <span class="add">+{{ diffStore.totalAdditions }}</span>
           <span class="del">-{{ diffStore.totalDeletions }}</span>
-          · {{ totalChangedFileCount }} 个文件
         </span>
 
         <button
           v-if="diffStore.changedFiles.length > 0"
           type="button"
-          class="toolbar-btn ghost"
-          title="回滚本轮 Checkpoint 全部改动"
+          class="bar-icon-btn"
+          title="回滚本轮 Checkpoint 快照改动"
           @click="handleRevertTurn"
         >
-          <History :size="12.5" :stroke-width="1.7" />
-          <span>Checkpoint 回滚</span>
+          <RotateCcw :size="12.5" :stroke-width="1.55" />
         </button>
-      </div>
 
-      <div class="git-bar-right">
         <button
           v-if="activeTab && activeDiff && layoutStore.splitCenterMode === 'editor'"
           type="button"
-          class="toolbar-btn ghost"
+          class="bar-text-btn"
           @click="toggleActiveTabMode"
         >
-          {{ activeTab.viewMode === 'diff' ? '切回源码' : '查看 Diff' }}
+          {{ activeTab.viewMode === 'diff' ? '源码' : 'Diff' }}
         </button>
 
         <button
           v-if="activeTab?.isDirty && layoutStore.splitCenterMode === 'editor'"
           type="button"
-          class="toolbar-btn ghost"
+          class="bar-text-btn"
           @click="handleSave"
         >
-          <Save :size="12.5" :stroke-width="1.7" />
-          <span>保存</span>
+          保存
         </button>
+      </div>
 
+      <div class="git-bar-right">
         <button
           type="button"
-          class="toolbar-btn ai-msg"
-          @click="handleGenerateCommitMsg"
-        >
-          <Sparkles :size="12.5" :stroke-width="1.7" />
-          <span>AI 生成提交说明</span>
-        </button>
-
-        <button
-          type="button"
-          class="toolbar-btn primary"
+          class="commit-primary-btn"
           @click="toggleCommitDrawer"
         >
-          <GitCommitHorizontal :size="13" :stroke-width="1.8" />
-          <span>提交 Commit</span>
+          提交
         </button>
 
         <button
           type="button"
-          class="side-toggle-btn"
+          class="bar-icon-btn"
+          :class="{ active: filterOpen }"
+          title="过滤变更文件"
+          @click="toggleFilterBox"
+        >
+          <Search :size="13" :stroke-width="1.55" />
+        </button>
+
+        <button
+          type="button"
+          class="bar-icon-btn"
           :title="rightColumnOpen ? '折叠右侧文件栏' : '展开右侧文件栏'"
           @click="rightColumnOpen = !rightColumnOpen"
         >
-          <PanelRightClose v-if="rightColumnOpen" :size="14" :stroke-width="1.6" />
-          <PanelRightOpen v-else :size="14" :stroke-width="1.6" />
+          <PanelRightClose v-if="rightColumnOpen" :size="13.5" :stroke-width="1.55" />
+          <PanelRightOpen v-else :size="13.5" :stroke-width="1.55" />
         </button>
       </div>
     </div>
 
-    <!-- 可展开的内联 Git Commit 输入栏 -->
+    <!-- 可展开的内联 Git Commit 输入栏（AI 拟稿低调内嵌于此） -->
     <div v-if="commitDrawerOpen" class="commit-composer-bar">
       <input
         v-model="commitMessageInput"
         type="text"
         class="commit-input mono-num"
-        placeholder="输入 Conventional Commit 说明，例如 fix(code-gateway): release reserved credits"
+        placeholder="输入 Conventional Commit 说明，例如 fix(code-gateway): 释放异常流预扣积分"
         @keydown.enter.prevent="handleCommitSubmit"
       />
       <button
         type="button"
-        class="toolbar-btn primary"
+        class="bar-text-btn"
+        title="根据变更自动生成提交说明草稿"
+        @click="handleGenerateCommitMsg"
+      >
+        AI 拟稿
+      </button>
+      <button
+        type="button"
+        class="commit-primary-btn"
         :disabled="committing || !commitMessageInput.trim()"
         @click="handleCommitSubmit"
       >
@@ -141,14 +138,14 @@
       </button>
       <button
         type="button"
-        class="toolbar-btn ghost"
+        class="bar-text-btn"
         @click="commitDrawerOpen = false"
       >
         取消
       </button>
     </div>
 
-    <!-- 主审阅区域：左侧代码/Diff + 贴底校验条 | 右侧紧凑变更树 -->
+    <!-- 主审阅区域：左侧代码/Diff | 右侧紧凑变更树 -->
     <div class="split-main-body">
       <div class="code-column">
         <div v-if="layoutStore.splitCenterMode === 'terminal'" class="full-terminal-host">
@@ -197,16 +194,16 @@
             </template>
 
             <div v-else class="code-empty">
-              <Code2 :size="24" :stroke-width="1.5" class="empty-icon" />
-              <div class="empty-title">分屏代码审查舞台已就绪</div>
-              <div class="empty-sub">在右侧变更列表或文件树中点选文件即可查看 3px 光学导轨 Diff 并直接微调。</div>
+              <Code2 :size="22" :stroke-width="1.4" class="empty-icon" />
+              <div class="empty-title">分屏审查已就绪</div>
+              <div class="empty-sub">在右侧列表点选变更文件即可检视 Diff 并微调代码。</div>
             </div>
           </div>
 
           <BottomDockPanel />
 
-          <!-- 贴底精简 node-pty 实时校验条 -->
-          <footer class="verification-strip">
+          <!-- 仅在存在真实命令校验记录时按需展示底部状态条，空闲时隐藏释放代码高度 -->
+          <footer v-if="verification" class="verification-strip">
             <div class="strip-left mono-num">
               <span :class="['verify-dot', verificationStatusClass]" />
               <span class="verify-badge">{{ verificationBadgeText }}</span>
@@ -215,9 +212,6 @@
               </span>
             </div>
             <div class="strip-right">
-              <span class="pty-label mono-num">
-                {{ terminalStore.backendLabel || 'node-pty' }}
-              </span>
               <button
                 type="button"
                 class="strip-btn"
@@ -230,7 +224,7 @@
         </template>
       </div>
 
-      <!-- 最右侧紧凑 Git 变更索引 / 目录树栏 -->
+      <!-- 最右侧紧凑 Git 变更索引 / 目录树栏（对齐 Antigravity 文件类型前标 + 右侧纯色 M/A） -->
       <aside v-if="rightColumnOpen" class="git-side-column">
         <div class="side-mode-tabs">
           <button
@@ -238,58 +232,65 @@
             :class="['side-tab', { active: layoutStore.splitRightTab === 'changes' }]"
             @click="layoutStore.splitRightTab = 'changes'"
           >
-            变更 ({{ totalChangedFileCount }})
+            更改
           </button>
           <button
             type="button"
             :class="['side-tab', { active: layoutStore.splitRightTab === 'files' }]"
             @click="layoutStore.splitRightTab = 'files'"
           >
-            目录树
+            文件
           </button>
         </div>
 
         <template v-if="layoutStore.splitRightTab === 'changes'">
-          <div class="side-filter-box">
-            <Search :size="12" :stroke-width="1.6" class="filter-icon" />
+          <div v-if="filterOpen || fileFilter" class="side-filter-box">
+            <Search :size="11.5" :stroke-width="1.55" class="filter-icon" />
             <input
               v-model="fileFilter"
               type="text"
               class="side-filter-input"
-              placeholder="过滤变更文件..."
+              placeholder="过滤文件..."
             />
           </div>
 
           <div class="changes-scroll">
-            <div class="change-group">
+            <div v-if="filteredStaged.length > 0" class="change-group">
               <div class="group-head">
-                <span>已暂存变更 ({{ filteredStaged.length }})</span>
+                <span>已暂存更改</span>
+                <span class="group-count mono-num">{{ filteredStaged.length }}</span>
               </div>
               <div
                 v-for="relPath in filteredStaged"
                 :key="`staged-${relPath}`"
                 :class="['git-file-row', { active: workspaceStore.activeTabPath === relPath }]"
+                :title="relPath"
                 @click="openChangedPath(relPath)"
               >
-                <span :class="['status-tag', `st-${gitStatusOf(relPath)}`]">
-                  {{ gitStatusOf(relPath) }}
+                <span :class="['ft-tag', 'mono-num', fileTypeBadge(relPath).cls]">
+                  {{ fileTypeBadge(relPath).label }}
                 </span>
-                <span class="file-short mono-num" :title="relPath">{{ shortName(relPath) }}</span>
+                <span class="file-label-wrap">
+                  <span class="file-short">{{ shortName(relPath) }}</span>
+                  <span v-if="parentDir(relPath)" class="file-dir">{{ parentDir(relPath) }}</span>
+                </span>
                 <button
                   type="button"
                   class="file-act-btn"
                   title="取消暂存"
                   @click.stop="handleStage([relPath], false)"
                 >
-                  <Minus :size="11" :stroke-width="1.8" />
+                  <Minus :size="11" :stroke-width="1.7" />
                 </button>
+                <span :class="['git-letter', 'mono-num', `gl-${gitStatusOf(relPath)}`]">
+                  {{ gitStatusOf(relPath) }}
+                </span>
               </div>
-              <div v-if="filteredStaged.length === 0" class="group-empty">暂无已暂存文件</div>
             </div>
 
             <div class="change-group">
               <div class="group-head">
-                <span>未暂存变更 ({{ filteredUnstaged.length }})</span>
+                <span>更改</span>
                 <button
                   v-if="filteredUnstaged.length > 0"
                   type="button"
@@ -304,17 +305,15 @@
                 v-for="relPath in filteredUnstaged"
                 :key="`unstaged-${relPath}`"
                 :class="['git-file-row', { active: workspaceStore.activeTabPath === relPath }]"
+                :title="relPath"
                 @click="openChangedPath(relPath)"
               >
-                <span :class="['status-tag', `st-${gitStatusOf(relPath)}`]">
-                  {{ gitStatusOf(relPath) }}
+                <span :class="['ft-tag', 'mono-num', fileTypeBadge(relPath).cls]">
+                  {{ fileTypeBadge(relPath).label }}
                 </span>
-                <span class="file-short mono-num" :title="relPath">{{ shortName(relPath) }}</span>
-                <span
-                  v-if="diffStore.getDiffByPath(relPath)"
-                  class="row-diff-nums mono-num"
-                >
-                  +{{ diffStore.getDiffByPath(relPath)?.additions }}
+                <span class="file-label-wrap">
+                  <span class="file-short">{{ shortName(relPath) }}</span>
+                  <span v-if="parentDir(relPath)" class="file-dir">{{ parentDir(relPath) }}</span>
                 </span>
                 <button
                   type="button"
@@ -322,10 +321,15 @@
                   title="暂存此文件"
                   @click.stop="handleStage([relPath], true)"
                 >
-                  <Plus :size="11" :stroke-width="1.8" />
+                  <Plus :size="11" :stroke-width="1.7" />
                 </button>
+                <span :class="['git-letter', 'mono-num', `gl-${gitStatusOf(relPath)}`]">
+                  {{ gitStatusOf(relPath) }}
+                </span>
               </div>
-              <div v-if="filteredUnstaged.length === 0" class="group-empty">工作区干净</div>
+              <div v-if="filteredUnstaged.length === 0 && filteredStaged.length === 0" class="group-empty">
+                工作区干净
+              </div>
             </div>
           </div>
         </template>
@@ -343,16 +347,12 @@ import { computed, ref } from 'vue'
 import { message } from 'ant-design-vue'
 import {
   Code2,
-  GitBranch,
-  GitCommitHorizontal,
-  History,
   Minus,
   PanelRightClose,
   PanelRightOpen,
   Plus,
-  Save,
+  RotateCcw,
   Search,
-  Sparkles,
   SquareTerminal,
   X,
 } from 'lucide-vue-next'
@@ -374,6 +374,7 @@ const terminalStore = useTerminalStore()
 const layoutStore = useWorkbenchLayoutStore()
 
 const rightColumnOpen = ref(true)
+const filterOpen = ref(false)
 const fileFilter = ref('')
 const commitDrawerOpen = ref(false)
 const commitMessageInput = ref('')
@@ -397,10 +398,6 @@ const unstagedPaths = computed(() => {
   }
   return Array.from(merged)
 })
-
-const totalChangedFileCount = computed(
-  () => new Set([...stagedPaths.value, ...unstagedPaths.value]).size,
-)
 
 const filteredStaged = computed(() => {
   const q = fileFilter.value.trim().toLowerCase()
@@ -435,7 +432,7 @@ const verificationBadgeText = computed(() => {
 
 const verificationDetailText = computed(() => {
   const v = verification.value
-  if (!v) return '集成终端校验通道就绪，可在 Agent 审批后自动汇总单测结果'
+  if (!v) return ''
   const dur = v.durationMs !== undefined ? ` · ${v.durationMs}ms` : ''
   return `${v.outputPreview || v.command}${dur}`
 })
@@ -444,6 +441,35 @@ const gitStatusOf = (relPath: string) =>
   workspaceStore.gitSummary.fileStatuses[relPath] || 'M'
 
 const shortName = (relPath: string) => relPath.split('/').pop() || relPath
+
+const parentDir = (relPath: string): string => {
+  const parts = relPath.split('/')
+  if (parts.length <= 1) return ''
+  return parts.slice(0, -1).slice(-2).join('/')
+}
+
+const fileTypeBadge = (relPath: string): { label: string; cls: string } => {
+  const lower = relPath.toLowerCase()
+  if (lower.endsWith('.ts') || lower.endsWith('.tsx')) return { label: 'TS', cls: 'ft-ts' }
+  if (lower.endsWith('.vue')) return { label: 'VUE', cls: 'ft-vue' }
+  if (lower.endsWith('.json')) return { label: '{}', cls: 'ft-json' }
+  if (lower.endsWith('.css') || lower.endsWith('.scss')) return { label: 'CSS', cls: 'ft-css' }
+  if (lower.endsWith('.md')) return { label: 'MD', cls: 'ft-md' }
+  if (lower.endsWith('.js') || lower.endsWith('.mjs') || lower.endsWith('.cjs')) {
+    return { label: 'JS', cls: 'ft-js' }
+  }
+  return { label: '·', cls: 'ft-other' }
+}
+
+const toggleFilterBox = () => {
+  if (!rightColumnOpen.value) {
+    rightColumnOpen.value = true
+    filterOpen.value = true
+    return
+  }
+  filterOpen.value = !filterOpen.value
+  if (!filterOpen.value) fileFilter.value = ''
+}
 
 const selectEditorTab = (relPath: string) => {
   layoutStore.splitCenterMode = 'editor'
@@ -551,7 +577,6 @@ const handleCommitSubmit = async () => {
   min-width: 380px;
   min-height: 0;
   height: 100%;
-  border-top: 1px solid var(--erj-border-hairline);
   background: var(--erj-stage-bg);
   display: flex;
   flex-direction: column;
@@ -559,13 +584,11 @@ const handleCommitSubmit = async () => {
 }
 
 .split-top-bar {
-  height: 36px;
-  padding: 0 10px;
+  height: 33px;
+  padding: 0 8px;
   border-bottom: 1px solid var(--erj-border-hairline);
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
   flex-shrink: 0;
   overflow: hidden;
 }
@@ -574,7 +597,7 @@ const handleCommitSubmit = async () => {
   flex: 1;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   overflow-x: auto;
   scrollbar-width: none;
   min-width: 0;
@@ -585,10 +608,10 @@ const handleCommitSubmit = async () => {
 }
 
 .stage-tab {
-  height: 28px;
-  padding: 0 7px 0 8px;
-  border-radius: 8px;
-  border: 1px solid transparent;
+  height: 25px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: none;
   background: transparent;
   color: var(--erj-ink-muted);
   font-size: 11.5px;
@@ -598,6 +621,7 @@ const handleCommitSubmit = async () => {
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
+  transition: background-color 0.13s ease, color 0.13s ease;
 }
 
 .tab-name {
@@ -613,30 +637,14 @@ const handleCommitSubmit = async () => {
 }
 
 .stage-tab.active {
-  background: var(--erj-surface);
-  border-color: var(--erj-border);
+  background: var(--erj-pill-active);
   color: var(--erj-ink-primary);
-  font-weight: 600;
-  box-shadow: var(--erj-shadow-subtle);
-}
-
-.tab-diff-pill {
-  font-size: 9.5px;
-  font-weight: 700;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--erj-accent-soft);
-  color: var(--erj-accent);
-}
-
-.tab-sub {
-  font-size: 10px;
-  color: var(--erj-ink-subtle);
+  font-weight: 500;
 }
 
 .dirty-dot {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
   background: var(--erj-accent);
 }
@@ -656,59 +664,51 @@ const handleCommitSubmit = async () => {
   color: var(--erj-ink-primary);
 }
 
-.split-bar-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.ft-tag {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
   flex-shrink: 0;
+  min-width: 18px;
+  text-align: center;
 }
 
-.view-mode-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 9999px;
-  background: var(--erj-surface-subtle);
-  border: 1px solid var(--erj-border);
+.ft-ts {
+  color: #3b82f6;
 }
 
-.view-seg-btn {
-  height: 24px;
-  padding: 0 9px;
-  border: none;
-  border-radius: 9999px;
-  background: transparent;
+.ft-vue {
+  color: #10b981;
+}
+
+.ft-json {
+  color: #f59e0b;
+}
+
+.ft-css {
+  color: #38bdf8;
+}
+
+.ft-md {
   color: var(--erj-ink-muted);
-  font-size: 11.5px;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  cursor: pointer;
-  white-space: nowrap;
 }
 
-.view-seg-btn.active {
-  background: var(--erj-surface);
-  color: var(--erj-accent);
-  box-shadow: var(--erj-shadow-subtle);
+.ft-js {
+  color: #eab308;
 }
 
-:root[data-theme='dark'] .view-seg-btn.active {
-  background: var(--erj-pill-active);
-  color: #ffffff;
+.ft-other {
+  color: var(--erj-ink-subtle);
 }
 
 .git-delivery-bar {
-  min-height: 38px;
-  padding: 5px 12px;
+  height: 34px;
+  padding: 0 10px;
   border-bottom: 1px solid var(--erj-border-hairline);
-  background: var(--erj-surface-code);
+  background: var(--erj-stage-bg);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
   gap: 8px;
   flex-shrink: 0;
 }
@@ -717,90 +717,38 @@ const handleCommitSubmit = async () => {
 .git-bar-right {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.git-branch-chip {
-  height: 23px;
-  padding: 0 8px;
-  border-radius: 9999px;
-  background: var(--erj-surface-subtle);
-  border: 1px solid var(--erj-border);
-  color: var(--erj-ink-primary);
-  font-size: 11px;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+  gap: 6px;
 }
 
 .git-summary-text {
   font-size: 11.5px;
-  color: var(--erj-ink-muted);
+  color: var(--erj-ink-secondary);
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
+}
+
+.summary-label {
+  font-family: var(--erj-font-body);
+  font-weight: 500;
 }
 
 .git-summary-text .add {
-  color: var(--erj-diff-add-ink);
-  font-weight: 600;
+  color: var(--erj-mint);
+  font-weight: 500;
 }
 
 .git-summary-text .del {
-  color: var(--erj-diff-del-ink);
-  font-weight: 600;
+  color: var(--erj-coral);
+  font-weight: 500;
 }
 
-.toolbar-btn {
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 7px;
-  font-size: 11.5px;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.toolbar-btn.ghost {
-  border: 1px solid var(--erj-border);
-  background: var(--erj-surface);
-  color: var(--erj-ink-secondary);
-}
-
-.toolbar-btn.ghost:hover {
-  border-color: var(--erj-border-strong);
-  color: var(--erj-ink-primary);
-}
-
-.toolbar-btn.ai-msg {
-  border: 1px solid var(--erj-accent-border);
-  background: var(--erj-accent-soft);
-  color: var(--erj-accent);
-}
-
-.toolbar-btn.primary {
+.bar-icon-btn {
+  width: 24px;
+  height: 24px;
   border: none;
-  background: var(--erj-accent);
-  color: #ffffff;
-  box-shadow: var(--erj-shadow-cta);
-}
-
-.toolbar-btn.primary:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.side-toggle-btn {
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  border: 1px solid var(--erj-border);
-  background: var(--erj-surface);
+  border-radius: 5px;
+  background: transparent;
   color: var(--erj-ink-muted);
   display: inline-flex;
   align-items: center;
@@ -808,25 +756,71 @@ const handleCommitSubmit = async () => {
   cursor: pointer;
 }
 
+.bar-icon-btn:hover,
+.bar-icon-btn.active {
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-primary);
+}
+
+.bar-text-btn {
+  height: 24px;
+  padding: 0 7px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--erj-ink-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.bar-text-btn:hover {
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-primary);
+}
+
+.commit-primary-btn {
+  height: 24px;
+  padding: 0 11px;
+  border: none;
+  border-radius: 6px;
+  background: var(--erj-accent);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.commit-primary-btn:hover:not(:disabled) {
+  background: var(--erj-accent-hover);
+}
+
+.commit-primary-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
 .commit-composer-bar {
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--erj-border);
-  background: var(--erj-surface);
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--erj-border-hairline);
+  background: var(--erj-rail-bg);
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
 }
 
 .commit-input {
   flex: 1;
-  height: 30px;
-  padding: 0 10px;
-  border-radius: 8px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 6px;
   border: 1px solid var(--erj-border);
-  background: var(--erj-surface-code);
+  background: var(--erj-stage-bg);
   color: var(--erj-ink-primary);
-  font-size: 12px;
+  font-size: 11.5px;
   outline: none;
 }
 
@@ -901,32 +895,32 @@ const handleCommitSubmit = async () => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
   padding: 24px;
   text-align: center;
   color: var(--erj-ink-muted);
 }
 
 .empty-icon {
-  color: var(--erj-accent);
+  color: var(--erj-ink-subtle);
 }
 
 .empty-title {
-  font-size: 14px;
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--erj-ink-primary);
 }
 
 .empty-sub {
-  font-size: 12px;
-  max-width: 340px;
+  font-size: 11.5px;
+  max-width: 320px;
 }
 
 .verification-strip {
-  height: 30px;
+  height: 28px;
   padding: 0 10px;
   border-top: 1px solid var(--erj-border-hairline);
-  background: var(--erj-surface-code);
+  background: var(--erj-rail-bg);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -946,8 +940,8 @@ const handleCommitSubmit = async () => {
 }
 
 .verify-dot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   flex-shrink: 0;
 }
@@ -965,11 +959,11 @@ const handleCommitSubmit = async () => {
 }
 
 .verify-dot.idle {
-  background: var(--erj-accent);
+  background: var(--erj-ink-subtle);
 }
 
 .verify-badge {
-  font-weight: 700;
+  font-weight: 600;
   color: var(--erj-ink-primary);
   white-space: nowrap;
   flex-shrink: 0;
@@ -985,23 +979,20 @@ const handleCommitSubmit = async () => {
 .strip-right {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
   flex-shrink: 0;
-}
-
-.pty-label {
-  font-size: 10.5px;
-  color: var(--erj-ink-subtle);
 }
 
 .strip-btn {
   border: none;
   background: transparent;
-  color: var(--erj-accent);
+  color: var(--erj-ink-muted);
   font-size: 11px;
-  font-weight: 600;
   cursor: pointer;
   padding: 0;
+}
+
+.strip-btn:hover {
+  color: var(--erj-ink-primary);
 }
 
 .git-side-column {
@@ -1015,40 +1006,39 @@ const handleCommitSubmit = async () => {
 }
 
 .side-mode-tabs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 3px;
-  padding: 6px 8px;
+  height: 30px;
+  padding: 0 8px;
   border-bottom: 1px solid var(--erj-border-hairline);
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .side-tab {
-  height: 24px;
+  height: 22px;
+  padding: 0 2px;
   border: none;
-  border-radius: 6px;
   background: transparent;
-  color: var(--erj-ink-muted);
+  color: var(--erj-ink-subtle);
   font-size: 11.5px;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
 }
 
 .side-tab.active {
-  background: var(--erj-surface);
   color: var(--erj-ink-primary);
-  box-shadow: var(--erj-shadow-subtle);
 }
 
 .side-filter-box {
-  margin: 8px 8px 4px;
-  height: 28px;
+  margin: 6px 8px 2px;
+  height: 26px;
   padding: 0 8px;
-  border-radius: 7px;
+  border-radius: 6px;
   border: 1px solid var(--erj-border);
-  background: var(--erj-surface);
+  background: var(--erj-stage-bg);
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
 
 .filter-icon {
@@ -1068,43 +1058,51 @@ const handleCommitSubmit = async () => {
 .changes-scroll {
   flex: 1;
   min-height: 0;
+  width: 100%;
   overflow-y: auto;
-  padding: 6px 8px 12px;
+  padding: 6px 6px 12px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .change-group {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 1px;
 }
 
 .group-head {
-  padding: 2px 4px;
+  padding: 2px 6px 3px;
   font-size: 10.5px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--erj-ink-subtle);
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
 
+.group-count {
+  font-size: 10px;
+}
+
 .stage-all-btn {
   border: none;
   background: transparent;
-  color: var(--erj-accent);
+  color: var(--erj-ink-muted);
   font-size: 10.5px;
-  font-weight: 600;
   cursor: pointer;
   padding: 0;
 }
 
+.stage-all-btn:hover {
+  color: var(--erj-ink-primary);
+}
+
 .git-file-row {
-  height: 28px;
-  padding: 0 6px;
-  border-radius: 7px;
+  min-height: 36px;
+  padding: 4px 6px;
+  border-radius: 6px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1116,78 +1114,82 @@ const handleCommitSubmit = async () => {
 }
 
 .git-file-row.active {
-  background: var(--erj-accent-soft);
+  background: var(--erj-pill-active);
 }
 
-.status-tag {
-  width: 16px;
-  height: 16px;
-  border-radius: 4px;
-  font-size: 10px;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.status-tag.st-M {
-  background: var(--erj-amber-soft);
-  color: var(--erj-amber);
-}
-
-.status-tag.st-A,
-.status-tag.st-U {
-  background: var(--erj-mint-soft);
-  color: var(--erj-mint-ink);
-}
-
-.status-tag.st-D {
-  background: var(--erj-coral-soft);
-  color: var(--erj-coral);
+.file-label-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  overflow: hidden;
 }
 
 .file-short {
-  flex: 1;
-  min-width: 0;
   font-size: 11.5px;
+  line-height: 1.3;
   color: var(--erj-ink-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-dir {
+  font-size: 10px;
+  line-height: 1.25;
+  color: var(--erj-ink-subtle);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.row-diff-nums {
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--erj-diff-add-ink);
-}
-
 .file-act-btn {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   border: none;
-  border-radius: 5px;
+  border-radius: 4px;
   background: transparent;
   color: var(--erj-ink-muted);
-  display: inline-flex;
+  display: none;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  opacity: 0;
+  flex-shrink: 0;
 }
 
 .git-file-row:hover .file-act-btn {
-  opacity: 1;
+  display: inline-flex;
 }
 
 .file-act-btn:hover {
-  background: var(--erj-surface);
-  color: var(--erj-accent);
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-primary);
+}
+
+.git-letter {
+  font-size: 10.5px;
+  font-weight: 600;
+  flex-shrink: 0;
+  width: 12px;
+  text-align: center;
+}
+
+.gl-M {
+  color: var(--erj-amber);
+}
+
+.gl-A,
+.gl-U {
+  color: var(--erj-mint);
+}
+
+.gl-D {
+  color: var(--erj-coral);
 }
 
 .group-empty {
-  padding: 6px 4px;
+  padding: 6px;
   font-size: 11px;
   color: var(--erj-ink-subtle);
 }

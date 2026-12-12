@@ -74,39 +74,89 @@
               </template>
             </a-dropdown>
 
+            <!-- 独立执行模式选择器：Agent / Plan / Ask 单独展示与切换 -->
             <a-dropdown :trigger="['click']" placement="topLeft">
               <button
                 type="button"
-                class="ghost-select-btn"
+                :class="['ghost-mode-btn', `mode-${agentStore.mode}`]"
                 :disabled="agentStore.isRunning"
-                title="切换 Agent / Plan / Ask 执行模式与对话模型"
+                title="切换执行模式（Agent / Plan / Ask）"
               >
-                <span class="mode-word">{{ modeLabel }}</span>
-                <span class="model-word">{{ activeModelLabel }}</span>
-                <ChevronDown :size="12" :stroke-width="1.6" class="caret" />
+                <component
+                  :is="activeModeOption.icon"
+                  :size="12.5"
+                  :stroke-width="1.6"
+                  class="mode-icon"
+                />
+                <span class="mode-word">{{ activeModeOption.label }}</span>
+                <ChevronDown :size="11" :stroke-width="1.6" class="caret" />
               </button>
               <template #overlay>
-                <a-menu>
-                  <a-menu-item key="mode-agent" @click="agentStore.mode = 'agent'">
-                    Agent · 自主编码 {{ agentStore.mode === 'agent' ? '(当前)' : '' }}
+                <a-menu class="erj-composer-pop-menu">
+                  <a-menu-item
+                    v-for="item in MODE_OPTIONS"
+                    :key="`mode-${item.value}`"
+                    @click="agentStore.mode = item.value"
+                  >
+                    <div class="erj-pop-row">
+                      <span class="erj-pop-main">
+                        <component :is="item.icon" :size="13" :stroke-width="1.55" />
+                        <span class="erj-pop-title">{{ item.label }}</span>
+                        <span class="erj-pop-desc">{{ item.desc }}</span>
+                      </span>
+                      <Check
+                        v-if="agentStore.mode === item.value"
+                        :size="12.5"
+                        :stroke-width="1.8"
+                        class="erj-pop-check"
+                      />
+                    </div>
                   </a-menu-item>
-                  <a-menu-item key="mode-plan" @click="agentStore.mode = 'plan'">
-                    Plan · 只读架构规划 {{ agentStore.mode === 'plan' ? '(当前)' : '' }}
-                  </a-menu-item>
-                  <a-menu-item key="mode-ask" @click="agentStore.mode = 'ask'">
-                    Ask · 只读代码问答 {{ agentStore.mode === 'ask' ? '(当前)' : '' }}
-                  </a-menu-item>
-                  <a-menu-divider />
+                </a-menu>
+              </template>
+            </a-dropdown>
+
+            <span class="bar-sep" aria-hidden="true" />
+
+            <!-- 独立模型选择器：仅展示模型列表与 BYOK 入口，支持长列表滚动 -->
+            <a-dropdown :trigger="['click']" placement="topLeft">
+              <button
+                type="button"
+                class="ghost-model-btn"
+                :disabled="agentStore.isRunning"
+                title="切换对话模型或配置自有 API Key"
+              >
+                <span class="model-word">{{ activeModelLabel }}</span>
+                <ChevronDown :size="11" :stroke-width="1.6" class="caret" />
+              </button>
+              <template #overlay>
+                <a-menu class="erj-composer-pop-menu erj-model-scroll-menu">
                   <a-menu-item
                     v-for="m in modelOptions"
                     :key="m.value"
                     @click="selectCloudModel(m.value)"
                   >
-                    {{ m.label }} {{ !layoutStore.isByokActive && agentStore.selectedModelId === m.value ? '(当前)' : '' }}
+                    <div class="erj-pop-row">
+                      <span class="erj-pop-title">{{ m.label }}</span>
+                      <Check
+                        v-if="!layoutStore.isByokActive && agentStore.selectedModelId === m.value"
+                        :size="12.5"
+                        :stroke-width="1.8"
+                        class="erj-pop-check"
+                      />
+                    </div>
                   </a-menu-item>
                   <a-menu-divider />
                   <a-menu-item key="byok-config" @click="appearanceStore.openSettings('models')">
-                    配置自有 API Key (BYOK)...
+                    <div class="erj-pop-row">
+                      <span class="erj-pop-title">配置自有 API Key (BYOK)...</span>
+                      <Check
+                        v-if="layoutStore.isByokActive"
+                        :size="12.5"
+                        :stroke-width="1.8"
+                        class="erj-pop-check"
+                      />
+                    </div>
                   </a-menu-item>
                 </a-menu>
               </template>
@@ -180,7 +230,19 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
-import { ArrowRight, ChevronDown, Plus, Shield, Square, X, Zap } from 'lucide-vue-next'
+import {
+  ArrowRight,
+  Check,
+  ChevronDown,
+  Code2,
+  Compass,
+  MessageSquare,
+  Plus,
+  Shield,
+  Square,
+  X,
+  Zap,
+} from 'lucide-vue-next'
 import { useAgentTaskStore } from '@/stores/agentTask'
 import { useAppearanceStore } from '@/stores/appearance'
 import { useAuthStore } from '@/stores/auth'
@@ -228,11 +290,20 @@ defineExpose({
   applyStarterPrompt,
 })
 
-const modeLabel = computed(() => {
-  if (agentStore.mode === 'plan') return 'Plan'
-  if (agentStore.mode === 'ask') return 'Ask'
-  return 'Agent'
-})
+const MODE_OPTIONS: Array<{
+  value: 'agent' | 'plan' | 'ask'
+  label: string
+  desc: string
+  icon: typeof Code2
+}> = [
+  { value: 'agent', label: 'Agent', desc: '自主读写与终端验证', icon: Code2 },
+  { value: 'plan', label: 'Plan', desc: '只读架构规划方案', icon: Compass },
+  { value: 'ask', label: 'Ask', desc: '只读代码检索问答', icon: MessageSquare },
+]
+
+const activeModeOption = computed(
+  () => MODE_OPTIONS.find((item) => item.value === agentStore.mode) || MODE_OPTIONS[0],
+)
 
 const modelOptions = computed(() =>
   agentStore.models.map((m) => ({
@@ -374,7 +445,7 @@ const handleKeydown = (e: KeyboardEvent) => {
 
 .composer-inner {
   position: relative;
-  max-width: 740px;
+  max-width: 680px;
   margin: 0 auto;
   width: 100%;
 }
@@ -468,13 +539,13 @@ const handleKeydown = (e: KeyboardEvent) => {
 }
 
 .composer-box {
-  border-radius: 14px;
+  border-radius: 15px;
   border: 1px solid var(--erj-border);
   background: var(--erj-bento-card-bg);
-  padding: 8px 12px 6px;
+  padding: 10px 13px 7px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
   transition: border-color 0.16s ease;
 }
 
@@ -490,7 +561,7 @@ const handleKeydown = (e: KeyboardEvent) => {
   resize: none;
   outline: none;
   font-family: var(--erj-font-body);
-  font-size: 13px;
+  font-size: var(--erj-font-size, 14px);
   line-height: 1.55;
   color: var(--erj-ink-primary);
 }
@@ -540,9 +611,10 @@ const handleKeydown = (e: KeyboardEvent) => {
   color: var(--erj-ink-primary);
 }
 
-.ghost-select-btn {
+.ghost-mode-btn,
+.ghost-model-btn {
   height: 24px;
-  padding: 0 6px;
+  padding: 0 7px;
   border: none;
   border-radius: 6px;
   background: transparent;
@@ -553,31 +625,70 @@ const handleKeydown = (e: KeyboardEvent) => {
   gap: 5px;
   cursor: pointer;
   min-width: 0;
-  max-width: 210px;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 
-.ghost-select-btn:hover:not(:disabled) {
+.ghost-mode-btn {
+  flex-shrink: 0;
   background: var(--erj-surface-subtle);
+}
+
+.ghost-model-btn {
+  max-width: 196px;
+}
+
+.ghost-mode-btn:hover:not(:disabled),
+.ghost-model-btn:hover:not(:disabled) {
+  background: var(--erj-pill-active);
   color: var(--erj-ink-primary);
 }
 
-.ghost-select-btn:disabled {
+.ghost-mode-btn:disabled,
+.ghost-model-btn:disabled {
   opacity: 0.7;
   cursor: default;
 }
 
-.mode-word {
+.mode-icon {
   color: var(--erj-ink-muted);
+  flex-shrink: 0;
+}
+
+.mode-agent .mode-icon {
+  color: var(--erj-accent);
+}
+
+.mode-plan .mode-icon {
+  color: var(--erj-amber);
+}
+
+.mode-ask .mode-icon {
+  color: var(--erj-mint);
+}
+
+.bar-sep {
+  width: 1px;
+  height: 12px;
+  background: var(--erj-border);
+  flex-shrink: 0;
+}
+
+.mode-word {
+  color: var(--erj-ink-primary);
   font-weight: 500;
   flex-shrink: 0;
 }
 
 .model-word {
-  color: var(--erj-ink-primary);
+  color: var(--erj-ink-secondary);
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.ghost-model-btn:hover .model-word {
+  color: var(--erj-ink-primary);
 }
 
 .caret {
@@ -587,7 +698,7 @@ const handleKeydown = (e: KeyboardEvent) => {
 
 .telemetry-inline {
   font-size: 11px;
-  color: var(--erj-mint);
+  color: var(--erj-ink-muted);
   white-space: nowrap;
 }
 
@@ -628,8 +739,8 @@ const handleKeydown = (e: KeyboardEvent) => {
 }
 
 .circle-send-btn {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   border: none;
   border-radius: 9999px;
   background: var(--erj-accent);
@@ -652,8 +763,8 @@ const handleKeydown = (e: KeyboardEvent) => {
 }
 
 .circle-stop-btn {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   border: 1px solid var(--erj-border-strong);
   border-radius: 9999px;
   background: var(--erj-surface-subtle);
@@ -669,5 +780,47 @@ const handleKeydown = (e: KeyboardEvent) => {
   border-color: var(--erj-coral-border);
   background: var(--erj-coral-soft);
   color: var(--erj-coral);
+}
+</style>
+
+<style>
+.erj-composer-pop-menu {
+  min-width: 184px;
+}
+
+.erj-model-scroll-menu {
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.erj-pop-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-width: 0;
+}
+
+.erj-pop-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.erj-pop-title {
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.erj-pop-desc {
+  font-size: 11px;
+  opacity: 0.65;
+  white-space: nowrap;
+}
+
+.erj-pop-check {
+  color: var(--erj-accent);
+  flex-shrink: 0;
 }
 </style>

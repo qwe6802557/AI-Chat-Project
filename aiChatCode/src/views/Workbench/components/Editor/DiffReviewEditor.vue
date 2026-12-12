@@ -1,20 +1,19 @@
 <template>
   <div class="diff-review-shell">
     <div class="diff-toolbar">
-      <div class="diff-meta">
-        <span class="diff-badge">Diff</span>
-        <span class="diff-file mono-num" :title="diff.relativePath">{{ shortFileName }}</span>
-        <span class="diff-stat-add mono-num">+{{ diff.additions }}</span>
-        <span class="diff-stat-del mono-num">-{{ diff.deletions }}</span>
+      <div class="diff-meta" :title="diff.relativePath">
+        <span :class="['ft-tag', 'mono-num', fileType.cls]">{{ fileType.label }}</span>
+        <span class="diff-file">{{ shortFileName }}</span>
+        <span v-if="dirPath" class="diff-dir">{{ dirPath }}</span>
       </div>
       <div class="diff-actions">
-        <button type="button" class="diff-btn accept" @click="emit('accept-file')">
-          <Check :size="12.5" :stroke-width="1.7" />
-          <span>接受变更</span>
+        <span class="diff-stat-add mono-num">+{{ diff.additions }}</span>
+        <span class="diff-stat-del mono-num">-{{ diff.deletions }}</span>
+        <button type="button" class="diff-ghost-btn accept" @click="emit('accept-file')">
+          采纳
         </button>
-        <button type="button" class="diff-btn revert" @click="emit('revert-file')">
-          <RotateCcw :size="12.5" :stroke-width="1.6" />
-          <span>撤回</span>
+        <button type="button" class="diff-ghost-btn revert" @click="emit('revert-file')">
+          还原
         </button>
       </div>
     </div>
@@ -29,7 +28,6 @@ import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { unifiedMergeView } from '@codemirror/merge'
 import { Compartment, EditorState } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers } from '@codemirror/view'
-import { Check, RotateCcw } from 'lucide-vue-next'
 import type { FileDiffRecord } from '../../../../../electron/ipc/protocol'
 import { useAppearanceStore } from '@/stores/appearance'
 import {
@@ -50,9 +48,26 @@ const emit = defineEmits<{
 }>()
 
 const appearanceStore = useAppearanceStore()
+
 const shortFileName = computed(
   () => props.diff.relativePath.split('/').pop() || props.diff.relativePath,
 )
+
+const dirPath = computed(() => {
+  const parts = props.diff.relativePath.split('/')
+  return parts.length > 1 ? parts.slice(0, -1).join('/') : ''
+})
+
+const fileType = computed(() => {
+  const lower = props.diff.relativePath.toLowerCase()
+  if (lower.endsWith('.ts') || lower.endsWith('.tsx')) return { label: 'TS', cls: 'ft-ts' }
+  if (lower.endsWith('.vue')) return { label: 'VUE', cls: 'ft-vue' }
+  if (lower.endsWith('.json')) return { label: '{}', cls: 'ft-json' }
+  if (lower.endsWith('.css') || lower.endsWith('.scss')) return { label: 'CSS', cls: 'ft-css' }
+  if (lower.endsWith('.md')) return { label: 'MD', cls: 'ft-md' }
+  return { label: '·', cls: 'ft-other' }
+})
+
 const hostRef = ref<HTMLElement | null>(null)
 const themeCompartment = new Compartment()
 let view: EditorView | null = null
@@ -146,10 +161,10 @@ onBeforeUnmount(() => {
 }
 
 .diff-toolbar {
-  height: 36px;
+  height: 30px;
   padding: 0 12px;
-  background: var(--erj-surface-code);
-  border-bottom: 1px solid var(--erj-border);
+  background: var(--erj-stage-bg);
+  border-bottom: 1px solid var(--erj-border-hairline);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -160,10 +175,53 @@ onBeforeUnmount(() => {
 .diff-meta {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
   flex: 1;
   overflow: hidden;
+}
+
+.ft-tag {
+  font-size: 9.5px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.ft-ts {
+  color: #3b82f6;
+}
+
+.ft-vue {
+  color: #10b981;
+}
+
+.ft-json {
+  color: #f59e0b;
+}
+
+.ft-css {
+  color: #38bdf8;
+}
+
+.ft-md,
+.ft-other {
+  color: var(--erj-ink-muted);
+}
+
+.diff-file {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--erj-ink-primary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.diff-dir {
+  font-size: 11px;
+  color: var(--erj-ink-subtle);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .diff-actions {
@@ -173,66 +231,38 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 
-.diff-badge {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 9999px;
-  background: var(--erj-accent-soft);
-  color: var(--erj-accent);
-  border: 1px solid var(--erj-accent-border);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.diff-file {
-  font-size: 12px;
-  color: var(--erj-ink-primary);
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .diff-stat-add {
   font-size: 11px;
-  font-weight: 600;
-  color: var(--erj-diff-add-ink);
+  color: var(--erj-mint);
   white-space: nowrap;
-  flex-shrink: 0;
 }
 
 .diff-stat-del {
   font-size: 11px;
-  font-weight: 600;
-  color: var(--erj-diff-del-ink);
+  color: var(--erj-coral);
   white-space: nowrap;
-  flex-shrink: 0;
+  margin-right: 4px;
 }
 
-.diff-btn {
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 7px;
-  font-size: 12px;
+.diff-ghost-btn {
+  height: 22px;
+  padding: 0 7px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  font-size: 11px;
   font-weight: 500;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  white-space: nowrap;
-  flex-shrink: 0;
+  color: var(--erj-ink-muted);
   cursor: pointer;
+  white-space: nowrap;
 }
 
-.diff-btn.accept {
-  border: 1px solid var(--erj-diff-add-border);
-  background: var(--erj-diff-add-bg);
-  color: var(--erj-diff-add-ink);
+.diff-ghost-btn:hover {
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-primary);
 }
 
-.diff-btn.revert {
-  border: 1px solid var(--erj-diff-del-border);
-  background: var(--erj-surface);
+.diff-ghost-btn.revert:hover {
   color: var(--erj-coral);
 }
 
