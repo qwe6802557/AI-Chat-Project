@@ -4,12 +4,13 @@
       <div v-if="slashMatches.length > 0" class="mention-popover">
         <button
           v-for="skill in slashMatches"
-          :key="skill.command"
+          :key="`${skill.source}:${skill.command}`"
           type="button"
           class="slash-item"
           @click="selectSlashSkill(skill)"
         >
           <span class="slash-cmd mono-num">{{ skill.command }}</span>
+          <span v-if="skill.source === 'skill'" class="slash-badge mono-num">SKILL</span>
           <span class="slash-title">{{ skill.title }}</span>
           <span class="slash-desc">{{ skill.description }}</span>
         </button>
@@ -74,8 +75,18 @@
               </button>
               <template #overlay>
                 <a-menu>
+                  <template v-if="discoveredSlashOptions.length > 0">
+                    <a-menu-item
+                      v-for="skill in discoveredSlashOptions"
+                      :key="`ws-${skill.command}`"
+                      @click="selectSlashSkill(skill)"
+                    >
+                      <span class="mono-num">{{ skill.command }}</span> · {{ skill.description }}
+                    </a-menu-item>
+                    <a-menu-divider />
+                  </template>
                   <a-menu-item
-                    v-for="skill in BUILTIN_SLASH_SKILLS"
+                    v-for="skill in builtinSlashOptions"
                     :key="skill.command"
                     @click="selectSlashSkill(skill)"
                   >
@@ -194,9 +205,12 @@
             </a-dropdown>
 
             <ContextRingMeter
-              :percent="agentStore.contextUsagePercent"
-              :estimated-tokens="agentStore.estimatedContextTokens"
-              :max-tokens="agentStore.maxContextWindow"
+              :percent="agentStore.contextBreakdown.percent"
+              :estimated-tokens="agentStore.contextBreakdown.totalUsedTokens"
+              :instructions-tokens="agentStore.contextBreakdown.instructionsTokens"
+              :conversation-tokens="agentStore.contextBreakdown.conversationTokens"
+              :max-tokens="agentStore.contextBreakdown.maxTokens"
+              :can-compact="agentStore.messages.length > 2 && !agentStore.isRunning"
               @compact="handleCompactSession"
             />
 
@@ -210,16 +224,51 @@
           </div>
 
           <div class="bar-right">
-            <button
-              v-if="!compact"
-              type="button"
-              class="ghost-policy-btn"
-              title="查看或调整本地 HITL 沙箱审批策略"
-              @click="appearanceStore.openSettings('terminal')"
-            >
-              <Shield :size="12" :stroke-width="1.55" />
-              <span>{{ sandboxLabel }}</span>
-            </button>
+            <a-dropdown v-if="!compact" :trigger="['click']" placement="topRight">
+              <button
+                type="button"
+                class="ghost-policy-btn"
+                title="切换本机执行权限模式（严格确认 / 受控审批 / 完全访问）"
+              >
+                <Zap
+                  v-if="agentStore.permissionMode === 'turbo'"
+                  :size="12.5"
+                  :stroke-width="1.6"
+                  class="policy-icon"
+                />
+                <Shield v-else :size="12.5" :stroke-width="1.6" class="policy-icon" />
+                <span>{{ sandboxLabel }}</span>
+                <ChevronDown :size="11" :stroke-width="1.6" class="caret" />
+              </button>
+              <template #overlay>
+                <a-menu class="erj-composer-pop-menu">
+                  <a-menu-item
+                    v-for="opt in PERMISSION_OPTIONS"
+                    :key="`perm-${opt.value}`"
+                    @click="agentStore.setPermissionMode(opt.value)"
+                  >
+                    <div class="erj-pop-row">
+                      <span class="erj-pop-main">
+                        <span class="erj-pop-title">{{ opt.label }}</span>
+                        <span class="erj-pop-desc">{{ opt.desc }}</span>
+                      </span>
+                      <Check
+                        v-if="agentStore.permissionMode === opt.value"
+                        :size="12.5"
+                        :stroke-width="1.8"
+                        class="erj-pop-check"
+                      />
+                    </div>
+                  </a-menu-item>
+                  <a-menu-divider />
+                  <a-menu-item key="perm-settings" @click="appearanceStore.openSettings('terminal')">
+                    <div class="erj-pop-row">
+                      <span class="erj-pop-desc">打开完整终端与安全设置...</span>
+                    </div>
+                  </a-menu-item>
+                </a-menu>
+              </template>
+            </a-dropdown>
 
             <template v-if="agentStore.isRunning">
               <button
@@ -279,12 +328,14 @@ import {
 import type {
   ContextMentionKind,
   ContextMentionPayload,
+  ExecutionPermissionMode,
   WorkspaceSymbolMatch,
 } from '../../../../../electron/ipc/protocol'
 import { useAgentTaskStore } from '@/stores/agentTask'
 import { useAppearanceStore } from '@/stores/appearance'
 import { useAuthStore } from '@/stores/auth'
 import { useDiffReviewStore } from '@/stores/diffReview'
+import { useEcosystemStore } from '@/stores/ecosystem'
 import { useTerminalStore } from '@/stores/terminal'
 import {
   BUILTIN_SLASH_SKILLS,
@@ -297,6 +348,11 @@ import NewSessionContextBar from './NewSessionContextBar.vue'
 
 interface MentionOptionItem extends ContextMentionPayload {
   hint?: string
+}
+
+interface UnifiedSlashOption extends SlashSkillItem {
+  source: 'builtin' | 'skill'
+  skillName?: string
 }
 
 withDefaults(
@@ -313,6 +369,7 @@ const appearanceStore = useAppearanceStore()
 const agentStore = useAgentTaskStore()
 const workspaceStore = useWorkspaceStore()
 const diffStore = useDiffReviewStore()
+const ecosystemStore = useEcosystemStore()
 const terminalStore = useTerminalStore()
 const layoutStore = useWorkbenchLayoutStore()
 
@@ -386,9 +443,21 @@ const dualRoleHint = (modelId: string): string => {
   return ''
 }
 
+const PERMISSION_OPTIONS: Array<{
+  value: ExecutionPermissionMode
+  label: string
+  desc: string
+}> = [
+  { value: 'strict', label: '严格确认', desc: '写文件/命令/MCP 逐次审批' },
+  { value: 'balanced', label: '受控审批', desc: '改写与只读自动，高危审批' },
+  { value: 'turbo', label: '完全访问', desc: '自动执行不再询问' },
+]
+
 const sandboxLabel = computed(() => {
-  if (agentStore.requireEditApproval) return '严格审批'
-  if (agentStore.trustReadonlyCommands) return '只读免批'
+  if (agentStore.permissionMode === 'turbo') return '完全访问'
+  if (agentStore.permissionMode === 'strict' || agentStore.requireEditApproval) {
+    return '严格确认'
+  }
   return '受控审批'
 })
 
@@ -410,13 +479,37 @@ const activeSlashQuery = computed(() => {
   return trimmed.toLowerCase()
 })
 
-const slashMatches = computed(() => {
+const builtinSlashOptions = computed<UnifiedSlashOption[]>(() =>
+  BUILTIN_SLASH_SKILLS.map((item) => ({
+    ...item,
+    source: 'builtin',
+  })),
+)
+
+const discoveredSlashOptions = computed<UnifiedSlashOption[]>(() =>
+  ecosystemStore.workspaceSkills.map((skill) => ({
+    command: `/${skill.name}`,
+    title: skill.scope === 'workspace' ? '工作区技能' : '全局技能',
+    description: skill.description,
+    template: `/${skill.name} `,
+    recommendedMode: skill.mode,
+    source: 'skill',
+    skillName: skill.name,
+  })),
+)
+
+const slashMatches = computed<UnifiedSlashOption[]>(() => {
   if (activeSlashQuery.value === null) return []
-  return BUILTIN_SLASH_SKILLS.filter(
-    (s) =>
-      s.command.toLowerCase().includes(activeSlashQuery.value!) ||
-      s.title.toLowerCase().includes(activeSlashQuery.value!),
-  )
+  const q = activeSlashQuery.value
+  const merged = [...discoveredSlashOptions.value, ...builtinSlashOptions.value]
+  return merged
+    .filter(
+      (s) =>
+        s.command.toLowerCase().includes(q) ||
+        s.title.toLowerCase().includes(q) ||
+        s.description.toLowerCase().includes(q),
+    )
+    .slice(0, 10)
 })
 
 const activeMentionQuery = computed(() => {
@@ -590,7 +683,7 @@ const handleCompactSession = async () => {
   }
 }
 
-const selectSlashSkill = (skill: SlashSkillItem) => {
+const selectSlashSkill = (skill: UnifiedSlashOption) => {
   if (skill.command === '/compact') {
     draft.value = ''
     void handleCompactSession()
@@ -634,10 +727,21 @@ const handleSend = async () => {
   }
   const mentions = [...contextMentions.value]
   const files = mentions.filter((m) => m.kind === 'file').map((m) => m.value)
+  const leadingSkillMatch = text.match(/^\/([a-z0-9][a-z0-9_-]{0,63})(?:\s|$)/i)
+  const matchedSkill = leadingSkillMatch?.[1]
+    ? ecosystemStore.workspaceSkills.find(
+        (s) => s.name === leadingSkillMatch[1].toLowerCase(),
+      )
+    : undefined
+  const activatedSkills = matchedSkill ? [matchedSkill.name] : undefined
+
   draft.value = ''
   contextMentions.value = []
   try {
-    await agentStore.startTask(text, files, { contextMentions: mentions })
+    await agentStore.startTask(text, files, {
+      contextMentions: mentions,
+      activatedSkills,
+    })
   } catch (err) {
     draft.value = text
     contextMentions.value = mentions
@@ -776,6 +880,16 @@ const handleKeydown = (e: KeyboardEvent) => {
   font-weight: 600;
   color: var(--erj-accent);
   min-width: 92px;
+}
+
+.slash-badge {
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-muted);
+  flex-shrink: 0;
 }
 
 .slash-title {
@@ -1016,6 +1130,10 @@ const handleKeydown = (e: KeyboardEvent) => {
 .ghost-policy-btn:hover {
   background: var(--erj-surface-subtle);
   color: var(--erj-ink-primary);
+}
+
+.policy-icon {
+  flex-shrink: 0;
 }
 
 .steer-inline-btn {

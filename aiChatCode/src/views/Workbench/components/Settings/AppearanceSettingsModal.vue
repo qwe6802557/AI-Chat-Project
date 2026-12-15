@@ -685,49 +685,97 @@
                 </div>
 
                 <div class="settings-group">
-                  <div class="group-title">执行权限策略</div>
+                  <div class="group-title">权限</div>
                   <div class="settings-card">
                     <div class="setting-row">
                       <div class="row-copy">
+                        <div class="row-title">本机执行权限</div>
+                        <div class="row-desc">{{ activePermissionDesc }}</div>
+                      </div>
+                      <div class="popover-host">
+                        <button
+                          type="button"
+                          class="token-pill uniform clickable"
+                          @click="toggleMenu('permissionMode')"
+                        >
+                          <span class="pill-value">{{ activePermissionLabel }}</span>
+                          <ChevronDown :size="12.5" :stroke-width="1.55" class="pill-caret" />
+                        </button>
+                        <div v-if="openMenu === 'permissionMode'" class="menu-popover perm-popover">
+                          <button
+                            v-for="opt in PERMISSION_MODE_OPTIONS"
+                            :key="opt.value"
+                            type="button"
+                            :class="['menu-opt', 'perm-opt', { active: agentStore.permissionMode === opt.value }]"
+                            @click="pickPermissionMode(opt.value)"
+                          >
+                            <span class="perm-opt-title">{{ opt.label }}</span>
+                            <span class="perm-opt-desc">{{ opt.shortDesc }}</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div
+                      class="setting-row"
+                      :class="{ 'is-overridden': agentStore.permissionMode === 'turbo' }"
+                    >
+                      <div class="row-copy">
                         <div class="row-title">文件写入前逐次确认</div>
-                        <div class="row-desc">开启后每次 edit_file / write_file 都会先挂起等待确认。</div>
+                        <div class="row-desc">
+                          {{
+                            agentStore.permissionMode === 'turbo'
+                              ? '完全访问模式已接管，文件改写自动放行并保留 Checkpoint 回滚。'
+                              : '开启后每次 edit_file / write_file 都会先挂起等待确认。'
+                          }}
+                        </div>
                       </div>
                       <div class="seg-pill-group">
                         <button
                           type="button"
                           :class="['seg-pill', { active: !agentStore.requireEditApproval }]"
-                          @click="agentStore.requireEditApproval = false"
+                          @click="agentStore.setRequireEditApproval(false)"
                         >
                           自动
                         </button>
                         <button
                           type="button"
                           :class="['seg-pill', { active: agentStore.requireEditApproval }]"
-                          @click="agentStore.requireEditApproval = true"
+                          @click="agentStore.setRequireEditApproval(true)"
                         >
                           逐次确认
                         </button>
                       </div>
                     </div>
-                    <div class="setting-row">
+
+                    <div
+                      class="setting-row"
+                      :class="{ 'is-overridden': agentStore.permissionMode === 'turbo' }"
+                    >
                       <div class="row-copy">
                         <div class="row-title">信任只读校验命令</div>
-                        <div class="row-desc">允许 npm test / tsc --noEmit 等只读检查类命令免确认执行。</div>
+                        <div class="row-desc">
+                          {{
+                            agentStore.permissionMode === 'turbo'
+                              ? '完全访问模式已自动允许全部常规终端命令与 MCP 工具调用。'
+                              : '在受控审批下允许 git / npm test / dir / ls 等只读命令免确认执行。'
+                          }}
+                        </div>
                       </div>
                       <div class="seg-pill-group">
                         <button
                           type="button"
                           :class="['seg-pill', { active: !agentStore.trustReadonlyCommands }]"
-                          @click="agentStore.trustReadonlyCommands = false"
+                          @click="agentStore.setTrustReadonlyCommands(false)"
                         >
                           每次确认
                         </button>
                         <button
                           type="button"
                           :class="['seg-pill', { active: agentStore.trustReadonlyCommands }]"
-                          @click="agentStore.trustReadonlyCommands = true"
+                          @click="agentStore.setTrustReadonlyCommands(true)"
                         >
-                          会话信任
+                          自动放行
                         </button>
                       </div>
                     </div>
@@ -745,6 +793,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ChevronDown, ChevronRight, Search, X } from 'lucide-vue-next'
+import type { ExecutionPermissionMode } from '../../../../../electron/ipc/protocol'
 import { DEFAULT_CLOUD_API_BASE, DEFAULT_LOCAL_API_BASE } from '@/api/request'
 import {
   type AppVersionCheckResult,
@@ -778,6 +827,7 @@ type SettingsPopoverKey =
   | 'darkAccent'
   | 'plannerModel'
   | 'executorModel'
+  | 'permissionMode'
 
 const searchKeyword = ref('')
 const showLightPreview = ref(false)
@@ -823,6 +873,45 @@ const handleOpenInstallerDownload = () => {
 
 const UI_FONT_OPTIONS: UiFontPreset[] = ['Instrument Sans', 'Plus Jakarta Sans', 'System UI']
 const CODE_FONT_SIZES: CodeFontSize[] = [12, 14, 16]
+
+const PERMISSION_MODE_OPTIONS: Array<{
+  value: ExecutionPermissionMode
+  label: string
+  shortDesc: string
+  detailDesc: string
+}> = [
+  {
+    value: 'strict',
+    label: '严格确认',
+    shortDesc: '写文件、终端命令与 MCP 工具均逐次人工审批',
+    detailDesc: '严格确认：除工作区只读检索外，文件改写、所有终端命令与 MCP 工具调用均须人工确认。',
+  },
+  {
+    value: 'balanced',
+    label: '受控审批',
+    shortDesc: '文件改写与只读检查自动放行，其余命令审批',
+    detailDesc: '受控审批：工作区内文件写入与只读检查自动放行，其余命令与外部 MCP 工具需审批。',
+  },
+  {
+    value: 'turbo',
+    label: '完全访问',
+    shortDesc: '自动执行不再询问',
+    detailDesc: '完全访问：自动执行不再询问，自动允许文件写入、常规终端命令与 MCP 工具（仅拦截磁盘格式化/关机等极端毁灭命令）。',
+  },
+]
+
+const activePermissionOption = computed(
+  () =>
+    PERMISSION_MODE_OPTIONS.find((item) => item.value === agentStore.permissionMode) ||
+    PERMISSION_MODE_OPTIONS[1],
+)
+const activePermissionLabel = computed(() => activePermissionOption.value.label)
+const activePermissionDesc = computed(() => activePermissionOption.value.detailDesc)
+
+const pickPermissionMode = (mode: ExecutionPermissionMode) => {
+  agentStore.setPermissionMode(mode)
+  openMenu.value = null
+}
 
 const NAV_ITEMS = [
   { key: 'general', label: '通用' },
@@ -1247,6 +1336,35 @@ onBeforeUnmount(() => {
   background: var(--erj-pill-active);
   color: var(--erj-ink-primary);
   font-weight: 500;
+}
+
+.perm-popover {
+  min-width: 268px;
+}
+
+.perm-opt {
+  height: auto;
+  padding: 7px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  white-space: normal;
+}
+
+.perm-opt-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--erj-ink-primary);
+}
+
+.perm-opt-desc {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--erj-ink-muted);
+}
+
+.setting-row.is-overridden {
+  opacity: 0.62;
 }
 
 .pill-value {

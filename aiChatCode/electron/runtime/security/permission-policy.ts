@@ -1,4 +1,9 @@
-import type { PermissionDecision, ToolRiskLevel } from '../../ipc/protocol'
+import type {
+  ExecutionPermissionMode,
+  PermissionDecision,
+  ToolRiskLevel,
+} from '../../ipc/protocol'
+import type { BridgedMcpToolMeta } from '../tools/tool.interface'
 
 export interface PermissionEvaluation {
   level: ToolRiskLevel
@@ -7,8 +12,15 @@ export interface PermissionEvaluation {
 }
 
 export interface PolicyOptions {
+  permissionMode?: ExecutionPermissionMode
   requireEditApproval?: boolean
   trustReadonlyCommands?: boolean
+  trustedMcpServerIds?: string[]
+}
+
+export interface ToolPolicyMetadata {
+  source?: 'builtin' | 'mcp' | 'skill'
+  mcpMeta?: BridgedMcpToolMeta
 }
 
 const READONLY_TOOLS = new Set([
@@ -16,6 +28,7 @@ const READONLY_TOOLS = new Set([
   'read_file',
   'grep_search',
   'git_inspect',
+  'load_skill',
 ])
 
 const EDIT_TOOLS = new Set(['edit_file', 'write_file'])
@@ -42,6 +55,7 @@ const SAFE_READONLY_COMMAND_PREFIXES: RegExp[] = [
   /^npx\s+(vitest|jest|tsc|vue-tsc|eslint)\b/i,
   /^pytest\b/i,
   /^flutter\s+(analyze|test)\b/i,
+  /^(dir|ls|pwd|tree|get-childitem|gci)\b/i,
 ]
 
 /**
@@ -52,6 +66,7 @@ export class PermissionPolicyEngine {
     toolName: string,
     args: Record<string, unknown>,
     options: PolicyOptions = {},
+    toolMeta?: ToolPolicyMetadata,
   ): PermissionEvaluation {
     if (READONLY_TOOLS.has(toolName)) {
       return {
@@ -61,8 +76,66 @@ export class PermissionPolicyEngine {
       }
     }
 
+    const mode = options.permissionMode
+
+    if (toolMeta?.source === 'mcp' && toolMeta.mcpMeta) {
+      const {
+        serverId,
+        serverName,
+        originalName,
+        readOnlyHint,
+        destructiveHint,
+        autoApproveReadOnly,
+      } = toolMeta.mcpMeta
+
+      if (mode === 'turbo') {
+        return {
+          level: 'medium',
+          decision: 'auto',
+          reason: `完全访问模式已自动放行 MCP 工具 "${serverName}/${originalName}"`,
+        }
+      }
+
+      const isTrustedInSession =
+        options.trustedMcpServerIds?.includes(serverId) === true
+
+      if (
+        mode !== 'strict' &&
+        readOnlyHint &&
+        !destructiveHint &&
+        (autoApproveReadOnly || isTrustedInSession)
+      ) {
+        return {
+          level: 'low',
+          decision: 'auto',
+          reason: `已信任 MCP 服务 "${serverName}" 的只读工具 (${originalName})`,
+        }
+      }
+
+      if (readOnlyHint && !destructiveHint) {
+        return {
+          level: 'medium',
+          decision: 'ask',
+          reason: `外部 MCP 工具 "${serverName}/${originalName}" 声明为只读，但默认仍需人工确认`,
+        }
+      }
+
+      return {
+        level: 'high',
+        decision: 'ask',
+        reason: `外部 MCP 工具 "${serverName}/${originalName}" 可能产生写入或外部副作用，需人工审批放行`,
+      }
+    }
+
     if (EDIT_TOOLS.has(toolName)) {
-      if (options.requireEditApproval) {
+      if (mode === 'turbo') {
+        return {
+          level: 'medium',
+          decision: 'auto',
+          reason: '完全访问模式自动执行文件修改并留存 Checkpoint 快照',
+        }
+      }
+      if (mode === 'strict' || options.requireEditApproval) {
         return {
           level: 'medium',
           decision: 'ask',
@@ -96,6 +169,22 @@ export class PermissionPolicyEngine {
         }
       }
 
+      if (mode === 'turbo') {
+        return {
+          level: 'medium',
+          decision: 'auto',
+          reason: '完全访问模式已自动放行终端命令执行',
+        }
+      }
+
+      if (mode === 'strict') {
+        return {
+          level: 'high',
+          decision: 'ask',
+          reason: '当前处于严格确认模式，所有终端命令执行均需人工审批',
+        }
+      }
+
       // 含有管道链、重定向、分号或命令拼接时一律强制审批
       const hasShellChaining = /[;&|`$<>]/.test(command)
       const isSafeReadonlyCheck =
@@ -116,6 +205,14 @@ export class PermissionPolicyEngine {
         reason: isSafeReadonlyCheck
           ? '终端检查/测试命令执行需用户确认（可勾选本会话信任此类命令）'
           : '该终端命令可能修改本地文件、安装依赖或访问网络，需人工审批放行',
+      }
+    }
+
+    if (mode === 'turbo') {
+      return {
+        level: 'medium',
+        decision: 'auto',
+        reason: `完全访问模式已自动放行工具 (${toolName})`,
       }
     }
 

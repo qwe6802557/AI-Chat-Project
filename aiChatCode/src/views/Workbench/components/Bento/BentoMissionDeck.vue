@@ -12,13 +12,13 @@
               title="隐藏右侧概览面板"
               @click="layoutStore.toggleRightOverview()"
             >
-              <PanelRightClose :size="12.5" :stroke-width="1.5" />
+              <PanelRightClose :size="14.5" :stroke-width="1.6" />
             </button>
           </div>
 
           <div class="nav-rows">
             <button type="button" class="overview-row" @click="openSplitDiff">
-              <GitCompare :size="13.5" :stroke-width="1.5" class="row-icon" />
+              <GitCompare :size="15" :stroke-width="1.6" class="row-icon" />
               <span class="row-label">审查</span>
               <span v-if="diffStore.changedFiles.length > 0" class="row-stat mono-num">
                 <span class="add">+{{ diffStore.totalAdditions }}</span>
@@ -31,7 +31,7 @@
               :class="['overview-row', { active: layoutStore.overviewDrawer === 'files' }]"
               @click="layoutStore.toggleOverviewDrawer('files')"
             >
-              <Folder :size="13.5" :stroke-width="1.5" class="row-icon" />
+              <Folder :size="15" :stroke-width="1.6" class="row-icon" />
               <span class="row-label">文件</span>
             </button>
 
@@ -40,12 +40,12 @@
               :class="['overview-row', { active: terminalStore.dockVisible }]"
               @click="handleToggleTerminal"
             >
-              <SquareTerminal :size="13.5" :stroke-width="1.5" class="row-icon" />
+              <SquareTerminal :size="15" :stroke-width="1.6" class="row-icon" />
               <span class="row-label">终端</span>
             </button>
 
             <button type="button" class="overview-row" @click="layoutStore.openMcpModal()">
-              <Blocks :size="13.5" :stroke-width="1.5" class="row-icon" />
+              <Blocks :size="15" :stroke-width="1.6" class="row-icon" />
               <span class="row-label">插件</span>
             </button>
           </div>
@@ -68,7 +68,7 @@
               :key="cp.turnId"
               class="plain-row"
             >
-              <History :size="12" :stroke-width="1.5" class="row-icon" />
+              <History :size="14" :stroke-width="1.6" class="row-icon" />
               <span class="row-label mono-num" :title="cp.summary">
                 {{ cp.label }} · {{ cp.summary }}
               </span>
@@ -78,7 +78,7 @@
                 title="回退此快照轮次改动"
                 @click="handleRevertCheckpoint(cp.turnId, cp.label)"
               >
-                <RotateCcw :size="11.5" :stroke-width="1.55" />
+                <RotateCcw :size="13.5" :stroke-width="1.65" />
               </button>
             </div>
           </div>
@@ -99,7 +99,7 @@
               :title="activeEndpointLabel"
               @click="appearanceStore.openSettings('models')"
             >
-              <Radio :size="12" :stroke-width="1.5" class="row-icon" />
+              <Radio :size="14" :stroke-width="1.6" class="row-icon" />
               <span class="row-label">
                 {{ layoutStore.isByokActive ? 'BYOK 直连推理' : 'ERJ 云端网关' }}
               </span>
@@ -110,7 +110,7 @@
               class="overview-row compact"
               @click="openSplitTerminal"
             >
-              <Terminal :size="13" :stroke-width="1.5" class="row-icon" />
+              <Terminal :size="14" :stroke-width="1.6" class="row-icon" />
               <span class="row-label">
                 {{ isLocalDevHost ? `Vite Dev (${localHostLabel})` : '本地集成终端' }}
               </span>
@@ -350,12 +350,13 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
 }
 
 .head-icon-btn {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
   border: none;
   border-radius: 5px;
   background: transparent;
-  color: var(--erj-ink-subtle);
+  color: var(--erj-ink-muted);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -455,7 +456,7 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 11px;
+  font-size: 12px;
   flex-shrink: 0;
 }
 
@@ -468,12 +469,13 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
 }
 
 .undo-icon-btn {
-  width: 19px;
-  height: 19px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
   border: none;
   border-radius: 4px;
   background: transparent;
-  color: var(--erj-ink-subtle);
+  color: var(--erj-ink-muted);
   display: inline-flex;
   align-items: center;
   justify-content: center;

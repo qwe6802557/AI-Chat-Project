@@ -2,183 +2,115 @@
   <Teleport to="body">
     <div
       v-if="layoutStore.mcpModalOpen"
-      class="modal-overlay"
+      class="eco-overlay"
       role="dialog"
       aria-modal="true"
-      aria-label="MCP 与工程技能中心"
+      aria-label="插件与工程技能中心"
       @click.self="layoutStore.closeMcpModal()"
     >
-      <div class="mcp-dialog">
-        <header class="dialog-head">
-          <div class="head-copy">
-            <h2 class="dialog-title">MCP 与技能中心</h2>
-            <p class="dialog-sub">
-              管理本地 Runtime 内置编码工具、快捷工程技能指令与自定义 MCP 服务登记。
-            </p>
-          </div>
+      <div class="eco-window">
+        <aside class="eco-rail">
+          <div class="rail-header">插件与技能</div>
+          <nav class="rail-scroll" aria-label="插件分类">
+            <button
+              type="button"
+              :class="['rail-item', { active: activeTab === 'mcp' }]"
+              @click="activeTab = 'mcp'"
+            >
+              <span>MCP 服务</span>
+              <span class="rail-count mono-num">{{ ecosystemStore.mcpServers.length }}</span>
+            </button>
+            <button
+              type="button"
+              :class="['rail-item', { active: activeTab === 'skills' }]"
+              @click="activeTab = 'skills'"
+            >
+              <span>工程技能</span>
+              <span class="rail-count mono-num">
+                {{ ecosystemStore.workspaceSkills.length + BUILTIN_SLASH_SKILLS.length }}
+              </span>
+            </button>
+            <button
+              type="button"
+              :class="['rail-item', { active: activeTab === 'tools' }]"
+              @click="activeTab = 'tools'"
+            >
+              <span>内置工具</span>
+              <span class="rail-count mono-num">{{ BUILTIN_RUNTIME_TOOLS.length }}</span>
+            </button>
+          </nav>
+        </aside>
+
+        <section class="eco-main">
           <button
             type="button"
             class="close-btn"
-            title="关闭"
+            title="关闭 (Esc)"
             @click="layoutStore.closeMcpModal()"
           >
-            <X :size="15" :stroke-width="1.7" />
+            <X :size="15.5" :stroke-width="1.55" />
           </button>
-        </header>
 
-        <div class="dialog-tabs">
-          <button
-            type="button"
-            :class="['tab-pill', { active: activeTab === 'tools' }]"
-            @click="activeTab = 'tools'"
-          >
-            内置工具 ({{ BUILTIN_RUNTIME_TOOLS.length }})
-          </button>
-          <button
-            type="button"
-            :class="['tab-pill', { active: activeTab === 'skills' }]"
-            @click="activeTab = 'skills'"
-          >
-            快捷技能 ({{ BUILTIN_SLASH_SKILLS.length }})
-          </button>
-          <button
-            type="button"
-            :class="['tab-pill', { active: activeTab === 'mcp' }]"
-            @click="activeTab = 'mcp'"
-          >
-            MCP 服务登记 ({{ layoutStore.mcpServers.length }})
-          </button>
-        </div>
+          <div class="main-scroll">
+            <div class="main-inner">
+              <McpServerPanel v-if="activeTab === 'mcp'" />
 
-        <div class="dialog-body">
-          <!-- 内置 7 大本地 Runtime 工具 -->
-          <div v-if="activeTab === 'tools'" class="card-grid">
-            <article
-              v-for="tool in BUILTIN_RUNTIME_TOOLS"
-              :key="tool.name"
-              class="item-card"
-            >
-              <div class="card-top">
-                <span class="tool-name mono-num">{{ tool.name }}</span>
-                <span :class="['cat-pill', `cat-${tool.category}`]">
-                  {{ categoryLabel(tool.category) }}
-                </span>
-              </div>
-              <div class="card-title">{{ tool.title }}</div>
-              <p class="card-desc">{{ tool.description }}</p>
-            </article>
-          </div>
-
-          <!-- 快捷工程技能（可一键注入指挥舱） -->
-          <div v-else-if="activeTab === 'skills'" class="skills-list">
-            <article
-              v-for="skill in BUILTIN_SLASH_SKILLS"
-              :key="skill.command"
-              class="skill-row"
-            >
-              <div class="skill-copy">
-                <div class="skill-head">
-                  <span class="skill-cmd mono-num">{{ skill.command }}</span>
-                  <span class="skill-name">{{ skill.title }}</span>
-                  <span v-if="skill.recommendedMode" class="mode-tag">
-                    {{ skill.recommendedMode.toUpperCase() }}
-                  </span>
-                </div>
-                <p class="card-desc">{{ skill.description }}</p>
-              </div>
-              <button
-                type="button"
-                class="apply-skill-btn"
-                @click="handleApplySkill(skill)"
-              >
-                载入指令舱
-              </button>
-            </article>
-          </div>
-
-          <!-- 自定义 MCP 服务登记 -->
-          <div v-else class="mcp-pane">
-            <form class="mcp-add-form" @submit.prevent="handleAddServer">
-              <input
-                v-model="newName"
-                type="text"
-                class="mcp-input"
-                placeholder="服务名称，如 context7 / postgres-readonly"
-                required
+              <WorkspaceSkillsPanel
+                v-else-if="activeTab === 'skills'"
+                @apply-builtin-skill="handleApplyBuiltinSkill"
+                @apply-discovered-skill="handleApplyDiscoveredSkill"
               />
-              <select v-model="newTransport" class="mcp-select">
-                <option value="stdio">stdio 命令</option>
-                <option value="sse">SSE 地址</option>
-              </select>
-              <input
-                v-model="newEndpoint"
-                type="text"
-                class="mcp-input mono-num"
-                placeholder="命令或 URL，如 npx -y @upstash/context7-mcp"
-                required
-              />
-              <button type="submit" class="add-btn">
-                <Plus :size="13" :stroke-width="1.8" />
-                <span>登记</span>
-              </button>
-            </form>
 
-            <div v-if="layoutStore.mcpServers.length > 0" class="mcp-list">
-              <div
-                v-for="srv in layoutStore.mcpServers"
-                :key="srv.id"
-                class="mcp-row"
-              >
-                <div class="mcp-meta">
-                  <div class="mcp-name-line">
-                    <span class="mcp-name">{{ srv.name }}</span>
-                    <span class="transport-badge mono-num">{{ srv.transport }}</span>
-                    <span :class="['state-badge', { enabled: srv.enabled }]">
-                      {{ srv.enabled ? '已启用配置' : '已停用' }}
+              <section v-else class="builtin-panel">
+                <header class="section-header">
+                  <h2 class="section-title">内置工具</h2>
+                  <p class="section-subtitle">
+                    本地 UtilityProcess Runtime 原生提供，受 WorkspaceGuard 路径边界与三级权限引擎管控。
+                  </p>
+                </header>
+
+                <div class="builtin-list">
+                  <article
+                    v-for="tool in BUILTIN_RUNTIME_TOOLS"
+                    :key="tool.name"
+                    class="builtin-row"
+                  >
+                    <div class="builtin-copy">
+                      <div class="builtin-head">
+                        <span class="tool-name mono-num">{{ tool.name }}</span>
+                        <span class="tool-title">{{ tool.title }}</span>
+                      </div>
+                      <p class="tool-desc">{{ tool.description }}</p>
+                    </div>
+                    <span :class="['cat-pill', `cat-${tool.category}`]">
+                      {{ categoryLabel(tool.category) }}
                     </span>
-                  </div>
-                  <div class="mcp-endpoint mono-num">{{ srv.endpoint }}</div>
+                  </article>
                 </div>
-                <div class="mcp-actions">
-                  <button
-                    type="button"
-                    class="mini-btn"
-                    @click="layoutStore.toggleMcpServer(srv.id)"
-                  >
-                    {{ srv.enabled ? '停用' : '启用' }}
-                  </button>
-                  <button
-                    type="button"
-                    class="mini-btn danger"
-                    @click="layoutStore.removeMcpServer(srv.id)"
-                  >
-                    移除
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div v-else class="empty-mcp">
-              尚未登记自定义 MCP Server。配置将持久化保存在本地，供后续扩展接入。
+              </section>
             </div>
           </div>
-        </div>
+        </section>
       </div>
     </div>
   </Teleport>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
-import { Plus, X } from 'lucide-vue-next'
+import { X } from 'lucide-vue-next'
+import type { DiscoveredSkillSummary } from '../../../../../electron/ipc/protocol'
 import { useAgentTaskStore } from '@/stores/agentTask'
+import { useEcosystemStore } from '@/stores/ecosystem'
 import {
   BUILTIN_RUNTIME_TOOLS,
   BUILTIN_SLASH_SKILLS,
   type SlashSkillItem,
   useWorkbenchLayoutStore,
 } from '@/stores/workbenchLayout'
+import McpServerPanel from './McpServerPanel.vue'
+import WorkspaceSkillsPanel from './WorkspaceSkillsPanel.vue'
 
 const emit = defineEmits<{
   'apply-skill': [prompt: string]
@@ -186,11 +118,9 @@ const emit = defineEmits<{
 
 const layoutStore = useWorkbenchLayoutStore()
 const agentStore = useAgentTaskStore()
+const ecosystemStore = useEcosystemStore()
 
-const activeTab = ref<'tools' | 'skills' | 'mcp'>('tools')
-const newName = ref('')
-const newTransport = ref<'stdio' | 'sse'>('stdio')
-const newEndpoint = ref('')
+const activeTab = ref<'mcp' | 'skills' | 'tools'>('mcp')
 
 const categoryLabel = (cat: 'readonly' | 'write' | 'terminal') => {
   if (cat === 'readonly') return '只读安全'
@@ -198,7 +128,7 @@ const categoryLabel = (cat: 'readonly' | 'write' | 'terminal') => {
   return 'HITL 审批终端'
 }
 
-const handleApplySkill = (skill: SlashSkillItem) => {
+const handleApplyBuiltinSkill = (skill: SlashSkillItem) => {
   if (skill.recommendedMode && !agentStore.isRunning) {
     agentStore.mode = skill.recommendedMode
   }
@@ -207,22 +137,41 @@ const handleApplySkill = (skill: SlashSkillItem) => {
   message.success(`已载入技能 ${skill.command}`)
 }
 
-const handleAddServer = () => {
-  if (!newName.value.trim() || !newEndpoint.value.trim()) return
-  layoutStore.addMcpServer({
-    name: newName.value.trim(),
-    transport: newTransport.value,
-    endpoint: newEndpoint.value.trim(),
-    enabled: true,
-  })
-  newName.value = ''
-  newEndpoint.value = ''
-  message.success('已登记本地 MCP 服务配置')
+const handleApplyDiscoveredSkill = (skill: DiscoveredSkillSummary) => {
+  if (skill.mode && !agentStore.isRunning) {
+    agentStore.mode = skill.mode
+  }
+  emit('apply-skill', `/${skill.name} `)
+  layoutStore.closeMcpModal()
+  message.success(`已载入工程技能 /${skill.name}`)
 }
+
+const handleKeydown = (e: KeyboardEvent) => {
+  if (e.key === 'Escape' && layoutStore.mcpModalOpen) {
+    layoutStore.closeMcpModal()
+  }
+}
+
+watch(
+  () => layoutStore.mcpModalOpen,
+  (open) => {
+    if (open) {
+      void ecosystemStore.syncAll().catch(() => undefined)
+    }
+  },
+)
+
+onMounted(() => {
+  window.addEventListener('keydown', handleKeydown)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleKeydown)
+})
 </script>
 
 <style scoped>
-.modal-overlay {
+.eco-overlay {
   position: fixed;
   inset: 0;
   z-index: 1050;
@@ -231,54 +180,107 @@ const handleAddServer = () => {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 28px;
+  padding: 24px;
 }
 
-.mcp-dialog {
-  width: min(760px, 100%);
-  max-height: min(620px, 84vh);
-  border-radius: 16px;
+.eco-window {
+  width: min(920px, 100%);
+  height: min(680px, 88vh);
+  border-radius: 12px;
   border: 1px solid var(--erj-border);
   background: var(--erj-stage-bg);
   box-shadow: var(--erj-shadow-modal);
   display: flex;
-  flex-direction: column;
   overflow: hidden;
 }
 
-.dialog-head {
-  padding: 18px 20px 12px;
+.eco-rail {
+  width: 188px;
+  flex-shrink: 0;
+  background: var(--erj-rail-bg);
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 14px;
+  flex-direction: column;
+  padding: 16px 0 12px;
+  gap: 8px;
 }
 
-.dialog-title {
-  margin: 0 0 4px;
-  font-family: var(--erj-font-display);
-  font-size: 18px;
-  font-weight: 700;
+:root[data-theme='dark'] .eco-rail {
+  border-right: 1px solid var(--erj-border-hairline);
+}
+
+.rail-header {
+  padding: 0 18px 6px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--erj-ink-subtle);
+}
+
+.rail-scroll {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  overflow-y: auto;
+  padding: 0 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rail-item {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--erj-ink-secondary);
+  font-size: calc(var(--erj-font-size, 14px) - 0.5px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.rail-item:hover {
+  background: var(--erj-surface-subtle);
   color: var(--erj-ink-primary);
 }
 
-.dialog-sub {
-  margin: 0;
-  font-size: 12.5px;
-  color: var(--erj-ink-muted);
+.rail-item.active {
+  background: var(--erj-pill-active);
+  color: var(--erj-ink-primary);
+  font-weight: 500;
+}
+
+.rail-count {
+  font-size: 11px;
+  color: var(--erj-ink-subtle);
+}
+
+.eco-main {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  background: var(--erj-stage-bg);
+  display: flex;
+  flex-direction: column;
 }
 
 .close-btn {
+  position: absolute;
+  top: 14px;
+  right: 18px;
   width: 28px;
   height: 28px;
   border: none;
-  border-radius: 8px;
+  border-radius: 7px;
   background: transparent;
   color: var(--erj-ink-muted);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  z-index: 5;
 }
 
 .close-btn:hover {
@@ -286,72 +288,99 @@ const handleAddServer = () => {
   color: var(--erj-ink-primary);
 }
 
-.dialog-tabs {
-  padding: 0 20px 12px;
-  border-bottom: 1px solid var(--erj-border-hairline);
-  display: flex;
-  gap: 6px;
-}
-
-.tab-pill {
-  height: 28px;
-  padding: 0 12px;
-  border-radius: 9999px;
-  border: 1px solid var(--erj-border);
-  background: var(--erj-surface-subtle);
-  color: var(--erj-ink-muted);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.tab-pill.active {
-  background: var(--erj-accent-soft);
-  border-color: var(--erj-accent-border);
-  color: var(--erj-accent);
-}
-
-.dialog-body {
+.main-scroll {
   flex: 1;
   min-height: 0;
+  width: 100%;
   overflow-y: auto;
-  padding: 16px 20px 20px;
+  padding: 28px 36px 36px;
 }
 
-.card-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+.main-inner {
+  max-width: 640px;
+  width: 100%;
+  margin: 0 auto;
 }
 
-.item-card {
-  padding: 12px 13px;
-  border-radius: 12px;
-  border: 1px solid var(--erj-border);
-  background: var(--erj-bento-card-bg);
+.builtin-panel {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 16px;
 }
 
-.card-top {
+.section-header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.section-title {
+  margin: 0;
+  font-family: var(--erj-font-display);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--erj-ink-primary);
+}
+
+.section-subtitle {
+  margin: 0;
+  font-size: var(--erj-font-size-sm, 12.5px);
+  color: var(--erj-ink-muted);
+}
+
+.builtin-list {
+  border-top: 1px solid var(--erj-border-hairline);
+}
+
+.builtin-row {
+  padding: 11px 2px;
+  border-bottom: 1px solid var(--erj-border-hairline);
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 14px;
+}
+
+.builtin-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.builtin-head {
+  display: flex;
+  align-items: center;
   gap: 8px;
 }
 
 .tool-name {
-  font-size: 12px;
-  font-weight: 700;
+  font-size: 12.5px;
+  font-weight: 600;
   color: var(--erj-accent);
 }
 
+.tool-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--erj-ink-primary);
+}
+
+.tool-desc {
+  margin: 0;
+  font-size: 12px;
+  color: var(--erj-ink-muted);
+  line-height: 1.5;
+}
+
 .cat-pill {
-  font-size: 10px;
-  font-weight: 600;
-  padding: 1px 7px;
-  border-radius: 9999px;
+  font-size: 10.5px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .cat-readonly {
@@ -366,201 +395,6 @@ const handleAddServer = () => {
 
 .cat-terminal {
   background: var(--erj-amber-soft);
-  color: var(--erj-amber);
-}
-
-.card-title {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--erj-ink-primary);
-}
-
-.card-desc {
-  margin: 0;
-  font-size: 11.5px;
-  color: var(--erj-ink-muted);
-  line-height: 1.5;
-}
-
-.skills-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.skill-row {
-  padding: 12px 14px;
-  border-radius: 12px;
-  border: 1px solid var(--erj-border);
-  background: var(--erj-bento-card-bg);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.skill-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 4px;
-}
-
-.skill-cmd {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--erj-accent);
-}
-
-.skill-name {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--erj-ink-primary);
-}
-
-.mode-tag {
-  font-size: 9.5px;
-  font-weight: 700;
-  padding: 1px 6px;
-  border-radius: 9999px;
-  background: var(--erj-surface-subtle);
-  color: var(--erj-ink-muted);
-}
-
-.apply-skill-btn {
-  height: 28px;
-  padding: 0 12px;
-  border-radius: 8px;
-  border: 1px solid var(--erj-accent-border);
-  background: var(--erj-accent-soft);
-  color: var(--erj-accent);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.apply-skill-btn:hover {
-  background: var(--erj-accent);
-  color: #ffffff;
-}
-
-.mcp-pane {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.mcp-add-form {
-  display: grid;
-  grid-template-columns: 160px 104px 1fr auto;
-  gap: 8px;
-}
-
-.mcp-input,
-.mcp-select {
-  height: 34px;
-  padding: 0 10px;
-  border-radius: 8px;
-  border: 1px solid var(--erj-border);
-  background: var(--erj-surface-code);
-  color: var(--erj-ink-primary);
-  font-size: 12px;
-  outline: none;
-}
-
-.add-btn {
-  height: 34px;
-  padding: 0 12px;
-  border: none;
-  border-radius: 8px;
-  background: var(--erj-accent);
-  color: #ffffff;
-  font-size: 12px;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  cursor: pointer;
-}
-
-.mcp-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.mcp-row {
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--erj-border);
-  background: var(--erj-bento-card-bg);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.mcp-name-line {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 3px;
-}
-
-.mcp-name {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--erj-ink-primary);
-}
-
-.transport-badge,
-.state-badge {
-  font-size: 10px;
-  font-weight: 600;
-  padding: 1px 6px;
-  border-radius: 9999px;
-  background: var(--erj-surface-subtle);
-  color: var(--erj-ink-muted);
-}
-
-.state-badge.enabled {
-  background: var(--erj-mint-soft);
-  color: var(--erj-mint-ink);
-}
-
-.mcp-endpoint {
-  font-size: 11px;
-  color: var(--erj-ink-muted);
-}
-
-.mcp-actions {
-  display: flex;
-  gap: 6px;
-}
-
-.mini-btn {
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 7px;
-  border: 1px solid var(--erj-border);
-  background: var(--erj-surface);
-  color: var(--erj-ink-secondary);
-  font-size: 11.5px;
-  cursor: pointer;
-}
-
-.mini-btn.danger {
-  color: var(--erj-coral);
-  border-color: var(--erj-coral-border);
-}
-
-.empty-mcp {
-  padding: 28px 16px;
-  text-align: center;
-  font-size: 12px;
-  color: var(--erj-ink-subtle);
-  border: 1px dashed var(--erj-border);
-  border-radius: 12px;
+  color: var(--erj-amber-ink);
 }
 </style>

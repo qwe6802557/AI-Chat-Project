@@ -11,6 +11,8 @@
       :default-executor-model-id="defaultExecutorModelId"
       :model-options="modelOptions"
       :is-running="agentStore.isRunning"
+      :is-awaiting-approval="agentStore.runStatus === 'awaiting_approval'"
+      :current-step-index="agentStore.currentStepIndex"
       @open-diff="handleOpenDiff"
       @open-file="handleOpenFile"
       @pick-prompt="handlePickStarterPrompt"
@@ -128,9 +130,10 @@ const handleOpenDiff = async (relativePath: string) => {
 const handleApprovalDecide = async (
   decision: 'approved' | 'rejected',
   trustReadonly: boolean,
+  trustMcpServerId?: string,
 ) => {
   try {
-    await agentStore.decideApproval(decision, trustReadonly)
+    await agentStore.decideApproval(decision, trustReadonly, trustMcpServerId)
   } catch (err) {
     message.error(err instanceof Error ? err.message : '提交审批失败')
   }

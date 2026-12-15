@@ -4,16 +4,18 @@ import { editFileTool } from './edit-file.tool'
 import { gitInspectTool } from './git-inspect.tool'
 import { grepSearchTool } from './grep-search.tool'
 import { listDirTool } from './list-dir.tool'
+import { loadSkillTool } from './load-skill.tool'
 import { readFileTool } from './read-file.tool'
 import { runCommandTool } from './run-command.tool'
 import type { ILocalTool } from './tool.interface'
 import { writeFileTool } from './write-file.tool'
 
 /**
- * 本地编码工具注册表
+ * 本地编码与动态 MCP 工具注册表
  */
 export class ToolRegistryService {
-  private readonly tools = new Map<string, ILocalTool>()
+  private readonly builtinTools = new Map<string, ILocalTool>()
+  private readonly mcpToolsByServer = new Map<string, ILocalTool[]>()
 
   constructor() {
     const builtIns: ILocalTool[] = [
@@ -24,22 +26,57 @@ export class ToolRegistryService {
       writeFileTool,
       runCommandTool,
       gitInspectTool,
+      loadSkillTool,
     ]
     for (const tool of builtIns) {
-      this.tools.set(tool.name, tool)
+      this.builtinTools.set(tool.name, tool)
     }
   }
 
-  getTool(name: string): ILocalTool | undefined {
-    return this.tools.get(name)
+  getReservedBuiltinNames(): string[] {
+    return Array.from(this.builtinTools.keys())
   }
 
   /**
-   * 按运行模式导出工具 Schema（Plan / Ask 模式仅暴露只读检索工具，Agent 模式暴露全部 7 个工具）
+   * 按 MCP 服务维度原子替换其动态注册的工具集（保护内置工具名称不被覆盖）
    */
-  getToolDefinitions(mode: AgentExecutionMode): CodeToolDefinition[] {
-    const list = Array.from(this.tools.values())
-    return list
+  replaceMcpServerTools(serverId: string, tools: ILocalTool[]): void {
+    const safeTools = tools.filter((tool) => !this.builtinTools.has(tool.name))
+    if (safeTools.length === 0) {
+      this.mcpToolsByServer.delete(serverId)
+      return
+    }
+    this.mcpToolsByServer.set(serverId, safeTools)
+  }
+
+  removeMcpServerTools(serverId: string): void {
+    this.mcpToolsByServer.delete(serverId)
+  }
+
+  getTool(name: string): ILocalTool | undefined {
+    const builtin = this.builtinTools.get(name)
+    if (builtin) return builtin
+    for (const list of this.mcpToolsByServer.values()) {
+      const hit = list.find((tool) => tool.name === name)
+      if (hit) return hit
+    }
+    return undefined
+  }
+
+  /**
+   * 按运行模式导出工具 Schema（Plan / Ask 仅暴露只读工具；无技能工作区不注入 load_skill）
+   */
+  getToolDefinitions(
+    mode: AgentExecutionMode,
+    options?: { hasSkills?: boolean },
+  ): CodeToolDefinition[] {
+    const includeLoadSkill = options?.hasSkills === true
+    const builtins = Array.from(this.builtinTools.values()).filter((tool) =>
+      tool.name === 'load_skill' ? includeLoadSkill : true,
+    )
+    const mcpTools = Array.from(this.mcpToolsByServer.values()).flat()
+    const combined = [...builtins, ...mcpTools]
+    return combined
       .filter((tool) => (mode !== 'agent' ? tool.readonly : true))
       .map((tool) => tool.definition)
   }

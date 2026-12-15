@@ -62,6 +62,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { runtimeBridge } from '@/services/runtime-bridge'
 import { useAgentTaskStore } from '@/stores/agentTask'
 import { useAuthStore } from '@/stores/auth'
+import { useEcosystemStore } from '@/stores/ecosystem'
 import { useTerminalStore } from '@/stores/terminal'
 import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -78,6 +79,7 @@ type ResizeTarget = 'left' | 'bento' | 'splitAgent'
 
 const authStore = useAuthStore()
 const agentStore = useAgentTaskStore()
+const ecosystemStore = useEcosystemStore()
 const workspaceStore = useWorkspaceStore()
 const terminalStore = useTerminalStore()
 const layoutStore = useWorkbenchLayoutStore()
@@ -166,17 +168,20 @@ onMounted(async () => {
   if (authStore.isUiPreviewMode) {
     workspaceStore.hydratePreviewWorkspace()
     agentStore.hydratePreviewSession()
+    ecosystemStore.hydratePreviewEcosystem()
     return
   }
 
   unsubscribeRuntime = runtimeBridge.onEvent((evt) => {
     agentStore.handleRuntimeEvent(evt)
+    ecosystemStore.handleRuntimeEvent(evt)
   })
 
   await agentStore.loadModels().catch(() => undefined)
 
   if (runtimeBridge.isElectronRuntimeAvailable()) {
     await runtimeBridge.ensureConnected().catch(() => undefined)
+    void ecosystemStore.syncAll().catch(() => undefined)
     const lastDir = workspaceStore.recentWorkspaces[0]
     if (lastDir && !workspaceStore.workspaceRoot) {
       await workspaceStore.openWorkspace(lastDir).catch(() => undefined)

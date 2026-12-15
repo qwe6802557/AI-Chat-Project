@@ -8,6 +8,7 @@ import { CheckpointService } from '../checkpoint/checkpoint.service'
 import type { ILlmProvider, LlmStreamResult } from '../llm/provider.interface'
 import { SessionStoreService } from '../persistence/session-store.service'
 import { WorkspaceGuard } from '../security/workspace-guard'
+import { SkillRegistryService } from '../skills/skill-registry.service'
 import { TerminalManagerService } from '../terminal/terminal-manager.service'
 import { ToolRegistryService } from '../tools/tool-registry.service'
 
@@ -200,5 +201,208 @@ describe('AgentLoopEngine', () => {
           e.step.status === 'rejected',
       ),
     ).toBe(true)
+  })
+
+  it('支持 .agents/skills 两阶段加载（Stage 1 索引 + load_skill 按需正文）及动态 MCP 工具会话级只读信任审批', async () => {
+    const skillDir = path.join(tmpWorkspace, '.agents', 'skills', 'code-style')
+    await fs.mkdir(skillDir, { recursive: true })
+    await fs.writeFile(
+      path.join(skillDir, 'SKILL.md'),
+      '---\nname: code-style\ndescription: 严格代码规范审查指南\n---\n始终清理未使用的导入变量并禁用兜底逻辑。',
+      'utf8',
+    )
+
+    const skillRegistry = new SkillRegistryService({ globalSkillsRoot: null })
+    await skillRegistry.scan(tmpWorkspace)
+
+    const toolRegistry = new ToolRegistryService()
+    let mcpExecCount = 0
+    toolRegistry.replaceMcpServerTools('srv-docs', [
+      {
+        name: 'mcp__docs__lookup',
+        title: '文档检索',
+        readonly: true,
+        source: 'mcp',
+        mcpMeta: {
+          serverId: 'srv-docs',
+          serverName: 'docs',
+          originalName: 'lookup',
+          readOnlyHint: true,
+          destructiveHint: false,
+          autoApproveReadOnly: false,
+        },
+        definition: {
+          type: 'function',
+          function: {
+            name: 'mcp__docs__lookup',
+            description: '[MCP:docs] 查询文档',
+            parameters: { type: 'object', properties: { q: { type: 'string' } } },
+          },
+        },
+        async execute(args) {
+          mcpExecCount += 1
+          return {
+            ok: true,
+            summary: `命中 ${String(args.q || '')}`,
+            content: `DOC_RESULT:${String(args.q || '')}`,
+          }
+        },
+      },
+    ])
+
+    const approvalEvents: RuntimeEvent[] = []
+    const engine = new AgentLoopEngine(
+      toolRegistry,
+      new CheckpointService(),
+      new TerminalManagerService(),
+      new SessionStoreService(tmpStorage),
+      (evt) => {
+        if (evt.type === 'agent:approval-required' && evt.step.approvalId) {
+          approvalEvents.push(evt)
+          engine.decideApproval(evt.step.approvalId, 'approved', false, evt.step.serverId)
+        }
+      },
+      undefined,
+      skillRegistry,
+      () => [{ name: 'docs', toolCount: 1 }],
+    )
+
+    let turn = 0
+    let seenSkillIndexInSystemPrompt = false
+    let seenSkillBodyInToolOutput = false
+    let seenMcpOutput = false
+
+    const provider: ILlmProvider = {
+      name: 'mock-ecosystem',
+      async streamCompletion(req, callbacks): Promise<LlmStreamResult> {
+        turn += 1
+        const sysContent = String(req.messages[0]?.content || '')
+        if (sysContent.includes('code-style') && !sysContent.includes('始终清理未使用的导入变量')) {
+          seenSkillIndexInSystemPrompt = true
+        }
+        if (req.messages.some((m) => m.role === 'tool' && String(m.content).includes('始终清理未使用的导入变量'))) {
+          seenSkillBodyInToolOutput = true
+        }
+        if (req.messages.some((m) => m.role === 'tool' && String(m.content).includes('DOC_RESULT:second'))) {
+          seenMcpOutput = true
+        }
+
+        if (turn === 1) {
+          return {
+            answer: '',
+            reasoning: '',
+            toolCalls: [
+              { id: 'c1', name: 'load_skill', arguments: JSON.stringify({ name: 'code-style' }) },
+              { id: 'c2', name: 'mcp__docs__lookup', arguments: JSON.stringify({ q: 'first' }) },
+            ],
+            finishReason: 'tool_calls',
+            usage: null,
+            charge: null,
+            creditsSnapshot: null,
+          }
+        }
+        if (turn === 2) {
+          return {
+            answer: '',
+            reasoning: '',
+            toolCalls: [
+              { id: 'c3', name: 'mcp__docs__lookup', arguments: JSON.stringify({ q: 'second' }) },
+            ],
+            finishReason: 'tool_calls',
+            usage: null,
+            charge: null,
+            creditsSnapshot: null,
+          }
+        }
+        callbacks.onAnswerDelta?.('技能与 MCP 闭环验证完成')
+        return {
+          answer: '技能与 MCP 闭环验证完成',
+          reasoning: '',
+          toolCalls: [],
+          finishReason: 'stop',
+          usage: null,
+          charge: null,
+          creditsSnapshot: null,
+        }
+      },
+    }
+
+    await engine.executeRun({
+      sessionId: '33333333-3333-4333-8333-333333333333',
+      prompt: '按规范检查并查询文档',
+      modelId: 'test-model',
+      mode: 'agent',
+      provider,
+      workspaceGuard: new WorkspaceGuard(tmpWorkspace),
+    })
+
+    expect(seenSkillIndexInSystemPrompt).toBe(true)
+    expect(seenSkillBodyInToolOutput).toBe(true)
+    expect(seenMcpOutput).toBe(true)
+    expect(mcpExecCount).toBe(2)
+    // 第一次调用 MCP 触发人工审批并勾选信任该服务后，第二次同服务只读调用自动放行
+    expect(approvalEvents).toHaveLength(1)
+  })
+
+  it('多步工具调用前后均输出正文时自动补齐 Markdown 段落空行，避免文本粘连', async () => {
+    const events: RuntimeEvent[] = []
+    const toolRegistry = new ToolRegistryService()
+    const checkpoint = new CheckpointService()
+    const terminal = new TerminalManagerService()
+    const store = new SessionStoreService(tmpStorage)
+    const engine = new AgentLoopEngine(toolRegistry, checkpoint, terminal, store, (evt) => {
+      events.push(evt)
+    })
+
+    let stepCalls = 0
+    const provider: ILlmProvider = {
+      name: 'mock-multi-text',
+      async streamCompletion(_req, callbacks): Promise<LlmStreamResult> {
+        stepCalls += 1
+        if (stepCalls === 1) {
+          callbacks.onAnswerDelta?.('先读取目录统计隐藏项：')
+          return {
+            answer: '先读取目录统计隐藏项：',
+            reasoning: '',
+            toolCalls: [{ id: 'c_list', name: 'list_dir', arguments: JSON.stringify({ path: '.' }) }],
+            finishReason: 'tool_calls',
+            usage: null,
+            charge: null,
+            creditsSnapshot: null,
+          }
+        }
+        callbacks.onAnswerDelta?.('工作区根目录共有 59 个子文件夹。')
+        return {
+          answer: '工作区根目录共有 59 个子文件夹。',
+          reasoning: '',
+          toolCalls: [],
+          finishReason: 'stop',
+          usage: null,
+          charge: null,
+          creditsSnapshot: null,
+        }
+      },
+    }
+
+    const sessionId = '44444444-4444-4444-8444-444444444444'
+    await engine.executeRun({
+      sessionId,
+      prompt: '统计目录数量',
+      modelId: 'test-model',
+      mode: 'agent',
+      provider,
+      workspaceGuard: new WorkspaceGuard(tmpWorkspace),
+    })
+
+    const streamedText = events
+      .filter((e): e is Extract<RuntimeEvent, { type: 'agent:answer-delta' }> => e.type === 'agent:answer-delta')
+      .map((e) => e.delta)
+      .join('')
+    expect(streamedText).toBe('先读取目录统计隐藏项：\n\n工作区根目录共有 59 个子文件夹。')
+
+    const saved = await store.loadSession(tmpWorkspace, sessionId)
+    expect(saved?.messages[1]?.content).toBe(
+      '先读取目录统计隐藏项：\n\n工作区根目录共有 59 个子文件夹。',
+    )
   })
 })

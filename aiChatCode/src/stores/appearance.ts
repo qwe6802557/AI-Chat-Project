@@ -155,7 +155,7 @@ export const useAppearanceStore = defineStore('appearance', () => {
       root.style.setProperty('--erj-accent', activeAccent.value)
       root.style.setProperty('--erj-font-body', UI_FONT_STACKS[uiFontPreset.value])
       root.style.setProperty('--erj-font-size', `${codeFontSize.value}px`)
-      root.style.setProperty('--erj-font-size-sm', `${codeFontSize.value - 1.5}px`)
+      root.style.setProperty('--erj-font-size-sm', `${codeFontSize.value - 1}px`)
       root.style.setProperty('--erj-code-font-size', `${codeFontSize.value}px`)
     }
     if (syncTerminal) {

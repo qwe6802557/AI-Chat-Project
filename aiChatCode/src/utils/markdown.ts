@@ -8,12 +8,19 @@ marked.setOptions({
 })
 
 const renderer = new marked.Renderer()
+const defaultTableRenderer = marked.Renderer.prototype.table
+
 renderer.code = ({ text, lang }) => {
   const safeLang = lang && hljs.getLanguage(lang) ? lang : ''
   const highlighted = safeLang
     ? hljs.highlight(text, { language: safeLang }).value
     : hljs.highlightAuto(text).value
   return `<pre class="erj-md-pre"><code class="hljs ${safeLang ? `language-${safeLang}` : ''}">${highlighted}</code></pre>`
+}
+
+renderer.table = function (token) {
+  const tableHtml = defaultTableRenderer.call(this, token)
+  return `<div class="erj-md-table-wrap">${tableHtml}</div>`
 }
 
 /**

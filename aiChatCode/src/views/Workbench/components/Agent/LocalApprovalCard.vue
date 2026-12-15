@@ -2,8 +2,16 @@
   <article class="approval-card">
     <div class="approval-head">
       <div class="head-left">
-        <Terminal :size="13" :stroke-width="1.55" class="cmd-icon" />
+        <component
+          :is="isMcpTool ? Plug : Terminal"
+          :size="13"
+          :stroke-width="1.55"
+          class="cmd-icon"
+        />
         <span class="head-title">{{ step.title }}</span>
+        <span v-if="isMcpTool && step.serverName" class="mcp-tag mono-num">
+          MCP · {{ step.serverName }}/{{ step.originalToolName || step.name }}
+        </span>
       </div>
 
       <div class="approval-actions">
@@ -32,12 +40,20 @@
       <input v-model="trustReadonly" type="checkbox" />
       <span>本会话自动允许只读检查命令（如 npm test / tsc --noEmit）</span>
     </label>
+
+    <label
+      v-else-if="isMcpTool && step.mcpReadOnlyHint && step.serverId"
+      class="trust-checkbox"
+    >
+      <input v-model="trustMcpReadonly" type="checkbox" />
+      <span>本会话自动允许 MCP 服务「{{ step.serverName }}」的只读工具</span>
+    </label>
   </article>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Terminal } from 'lucide-vue-next'
+import { Plug, Terminal } from 'lucide-vue-next'
 import type { LocalToolStep } from '../../../../../electron/ipc/protocol'
 
 const props = defineProps<{
@@ -46,10 +62,19 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  decide: [decision: 'approved' | 'rejected', trustReadonly: boolean]
+  decide: [
+    decision: 'approved' | 'rejected',
+    trustReadonly: boolean,
+    trustMcpServerId?: string,
+  ]
 }>()
 
 const trustReadonly = ref(false)
+const trustMcpReadonly = ref(false)
+
+const isMcpTool = computed(
+  () => props.step.source === 'mcp' || props.step.name.startsWith('mcp__'),
+)
 
 const previewText = computed(() => {
   if (props.step.name === 'run_command' && typeof props.step.args.command === 'string') {
@@ -63,6 +88,10 @@ const previewText = computed(() => {
 })
 
 const handleDecide = (decision: 'approved' | 'rejected') => {
+  if (isMcpTool.value && trustMcpReadonly.value && props.step.serverId) {
+    emit('decide', decision, false, props.step.serverId)
+    return
+  }
   emit('decide', decision, trustReadonly.value)
 }
 </script>
@@ -104,6 +133,16 @@ const handleDecide = (decision: 'approved' | 'rejected') => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.mcp-tag {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .well-pre {

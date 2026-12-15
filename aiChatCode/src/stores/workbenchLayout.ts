@@ -20,14 +20,6 @@ export interface DualModelConfig {
   executorModelId: string
 }
 
-export interface McpServerEntry {
-  id: string
-  name: string
-  transport: 'stdio' | 'sse'
-  endpoint: string
-  enabled: boolean
-}
-
 export interface BuiltinToolDescriptor {
   name: string
   title: string
@@ -45,7 +37,6 @@ export interface SlashSkillItem {
 
 const LAYOUT_STORAGE_KEY = 'erj_code_layout_v2'
 const BYOK_STORAGE_KEY = 'erj_code_byok_v1'
-const MCP_STORAGE_KEY = 'erj_code_mcp_v1'
 const DUAL_MODEL_STORAGE_KEY = 'erj_code_dual_model_v1'
 
 export const BUILTIN_RUNTIME_TOOLS: BuiltinToolDescriptor[] = [
@@ -90,6 +81,12 @@ export const BUILTIN_RUNTIME_TOOLS: BuiltinToolDescriptor[] = [
     title: '终端受控执行',
     category: 'terminal',
     description: '经 HITL 三级权限引擎审批后运行测试、构建或脚本。',
+  },
+  {
+    name: 'load_skill',
+    title: '按需加载工程技能',
+    category: 'readonly',
+    description: '两阶段渐进式读取工作区 .agents/skills SKILL.md 正文与附属参考文档。',
   },
 ]
 
@@ -209,19 +206,8 @@ function loadByokSettings(): ByokSettingsState {
   }
 }
 
-function loadMcpServers(): McpServerEntry[] {
-  try {
-    const raw = localStorage.getItem(MCP_STORAGE_KEY)
-    if (!raw) return []
-    const parsed = JSON.parse(raw) as unknown
-    return Array.isArray(parsed) ? (parsed as McpServerEntry[]) : []
-  } catch {
-    return []
-  }
-}
-
 /**
- * ERJ Code V2 双形态工作台布局、BYOK 自有模型路由与 MCP/技能中心状态
+ * ERJ Code V2 双形态工作台布局与 BYOK / 双模型路由状态
  */
 export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
   const initialPrefs = loadLayoutPrefs()
@@ -241,11 +227,6 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
 
   const byokConfig = ref<ByokSettingsState>(loadByokSettings())
   const dualModelConfig = ref<DualModelConfig>(loadDualModelConfig())
-  const mcpServers = ref<McpServerEntry[]>(loadMcpServers())
-
-  const enabledMcpCount = computed(
-    () => mcpServers.value.filter((item) => item.enabled).length,
-  )
 
   const isByokActive = computed(
     () =>
@@ -283,14 +264,6 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
   const persistByok = () => {
     try {
       localStorage.setItem(BYOK_STORAGE_KEY, JSON.stringify(byokConfig.value))
-    } catch {
-      // 忽略本地存储异常
-    }
-  }
-
-  const persistMcp = () => {
-    try {
-      localStorage.setItem(MCP_STORAGE_KEY, JSON.stringify(mcpServers.value))
     } catch {
       // 忽略本地存储异常
     }
@@ -360,27 +333,6 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
     persistByok()
   }
 
-  const addMcpServer = (input: Omit<McpServerEntry, 'id'>) => {
-    const entry: McpServerEntry = {
-      ...input,
-      id: `mcp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-    }
-    mcpServers.value = [entry, ...mcpServers.value]
-    persistMcp()
-  }
-
-  const toggleMcpServer = (id: string) => {
-    mcpServers.value = mcpServers.value.map((item) =>
-      item.id === id ? { ...item, enabled: !item.enabled } : item,
-    )
-    persistMcp()
-  }
-
-  const removeMcpServer = (id: string) => {
-    mcpServers.value = mcpServers.value.filter((item) => item.id !== id)
-    persistMcp()
-  }
-
   return {
     defaultViewMode,
     postEditDiagnosticsEnabled,
@@ -394,8 +346,6 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
     mcpModalOpen,
     byokConfig,
     dualModelConfig,
-    mcpServers,
-    enabledMcpCount,
     isByokActive,
     switchToOverview,
     switchToSplit,
@@ -410,8 +360,5 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
     closeMcpModal,
     updateByokConfig,
     updateDualModelConfig,
-    addMcpServer,
-    toggleMcpServer,
-    removeMcpServer,
   }
 })

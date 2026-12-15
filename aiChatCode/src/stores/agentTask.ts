@@ -4,6 +4,7 @@ import type { SharedAiModel } from '@erj/shared'
 import type {
   AgentExecutionMode,
   ContextMentionPayload,
+  ExecutionPermissionMode,
   LocalAgentMessage,
   LocalSessionDetail,
   LocalSessionSummary,
@@ -22,6 +23,7 @@ import {
 import { runtimeBridge } from '@/services/runtime-bridge'
 import { useAuthStore } from './auth'
 import { useDiffReviewStore } from './diffReview'
+import { useEcosystemStore } from './ecosystem'
 import { useWorkbenchLayoutStore } from './workbenchLayout'
 import { useWorkspaceStore } from './workspace'
 
@@ -46,6 +48,18 @@ export interface LatestCommandVerification {
   error?: string
 }
 
+/**
+ * 上下文窗口各组成部分的 Token 占用分解
+ */
+export interface ContextWindowBreakdown {
+  instructionsTokens: number
+  conversationTokens: number
+  totalUsedTokens: number
+  freeTokens: number
+  maxTokens: number
+  percent: number
+}
+
 function extractProjectName(workspaceRoot: string): string {
   const clean = workspaceRoot.replace(/\\/g, '/').replace(/\/+$/, '')
   return clean.split('/').pop() || clean || '未命名工作区'
@@ -62,12 +76,98 @@ function createUuid(): string {
   })
 }
 
+const PERMISSION_POLICY_STORAGE_KEY = 'erj_code_permission_policy_v1'
+
+interface PersistedPermissionPolicy {
+  permissionMode: ExecutionPermissionMode
+  requireEditApproval: boolean
+  trustReadonlyCommands: boolean
+}
+
+function loadPermissionPolicy(): PersistedPermissionPolicy {
+  try {
+    const raw = localStorage.getItem(PERMISSION_POLICY_STORAGE_KEY)
+    if (!raw) {
+      return {
+        permissionMode: 'balanced',
+        requireEditApproval: false,
+        trustReadonlyCommands: false,
+      }
+    }
+    const parsed = JSON.parse(raw) as Partial<PersistedPermissionPolicy>
+    const mode: ExecutionPermissionMode =
+      parsed.permissionMode === 'strict' ||
+      parsed.permissionMode === 'balanced' ||
+      parsed.permissionMode === 'turbo'
+        ? parsed.permissionMode
+        : 'balanced'
+    return {
+      permissionMode: mode,
+      requireEditApproval: Boolean(parsed.requireEditApproval),
+      trustReadonlyCommands: Boolean(parsed.trustReadonlyCommands),
+    }
+  } catch {
+    return {
+      permissionMode: 'balanced',
+      requireEditApproval: false,
+      trustReadonlyCommands: false,
+    }
+  }
+}
+
 export const useAgentTaskStore = defineStore('agentTask', () => {
+  const initialPolicy = loadPermissionPolicy()
   const models = ref<SharedAiModel[]>([])
   const selectedModelId = ref<string>('')
   const mode = ref<AgentExecutionMode>('agent')
-  const requireEditApproval = ref(false)
-  const trustReadonlyCommands = ref(false)
+  const permissionMode = ref<ExecutionPermissionMode>(initialPolicy.permissionMode)
+  const requireEditApproval = ref(initialPolicy.requireEditApproval)
+  const trustReadonlyCommands = ref(initialPolicy.trustReadonlyCommands)
+
+  const persistPermissionPolicy = () => {
+    try {
+      localStorage.setItem(
+        PERMISSION_POLICY_STORAGE_KEY,
+        JSON.stringify({
+          permissionMode: permissionMode.value,
+          requireEditApproval: requireEditApproval.value,
+          trustReadonlyCommands: trustReadonlyCommands.value,
+        }),
+      )
+    } catch {
+      // 忽略本地存储异常
+    }
+  }
+
+  const setPermissionMode = (nextMode: ExecutionPermissionMode) => {
+    permissionMode.value = nextMode
+    if (nextMode === 'strict') {
+      requireEditApproval.value = true
+      trustReadonlyCommands.value = false
+    } else if (nextMode === 'turbo') {
+      requireEditApproval.value = false
+      trustReadonlyCommands.value = true
+    } else {
+      requireEditApproval.value = false
+    }
+    persistPermissionPolicy()
+  }
+
+  const setRequireEditApproval = (enabled: boolean) => {
+    requireEditApproval.value = enabled
+    if (permissionMode.value === 'turbo' && enabled) {
+      permissionMode.value = 'balanced'
+    }
+    persistPermissionPolicy()
+  }
+
+  const setTrustReadonlyCommands = (enabled: boolean) => {
+    trustReadonlyCommands.value = enabled
+    if (permissionMode.value === 'strict' && enabled) {
+      permissionMode.value = 'balanced'
+    }
+    persistPermissionPolicy()
+  }
 
   const sessions = ref<LocalSessionSummary[]>([])
   const activeSessionId = ref<string>(createUuid())
@@ -110,9 +210,34 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
 
   const maxContextWindow = computed(() => selectedModel.value?.contextLength || 128_000)
 
-  const estimatedContextTokens = computed(() => {
+  const instructionsContextTokens = computed(() => {
+    const ecosystemStore = useEcosystemStore()
+    const builtinToolCount = mode.value === 'agent' ? 8 : 4
+    let total = 480 + builtinToolCount * 165
+
+    for (const srv of ecosystemStore.mcpServers) {
+      if (srv.status !== 'connected') continue
+      for (const tool of srv.tools) {
+        const schemaChars = JSON.stringify(tool.inputSchema || {}).length
+        const chars =
+          tool.qualifiedName.length + (tool.description?.length || 0) + schemaChars
+        total += Math.ceil(chars / 3.5)
+      }
+    }
+
+    if (ecosystemStore.workspaceSkills.length > 0) {
+      total += 180
+      for (const skill of ecosystemStore.workspaceSkills) {
+        total += Math.ceil((skill.name.length + skill.description.length + 28) / 3.5)
+      }
+    }
+
+    return total
+  })
+
+  const conversationContextTokens = computed(() => {
     if (messages.value.length === 0) return 0
-    let total = 420
+    let total = 0
     for (const msg of messages.value) {
       if (msg.usage?.totalTokens) {
         total += msg.usage.totalTokens
@@ -128,13 +253,27 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     return total
   })
 
-  const contextUsagePercent = computed(() => {
-    if (estimatedContextTokens.value === 0) return 0
-    const rawPct = Math.round(
-      (estimatedContextTokens.value / maxContextWindow.value) * 100,
-    )
-    return Math.min(100, Math.max(1, rawPct))
+  const contextBreakdown = computed<ContextWindowBreakdown>(() => {
+    const maxTokens = maxContextWindow.value
+    const instructionsTokens = instructionsContextTokens.value
+    const conversationTokens = conversationContextTokens.value
+    const totalUsedTokens = instructionsTokens + conversationTokens
+    const freeTokens = Math.max(0, maxTokens - totalUsedTokens)
+    const rawPct = maxTokens > 0 ? Math.round((totalUsedTokens / maxTokens) * 100) : 0
+    const percent = totalUsedTokens === 0 ? 0 : Math.min(100, Math.max(1, rawPct))
+    return {
+      instructionsTokens,
+      conversationTokens,
+      totalUsedTokens,
+      freeTokens,
+      maxTokens,
+      percent,
+    }
   })
+
+  const estimatedContextTokens = computed(() => contextBreakdown.value.totalUsedTokens)
+
+  const contextUsagePercent = computed(() => contextBreakdown.value.percent)
 
   const latestTurnTelemetry = computed(() => {
     const layoutStore = useWorkbenchLayoutStore()
@@ -395,6 +534,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     mentionedFiles: string[] = [],
     options?: {
       contextMentions?: ContextMentionPayload[]
+      activatedSkills?: string[]
       approvedPlan?: ProposedExecutionPlan
     },
   ) => {
@@ -443,8 +583,10 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
         : undefined,
       mentionedFiles,
       contextMentions: options?.contextMentions,
+      activatedSkills: options?.activatedSkills,
       approvedPlan: options?.approvedPlan,
       enablePostEditDiagnostics: layoutStore.postEditDiagnosticsEnabled,
+      permissionMode: permissionMode.value,
       requireEditApproval: requireEditApproval.value,
       trustReadonlyCommands: trustReadonlyCommands.value,
     })
@@ -645,6 +787,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
   const decideApproval = async (
     decision: 'approved' | 'rejected',
     trustReadonly = false,
+    trustMcpServerId?: string,
   ) => {
     const pending = pendingApproval.value
     if (!pending?.step.approvalId) return
@@ -680,6 +823,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
       approvalId: pending.step.approvalId,
       decision,
       trustReadonlyCommands: trustReadonly,
+      trustMcpServerId,
     })
     pendingApproval.value = null
     runStatus.value = 'running'
@@ -818,14 +962,19 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     effectiveModelId,
     selectedModel,
     maxContextWindow,
+    contextBreakdown,
     estimatedContextTokens,
     contextUsagePercent,
     latestTurnTelemetry,
     activeTaskSteps,
     latestCommandVerification,
     mode,
+    permissionMode,
     requireEditApproval,
     trustReadonlyCommands,
+    setPermissionMode,
+    setRequireEditApproval,
+    setTrustReadonlyCommands,
     sessions,
     pinnedSessions,
     groupedSessionsByProject,

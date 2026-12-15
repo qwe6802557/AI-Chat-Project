@@ -72,6 +72,17 @@
 
     <div class="header-right">
       <button
+        v-if="activeSession"
+        type="button"
+        :class="['ghost-icon-btn', { active: Boolean(activeSession.pinned) }]"
+        :title="activeSession.pinned ? '取消置顶当前会话' : '置顶当前会话'"
+        @click="handleToggleActivePin"
+      >
+        <PinOff v-if="activeSession.pinned" :size="14" :stroke-width="1.5" />
+        <Pin v-else :size="14" :stroke-width="1.5" />
+      </button>
+
+      <button
         type="button"
         :class="['ghost-icon-btn', { active: terminalStore.dockVisible }]"
         title="显示 / 隐藏集成终端 (Ctrl+J)"
@@ -128,6 +139,8 @@ import {
   Moon,
   PanelLeft,
   PanelRight,
+  Pin,
+  PinOff,
   Search,
   SquareTerminal,
   Sun,
@@ -149,15 +162,25 @@ const diffStore = useDiffReviewStore()
 const terminalStore = useTerminalStore()
 const layoutStore = useWorkbenchLayoutStore()
 
+const activeSession = computed(
+  () => agentStore.sessions.find((s) => s.id === agentStore.activeSessionId) || null,
+)
+
 const activeContextLabel = computed(() => {
-  const activeSession = agentStore.sessions.find(
-    (s) => s.id === agentStore.activeSessionId,
-  )
-  if (activeSession?.title) {
-    return activeSession.title
+  if (activeSession.value?.title) {
+    return activeSession.value.title
   }
   return workspaceStore.activeTab?.name || ''
 })
+
+const handleToggleActivePin = async () => {
+  if (!activeSession.value) return
+  try {
+    await agentStore.togglePinSession(activeSession.value)
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '更新置顶状态失败')
+  }
+}
 
 const currentSessionIndex = computed(() =>
   agentStore.sessions.findIndex((s) => s.id === agentStore.activeSessionId),

@@ -1,8 +1,11 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
+import crypto from 'node:crypto'
 import fs from 'node:fs/promises'
 import http, { type Server } from 'node:http'
 import net, { type AddressInfo } from 'node:net'
 import path from 'node:path'
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import {
   chromium,
   _electron as electron,
@@ -12,6 +15,7 @@ import {
   type ElectronApplication,
   type Page,
 } from '@playwright/test'
+import { z } from 'zod'
 
 interface LocalMockServer {
   baseUrl: string
@@ -158,6 +162,28 @@ async function createRealGitRepository(repoDir: string): Promise<void> {
     'export const greet = (name: string): string => `Hello ${name}`\n',
     'utf8',
   )
+  await fs.mkdir(path.join(repoDir, '.agents', 'skills', 'code-audit', 'references'), {
+    recursive: true,
+  })
+  await fs.writeFile(
+    path.join(repoDir, '.agents', 'skills', 'code-audit', 'SKILL.md'),
+    [
+      '---',
+      'name: code-audit',
+      'description: 审计工作区 TypeScript 类型安全与未使用导入',
+      'mode: ask',
+      '---',
+      '# 代码审计清单',
+      '- 严禁静默兜底代码',
+      '- 严格清理未使用的导入变量',
+    ].join('\n'),
+    'utf8',
+  )
+  await fs.writeFile(
+    path.join(repoDir, '.agents', 'skills', 'code-audit', 'references', 'checklist.md'),
+    '检查清单：类型窄化、边界异常处理与单测覆盖',
+    'utf8',
+  )
 
   try {
     execFileSync('git', ['init', '-b', 'master'], { cwd: repoDir, windowsHide: true })
@@ -190,6 +216,69 @@ function readDiskGitBranch(repoDir: string): string {
     encoding: 'utf8',
     windowsHide: true,
   }).trim()
+}
+
+/**
+ * 启动零外网依赖的本地 Streamable HTTP MCP 服务端，供打包态桌面端验证真实握手与工具注册
+ */
+async function startLocalMcpHttpServer(): Promise<LocalMockServer> {
+  const transports = new Map<string, StreamableHTTPServerTransport>()
+
+  const readJson = async (req: http.IncomingMessage): Promise<unknown> => {
+    const chunks: Buffer[] = []
+    for await (const chunk of req) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
+    }
+    const raw = Buffer.concat(chunks).toString('utf8')
+    return raw ? JSON.parse(raw) : undefined
+  }
+
+  const server: Server = http.createServer(async (req, res) => {
+    if (req.url !== '/mcp') {
+      res.writeHead(404).end('not found')
+      return
+    }
+    const sidHeader = req.headers['mcp-session-id']
+    const sid = typeof sidHeader === 'string' ? sidHeader : undefined
+    if (sid && transports.has(sid)) {
+      const body = req.method === 'POST' ? await readJson(req) : undefined
+      await transports.get(sid)!.handleRequest(req, res, body)
+      return
+    }
+    if (req.method === 'POST') {
+      const body = await readJson(req)
+      const transport = new StreamableHTTPServerTransport({
+        sessionIdGenerator: () => crypto.randomUUID(),
+        onsessioninitialized: (newSid) => {
+          transports.set(newSid, transport)
+        },
+      })
+      const mcp = new McpServer({ name: 'e2e-mcp-http', version: '1.0.0' })
+      mcp.registerTool(
+        'ping_workspace',
+        {
+          title: '工作区探活工具',
+          description: '返回工作区探活确认文本',
+          inputSchema: { note: z.string().optional() },
+          annotations: { readOnlyHint: true, destructiveHint: false },
+        },
+        async ({ note }) => ({
+          content: [{ type: 'text', text: `PONG:${note || 'ok'}` }],
+        }),
+      )
+      await mcp.connect(transport)
+      await transport.handleRequest(req, res, body)
+      return
+    }
+    res.writeHead(405).end('method not allowed')
+  })
+
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()))
+  const addr = server.address() as AddressInfo
+  return {
+    baseUrl: `http://127.0.0.1:${addr.port}/mcp`,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  }
 }
 
 /**
@@ -278,6 +367,7 @@ async function launchPackagedDesktop(params: {
 
 test.describe('ERJ Code 真实打包桌面产物 E2E 闭环验证', () => {
   let mockGateway: LocalMockServer | null = null
+  let localMcpServer: LocalMockServer | null = null
   let tmpRoot = ''
   let repoDir = ''
   let harness: DesktopHarness | null = null
@@ -300,6 +390,7 @@ test.describe('ERJ Code 真实打包桌面产物 E2E 闭环验证', () => {
     await createRealGitRepository(repoDir)
 
     mockGateway = await startLocalMockGateway()
+    localMcpServer = await startLocalMcpHttpServer()
 
     const packagedExe = path.resolve(
       process.cwd(),
@@ -323,6 +414,10 @@ test.describe('ERJ Code 真实打包桌面产物 E2E 闭环验证', () => {
     if (mockGateway) {
       await mockGateway.close()
       mockGateway = null
+    }
+    if (localMcpServer) {
+      await localMcpServer.close()
+      localMcpServer = null
     }
     if (tmpRoot) {
       await fs.rm(tmpRoot, { recursive: true, force: true }).catch(() => undefined)
@@ -409,7 +504,38 @@ test.describe('ERJ Code 真实打包桌面产物 E2E 闭环验证', () => {
     await expect(win.locator('.ctx-pill.is-branch')).toContainText('feat/e2e-new-branch')
     expect(readDiskGitBranch(repoDir)).toBe('feat/e2e-new-branch')
 
-    // 3. 打开真实集成终端，验证 app.asar.unpacked 中的 node-pty 驱动加载与真实 Shell 双向执行
+    // 打开「插件」弹窗验证真实 Streamable HTTP MCP 握手、工具发现与 .agents/skills 渐进式加载
+    await win.locator('.project-hub .nav-row', { hasText: '插件' }).click()
+    await expect(win.locator('.eco-window')).toBeVisible()
+    await win.locator('.eco-window .primary-btn', { hasText: '新增服务' }).click()
+    await win.getByRole('textbox', { name: '服务名称' }).fill('e2e-http-mcp')
+    await win.locator('.eco-window .seg-btn', { hasText: 'Streamable HTTP' }).click()
+    await win.locator('.eco-window input[type="url"]').fill(localMcpServer!.baseUrl)
+    await win.locator('.eco-window button[type="submit"]').click()
+
+    await expect(win.locator('.eco-window .server-row')).toContainText('已连接 · 1 工具', {
+      timeout: 15_000,
+    })
+    await expect(win.locator('.eco-window .mcp-tool-name')).toContainText('ping_workspace')
+
+    const screenshotDir =
+      process.env['ERJ_E2E_SCREENSHOT_DIR'] ||
+      path.join(process.cwd(), 'node_modules', '.cache', 'playwright-screenshots')
+    await fs.mkdir(screenshotDir, { recursive: true })
+    await win.screenshot({ path: path.join(screenshotDir, 'erj_code_mcp_modal_dark.png') })
+
+    await win.locator('.eco-window .rail-item', { hasText: '工程技能' }).click()
+    await expect(win.locator('.eco-window .skill-cmd', { hasText: '/code-audit' })).toBeVisible()
+    await win.locator('.eco-window .row-btn', { hasText: '查看正文' }).first().click()
+    await expect(win.locator('.eco-window .preview-pre')).toContainText('严禁静默兜底代码')
+    await expect(win.locator('.eco-window .resource-strip')).toContainText('references/checklist.md')
+    await win.screenshot({ path: path.join(screenshotDir, 'erj_code_skills_modal_dark.png') })
+    await win.locator('.eco-window .apply-btn', { hasText: '载入指令舱' }).first().click()
+    await expect(win.locator('.eco-window')).toBeHidden()
+    await expect(win.locator('.composer-textarea')).toHaveValue('/code-audit ')
+    await win.locator('.composer-textarea').fill('')
+
+    // 打开真实集成终端，验证 app.asar.unpacked 中的 node-pty 驱动加载与真实 Shell 双向执行
     await win.locator('button[title="显示 / 隐藏集成终端 (Ctrl+J)"]').click()
     await expect(win.locator('.bottom-dock')).toBeVisible()
     await expect(win.locator('.bottom-dock .backend-tag')).toHaveText('node-pty')
@@ -434,12 +560,7 @@ test.describe('ERJ Code 真实打包桌面产物 E2E 闭环验证', () => {
     expect(finalTermText).not.toContain('HistorySavePath')
     expect(finalTermText).not.toContain('ưm')
 
-    // 4. 采集真实 Electron 桌面窗口深色（#070708）与浅色（#FFFFFF）双主题全屏截图
-    const screenshotDir =
-      process.env['ERJ_E2E_SCREENSHOT_DIR'] ||
-      path.join(process.cwd(), 'node_modules', '.cache', 'playwright-screenshots')
-    await fs.mkdir(screenshotDir, { recursive: true })
-
+    // 采集真实 Electron 桌面窗口深色（#070708）与浅色（#FFFFFF）双主题全屏截图
     const darkBg = await win.evaluate(() => ({
       theme: document.documentElement.getAttribute('data-theme'),
       bg: getComputedStyle(document.body).backgroundColor,

@@ -85,6 +85,11 @@ export interface ContextMentionPayload {
 export type AgentExecutionMode = 'agent' | 'plan' | 'ask'
 
 /**
+ * 本地执行权限档位：严格确认 / 受控审批 / Turbo（完全访问）
+ */
+export type ExecutionPermissionMode = 'strict' | 'balanced' | 'turbo'
+
+/**
  * 用户自有 OpenAI 兼容 API Key (BYOK) 推理路由配置
  */
 export interface ByokProviderConfig {
@@ -92,6 +97,106 @@ export interface ByokProviderConfig {
   baseUrl: string
   apiKey: string
   modelId: string
+}
+
+/**
+ * MCP 传输协议类型（显式区分三类协议，禁止隐式降级）
+ */
+export type McpTransportType = 'stdio' | 'streamable-http' | 'sse'
+
+/**
+ * 本地持久化 MCP 服务配置
+ */
+export interface McpServerConfig {
+  id: string
+  name: string
+  transport: McpTransportType
+  command?: string
+  args?: string[]
+  env?: Record<string, string>
+  cwd?: string
+  url?: string
+  headers?: Record<string, string>
+  enabled: boolean
+  autoApproveReadOnly?: boolean
+  timeoutMs?: number
+}
+
+export type McpServerSaveInput = Omit<McpServerConfig, 'id'> & { id?: string }
+
+/**
+ * MCP 工具注解提示（遵循协议规范，仅作为行为提示而非安全保证）
+ */
+export interface McpToolAnnotations {
+  title?: string
+  readOnlyHint?: boolean
+  destructiveHint?: boolean
+  idempotentHint?: boolean
+  openWorldHint?: boolean
+}
+
+/**
+ * MCP 动态发现并桥接至 ToolRegistryService 的工具描述符
+ */
+export interface McpToolDescriptor {
+  qualifiedName: string
+  serverId: string
+  serverName: string
+  originalName: string
+  title: string
+  description: string
+  inputSchema: Record<string, unknown>
+  annotations?: McpToolAnnotations
+}
+
+/**
+ * MCP 服务实时运行状态快照
+ */
+export interface McpServerRuntimeState {
+  config: McpServerConfig
+  status: 'disconnected' | 'connecting' | 'connected' | 'error'
+  error?: string
+  protocolVersion?: string
+  serverInfo?: {
+    name?: string
+    version?: string
+  }
+  tools: McpToolDescriptor[]
+  stderrTail: string[]
+  connectedAt?: number
+}
+
+/**
+ * 渐进式技能作用域与发现元数据
+ */
+export type SkillScope = 'workspace' | 'global'
+
+export interface DiscoveredSkillSummary {
+  name: string
+  description: string
+  scope: SkillScope
+  relativePath: string
+  mode?: AgentExecutionMode
+  tags?: string[]
+  resourceFiles: string[]
+}
+
+export interface SkillDiagnostic {
+  relativePath: string
+  scope: SkillScope
+  reason: string
+}
+
+export interface SkillCatalogSnapshot {
+  workspaceRoot: string
+  skills: DiscoveredSkillSummary[]
+  diagnostics: SkillDiagnostic[]
+}
+
+export interface SkillDetailResult {
+  summary: DiscoveredSkillSummary
+  body: string
+  resourceFiles: string[]
 }
 
 /**
@@ -125,6 +230,11 @@ export interface LocalToolStep {
   changedFilePath?: string
   additions?: number
   deletions?: number
+  source?: 'builtin' | 'mcp' | 'skill'
+  serverId?: string
+  serverName?: string
+  originalToolName?: string
+  mcpReadOnlyHint?: boolean
 }
 
 /**
@@ -216,9 +326,11 @@ export type RuntimeRequest =
       byokConfig?: ByokProviderConfig
       mentionedFiles?: string[]
       contextMentions?: ContextMentionPayload[]
+      activatedSkills?: string[]
       approvedPlan?: ProposedExecutionPlan
       enablePostEditDiagnostics?: boolean
       customDiagnosticsCommand?: string
+      permissionMode?: ExecutionPermissionMode
       requireEditApproval?: boolean
       trustReadonlyCommands?: boolean
     }
@@ -239,6 +351,7 @@ export type RuntimeRequest =
       approvalId: string
       decision: 'approved' | 'rejected'
       trustReadonlyCommands?: boolean
+      trustMcpServerId?: string
     }
   | { id: string; type: 'agent:list-sessions' }
   | { id: string; type: 'agent:list-all-sessions'; workspaceRoots: string[] }
@@ -262,6 +375,15 @@ export type RuntimeRequest =
       rows: number
     }
   | { id: string; type: 'terminal:kill'; terminalId: string }
+  | { id: string; type: 'mcp:list-servers' }
+  | { id: string; type: 'mcp:save-server'; config: McpServerSaveInput }
+  | { id: string; type: 'mcp:remove-server'; serverId: string }
+  | { id: string; type: 'mcp:toggle-server'; serverId: string; enabled: boolean }
+  | { id: string; type: 'mcp:reconnect-server'; serverId: string }
+  | { id: string; type: 'mcp:import-json'; rawJson: string }
+  | { id: string; type: 'skills:list' }
+  | { id: string; type: 'skills:refresh' }
+  | { id: string; type: 'skills:read'; name: string; resourcePath?: string }
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
   ? Omit<T, K>
@@ -363,6 +485,16 @@ export type RuntimeEvent =
       type: 'terminal:exit'
       terminalId: string
       exitCode: number
+    }
+  | {
+      kind: 'event'
+      type: 'mcp:state-changed'
+      servers: McpServerRuntimeState[]
+    }
+  | {
+      kind: 'event'
+      type: 'skills:catalog-changed'
+      catalog: SkillCatalogSnapshot
     }
 
 export type RuntimeOutgoingMessage = RuntimeResponse | RuntimeEvent

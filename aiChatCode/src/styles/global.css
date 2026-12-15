@@ -27,6 +27,11 @@ textarea {
   font-family: inherit;
 }
 
+/* 清零 Chromium 默认 1px 6px 按钮内边距，避免定宽图标按钮内容区被挤压 */
+button {
+  padding: 0;
+}
+
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,

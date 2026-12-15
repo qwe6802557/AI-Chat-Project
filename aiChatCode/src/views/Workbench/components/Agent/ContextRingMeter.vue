@@ -1,43 +1,141 @@
 <template>
-  <button
-    type="button"
-    class="context-ring-inline mono-num"
-    :class="{
-      'is-warn': percent >= 70,
-      'is-danger': percent >= 88,
-      'is-clickable': percent > 0,
-    }"
-    :disabled="percent <= 0"
-    :title="tooltipText"
-    @click="emit('compact')"
+  <div
+    ref="triggerWrapRef"
+    class="context-meter-anchor"
+    @mouseenter="openPopover"
+    @mouseleave="scheduleClose"
+    @focusin="openPopover"
+    @focusout="scheduleClose"
   >
-    <svg class="ring-svg" viewBox="0 0 20 20" aria-hidden="true">
-      <circle class="ring-track" cx="10" cy="10" r="7.2" />
-      <circle
-        class="ring-fill"
-        cx="10"
-        cy="10"
-        r="7.2"
-        :stroke-dasharray="CIRCUMFERENCE"
-        :stroke-dashoffset="dashOffset"
-      />
-    </svg>
-    <span>{{ percent }}%</span>
-  </button>
+    <button
+      type="button"
+      class="context-ring-inline mono-num"
+      :class="{
+        'is-warn': clamped >= 70,
+        'is-danger': clamped >= 88,
+        'is-clickable': canCompact,
+        'is-active': popoverVisible,
+      }"
+      aria-label="查看上下文窗口占用"
+      :aria-expanded="popoverVisible"
+      @click="handleTriggerClick"
+    >
+      <svg class="ring-svg" viewBox="0 0 20 20" aria-hidden="true">
+        <circle class="ring-track" cx="10" cy="10" r="7.2" />
+        <circle
+          class="ring-fill"
+          cx="10"
+          cy="10"
+          r="7.2"
+          :stroke-dasharray="CIRCUMFERENCE"
+          :stroke-dashoffset="dashOffset"
+        />
+      </svg>
+      <span>{{ clamped }}%</span>
+    </button>
+
+    <Teleport to="body">
+      <Transition name="erj-ctx-fade">
+        <div
+          v-if="popoverVisible"
+          class="erj-ctx-popover"
+          role="tooltip"
+          :style="popoverStyle"
+          @mouseenter="cancelClose"
+          @mouseleave="scheduleClose"
+        >
+          <div class="erj-ctx-heading">上下文窗口</div>
+
+          <div class="erj-ctx-summary">
+            <span class="erj-ctx-used mono-num">已使用 {{ clamped }}%</span>
+            <span class="erj-ctx-ratio mono-num">
+              {{ formatCompactTokens(totalUsedTokens) }} / {{ formatCompactTokens(maxTokens) }} tokens
+            </span>
+          </div>
+
+          <div class="erj-ctx-bar" aria-hidden="true">
+            <span
+              v-if="instructionsBarPct > 0"
+              class="erj-ctx-seg is-instructions"
+              :style="{ width: `${instructionsBarPct}%` }"
+            />
+            <span
+              v-if="conversationBarPct > 0"
+              class="erj-ctx-seg is-conversation"
+              :style="{ width: `${conversationBarPct}%` }"
+            />
+          </div>
+
+          <div class="erj-ctx-rows">
+            <div class="erj-ctx-row">
+              <span class="erj-ctx-label">
+                <span class="erj-ctx-dot is-instructions" aria-hidden="true" />
+                <span>系统指令与工具</span>
+              </span>
+              <span class="erj-ctx-val mono-num">
+                {{ formatCompactTokens(resolvedInstructionsTokens) }}
+              </span>
+            </div>
+
+            <div class="erj-ctx-row">
+              <span class="erj-ctx-label">
+                <span class="erj-ctx-dot is-conversation" aria-hidden="true" />
+                <span>会话</span>
+              </span>
+              <span class="erj-ctx-val mono-num">
+                {{ formatCompactTokens(resolvedConversationTokens) }}
+              </span>
+            </div>
+
+            <div class="erj-ctx-row">
+              <span class="erj-ctx-label">
+                <span class="erj-ctx-dot is-free" aria-hidden="true" />
+                <span>剩余可用</span>
+              </span>
+              <span class="erj-ctx-val mono-num">
+                {{ formatCompactTokens(freeTokens) }}
+              </span>
+            </div>
+          </div>
+
+          <div v-if="canCompact" class="erj-ctx-footer">
+            <button
+              type="button"
+              class="erj-ctx-compact-btn"
+              @click="handleCompactClick"
+            >
+              压缩上下文 (/compact)
+            </button>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
+
+const POPOVER_WIDTH = 288
+const VIEWPORT_PADDING = 12
+const POPOVER_GAP = 10
+const CLOSE_DELAY_MS = 120
 
 const props = withDefaults(
   defineProps<{
     percent: number
     estimatedTokens?: number
     maxTokens?: number
+    instructionsTokens?: number
+    conversationTokens?: number
+    canCompact?: boolean
   }>(),
   {
     estimatedTokens: 0,
     maxTokens: 128_000,
+    instructionsTokens: undefined,
+    conversationTokens: undefined,
+    canCompact: false,
   },
 )
 
@@ -46,24 +144,129 @@ const emit = defineEmits<{
 }>()
 
 const CIRCUMFERENCE = 2 * Math.PI * 7.2
+const triggerWrapRef = ref<HTMLElement | null>(null)
+const popoverVisible = ref(false)
+const popoverCoords = ref<{ left: number; bottom: number }>({ left: 16, bottom: 64 })
+let closeTimer: ReturnType<typeof setTimeout> | null = null
 
 const clamped = computed(() => Math.min(100, Math.max(0, props.percent)))
 
-const dashOffset = computed(
-  () => CIRCUMFERENCE * (1 - clamped.value / 100),
+const dashOffset = computed(() => CIRCUMFERENCE * (1 - clamped.value / 100))
+
+const resolvedInstructionsTokens = computed(() =>
+  Math.max(0, props.instructionsTokens ?? 0),
 )
 
-const tooltipText = computed(() => {
-  const used = props.estimatedTokens.toLocaleString('en-US')
-  const limit = Math.round(props.maxTokens / 1000)
-  const hint = clamped.value > 0 ? ' · 点击或输入 /compact 压缩上下文' : ''
-  return `上下文占用估算：${used} / ${limit}k tokens (${clamped.value}%)${hint}`
+const resolvedConversationTokens = computed(() => {
+  if (props.conversationTokens !== undefined) {
+    return Math.max(0, props.conversationTokens)
+  }
+  return Math.max(0, props.estimatedTokens - resolvedInstructionsTokens.value)
+})
+
+const totalUsedTokens = computed(() => {
+  if (props.instructionsTokens !== undefined || props.conversationTokens !== undefined) {
+    return resolvedInstructionsTokens.value + resolvedConversationTokens.value
+  }
+  return Math.max(0, props.estimatedTokens)
+})
+
+const freeTokens = computed(() => Math.max(0, props.maxTokens - totalUsedTokens.value))
+
+const instructionsBarPct = computed(() => {
+  if (props.maxTokens <= 0 || resolvedInstructionsTokens.value <= 0) return 0
+  return Math.min(100, (resolvedInstructionsTokens.value / props.maxTokens) * 100)
+})
+
+const conversationBarPct = computed(() => {
+  if (props.maxTokens <= 0 || resolvedConversationTokens.value <= 0) return 0
+  const remainPct = Math.max(0, 100 - instructionsBarPct.value)
+  return Math.min(remainPct, (resolvedConversationTokens.value / props.maxTokens) * 100)
+})
+
+const popoverStyle = computed(() => ({
+  left: `${popoverCoords.value.left}px`,
+  bottom: `${popoverCoords.value.bottom}px`,
+}))
+
+/**
+ * 将 Token 数量格式化为紧凑易读文本（如 506.5K / 512K / 1.2M）
+ */
+const formatCompactTokens = (tokens: number): string => {
+  const safe = Math.max(0, Math.round(tokens))
+  if (safe >= 1_000_000) {
+    return `${(safe / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
+  }
+  if (safe >= 1_000) {
+    return `${(safe / 1_000).toFixed(1).replace(/\.0$/, '')}K`
+  }
+  return String(safe)
+}
+
+const updatePopoverPosition = () => {
+  const el = triggerWrapRef.value
+  if (!el || typeof window === 'undefined') return
+  const rect = el.getBoundingClientRect()
+  const maxLeft = Math.max(
+    VIEWPORT_PADDING,
+    window.innerWidth - POPOVER_WIDTH - VIEWPORT_PADDING,
+  )
+  const desiredLeft = rect.left - 12
+  popoverCoords.value = {
+    left: Math.min(Math.max(VIEWPORT_PADDING, desiredLeft), maxLeft),
+    bottom: Math.max(VIEWPORT_PADDING, window.innerHeight - rect.top + POPOVER_GAP),
+  }
+}
+
+const cancelClose = () => {
+  if (closeTimer) {
+    clearTimeout(closeTimer)
+    closeTimer = null
+  }
+}
+
+const openPopover = () => {
+  cancelClose()
+  updatePopoverPosition()
+  popoverVisible.value = true
+}
+
+const scheduleClose = () => {
+  cancelClose()
+  closeTimer = setTimeout(() => {
+    popoverVisible.value = false
+    closeTimer = null
+  }, CLOSE_DELAY_MS)
+}
+
+const handleTriggerClick = () => {
+  if (props.canCompact) {
+    popoverVisible.value = false
+    emit('compact')
+    return
+  }
+  openPopover()
+}
+
+const handleCompactClick = () => {
+  popoverVisible.value = false
+  emit('compact')
+}
+
+onBeforeUnmount(() => {
+  cancelClose()
 })
 </script>
 
 <style scoped>
+.context-meter-anchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
 .context-ring-inline {
-  padding: 2px 4px;
+  padding: 3px 6px;
   border: none;
   border-radius: 6px;
   background: transparent;
@@ -74,13 +277,16 @@ const tooltipText = computed(() => {
   align-items: center;
   gap: 5px;
   white-space: nowrap;
+  cursor: default;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 
 .context-ring-inline.is-clickable {
   cursor: pointer;
 }
 
-.context-ring-inline.is-clickable:hover {
+.context-ring-inline:hover,
+.context-ring-inline.is-active {
   background: var(--erj-surface-subtle);
   color: var(--erj-ink-primary);
 }
@@ -113,5 +319,168 @@ const tooltipText = computed(() => {
 
 .context-ring-inline.is-danger .ring-fill {
   stroke: var(--erj-coral);
+}
+</style>
+
+<style>
+.erj-ctx-popover {
+  position: fixed;
+  z-index: 1200;
+  width: 288px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  box-shadow: var(--erj-shadow-floating);
+  color: var(--erj-ink-primary);
+  user-select: none;
+  transform-origin: bottom left;
+}
+
+.erj-ctx-heading {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--erj-ink-muted);
+  margin-bottom: 10px;
+  line-height: 1.3;
+}
+
+.erj-ctx-summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.erj-ctx-used {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--erj-ink-primary);
+}
+
+.erj-ctx-ratio {
+  font-size: 12.5px;
+  color: var(--erj-ink-muted);
+  white-space: nowrap;
+}
+
+.erj-ctx-bar {
+  height: 6px;
+  width: 100%;
+  border-radius: 9999px;
+  background: var(--erj-surface-subtle);
+  overflow: hidden;
+  display: flex;
+  margin-bottom: 14px;
+}
+
+.erj-ctx-seg {
+  height: 100%;
+  min-width: 3px;
+  transition: width 0.24s var(--erj-ease-spring);
+}
+
+.erj-ctx-seg.is-instructions {
+  background: var(--erj-ink-secondary);
+}
+
+.erj-ctx-seg.is-conversation {
+  background: var(--erj-ink-muted);
+}
+
+.erj-ctx-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.erj-ctx-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.erj-ctx-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--erj-ink-primary);
+  font-weight: 500;
+}
+
+.erj-ctx-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+}
+
+.erj-ctx-dot.is-instructions {
+  background: var(--erj-ink-secondary);
+}
+
+.erj-ctx-dot.is-conversation {
+  background: var(--erj-ink-muted);
+}
+
+.erj-ctx-dot.is-free {
+  background: transparent;
+  border: 1.5px solid var(--erj-ink-subtle);
+}
+
+.erj-ctx-val {
+  color: var(--erj-ink-primary);
+  font-weight: 600;
+}
+
+.erj-ctx-footer {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--erj-border-hairline);
+}
+
+.erj-ctx-compact-btn {
+  width: 100%;
+  height: 28px;
+  border: 1px solid var(--erj-border);
+  border-radius: 7px;
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.erj-ctx-compact-btn:hover {
+  background: var(--erj-pill-active);
+  border-color: var(--erj-border-strong);
+  color: var(--erj-ink-primary);
+}
+
+.erj-ctx-fade-enter-active {
+  transition:
+    opacity 0.18s var(--erj-ease-spring),
+    transform 0.18s var(--erj-ease-spring);
+}
+
+.erj-ctx-fade-leave-active {
+  transition:
+    opacity 0.14s ease,
+    transform 0.14s ease;
+}
+
+.erj-ctx-fade-enter-from {
+  opacity: 0;
+  transform: translateY(6px) scale(0.985);
+}
+
+.erj-ctx-fade-leave-to {
+  opacity: 0;
+  transform: translateY(4px) scale(0.99);
 }
 </style>

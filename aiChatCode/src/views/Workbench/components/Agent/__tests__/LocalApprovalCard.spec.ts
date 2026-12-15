@@ -31,4 +31,31 @@ describe('LocalApprovalCard', () => {
     await wrapper.find('.action-btn.reject').trigger('click')
     expect(wrapper.emitted('decide')?.[1]).toEqual(['rejected', true])
   })
+
+  it('针对标注为只读的外部 MCP 工具展示服务来源并支持本会话放行勾选', async () => {
+    const wrapper = mount(LocalApprovalCard, {
+      props: {
+        step: {
+          id: 'call-mcp-1',
+          name: 'mcp__context7__query_docs',
+          title: '查询文档',
+          status: 'pending_approval',
+          args: { libraryId: '/vuejs/core' },
+          source: 'mcp',
+          serverId: 'srv-ctx7',
+          serverName: 'context7',
+          originalToolName: 'query_docs',
+          mcpReadOnlyHint: true,
+          approvalId: 'apr-mcp-01',
+        },
+      },
+    })
+
+    expect(wrapper.text()).toContain('MCP · context7/query_docs')
+    const checkbox = wrapper.find('input[type="checkbox"]')
+    await checkbox.setValue(true)
+    await wrapper.find('.action-btn.approve').trigger('click')
+
+    expect(wrapper.emitted('decide')?.[0]).toEqual(['approved', false, 'srv-ctx7'])
+  })
 })

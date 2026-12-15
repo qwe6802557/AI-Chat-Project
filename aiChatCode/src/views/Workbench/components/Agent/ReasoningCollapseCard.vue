@@ -2,7 +2,7 @@
   <div v-if="content" class="reasoning-trace" :class="`status-${status}`">
     <button type="button" class="trace-trigger" @click="expanded = !expanded">
       <span class="trace-label">{{ statusLabel }}</span>
-      <ChevronRight :size="12" :stroke-width="1.6" :class="['chevron', { rotated: expanded }]" />
+      <ChevronRight :size="13.5" :stroke-width="1.6" :class="['chevron', { rotated: expanded }]" />
     </button>
     <div v-if="expanded" class="trace-body mono-num">{{ content }}</div>
   </div>
@@ -86,7 +86,7 @@ const statusLabel = computed(() => {
   margin: 4px 0 6px 4px;
   padding: 2px 0 2px 12px;
   border-left: 1px solid var(--erj-border);
-  font-size: calc(var(--erj-code-font-size, 14px) - 1.5px);
+  font-size: calc(var(--erj-code-font-size, 14px) - 1px);
   line-height: 1.65;
   color: var(--erj-ink-muted);
   white-space: pre-wrap;

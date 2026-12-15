@@ -744,8 +744,9 @@ const handleCommitSubmit = async () => {
 }
 
 .bar-icon-btn {
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
   border: none;
   border-radius: 5px;
   background: transparent;
@@ -1145,8 +1146,9 @@ const handleCommitSubmit = async () => {
 }
 
 .file-act-btn {
-  width: 18px;
-  height: 18px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
   border: none;
   border-radius: 4px;
   background: transparent;

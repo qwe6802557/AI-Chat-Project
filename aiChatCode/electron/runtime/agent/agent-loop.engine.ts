@@ -9,6 +9,7 @@ import type {
 import type {
   AgentExecutionMode,
   ContextMentionPayload,
+  ExecutionPermissionMode,
   FileDiffRecord,
   LocalAgentMessage,
   LocalSessionDetail,
@@ -24,6 +25,7 @@ import {
   type PolicyOptions,
 } from '../security/permission-policy'
 import type { WorkspaceGuard } from '../security/workspace-guard'
+import type { SkillRegistryService } from '../skills/skill-registry.service'
 import type { TerminalManagerService } from '../terminal/terminal-manager.service'
 import type { ToolRegistryService } from '../tools/tool-registry.service'
 import { compactConversationMessages } from './context-compactor'
@@ -39,6 +41,7 @@ interface PendingApprovalEntry {
   resolve: (decision: {
     decision: 'approved' | 'rejected'
     trustReadonlyCommands?: boolean
+    trustMcpServerId?: string
   }) => void
   sessionId: string
 }
@@ -60,8 +63,10 @@ export interface AgentRunParams {
   workspaceGuard: WorkspaceGuard
   mentionedFiles?: string[]
   contextMentions?: ContextMentionPayload[]
+  activatedSkills?: string[]
   approvedPlan?: ProposedExecutionPlan
   enablePostEditDiagnostics?: boolean
+  permissionMode?: ExecutionPermissionMode
   requireEditApproval?: boolean
   trustReadonlyCommands?: boolean
   maxSteps?: number
@@ -84,6 +89,11 @@ export class AgentLoopEngine {
     private readonly sessionStore: SessionStoreService,
     private readonly emitEvent: (event: RuntimeEvent) => void,
     diagnosticsGate?: DiagnosticsGateService,
+    private readonly skillRegistry?: SkillRegistryService,
+    private readonly getConnectedMcpServers?: () => Array<{
+      name: string
+      toolCount: number
+    }>,
   ) {
     this.diagnosticsGate = diagnosticsGate ?? new DiagnosticsGateService()
   }
@@ -125,11 +135,12 @@ export class AgentLoopEngine {
     approvalId: string,
     decision: 'approved' | 'rejected',
     trustReadonlyCommands?: boolean,
+    trustMcpServerId?: string,
   ): boolean {
     const pending = this.pendingApprovals.get(approvalId)
     if (!pending) return false
     this.pendingApprovals.delete(approvalId)
-    pending.resolve({ decision, trustReadonlyCommands })
+    pending.resolve({ decision, trustReadonlyCommands, trustMcpServerId })
     return true
   }
 
@@ -151,8 +162,10 @@ export class AgentLoopEngine {
       abortController,
       steerQueue: [],
       policyOptions: {
+        permissionMode: params.permissionMode,
         requireEditApproval: params.requireEditApproval,
         trustReadonlyCommands: params.trustReadonlyCommands,
+        trustedMcpServerIds: [],
       },
     }
     this.activeRuns.set(sessionId, runState)
@@ -174,6 +187,13 @@ export class AgentLoopEngine {
       workspaceGuard,
       params.contextMentions,
     )
+    const activatedSkillBlock = await this.buildActivatedSkillsBlock(
+      params.prompt,
+      params.activatedSkills,
+    )
+    const combinedExtraContext = [richContextBlock, activatedSkillBlock]
+      .filter(Boolean)
+      .join('\n\n')
 
     const userMsg: LocalAgentMessage = {
       id: `msg_${crypto.randomUUID().slice(0, 12)}`,
@@ -209,10 +229,19 @@ export class AgentLoopEngine {
       assistantMessageId: assistantMsg.id,
     })
 
+    const availableSkills = this.skillRegistry
+      ? this.skillRegistry.getCatalogSnapshot().skills
+      : []
+    const connectedMcpServers = this.getConnectedMcpServers
+      ? this.getConnectedMcpServers()
+      : []
+
     const systemPrompt = await buildCodingSystemPrompt({
       workspaceRoot,
       mode,
       approvedPlan: params.approvedPlan,
+      availableSkills,
+      connectedMcpServers,
     })
 
     const llmMessages: CodeCompletionMessage[] = [
@@ -220,13 +249,12 @@ export class AgentLoopEngine {
       ...historyMessages.slice(0, -1).map((m, idx, arr) => ({
         role: m.role,
         content:
-          idx === arr.length - 1 && richContextBlock
-            ? `${m.content}\n\n${richContextBlock}`
+          idx === arr.length - 1 && combinedExtraContext
+            ? `${m.content}\n\n${combinedExtraContext}`
             : m.content,
       })),
     ]
 
-    const tools = this.toolRegistry.getToolDefinitions(mode)
     const maxSteps = Math.max(1, params.maxSteps ?? DEFAULT_MAX_STEPS)
     let totalPromptTokens = 0
     let totalCompletionTokens = 0
@@ -264,8 +292,14 @@ export class AgentLoopEngine {
         })
 
         const compacted = compactConversationMessages(llmMessages)
+        // 每轮动态导出最新工具清单（兼容运行中 MCP 热更新）
+        const tools = this.toolRegistry.getToolDefinitions(mode, {
+          hasSkills: availableSkills.length > 0,
+        })
         // 严格遵守 chat_credit_charges.clientRequestId <= 64 字符约束
         const clientRequestId = `cg_${runUuidCompact}_s${step}`
+        let hasEmittedReasoningInStep = false
+        let hasEmittedAnswerInStep = false
 
         const stepResult = await params.provider.streamCompletion(
           {
@@ -278,14 +312,28 @@ export class AgentLoopEngine {
           },
           {
             onReasoningDelta: (delta) => {
-              assistantMsg.reasoning = `${assistantMsg.reasoning || ''}${delta}`
+              if (!delta) return
+              let chunk = delta
+              if (!hasEmittedReasoningInStep) {
+                hasEmittedReasoningInStep = true
+                const existing = assistantMsg.reasoning || ''
+                if (existing.trim().length > 0) {
+                  const trailing = existing.match(/\n+$/)?.[0].length || 0
+                  const leading = delta.match(/^\n+/)?.[0].length || 0
+                  const missing = Math.max(0, 2 - trailing - leading)
+                  if (missing > 0) {
+                    chunk = `${'\n'.repeat(missing)}${delta}`
+                  }
+                }
+              }
+              assistantMsg.reasoning = `${assistantMsg.reasoning || ''}${chunk}`
               assistantMsg.reasoningStatus = 'thinking'
               this.emitEvent({
                 kind: 'event',
                 type: 'agent:reasoning-delta',
                 sessionId,
                 messageId: assistantMsg.id,
-                delta,
+                delta: chunk,
               })
             },
             onReasoningDone: () => {
@@ -300,13 +348,27 @@ export class AgentLoopEngine {
               }
             },
             onAnswerDelta: (delta) => {
-              assistantMsg.content += delta
+              if (!delta) return
+              let chunk = delta
+              // 多步工具调用之间强制补齐 Markdown 段落空行，避免前后步文本粘连
+              if (!hasEmittedAnswerInStep) {
+                hasEmittedAnswerInStep = true
+                if (assistantMsg.content.trim().length > 0) {
+                  const trailing = assistantMsg.content.match(/\n+$/)?.[0].length || 0
+                  const leading = delta.match(/^\n+/)?.[0].length || 0
+                  const missing = Math.max(0, 2 - trailing - leading)
+                  if (missing > 0) {
+                    chunk = `${'\n'.repeat(missing)}${delta}`
+                  }
+                }
+              }
+              assistantMsg.content += chunk
               this.emitEvent({
                 kind: 'event',
                 type: 'agent:answer-delta',
                 sessionId,
                 messageId: assistantMsg.id,
-                delta,
+                delta: chunk,
               })
             },
             onCreditsUpdated: (creditsSnapshot, charge) => {
@@ -438,6 +500,11 @@ export class AgentLoopEngine {
             title: tool?.title || call.name,
             status: 'calling',
             args: parsedArgs,
+            source: tool?.source || 'builtin',
+            serverId: tool?.mcpMeta?.serverId,
+            serverName: tool?.mcpMeta?.serverName,
+            originalToolName: tool?.mcpMeta?.originalName,
+            mcpReadOnlyHint: tool?.mcpMeta?.readOnlyHint,
           }
           this.upsertToolStep(assistantMsg, stepItem)
 
@@ -462,6 +529,10 @@ export class AgentLoopEngine {
             tool.name,
             parsedArgs,
             runState.policyOptions,
+            {
+              source: tool.source,
+              mcpMeta: tool.mcpMeta,
+            },
           )
           stepItem.riskLevel = policy.level
           stepItem.riskReason = policy.reason
@@ -502,6 +573,15 @@ export class AgentLoopEngine {
             if (verdict.trustReadonlyCommands) {
               runState.policyOptions.trustReadonlyCommands = true
             }
+            if (verdict.trustMcpServerId) {
+              const current = runState.policyOptions.trustedMcpServerIds || []
+              if (!current.includes(verdict.trustMcpServerId)) {
+                runState.policyOptions.trustedMcpServerIds = [
+                  ...current,
+                  verdict.trustMcpServerId,
+                ]
+              }
+            }
             if (verdict.decision !== 'approved') {
               stepItem.status = 'rejected'
               stepItem.error = '用户拒绝了本次工具执行授权'
@@ -526,6 +606,7 @@ export class AgentLoopEngine {
               workspaceGuard,
               checkpointService: this.checkpointService,
               terminalManager: this.terminalManager,
+              skillRegistry: this.skillRegistry,
               abortSignal: abortController.signal,
               onFileChanged: (diff: FileDiffRecord) => {
                 this.emitEvent({
@@ -704,6 +785,7 @@ export class AgentLoopEngine {
   ): Promise<{
     decision: 'approved' | 'rejected'
     trustReadonlyCommands?: boolean
+    trustMcpServerId?: string
   }> {
     return new Promise((resolve) => {
       const onAbort = () => {
@@ -798,6 +880,50 @@ export class AgentLoopEngine {
       }
     }
 
+    return blocks.join('\n\n')
+  }
+
+  /**
+   * 当用户通过 /<skill-name> 显式触发工程技能时，首轮直接执行 Stage 2 正文注入
+   */
+  private async buildActivatedSkillsBlock(
+    prompt: string,
+    explicitNames?: string[],
+  ): Promise<string> {
+    if (!this.skillRegistry || !this.skillRegistry.hasSkills()) return ''
+
+    const requested = new Set<string>(
+      (explicitNames || []).map((name) => name.trim()).filter(Boolean),
+    )
+
+    const leadingSlash = prompt.trimStart().match(/^\/([a-z0-9][a-z0-9_-]{0,63})(?:\s|$)/i)
+    if (leadingSlash?.[1]) {
+      const candidate = leadingSlash[1].toLowerCase()
+      const known = this.skillRegistry
+        .getCatalogSnapshot()
+        .skills.some((s) => s.name === candidate)
+      if (known) {
+        requested.add(candidate)
+      }
+    }
+
+    if (requested.size === 0) return ''
+
+    const blocks: string[] = []
+    const catalogNames = new Set(
+      this.skillRegistry.getCatalogSnapshot().skills.map((s) => s.name),
+    )
+    for (const skillName of Array.from(requested).slice(0, 3)) {
+      if (!catalogNames.has(skillName)) continue
+      const detail = await this.skillRegistry.loadSkillDetail(skillName)
+      const resourceHint =
+        detail.resourceFiles.length > 0
+          ? `\n[附属参考文件（可按需用 load_skill 读取）]: ${detail.resourceFiles.join(', ')}`
+          : ''
+      blocks.push(
+        `[已显式激活工程技能: /${detail.summary.name} (${detail.summary.relativePath})]\n${detail.body}${resourceHint}`,
+      )
+    }
     return blocks.join('\n\n')
   }
 }

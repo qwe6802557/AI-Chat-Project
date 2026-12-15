@@ -12,7 +12,7 @@
         :title="layoutStore.leftHubCollapsed ? '新建会话' : undefined"
         @click="handleNewTask"
       >
-        <Plus :size="14" :stroke-width="1.65" />
+        <Plus :size="15" :stroke-width="1.7" />
         <span v-if="!layoutStore.leftHubCollapsed">新建会话</span>
       </button>
     </div>
@@ -25,7 +25,7 @@
           :title="layoutStore.leftHubCollapsed ? '文件检索 (Ctrl+K)' : undefined"
           @click="layoutStore.openSearchModal()"
         >
-          <Search :size="13.5" :stroke-width="1.5" class="nav-icon" />
+          <Search :size="15" :stroke-width="1.6" class="nav-icon" />
           <span v-if="!layoutStore.leftHubCollapsed" class="nav-label">文件检索</span>
         </button>
 
@@ -35,8 +35,14 @@
           :title="layoutStore.leftHubCollapsed ? '插件与技能' : undefined"
           @click="layoutStore.openMcpModal()"
         >
-          <Blocks :size="13.5" :stroke-width="1.5" class="nav-icon" />
+          <Blocks :size="15" :stroke-width="1.6" class="nav-icon" />
           <span v-if="!layoutStore.leftHubCollapsed" class="nav-label">插件</span>
+          <span
+            v-if="!layoutStore.leftHubCollapsed && ecosystemStore.activeEcosystemCount > 0"
+            class="eco-count mono-num"
+          >
+            {{ ecosystemStore.activeEcosystemCount }}
+          </span>
         </button>
 
         <button
@@ -45,7 +51,7 @@
           :title="layoutStore.leftHubCollapsed ? '模型与自有 Key' : undefined"
           @click="appearanceStore.openSettings('models')"
         >
-          <KeyRound :size="13.5" :stroke-width="1.5" class="nav-icon" />
+          <KeyRound :size="15" :stroke-width="1.6" class="nav-icon" />
           <span v-if="!layoutStore.leftHubCollapsed" class="nav-label">模型</span>
           <span
             v-if="!layoutStore.leftHubCollapsed && layoutStore.isByokActive"
@@ -60,7 +66,7 @@
         <section v-if="agentStore.pinnedSessions.length > 0" class="rail-section">
           <div class="section-head">
             <span class="section-title">已置顶</span>
-            <Pin :size="11" :stroke-width="1.5" class="section-pin" />
+            <Pin :size="13" :stroke-width="1.6" class="section-pin" />
           </div>
           <div class="session-list">
             <div
@@ -74,14 +80,24 @@
             >
               <span class="session-title" :title="item.title">{{ item.title }}</span>
               <span class="session-time mono-num">{{ formatAge(item.updatedAt) }}</span>
-              <button
-                type="button"
-                class="hover-act"
-                title="取消置顶"
-                @click.stop="agentStore.togglePinSession(item)"
-              >
-                <PinOff :size="11.5" :stroke-width="1.55" />
-              </button>
+              <div class="hover-acts">
+                <button
+                  type="button"
+                  class="hover-act"
+                  title="取消置顶"
+                  @click.stop="handleTogglePin(item)"
+                >
+                  <PinOff :size="13.5" :stroke-width="1.65" />
+                </button>
+                <button
+                  type="button"
+                  class="hover-act danger"
+                  title="删除会话记录"
+                  @click.stop="handleDeleteSession(item.id)"
+                >
+                  <Trash2 :size="13.5" :stroke-width="1.65" />
+                </button>
+              </div>
             </div>
           </div>
         </section>
@@ -95,7 +111,7 @@
               title="打开本地项目目录"
               @click="handlePickWorkspace"
             >
-              <Plus :size="12" :stroke-width="1.55" />
+              <Plus :size="14" :stroke-width="1.75" />
             </button>
           </div>
 
@@ -106,10 +122,10 @@
           >
             <button
               type="button"
-              :class="['project-head', { active: isCurrentWorkspace(group.workspaceRoot) }]"
+              class="project-head"
               @click="handleProjectHeadClick(group.workspaceRoot, group.sessions.length > 0)"
             >
-              <Folder :size="13.5" :stroke-width="1.5" class="folder-icon" />
+              <Folder :size="15" :stroke-width="1.6" class="folder-icon" />
               <span class="project-name" :title="group.workspaceRoot">
                 {{ group.projectName }}
               </span>
@@ -120,12 +136,12 @@
               class="session-list nested"
             >
               <div
-                v-for="item in group.sessions.slice(0, 3)"
+                v-for="item in getVisibleProjectSessions(group)"
                 :key="`proj-${item.id}`"
                 :class="[
-                'session-row',
-                { active: agentStore.messages.length > 0 && item.id === agentStore.activeSessionId },
-              ]"
+                  'session-row',
+                  { active: agentStore.messages.length > 0 && item.id === agentStore.activeSessionId },
+                ]"
                 @click="handleSelectSession(item)"
               >
                 <span class="session-title" :title="item.title">{{ item.title }}</span>
@@ -134,21 +150,34 @@
                   <button
                     type="button"
                     class="hover-act"
-                    :title="item.pinned ? '取消置顶' : '置顶此会话'"
-                    @click.stop="agentStore.togglePinSession(item)"
+                    title="置顶此会话"
+                    @click.stop="handleTogglePin(item)"
                   >
-                    <Pin :size="11" :stroke-width="1.55" />
+                    <Pin :size="13.5" :stroke-width="1.65" />
                   </button>
                   <button
                     type="button"
                     class="hover-act danger"
                     title="删除会话记录"
-                    @click.stop="agentStore.deleteSession(item.id)"
+                    @click.stop="handleDeleteSession(item.id)"
                   >
-                    <Trash2 :size="11" :stroke-width="1.55" />
+                    <Trash2 :size="13.5" :stroke-width="1.65" />
                   </button>
                 </div>
               </div>
+
+              <button
+                v-if="group.sessions.length > DEFAULT_PROJECT_SESSION_LIMIT"
+                type="button"
+                class="expand-more-btn"
+                @click="toggleExpandAll(group.workspaceRoot)"
+              >
+                {{
+                  expandedGroups[group.workspaceRoot]
+                    ? '收起历史会话'
+                    : `显示全部 (${group.sessions.length})`
+                }}
+              </button>
             </div>
           </div>
 
@@ -157,52 +186,6 @@
             class="empty-sessions"
           >
             暂无历史会话
-          </div>
-        </section>
-
-        <section v-if="recentSessions.length > 0" class="rail-section">
-          <div class="section-head">
-            <span class="section-title">会话</span>
-            <button
-              type="button"
-              class="section-plus"
-              title="新建会话"
-              @click="handleNewTask"
-            >
-              <Plus :size="12" :stroke-width="1.55" />
-            </button>
-          </div>
-          <div class="session-list">
-            <div
-              v-for="item in recentSessions"
-              :key="`recent-${item.id}`"
-              :class="[
-                'session-row',
-                { active: agentStore.messages.length > 0 && item.id === agentStore.activeSessionId },
-              ]"
-              @click="handleSelectSession(item)"
-            >
-              <span class="session-title" :title="item.title">{{ item.title }}</span>
-              <span class="session-time mono-num">{{ formatAge(item.updatedAt) }}</span>
-              <div class="hover-acts">
-                <button
-                  type="button"
-                  class="hover-act"
-                  title="置顶此会话"
-                  @click.stop="agentStore.togglePinSession(item)"
-                >
-                  <Pin :size="11" :stroke-width="1.55" />
-                </button>
-                <button
-                  type="button"
-                  class="hover-act danger"
-                  title="删除会话记录"
-                  @click.stop="agentStore.deleteSession(item.id)"
-                >
-                  <Trash2 :size="11" :stroke-width="1.55" />
-                </button>
-              </div>
-            </div>
           </div>
         </section>
       </template>
@@ -216,7 +199,7 @@
         aria-label="打开设置"
         @click="appearanceStore.openSettings('appearance')"
       >
-        <Settings :size="13.5" :stroke-width="1.5" />
+        <Settings :size="15" :stroke-width="1.6" />
         <span v-if="!layoutStore.leftHubCollapsed">设置</span>
       </button>
 
@@ -266,7 +249,7 @@
           title="退出离线预览返回登录"
           @click="handleExitPreview"
         >
-          <LogOut :size="12.5" :stroke-width="1.5" />
+          <LogOut :size="14" :stroke-width="1.6" />
         </button>
       </div>
     </footer>
@@ -293,6 +276,7 @@ import { DEFAULT_CLOUD_API_BASE, DEFAULT_LOCAL_API_BASE } from '@/api/request'
 import { useAgentTaskStore } from '@/stores/agentTask'
 import { useAppearanceStore } from '@/stores/appearance'
 import { useAuthStore } from '@/stores/auth'
+import { useEcosystemStore } from '@/stores/ecosystem'
 import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
 
@@ -303,10 +287,13 @@ const props = defineProps<{
 const authStore = useAuthStore()
 const appearanceStore = useAppearanceStore()
 const agentStore = useAgentTaskStore()
+const ecosystemStore = useEcosystemStore()
 const workspaceStore = useWorkspaceStore()
 const layoutStore = useWorkbenchLayoutStore()
 
+const DEFAULT_PROJECT_SESSION_LIMIT = 8
 const collapsedGroups = reactive<Record<string, boolean>>({})
+const expandedGroups = reactive<Record<string, boolean>>({})
 
 const panelStyle = computed(() => {
   if (layoutStore.leftHubCollapsed) return { width: '50px' }
@@ -316,10 +303,6 @@ const panelStyle = computed(() => {
 
 const isCloud = computed(() => authStore.apiBaseUrl === DEFAULT_CLOUD_API_BASE)
 const isLocal = computed(() => authStore.apiBaseUrl === DEFAULT_LOCAL_API_BASE)
-
-const recentSessions = computed(() =>
-  agentStore.sessions.filter((item) => !item.pinned).slice(0, 8),
-)
 
 const formattedCredits = computed(() =>
   Number(authStore.credits.remaining || 0).toLocaleString('en-US'),
@@ -348,7 +331,11 @@ const displayProjectGroups = computed(() => {
   const seen = new Set<string>()
   const groups = agentStore.groupedSessionsByProject.map((group) => {
     seen.add(normalizeWorkspaceKey(group.workspaceRoot))
-    return group
+    // 已置顶会话固定展示在顶部「已置顶」分区，避免跨区重复与双重高亮
+    return {
+      ...group,
+      sessions: group.sessions.filter((item) => !item.pinned),
+    }
   })
   for (const ws of workspaceStore.knownWorkspaces) {
     const key = normalizeWorkspaceKey(ws.rootPath)
@@ -362,6 +349,34 @@ const displayProjectGroups = computed(() => {
   }
   return groups
 })
+
+const getVisibleProjectSessions = (group: {
+  workspaceRoot: string
+  sessions: LocalSessionSummary[]
+}): LocalSessionSummary[] => {
+  if (expandedGroups[group.workspaceRoot]) return group.sessions
+  return group.sessions.slice(0, DEFAULT_PROJECT_SESSION_LIMIT)
+}
+
+const toggleExpandAll = (workspaceRoot: string) => {
+  expandedGroups[workspaceRoot] = !expandedGroups[workspaceRoot]
+}
+
+const handleTogglePin = async (item: LocalSessionSummary) => {
+  try {
+    await agentStore.togglePinSession(item)
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '更新置顶状态失败')
+  }
+}
+
+const handleDeleteSession = async (sessionId: string) => {
+  try {
+    await agentStore.deleteSession(sessionId)
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '删除会话失败')
+  }
+}
 
 const handleProjectHeadClick = async (workspaceRoot: string, hasSessions: boolean) => {
   if (hasSessions) {
@@ -413,6 +428,7 @@ const switchNode = async (url: string) => {
 const handleExitPreview = () => {
   workspaceStore.resetWorkspaceState()
   agentStore.resetPreviewSession()
+  ecosystemStore.resetPreviewEcosystem()
   authStore.exitUiPreview()
 }
 </script>
@@ -537,9 +553,15 @@ const handleExitPreview = () => {
 }
 
 .byok-inline {
-  font-size: 10px;
+  font-size: 11.5px;
   color: var(--erj-accent);
   font-weight: 600;
+}
+
+.eco-count {
+  font-size: 11.5px;
+  color: var(--erj-ink-subtle);
+  flex-shrink: 0;
 }
 
 .rail-section {
@@ -569,16 +591,18 @@ const handleExitPreview = () => {
 }
 
 .section-plus {
-  width: 18px;
-  height: 18px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
   border: none;
   border-radius: 5px;
   background: transparent;
-  color: var(--erj-ink-subtle);
+  color: var(--erj-ink-muted);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .section-plus:hover {
@@ -610,8 +634,7 @@ const handleExitPreview = () => {
   text-align: left;
 }
 
-.project-head:hover,
-.project-head.active {
+.project-head:hover {
   background: var(--erj-surface-subtle);
   color: var(--erj-ink-primary);
 }
@@ -641,8 +664,8 @@ const handleExitPreview = () => {
 
 .session-row {
   position: relative;
-  min-height: 27px;
-  padding: 3px 7px;
+  min-height: 30px;
+  padding: 4px 8px;
   border-radius: 6px;
   display: flex;
   align-items: center;
@@ -676,7 +699,7 @@ const handleExitPreview = () => {
 }
 
 .session-time {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--erj-ink-subtle);
   flex-shrink: 0;
 }
@@ -688,7 +711,8 @@ const handleExitPreview = () => {
 .hover-acts {
   display: none;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
+  flex-shrink: 0;
 }
 
 .session-row:hover .hover-acts {
@@ -696,16 +720,18 @@ const handleExitPreview = () => {
 }
 
 .hover-act {
-  width: 18px;
-  height: 18px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
   border: none;
-  border-radius: 4px;
+  border-radius: 5px;
   background: transparent;
   color: var(--erj-ink-muted);
   display: none;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .session-row:hover .hover-act {
@@ -719,6 +745,25 @@ const handleExitPreview = () => {
 
 .hover-act.danger:hover {
   color: var(--erj-coral);
+}
+
+.expand-more-btn {
+  margin-top: 2px;
+  padding: 4px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--erj-ink-subtle);
+  font-family: var(--erj-font-body);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.13s ease, color 0.13s ease;
+}
+
+.expand-more-btn:hover {
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-primary);
 }
 
 .empty-sessions {
@@ -770,29 +815,30 @@ const handleExitPreview = () => {
 }
 
 .credits-ghost {
-  height: 22px;
-  padding: 0 5px;
+  height: 24px;
+  padding: 0 6px;
   border: none;
   border-radius: 5px;
   background: transparent;
-  color: var(--erj-ink-subtle);
-  font-size: 10.5px;
+  color: var(--erj-ink-muted);
+  font-size: 12px;
   cursor: pointer;
   white-space: nowrap;
 }
 
 .credits-ghost:hover {
   background: var(--erj-surface-subtle);
-  color: var(--erj-ink-secondary);
+  color: var(--erj-ink-primary);
 }
 
 .ghost-icon {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
   border: none;
   border-radius: 5px;
   background: transparent;
-  color: var(--erj-ink-subtle);
+  color: var(--erj-ink-muted);
   display: inline-flex;
   align-items: center;
   justify-content: center;

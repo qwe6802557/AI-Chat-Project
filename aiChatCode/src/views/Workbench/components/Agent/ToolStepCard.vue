@@ -1,7 +1,10 @@
 <template>
   <div class="tool-trace" :class="`st-${step.status}`">
     <div class="trace-row" @click="expanded = !expanded">
-      <component :is="stepIcon" :size="13" :stroke-width="1.5" class="trace-icon" />
+      <component :is="stepIcon" :size="14.5" :stroke-width="1.6" class="trace-icon" />
+      <span v-if="step.source === 'mcp' && step.serverName" class="mcp-origin mono-num">
+        {{ step.serverName }}
+      </span>
       <span class="trace-title">{{ step.title }}</span>
       <span v-if="step.summary" class="trace-summary mono-num">{{ step.summary }}</span>
 
@@ -20,7 +23,7 @@
         <span v-else-if="statusHint" :class="['trace-state', `state-${step.status}`]">
           {{ statusHint }}
         </span>
-        <ChevronRight :size="12" :stroke-width="1.6" :class="['chevron', { rotated: expanded }]" />
+        <ChevronRight :size="13.5" :stroke-width="1.6" :class="['chevron', { rotated: expanded }]" />
       </span>
     </div>
 
@@ -35,11 +38,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import {
+  BookOpen,
   ChevronRight,
   FileCode2,
   FilePenLine,
   FolderSearch,
   GitBranch,
+  Plug,
   ShieldCheck,
   Terminal,
   Wrench,
@@ -66,6 +71,9 @@ watch(
 )
 
 const stepIcon = computed(() => {
+  if (props.step.source === 'mcp' || props.step.name.startsWith('mcp__')) {
+    return Plug
+  }
   switch (props.step.name) {
     case 'read_file':
       return FileCode2
@@ -81,6 +89,8 @@ const stepIcon = computed(() => {
       return Terminal
     case 'diagnostics_gate':
       return ShieldCheck
+    case 'load_skill':
+      return BookOpen
     default:
       return Wrench
   }
@@ -152,16 +162,26 @@ const formattedArgs = computed(() => {
 }
 
 .trace-title {
-  font-size: var(--erj-font-size-sm, 12.5px);
+  font-size: var(--erj-font-size-sm, 13px);
   font-weight: 500;
   color: var(--erj-ink-secondary);
   white-space: nowrap;
 }
 
+.mcp-origin {
+  font-size: 11.5px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .trace-summary {
   min-width: 0;
   max-width: 380px;
-  font-size: calc(var(--erj-font-size-sm, 12.5px) - 0.5px);
+  font-size: var(--erj-font-size-sm, 13px);
   color: var(--erj-ink-muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -190,12 +210,12 @@ const formattedArgs = computed(() => {
 }
 
 .trace-ms {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--erj-ink-subtle);
 }
 
 .trace-state {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--erj-ink-muted);
 }
 

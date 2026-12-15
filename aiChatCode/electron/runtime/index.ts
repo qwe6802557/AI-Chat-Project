@@ -17,8 +17,10 @@ import { compactSessionHistory } from './agent/context-compactor'
 import { CheckpointService } from './checkpoint/checkpoint.service'
 import { ErjCloudGatewayProvider } from './llm/cloud-gateway.provider'
 import { OpenAiByokProvider } from './llm/openai-byok.provider'
+import { McpClientManager } from './mcp/mcp-client.manager'
 import { SessionStoreService } from './persistence/session-store.service'
 import { WorkspaceGuard } from './security/workspace-guard'
+import { SkillRegistryService } from './skills/skill-registry.service'
 import { TerminalManagerService } from './terminal/terminal-manager.service'
 import { ToolRegistryService } from './tools/tool-registry.service'
 
@@ -40,11 +42,14 @@ let rendererPort: Electron.MessagePortMain | null = null
 let activeGuard: WorkspaceGuard | null = null
 let activeWatcher: FSWatcher | null = null
 let watchDebounceTimer: ReturnType<typeof setTimeout> | null = null
+let skillsWatchDebounceTimer: ReturnType<typeof setTimeout> | null = null
+let mcpInitPromise: Promise<void> | null = null
 
 const checkpointService = new CheckpointService()
 const terminalManager = new TerminalManagerService()
 const toolRegistry = new ToolRegistryService()
 const sessionStore = new SessionStoreService(storageBaseDir)
+const skillRegistry = new SkillRegistryService()
 
 const sendToRenderer = (msg: RuntimeOutgoingMessage): void => {
   rendererPort?.postMessage(msg)
@@ -54,12 +59,37 @@ const emitEvent = (evt: RuntimeEvent): void => {
   sendToRenderer(evt)
 }
 
+const mcpManager = new McpClientManager(
+  storageBaseDir,
+  toolRegistry,
+  (servers) => {
+    emitEvent({
+      kind: 'event',
+      type: 'mcp:state-changed',
+      servers,
+    })
+  },
+)
+
+function ensureMcpInitialized(): Promise<void> {
+  if (!mcpInitPromise) {
+    mcpInitPromise = mcpManager
+      .initialize()
+      .then(() => undefined)
+      .catch(() => undefined)
+  }
+  return mcpInitPromise
+}
+
 const agentEngine = new AgentLoopEngine(
   toolRegistry,
   checkpointService,
   terminalManager,
   sessionStore,
   emitEvent,
+  undefined,
+  skillRegistry,
+  () => mcpManager.getConnectedServerSummaries(),
 )
 
 function requireGuard(): WorkspaceGuard {
@@ -353,6 +383,18 @@ function startWorkspaceWatcher(rootPath: string): void {
           const normalized = String(filename).replace(/\\/g, '/')
           const firstSeg = normalized.split('/')[0] || ''
           if (IGNORED_TREE_DIRS.has(firstSeg)) return
+          if (normalized.startsWith('.agents/skills') || normalized === '.agents') {
+            if (skillsWatchDebounceTimer) clearTimeout(skillsWatchDebounceTimer)
+            skillsWatchDebounceTimer = setTimeout(() => {
+              void skillRegistry.scan(rootPath).then((catalog) => {
+                emitEvent({
+                  kind: 'event',
+                  type: 'skills:catalog-changed',
+                  catalog,
+                })
+              })
+            }, 300)
+          }
         }
         if (watchDebounceTimer) clearTimeout(watchDebounceTimer)
         watchDebounceTimer = setTimeout(() => {
@@ -374,7 +416,15 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
     case 'workspace:set-root': {
       const guard = new WorkspaceGuard(req.rootPath)
       activeGuard = guard
+      mcpManager.setDefaultCwd(guard.getRoot())
       startWorkspaceWatcher(guard.getRoot())
+      const catalog = await skillRegistry.scan(guard.getRoot())
+      emitEvent({
+        kind: 'event',
+        type: 'skills:catalog-changed',
+        catalog,
+      })
+      void ensureMcpInitialized()
       return { workspaceRoot: guard.getRoot() }
     }
     case 'workspace:list-tree': {
@@ -484,8 +534,10 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
         workspaceGuard: guard,
         mentionedFiles: req.mentionedFiles,
         contextMentions: req.contextMentions,
+        activatedSkills: req.activatedSkills,
         approvedPlan: req.approvedPlan,
         enablePostEditDiagnostics: req.enablePostEditDiagnostics,
+        permissionMode: req.permissionMode,
         requireEditApproval: req.requireEditApproval,
         trustReadonlyCommands: req.trustReadonlyCommands,
       })
@@ -536,6 +588,7 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
           req.approvalId,
           req.decision,
           req.trustReadonlyCommands,
+          req.trustMcpServerId,
         ),
       }
     }
@@ -602,6 +655,56 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       terminalManager.kill(req.terminalId)
       return { ok: true }
     }
+    case 'mcp:list-servers': {
+      await ensureMcpInitialized()
+      return mcpManager.getStates()
+    }
+    case 'mcp:save-server': {
+      await ensureMcpInitialized()
+      return mcpManager.saveServer(req.config)
+    }
+    case 'mcp:remove-server': {
+      await ensureMcpInitialized()
+      return { removed: await mcpManager.removeServer(req.serverId) }
+    }
+    case 'mcp:toggle-server': {
+      await ensureMcpInitialized()
+      return mcpManager.toggleServer(req.serverId, req.enabled)
+    }
+    case 'mcp:reconnect-server': {
+      await ensureMcpInitialized()
+      return mcpManager.reconnectServer(req.serverId)
+    }
+    case 'mcp:import-json': {
+      await ensureMcpInitialized()
+      return mcpManager.importFromJson(req.rawJson)
+    }
+    case 'skills:list': {
+      const root = activeGuard?.getRoot() || ''
+      if (root && skillRegistry.getCatalogSnapshot().workspaceRoot !== root) {
+        return skillRegistry.scan(root)
+      }
+      if (!root && !skillRegistry.hasSkills()) {
+        return skillRegistry.scan('')
+      }
+      return skillRegistry.getCatalogSnapshot()
+    }
+    case 'skills:refresh': {
+      const root = activeGuard?.getRoot() || ''
+      const catalog = await skillRegistry.scan(root)
+      emitEvent({
+        kind: 'event',
+        type: 'skills:catalog-changed',
+        catalog,
+      })
+      return catalog
+    }
+    case 'skills:read': {
+      if (req.resourcePath) {
+        return skillRegistry.loadSkillResource(req.name, req.resourcePath)
+      }
+      return skillRegistry.loadSkillDetail(req.name)
+    }
     default:
       throw new Error('不支持的 Runtime 请求类型')
   }
@@ -637,8 +740,15 @@ if (process.parentPort) {
       rendererPort.start()
     } else if (data?.type === 'shutdown') {
       activeWatcher?.close()
-      terminalManager.disposeAll()
-      process.exit(0)
+      if (watchDebounceTimer) clearTimeout(watchDebounceTimer)
+      if (skillsWatchDebounceTimer) clearTimeout(skillsWatchDebounceTimer)
+      void mcpManager
+        .disposeAll()
+        .catch(() => undefined)
+        .finally(() => {
+          terminalManager.disposeAll()
+          process.exit(0)
+        })
     }
   })
 }

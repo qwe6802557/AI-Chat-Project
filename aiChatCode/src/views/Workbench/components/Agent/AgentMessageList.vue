@@ -109,17 +109,47 @@
             已停止当前任务生成
           </div>
 
-          <div v-if="msg.content" class="assistant-actions">
+          <div
+            v-if="getStreamingCueText(msg)"
+            class="streaming-cue"
+            role="status"
+            aria-live="polite"
+          >
+            <span class="kinetic-bars" aria-hidden="true">
+              <span class="k-bar" />
+              <span class="k-bar" />
+              <span class="k-bar" />
+            </span>
+            <span class="cue-text">{{ getStreamingCueText(msg) }}</span>
+            <span class="cue-elapsed mono-num">{{ formattedElapsed }}</span>
+          </div>
+
+          <div v-if="msg.content && msg.status !== 'streaming'" class="assistant-actions">
             <button
               type="button"
               class="turn-act-btn"
               title="复制回复内容"
               @click="copyMessage(msg.content)"
             >
-              <Copy :size="12" :stroke-width="1.5" />
+              <Copy :size="13.5" :stroke-width="1.6" />
             </button>
             <span class="turn-age mono-num">{{ formatAge(msg.timestamp) }}</span>
           </div>
+        </div>
+      </div>
+
+      <div
+        v-if="showPreStreamCue"
+        class="msg-row role-assistant"
+      >
+        <div class="streaming-cue" role="status" aria-live="polite">
+          <span class="kinetic-bars" aria-hidden="true">
+            <span class="k-bar" />
+            <span class="k-bar" />
+            <span class="k-bar" />
+          </span>
+          <span class="cue-text">正在建立连接并分析任务...</span>
+          <span class="cue-elapsed mono-num">{{ formattedElapsed }}</span>
         </div>
       </div>
     </div>
@@ -127,7 +157,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import { ArrowUpRight, Copy } from 'lucide-vue-next'
 import type {
@@ -157,6 +187,8 @@ const props = withDefaults(
     defaultExecutorModelId?: string
     modelOptions?: PlanModelOption[]
     isRunning?: boolean
+    isAwaitingApproval?: boolean
+    currentStepIndex?: number
   }>(),
   {
     centered: false,
@@ -164,6 +196,8 @@ const props = withDefaults(
     defaultExecutorModelId: '',
     modelOptions: () => [],
     isRunning: false,
+    isAwaitingApproval: false,
+    currentStepIndex: 0,
   },
 )
 
@@ -178,6 +212,68 @@ const emit = defineEmits<{
 const authStore = useAuthStore()
 const diffStore = useDiffReviewStore()
 const scrollRef = ref<HTMLElement | null>(null)
+const runStartedAt = ref<number>(0)
+const elapsedMs = ref<number>(0)
+let elapsedTimer: ReturnType<typeof setInterval> | null = null
+
+const stopElapsedTimer = () => {
+  if (elapsedTimer) {
+    clearInterval(elapsedTimer)
+    elapsedTimer = null
+  }
+}
+
+watch(
+  () => props.isRunning,
+  (running) => {
+    if (running) {
+      runStartedAt.value = Date.now()
+      elapsedMs.value = 0
+      stopElapsedTimer()
+      elapsedTimer = setInterval(() => {
+        elapsedMs.value = Date.now() - runStartedAt.value
+      }, 150)
+    } else {
+      stopElapsedTimer()
+    }
+  },
+  { immediate: true },
+)
+
+onBeforeUnmount(() => {
+  stopElapsedTimer()
+})
+
+const formattedElapsed = computed(() => `${(elapsedMs.value / 1000).toFixed(1)}s`)
+
+const showPreStreamCue = computed(() => {
+  if (!props.isRunning || props.isAwaitingApproval) return false
+  const last = props.messages[props.messages.length - 1]
+  return !last || last.role !== 'assistant' || last.status !== 'streaming'
+})
+
+const getStreamingCueText = (msg: LocalAgentMessage): string => {
+  if (msg.status !== 'streaming' || props.isAwaitingApproval) return ''
+  const steps = msg.toolSteps || []
+  const hasActiveTool = steps.some(
+    (s) =>
+      s.status === 'calling' ||
+      s.status === 'executing' ||
+      s.status === 'pending_approval',
+  )
+  if (hasActiveTool) return ''
+  if (msg.reasoningStatus === 'thinking' && msg.reasoning) return ''
+
+  if (!msg.content && !msg.reasoning && steps.length === 0) {
+    return '正在思考与分析工作区...'
+  }
+  if (steps.length > 0 && !msg.content) {
+    return props.currentStepIndex > 1
+      ? `第 ${props.currentStepIndex} 步推理中...`
+      : '正在整合工具结果...'
+  }
+  return '正在生成回复...'
+}
 
 const greetingName = computed(() => authStore.user?.username || '开发者')
 
@@ -365,31 +461,154 @@ watch(
 
 .markdown-body {
   font-size: var(--erj-font-size, 14px);
-  line-height: 1.72;
+  line-height: 1.75;
   color: var(--erj-ink-primary);
   word-break: break-word;
 }
 
+.markdown-body :deep(h1),
+.markdown-body :deep(h2),
+.markdown-body :deep(h3),
+.markdown-body :deep(h4) {
+  margin: 16px 0 8px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+  color: var(--erj-ink-primary);
+}
+
+.markdown-body :deep(h1:first-child),
+.markdown-body :deep(h2:first-child),
+.markdown-body :deep(h3:first-child),
+.markdown-body :deep(h4:first-child) {
+  margin-top: 0;
+}
+
+.markdown-body :deep(h1) {
+  font-size: calc(var(--erj-font-size, 14px) + 4px);
+}
+
+.markdown-body :deep(h2) {
+  font-size: calc(var(--erj-font-size, 14px) + 2.5px);
+}
+
+.markdown-body :deep(h3) {
+  font-size: calc(var(--erj-font-size, 14px) + 1px);
+}
+
+.markdown-body :deep(h4) {
+  font-size: var(--erj-font-size, 14px);
+}
+
 .markdown-body :deep(p) {
-  margin: 0 0 10px;
+  margin: 0 0 11px;
 }
 
 .markdown-body :deep(p:last-child) {
   margin-bottom: 0;
 }
 
+.markdown-body :deep(strong) {
+  font-weight: 600;
+  color: var(--erj-ink-primary);
+}
+
+.markdown-body :deep(a) {
+  color: var(--erj-accent);
+  text-decoration: none;
+}
+
+.markdown-body :deep(a:hover) {
+  text-decoration: underline;
+}
+
 .markdown-body :deep(ul),
 .markdown-body :deep(ol) {
-  margin: 6px 0 10px;
+  margin: 8px 0 12px;
   padding-left: 20px;
 }
 
 .markdown-body :deep(li) {
-  margin-bottom: 4px;
+  margin-bottom: 6px;
+  line-height: 1.72;
+}
+
+.markdown-body :deep(li:last-child) {
+  margin-bottom: 0;
+}
+
+.markdown-body :deep(li > ul),
+.markdown-body :deep(li > ol) {
+  margin: 5px 0 4px;
+}
+
+.markdown-body :deep(blockquote) {
+  margin: 12px 0;
+  padding: 8px 13px;
+  border-left: 2.5px solid var(--erj-border-strong);
+  border-radius: 0 7px 7px 0;
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-secondary);
+}
+
+.markdown-body :deep(blockquote > p:last-child) {
+  margin-bottom: 0;
+}
+
+.markdown-body :deep(hr) {
+  margin: 14px 0;
+  border: none;
+  border-top: 1px solid var(--erj-border-hairline);
+}
+
+.markdown-body :deep(.erj-md-table-wrap) {
+  margin: 12px 0;
+  width: 100%;
+  overflow-x: auto;
+  border-radius: 9px;
+  border: 1px solid var(--erj-border);
+  background: transparent;
+}
+
+.markdown-body :deep(table) {
+  width: 100%;
+  border-collapse: collapse;
+  border-spacing: 0;
+  font-size: calc(var(--erj-font-size, 14px) - 0.5px);
+  line-height: 1.6;
+}
+
+.markdown-body :deep(thead) {
+  background: var(--erj-bento-card-bg);
+}
+
+.markdown-body :deep(th) {
+  padding: 9px 13px;
+  text-align: left;
+  font-weight: 600;
+  color: var(--erj-ink-secondary);
+  white-space: nowrap;
+  border-bottom: 1px solid var(--erj-border);
+}
+
+.markdown-body :deep(td) {
+  padding: 9px 13px;
+  vertical-align: top;
+  color: var(--erj-ink-primary);
+  border-bottom: 1px solid var(--erj-border-hairline);
+  font-variant-numeric: tabular-nums;
+}
+
+.markdown-body :deep(tbody tr:last-child td) {
+  border-bottom: none;
+}
+
+.markdown-body :deep(tbody tr:hover) {
+  background: var(--erj-surface-subtle);
 }
 
 .markdown-body :deep(.erj-md-pre) {
-  margin: 10px 0;
+  margin: 12px 0;
   padding: 12px 14px;
   border-radius: 9px;
   border: 1px solid var(--erj-border);
@@ -397,14 +616,28 @@ watch(
   overflow-x: auto;
   font-family: var(--erj-font-mono);
   font-size: calc(var(--erj-code-font-size, 14px) - 1px);
+  line-height: 1.6;
 }
 
 .markdown-body :deep(code:not(.hljs)) {
-  padding: 1px 5px;
-  border-radius: 4px;
+  padding: 1.5px 5.5px;
+  margin: 0 1px;
+  border-radius: 5px;
+  border: 1px solid var(--erj-border-hairline);
   background: var(--erj-surface-subtle);
+  color: var(--erj-ink-secondary);
   font-family: var(--erj-font-mono);
-  font-size: calc(var(--erj-code-font-size, 14px) - 1px);
+  font-size: 0.88em;
+  line-height: 1.45;
+}
+
+.markdown-body :deep(pre code) {
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+  font-size: inherit;
+  color: inherit;
 }
 
 .msg-error {
@@ -420,6 +653,61 @@ watch(
   color: var(--erj-ink-muted);
 }
 
+.streaming-cue {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+  color: var(--erj-ink-muted);
+  font-size: var(--erj-font-size-sm, 13px);
+}
+
+.kinetic-bars {
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5px;
+  height: 12px;
+}
+
+.k-bar {
+  width: 2.5px;
+  height: 11px;
+  border-radius: 9999px;
+  background: var(--erj-accent);
+  transform-origin: center;
+  animation: erj-wave-pulse 1.05s var(--erj-ease-spring) infinite;
+}
+
+.k-bar:nth-child(2) {
+  animation-delay: 0.16s;
+}
+
+.k-bar:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
+@keyframes erj-wave-pulse {
+  0%,
+  100% {
+    transform: scaleY(0.38);
+    opacity: 0.36;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.cue-text {
+  color: var(--erj-ink-secondary);
+  letter-spacing: -0.005em;
+}
+
+.cue-elapsed {
+  font-size: 12px;
+  color: var(--erj-ink-subtle);
+}
+
 .assistant-actions {
   display: inline-flex;
   align-items: center;
@@ -428,12 +716,13 @@ watch(
 }
 
 .turn-act-btn {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
   border: none;
   border-radius: 5px;
   background: transparent;
-  color: var(--erj-ink-subtle);
+  color: var(--erj-ink-muted);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -446,7 +735,7 @@ watch(
 }
 
 .turn-age {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--erj-ink-subtle);
 }
 </style>

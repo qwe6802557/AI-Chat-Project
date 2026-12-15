@@ -2,6 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import type {
   AgentExecutionMode,
+  DiscoveredSkillSummary,
   ProposedExecutionPlan,
 } from '../../ipc/protocol'
 
@@ -9,14 +10,16 @@ const MAX_PROJECT_GUIDE_CHARS = 8000
 
 /**
  * 构造本地编码 Agent 的系统提示词
- * 自动注入工作区根目录、OS/Shell 环境、顶层目录结构、项目规范文件与已批准的执行蓝图
+ * 自动注入工作区根目录、OS/Shell 环境、顶层目录结构、项目规范、渐进式技能索引与已批准蓝图
  */
 export async function buildCodingSystemPrompt(params: {
   workspaceRoot: string
   mode: AgentExecutionMode
   approvedPlan?: ProposedExecutionPlan
+  availableSkills?: DiscoveredSkillSummary[]
+  connectedMcpServers?: Array<{ name: string; toolCount: number }>
 }): Promise<string> {
-  const { workspaceRoot, mode, approvedPlan } = params
+  const { workspaceRoot, mode, approvedPlan, availableSkills, connectedMcpServers } = params
   const osLabel =
     process.platform === 'win32'
       ? 'Windows (PowerShell)'
@@ -80,17 +83,38 @@ export async function buildCodingSystemPrompt(params: {
           .join('\n')
       : ''
 
+  const skillsIndexBlock =
+    availableSkills && availableSkills.length > 0
+      ? [
+          '\n## 可用工程技能（两阶段渐进式按需加载）',
+          '当用户任务与下列技能职责高度匹配时，先调用 `load_skill` 工具加载完整指南与附属参考后再执行：',
+          ...availableSkills.map((skill) => {
+            const modeHint = skill.mode ? ` [推荐模式:${skill.mode}]` : ''
+            return `- ${skill.name} (${skill.scope})${modeHint}: ${skill.description}`
+          }),
+        ].join('\n')
+      : ''
+
+  const mcpSummaryBlock =
+    connectedMcpServers && connectedMcpServers.length > 0
+      ? `\n## 已挂载外部 MCP 能力\n${connectedMcpServers
+          .map((srv) => `- ${srv.name}: 已注册 ${srv.toolCount} 项工具（以 mcp__ 前缀暴露）`)
+          .join('\n')}`
+      : ''
+
   return [
     '你是 ERJ Code 桌面端专业全栈编程智能体，始终使用简洁、专业、准确的中文回复。',
     modeRule,
     '核心工作纪律：',
-    '1. 修改前先用 grep_search / read_file 核实真实源码，切忌臆造文件路径或符号名。',
-    '2. 保留必要的简洁注释并清理修改引入的未使用导入变量；代码改动紧扣用户目标。',
-    '3. 若工具执行被用户拒绝或权限策略拦截，立即尊重决策并向用户说明后续可选方案。',
+    '- 修改前先用 grep_search / read_file 核实真实源码，切忌臆造文件路径或符号名。',
+    '- 保留必要的简洁注释并清理修改引入的未使用导入变量；代码改动紧扣用户目标。',
+    '- 若工具执行被用户拒绝或权限策略拦截，立即尊重决策并向用户说明后续可选方案。',
     `当前运行环境：${osLabel}`,
     `当前授权工作区根目录：${workspaceRoot}`,
     `工作区顶层结构：${topLevelSummary}`,
     projectGuide,
+    skillsIndexBlock,
+    mcpSummaryBlock,
     approvedPlanBlock,
   ]
     .filter(Boolean)

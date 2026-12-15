@@ -6,6 +6,7 @@ import { useWorkbenchLayoutStore } from '../workbenchLayout'
 
 describe('useAgentTaskStore', () => {
   beforeEach(() => {
+    localStorage.clear()
     setActivePinia(createPinia())
   })
 
@@ -98,6 +99,11 @@ describe('useAgentTaskStore', () => {
 
     expect(authStore.credits.remaining).toBe(2450)
     expect(agentStore.contextUsagePercent).toBeGreaterThan(0)
+    expect(agentStore.contextBreakdown.instructionsTokens).toBeGreaterThan(0)
+    expect(agentStore.contextBreakdown.conversationTokens).toBeGreaterThan(0)
+    expect(
+      agentStore.contextBreakdown.totalUsedTokens + agentStore.contextBreakdown.freeTokens,
+    ).toBe(agentStore.contextBreakdown.maxTokens)
     expect(agentStore.latestTurnTelemetry.totalTokens).toBe(1600)
     expect(agentStore.latestTurnTelemetry.credits).toBe(4)
 
@@ -150,5 +156,24 @@ describe('useAgentTaskStore', () => {
     expect(compacted).toBe(true)
     expect(agentStore.messages[0]?.compactedDigest).toBe(true)
     expect(agentStore.messages[0]?.content).toContain('会话上下文压缩摘要')
+  })
+
+  it('持久化本机执行权限模式（Turbo / 受控审批 / 严格确认）并在重启后自动恢复', () => {
+    const store = useAgentTaskStore()
+    expect(store.permissionMode).toBe('balanced')
+
+    store.setPermissionMode('turbo')
+    expect(store.permissionMode).toBe('turbo')
+    expect(store.requireEditApproval).toBe(false)
+    expect(store.trustReadonlyCommands).toBe(true)
+
+    setActivePinia(createPinia())
+    const restored = useAgentTaskStore()
+    expect(restored.permissionMode).toBe('turbo')
+    expect(restored.trustReadonlyCommands).toBe(true)
+
+    restored.setPermissionMode('strict')
+    expect(restored.requireEditApproval).toBe(true)
+    expect(restored.trustReadonlyCommands).toBe(false)
   })
 })
