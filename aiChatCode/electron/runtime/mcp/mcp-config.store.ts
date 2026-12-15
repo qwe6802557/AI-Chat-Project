@@ -174,6 +174,13 @@ export function parseStandardMcpJson(rawJson: string): McpServerSaveInput[] {
         ? entry.type
         : undefined
 
+    const rawUrl =
+      typeof entry.url === 'string'
+        ? entry.url
+        : typeof entry.serverUrl === 'string'
+          ? entry.serverUrl
+          : undefined
+
     let transport: McpTransportType
     if (rawType === 'stdio' || rawType === 'streamable-http' || rawType === 'sse') {
       transport = rawType
@@ -181,7 +188,7 @@ export function parseStandardMcpJson(rawJson: string): McpServerSaveInput[] {
       transport = 'streamable-http'
     } else if (!rawType && typeof entry.command === 'string') {
       transport = 'stdio'
-    } else if (!rawType && typeof entry.url === 'string') {
+    } else if (!rawType && rawUrl) {
       throw new Error(
         `服务 "${serverName}" 使用远程 URL 时请显式声明 "transport": "streamable-http" 或 "sse"`,
       )
@@ -198,7 +205,7 @@ export function parseStandardMcpJson(rawJson: string): McpServerSaveInput[] {
       args: Array.isArray(entry.args) ? (entry.args as string[]) : undefined,
       env: entry.env as Record<string, string> | undefined,
       cwd: typeof entry.cwd === 'string' ? entry.cwd : undefined,
-      url: typeof entry.url === 'string' ? entry.url : undefined,
+      url: rawUrl,
       headers: entry.headers as Record<string, string> | undefined,
       enabled: entry.disabled === true ? false : entry.enabled !== false,
       autoApproveReadOnly: Boolean(entry.autoApproveReadOnly),

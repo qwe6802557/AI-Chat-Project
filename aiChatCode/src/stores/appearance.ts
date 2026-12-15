@@ -28,11 +28,11 @@ export const DARK_ACCENT_PRESETS = ['#2F71E3', '#3B82F6', '#38BDF8', '#10B981'] 
 
 const UI_FONT_STACKS: Record<UiFontPreset, string> = {
   'Plus Jakarta Sans':
-    "'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif",
+    "'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif",
   'Instrument Sans':
-    "'Instrument Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif",
+    "'Instrument Sans', 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif",
   'System UI':
-    "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif",
+    "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif",
 }
 
 const DEFAULT_STATE: PersistedAppearanceState = {

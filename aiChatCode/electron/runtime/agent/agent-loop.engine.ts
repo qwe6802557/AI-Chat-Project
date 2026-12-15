@@ -6,6 +6,11 @@ import type {
   CodeCompletionMessage,
   CodeCompletionUsage,
 } from '@erj/shared'
+import {
+  appendAnswerToSegments,
+  registerToolStepInSegments,
+  stripPlanBlockFromSegments,
+} from '../../ipc/agent-segments'
 import type {
   AgentExecutionMode,
   ContextMentionPayload,
@@ -213,6 +218,7 @@ export class AgentLoopEngine {
       reasoning: '',
       reasoningStatus: undefined,
       toolSteps: [],
+      segments: [],
       mode,
       modelId: params.modelId,
       timestamp: Date.now(),
@@ -363,6 +369,10 @@ export class AgentLoopEngine {
                 }
               }
               assistantMsg.content += chunk
+              assistantMsg.segments = appendAnswerToSegments(
+                assistantMsg.segments || [],
+                delta,
+              )
               this.emitEvent({
                 kind: 'event',
                 type: 'agent:answer-delta',
@@ -716,12 +726,21 @@ export class AgentLoopEngine {
           cleanedPlanContent = extracted.cleanedContent
           assistantMsg.proposedPlan = extractedPlan
           assistantMsg.content = cleanedPlanContent
+          if (assistantMsg.segments?.length) {
+            assistantMsg.segments = stripPlanBlockFromSegments(
+              assistantMsg.segments,
+              (raw) => extractProposedPlan(raw).cleanedContent,
+            )
+          }
         }
       }
 
+      const normalizedPrompt = params.prompt.replace(/\s+/g, ' ').trim()
       const sessionTitle =
         existingSession?.title ||
-        params.prompt.trim().slice(0, 36) ||
+        (normalizedPrompt.length > 36
+          ? `${normalizedPrompt.slice(0, 36).trimEnd()}…`
+          : normalizedPrompt) ||
         '新建编码任务'
 
       const sessionDetail: LocalSessionDetail = {
@@ -745,6 +764,7 @@ export class AgentLoopEngine {
         usage: totalUsage,
         proposedPlan: extractedPlan,
         cleanedContent: cleanedPlanContent,
+        segments: assistantMsg.segments,
       })
     }
   }
@@ -762,6 +782,10 @@ export class AgentLoopEngine {
       list[idx] = cloned
     }
     assistantMsg.toolSteps = list
+    assistantMsg.segments = registerToolStepInSegments(
+      assistantMsg.segments || [],
+      cloned.id,
+    )
     this.emitEvent({
       kind: 'event',
       type: 'agent:tool-step',
@@ -884,7 +908,7 @@ export class AgentLoopEngine {
   }
 
   /**
-   * 当用户通过 /<skill-name> 显式触发工程技能时，首轮直接执行 Stage 2 正文注入
+   * 当用户通过句首或句中 /<skill-name> 显式触发工程技能时，首轮直接执行 Stage 2 正文注入
    */
   private async buildActivatedSkillsBlock(
     prompt: string,
@@ -892,17 +916,20 @@ export class AgentLoopEngine {
   ): Promise<string> {
     if (!this.skillRegistry || !this.skillRegistry.hasSkills()) return ''
 
+    const catalogNames = new Set(
+      this.skillRegistry.getCatalogSnapshot().skills.map((s) => s.name),
+    )
     const requested = new Set<string>(
-      (explicitNames || []).map((name) => name.trim()).filter(Boolean),
+      (explicitNames || []).map((name) => name.trim().toLowerCase()).filter(Boolean),
     )
 
-    const leadingSlash = prompt.trimStart().match(/^\/([a-z0-9][a-z0-9_-]{0,63})(?:\s|$)/i)
-    if (leadingSlash?.[1]) {
-      const candidate = leadingSlash[1].toLowerCase()
-      const known = this.skillRegistry
-        .getCatalogSnapshot()
-        .skills.some((s) => s.name === candidate)
-      if (known) {
+    // 支持句首与句中多处 /<skill-name> 提及（如「深度分析代码并阅读 /read-aichat 恢复上下文」）
+    const slashTokenRe =
+      /(?:^|\s)\/([a-z0-9][a-z0-9_-]{0,63})(?=$|[\s,，。；;!?！？)）])/gi
+    let match: RegExpExecArray | null
+    while ((match = slashTokenRe.exec(prompt)) !== null) {
+      const candidate = match[1].toLowerCase()
+      if (catalogNames.has(candidate)) {
         requested.add(candidate)
       }
     }
@@ -910,9 +937,6 @@ export class AgentLoopEngine {
     if (requested.size === 0) return ''
 
     const blocks: string[] = []
-    const catalogNames = new Set(
-      this.skillRegistry.getCatalogSnapshot().skills.map((s) => s.name),
-    )
     for (const skillName of Array.from(requested).slice(0, 3)) {
       if (!catalogNames.has(skillName)) continue
       const detail = await this.skillRegistry.loadSkillDetail(skillName)

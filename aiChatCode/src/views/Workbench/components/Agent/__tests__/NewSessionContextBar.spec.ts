@@ -40,6 +40,14 @@ describe('NewSessionContextBar', () => {
     expect(wrapper.find('.ctx-pill.is-branch').text()).toContain('feat/new-session-bar')
     expect(workspaceStore.gitBranches).toContain('feat/new-session-bar')
 
+    // 搜索唯一匹配已有分支后按 Enter 应切换该分支，而不是误创建新分支
+    const branchInput = wrapper.find('.is-branch-panel .ctx-inline-input')
+    await branchInput.setValue('offline')
+    await branchInput.trigger('keydown.enter')
+    await wrapper.vm.$nextTick()
+    expect(workspaceStore.gitSummary.branch).toBe('feat/offline-sync')
+    expect(workspaceStore.gitBranches).not.toContain('offline')
+
     // 新增工作区目录并自动置顶
     await workspaceStore.switchWorkspaceProject('D:/webstormProjects/erj-sandbox')
     await wrapper.vm.$nextTick()

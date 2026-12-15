@@ -240,9 +240,9 @@ const scheduleClose = () => {
 }
 
 const handleTriggerClick = () => {
-  if (props.canCompact) {
+  if (popoverVisible.value) {
+    cancelClose()
     popoverVisible.value = false
-    emit('compact')
     return
   }
   openPopover()
@@ -307,7 +307,7 @@ onBeforeUnmount(() => {
 
 .ring-fill {
   fill: none;
-  stroke: var(--erj-amber);
+  stroke: var(--erj-accent);
   stroke-width: 2.2;
   stroke-linecap: round;
   transition: stroke-dashoffset 0.28s var(--erj-ease-spring);
@@ -382,7 +382,7 @@ onBeforeUnmount(() => {
 }
 
 .erj-ctx-seg.is-instructions {
-  background: var(--erj-ink-secondary);
+  background: var(--erj-accent);
 }
 
 .erj-ctx-seg.is-conversation {
@@ -420,7 +420,7 @@ onBeforeUnmount(() => {
 }
 
 .erj-ctx-dot.is-instructions {
-  background: var(--erj-ink-secondary);
+  background: var(--erj-accent);
 }
 
 .erj-ctx-dot.is-conversation {

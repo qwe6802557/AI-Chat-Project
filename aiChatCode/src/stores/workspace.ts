@@ -33,6 +33,23 @@ export interface OpenEditorTab {
   diskConflict?: FileDiffRecord | null
 }
 
+/**
+ * 编辑器行定位跳转指令（seq 递增确保同文件同行的重复点击也能重新滚动与高亮）
+ */
+export interface EditorRevealTarget {
+  relativePath: string
+  line: number
+  endLine?: number
+  column?: number
+  seq: number
+}
+
+export interface FileOpenLocation {
+  line?: number
+  endLine?: number
+  column?: number
+}
+
 function loadRecentFromStorage(): string[] {
   try {
     const raw = localStorage.getItem(RECENT_WORKSPACES_KEY)
@@ -103,6 +120,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   const openTabs = ref<OpenEditorTab[]>([])
   const activeTabPath = ref<string>('')
+  const pendingReveal = ref<EditorRevealTarget | null>(null)
+  let revealSeq = 0
 
   const activeTab = computed(
     () => openTabs.value.find((t) => t.relativePath === activeTabPath.value) || null,
@@ -348,14 +367,33 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     })
   }
 
+  const triggerReveal = (relativePath: string, location?: FileOpenLocation) => {
+    if (!location?.line || location.line <= 0) return
+    revealSeq += 1
+    const line = Math.floor(location.line)
+    const endLine =
+      location.endLine && location.endLine >= line ? Math.floor(location.endLine) : undefined
+    const column =
+      location.column && location.column > 0 ? Math.floor(location.column) : undefined
+    pendingReveal.value = {
+      relativePath,
+      line,
+      endLine,
+      column,
+      seq: revealSeq,
+    }
+  }
+
   const openFile = async (
     relativePath: string,
     preferredMode: 'code' | 'diff' = 'code',
+    location?: FileOpenLocation,
   ) => {
     const existing = openTabs.value.find((t) => t.relativePath === relativePath)
     if (existing) {
       activeTabPath.value = relativePath
       existing.viewMode = preferredMode
+      triggerReveal(relativePath, location)
       return
     }
     const authStore = useAuthStore()
@@ -375,13 +413,21 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         diskConflict: null,
       })
       activeTabPath.value = relativePath
+      triggerReveal(relativePath, location)
       return
     }
     const res = await runtimeBridge.invoke<{ relativePath: string; content: string }>({
       type: 'workspace:read-file',
       relativePath,
     })
-    const name = relativePath.split('/').pop() || relativePath
+    const name = res.relativePath.split('/').pop() || res.relativePath
+    const matchedExisting = openTabs.value.find((t) => t.relativePath === res.relativePath)
+    if (matchedExisting) {
+      activeTabPath.value = matchedExisting.relativePath
+      matchedExisting.viewMode = preferredMode
+      triggerReveal(matchedExisting.relativePath, location)
+      return
+    }
     openTabs.value.push({
       relativePath: res.relativePath,
       name,
@@ -392,6 +438,46 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       diskConflict: null,
     })
     activeTabPath.value = res.relativePath
+    triggerReveal(res.relativePath, location)
+  }
+
+  /**
+   * 按回复中的文件路径引用（支持相对路径、简写文件名、file:/// URI 与行号）解析并打开分屏编辑器定位
+   */
+  const openFileByReference = async (
+    rawPath: string,
+    options?: FileOpenLocation & {
+      hintPaths?: string[]
+      preferredMode?: 'code' | 'diff'
+    },
+  ): Promise<string> => {
+    const preferredMode = options?.preferredMode ?? 'code'
+    const location: FileOpenLocation | undefined = options?.line
+      ? { line: options.line, endLine: options.endLine, column: options.column }
+      : undefined
+
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
+      const needle = rawPath.trim().replace(/\\/g, '/').replace(/^\.\/+/, '').toLowerCase()
+      const previewKeys = Object.keys(PREVIEW_FILE_CONTENTS)
+      const exact = previewKeys.find((k) => k.toLowerCase() === needle)
+      const suffixMatches = exact
+        ? [exact]
+        : previewKeys.filter((k) => k.toLowerCase().endsWith(`/${needle}`))
+      if (suffixMatches.length !== 1) {
+        throw new Error(`预览沙盒未找到唯一匹配文件: ${rawPath}`)
+      }
+      await openFile(suffixMatches[0], preferredMode, location)
+      return suffixMatches[0]
+    }
+
+    const resolved = await runtimeBridge.invoke<{ relativePath: string }>({
+      type: 'workspace:resolve-file',
+      rawPath,
+      hintPaths: options?.hintPaths,
+    })
+    await openFile(resolved.relativePath, preferredMode, location)
+    return resolved.relativePath
   }
 
   const updateTabContent = (relativePath: string, content: string) => {
@@ -474,6 +560,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     gitBranches.value = []
     openTabs.value = []
     activeTabPath.value = ''
+    pendingReveal.value = null
   }
 
   const closeTab = (relativePath: string) => {
@@ -701,6 +788,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     openTabs,
     activeTabPath,
     activeTab,
+    pendingReveal,
     flattenedFiles,
     flattenedFolders,
     openWorkspace,
@@ -711,6 +799,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     refreshGitBranches,
     checkoutGitBranch,
     openFile,
+    openFileByReference,
     updateTabContent,
     saveTab,
     closeTab,

@@ -107,6 +107,7 @@ export async function buildCodingSystemPrompt(params: {
     modeRule,
     '核心工作纪律：',
     '- 修改前先用 grep_search / read_file 核实真实源码，切忌臆造文件路径或符号名。',
+    '- 多步工具调用之间可用一两句简短旁白同步阶段进展；引用源码位置时优先使用工作区相对路径加行号（如 `src/views/Login/LoginView.vue:142`），便于直接点击定位编辑器。',
     '- 保留必要的简洁注释并清理修改引入的未使用导入变量；代码改动紧扣用户目标。',
     '- 若工具执行被用户拒绝或权限策略拦截，立即尊重决策并向用户说明后续可选方案。',
     `当前运行环境：${osLabel}`,

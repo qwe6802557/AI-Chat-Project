@@ -2,27 +2,170 @@
   <header class="stage-top-header">
     <div class="header-left">
       <div class="nav-cluster">
-        <a-dropdown :trigger="['click']">
-          <button type="button" class="brand-menu-btn" title="切换或打开本地工作区目录">
+        <div class="brand-menu-anchor">
+          <button
+            ref="brandBtnRef"
+            type="button"
+            :class="['brand-menu-btn', { 'is-open': brandMenuOpen }]"
+            title="ERJ Code 菜单"
+            aria-haspopup="menu"
+            :aria-expanded="brandMenuOpen"
+            @click="toggleBrandMenu"
+          >
             <ErjBrandLogo compact :show-text="false" />
-            <ChevronDown :size="11" :stroke-width="1.65" class="brand-caret" />
+            <ChevronDown :size="11" :stroke-width="1.75" class="brand-caret" />
           </button>
-          <template #overlay>
-            <a-menu>
-              <a-menu-item key="pick" @click="handlePickWorkspace">
-                打开本地项目目录...
-              </a-menu-item>
-              <a-menu-divider v-if="workspaceStore.recentWorkspaces.length > 0" />
-              <a-menu-item
-                v-for="dir in workspaceStore.recentWorkspaces"
-                :key="dir"
-                @click="handleOpenRecent(dir)"
+
+          <Teleport to="body">
+            <div
+              v-if="brandMenuOpen"
+              ref="brandMenuRootRef"
+              class="logo-menu-layer"
+              :style="brandMenuStyle"
+              role="menu"
+              aria-label="ERJ Code 主菜单"
+            >
+              <div class="logo-menu-card primary-card">
+                <button
+                  type="button"
+                  :class="['logo-menu-row', { active: activeSubmenu === 'file' }]"
+                  role="menuitem"
+                  aria-haspopup="menu"
+                  :aria-expanded="activeSubmenu === 'file'"
+                  @mouseenter="activeSubmenu = 'file'"
+                  @focus="activeSubmenu = 'file'"
+                  @click="activeSubmenu = 'file'"
+                >
+                  <span class="menu-row-label">文件</span>
+                  <ChevronRight :size="13" :stroke-width="1.65" class="menu-row-arrow" />
+                </button>
+
+                <button
+                  type="button"
+                  :class="['logo-menu-row', { active: activeSubmenu === 'zoom' }]"
+                  role="menuitem"
+                  aria-haspopup="menu"
+                  :aria-expanded="activeSubmenu === 'zoom'"
+                  @mouseenter="activeSubmenu = 'zoom'"
+                  @focus="activeSubmenu = 'zoom'"
+                  @click="activeSubmenu = 'zoom'"
+                >
+                  <span class="menu-row-label">缩放</span>
+                  <ChevronRight :size="13" :stroke-width="1.65" class="menu-row-arrow" />
+                </button>
+
+                <div class="logo-menu-divider" role="separator" />
+
+                <div class="logo-menu-version mono-num">版本 {{ appVersion }}</div>
+
+                <button
+                  type="button"
+                  class="logo-menu-row"
+                  role="menuitem"
+                  @mouseenter="activeSubmenu = null"
+                  @click="handleCheckUpdates"
+                >
+                  <span class="menu-row-label">检查更新</span>
+                </button>
+              </div>
+
+              <!-- 二级浮层：文件 -->
+              <div
+                v-if="activeSubmenu === 'file'"
+                class="logo-menu-card sub-card sub-file"
+                role="menu"
+                aria-label="文件菜单"
               >
-                <span class="mono-num">{{ dir }}</span>
-              </a-menu-item>
-            </a-menu>
-          </template>
-        </a-dropdown>
+                <button
+                  type="button"
+                  class="logo-menu-row"
+                  role="menuitem"
+                  :disabled="agentStore.isRunning && !authStore.isUiPreviewMode"
+                  @click="handleNewSession"
+                >
+                  <span class="menu-row-label">新建会话</span>
+                  <span class="menu-row-kbd mono-num">Ctrl+N</span>
+                </button>
+
+                <button
+                  type="button"
+                  class="logo-menu-row"
+                  role="menuitem"
+                  @click="handlePickWorkspace"
+                >
+                  <span class="menu-row-label">打开项目</span>
+                  <span class="menu-row-kbd mono-num">Ctrl+O</span>
+                </button>
+
+                <button
+                  type="button"
+                  class="logo-menu-row"
+                  role="menuitem"
+                  @click="handleOpenCommandPalette"
+                >
+                  <span class="menu-row-label">打开命令面板</span>
+                  <span class="menu-row-kbd mono-num">Ctrl+Shift+P</span>
+                </button>
+
+                <template v-if="otherRecentWorkspaces.length > 0">
+                  <div class="logo-menu-divider" role="separator" />
+                  <div class="logo-menu-section-label">最近项目</div>
+                  <button
+                    v-for="dir in otherRecentWorkspaces"
+                    :key="dir"
+                    type="button"
+                    class="logo-menu-row recent-row"
+                    role="menuitem"
+                    :title="dir"
+                    @click="handleOpenRecent(dir)"
+                  >
+                    <span class="menu-row-label recent-name">{{ extractDirName(dir) }}</span>
+                  </button>
+                </template>
+              </div>
+
+              <!-- 二级浮层：缩放 -->
+              <div
+                v-else-if="activeSubmenu === 'zoom'"
+                class="logo-menu-card sub-card sub-zoom"
+                role="menu"
+                aria-label="缩放菜单"
+              >
+                <button
+                  type="button"
+                  class="logo-menu-row"
+                  role="menuitem"
+                  @click="handleZoomAction('in')"
+                >
+                  <span class="menu-row-label">放大</span>
+                  <span class="menu-row-kbd mono-num">Ctrl+=</span>
+                </button>
+
+                <button
+                  type="button"
+                  class="logo-menu-row"
+                  role="menuitem"
+                  @click="handleZoomAction('out')"
+                >
+                  <span class="menu-row-label">缩小</span>
+                  <span class="menu-row-kbd mono-num">Ctrl+-</span>
+                </button>
+
+                <button
+                  type="button"
+                  class="logo-menu-row"
+                  role="menuitem"
+                  @click="handleZoomAction('reset')"
+                >
+                  <span class="menu-row-label">重置缩放</span>
+                  <span class="menu-row-kbd mono-num">
+                    {{ zoomPercentLabel }}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </Teleport>
+        </div>
 
         <button
           type="button"
@@ -118,7 +261,7 @@
       <button
         type="button"
         class="ghost-icon-btn"
-        :title="appearanceStore.isDark ? '切换为浅色主题（完整外观设置 Ctrl+,）' : '切换为深色主题（完整外观设置 Ctrl+,）'"
+        :title="appearanceStore.isDark ? '切换为浅色主题（系统设置 Ctrl+,）' : '切换为深色主题（系统设置 Ctrl+,）'"
         @click="toggleQuickTheme"
       >
         <Sun v-if="appearanceStore.isDark" :size="13.5" :stroke-width="1.55" />
@@ -129,12 +272,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { message } from 'ant-design-vue'
 import {
   ArrowLeft,
   ArrowRight,
   ChevronDown,
+  ChevronRight,
   Columns2,
   Moon,
   PanelLeft,
@@ -145,6 +289,7 @@ import {
   SquareTerminal,
   Sun,
 } from 'lucide-vue-next'
+import { checkDesktopVersion } from '@/api/version'
 import ErjBrandLogo from '@/components/ErjBrandLogo.vue'
 import { useAgentTaskStore } from '@/stores/agentTask'
 import { useAppearanceStore } from '@/stores/appearance'
@@ -161,6 +306,95 @@ const agentStore = useAgentTaskStore()
 const diffStore = useDiffReviewStore()
 const terminalStore = useTerminalStore()
 const layoutStore = useWorkbenchLayoutStore()
+
+type LogoSubmenuKey = 'file' | 'zoom' | null
+
+const brandBtnRef = ref<HTMLButtonElement | null>(null)
+const brandMenuRootRef = ref<HTMLElement | null>(null)
+const brandMenuOpen = ref(false)
+const activeSubmenu = ref<LogoSubmenuKey>(null)
+const menuPos = ref({ top: 40, left: 8 })
+const appVersion = ref<string>(typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.1.0')
+
+const brandMenuStyle = computed(() => ({
+  top: `${menuPos.value.top}px`,
+  left: `${menuPos.value.left}px`,
+}))
+
+const zoomPercentLabel = computed(() => {
+  const pct = Math.round(layoutStore.zoomFactor * 100)
+  return pct === 100 ? 'Ctrl+0' : `${pct}%`
+})
+
+const otherRecentWorkspaces = computed(() => {
+  const activeKey = workspaceStore.workspaceRoot.trim().replace(/\\/g, '/').toLowerCase()
+  return workspaceStore.recentWorkspaces
+    .filter((dir) => dir.trim().replace(/\\/g, '/').toLowerCase() !== activeKey)
+    .slice(0, 4)
+})
+
+const extractDirName = (dir: string): string => {
+  const clean = dir.trim().replace(/\\/g, '/').replace(/\/+$/, '')
+  return clean.split('/').pop() || clean
+}
+
+const closeBrandMenu = () => {
+  brandMenuOpen.value = false
+  activeSubmenu.value = null
+}
+
+const toggleBrandMenu = () => {
+  if (brandMenuOpen.value) {
+    closeBrandMenu()
+    return
+  }
+  const rect = brandBtnRef.value?.getBoundingClientRect()
+  if (rect) {
+    menuPos.value = {
+      top: Math.round(rect.bottom + 6),
+      left: Math.round(rect.left),
+    }
+  }
+  brandMenuOpen.value = true
+  activeSubmenu.value = 'file'
+}
+
+const handleDocumentPointerDown = (e: PointerEvent) => {
+  if (!brandMenuOpen.value) return
+  const target = e.target as Node | null
+  if (
+    target &&
+    (brandBtnRef.value?.contains(target) || brandMenuRootRef.value?.contains(target))
+  ) {
+    return
+  }
+  closeBrandMenu()
+}
+
+const handleDocumentKeydown = (e: KeyboardEvent) => {
+  if (brandMenuOpen.value && e.key === 'Escape') {
+    e.preventDefault()
+    closeBrandMenu()
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('pointerdown', handleDocumentPointerDown)
+  window.addEventListener('keydown', handleDocumentKeydown)
+  if (typeof window !== 'undefined' && window.erjCodeAPI?.getAppVersion) {
+    void window.erjCodeAPI
+      .getAppVersion()
+      .then((ver) => {
+        if (ver) appVersion.value = ver
+      })
+      .catch(() => undefined)
+  }
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('pointerdown', handleDocumentPointerDown)
+  window.removeEventListener('keydown', handleDocumentKeydown)
+})
 
 const activeSession = computed(
   () => agentStore.sessions.find((s) => s.id === agentStore.activeSessionId) || null,
@@ -216,13 +450,62 @@ const toggleQuickTheme = () => {
   appearanceStore.setThemePreference(appearanceStore.isDark ? 'light' : 'dark')
 }
 
+const handleNewSession = () => {
+  closeBrandMenu()
+  if (agentStore.isRunning && !authStore.isUiPreviewMode) {
+    message.info('当前任务正在执行中，请先停止或等待完成')
+    return
+  }
+  agentStore.createNewSession()
+  layoutStore.switchToOverview()
+}
+
+const handleOpenCommandPalette = () => {
+  closeBrandMenu()
+  layoutStore.openCommandPalette()
+}
+
+const handleZoomAction = async (action: 'in' | 'out' | 'reset') => {
+  closeBrandMenu()
+  const next =
+    action === 'in'
+      ? await layoutStore.zoomIn()
+      : action === 'out'
+        ? await layoutStore.zoomOut()
+        : await layoutStore.resetZoom()
+  message.info(`界面缩放：${Math.round(next * 100)}%`)
+}
+
+const handleCheckUpdates = async () => {
+  closeBrandMenu()
+  if (authStore.isUiPreviewMode) {
+    message.info(`ERJ Code v${appVersion.value}（离线预览模式无法连接云端更新服务）`)
+    return
+  }
+  const hideLoading = message.loading('正在检查更新...', 0)
+  try {
+    const info = await checkDesktopVersion(appVersion.value)
+    hideLoading()
+    if (info.hasUpdate) {
+      message.info(`发现新版本 v${info.latestVersion}（当前 v${info.currentVersion}），已打开更新入口`)
+      appearanceStore.openSettings('general')
+    } else {
+      message.success(`ERJ Code v${info.latestVersion} 当前已是最新版本`)
+    }
+  } catch (err) {
+    hideLoading()
+    message.error(err instanceof Error ? `检查更新失败：${err.message}` : '检查更新失败，请检查网络连接')
+  }
+}
+
 const handlePickWorkspace = async () => {
+  closeBrandMenu()
   try {
     const ok = await workspaceStore.pickAndOpenWorkspace()
     if (ok) {
       await agentStore.refreshSessions()
     } else if (authStore.isUiPreviewMode) {
-      message.info('当前处于离线 UI 预览模式，在 Electron 桌面端可切换任意本地仓库')
+      message.info('当前处于离线 UI 预览模式，在桌面端可切换任意本地仓库')
     }
   } catch (err) {
     message.error(err instanceof Error ? err.message : '打开工作区失败')
@@ -230,6 +513,7 @@ const handlePickWorkspace = async () => {
 }
 
 const handleOpenRecent = async (dir: string) => {
+  closeBrandMenu()
   try {
     await workspaceStore.openWorkspace(dir)
     await agentStore.refreshSessions()
@@ -271,22 +555,29 @@ const handleOpenRecent = async (dir: string) => {
   flex-shrink: 0;
 }
 
+.brand-menu-anchor {
+  display: inline-flex;
+  align-items: center;
+}
+
 .brand-menu-btn {
-  height: 26px;
-  padding: 0 5px;
-  border: none;
-  border-radius: 6px;
+  height: 27px;
+  padding: 0 7px 0 6px;
+  border: 1px solid transparent;
+  border-radius: 7px;
   background: transparent;
   color: var(--erj-ink-muted);
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
-.brand-menu-btn:hover {
+.brand-menu-btn:hover,
+.brand-menu-btn.is-open {
   background: var(--erj-surface-subtle);
+  border-color: var(--erj-border-hairline);
   color: var(--erj-ink-primary);
 }
 
@@ -299,7 +590,7 @@ const handleOpenRecent = async (dir: string) => {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  max-width: 480px;
+  max-width: min(520px, 46vw);
   font-size: 12px;
   overflow: hidden;
 }
@@ -316,6 +607,8 @@ const handleOpenRecent = async (dir: string) => {
 }
 
 .crumb-leaf {
+  flex: 1;
+  min-width: 0;
   color: var(--erj-ink-primary);
   font-weight: 500;
   overflow: hidden;
@@ -368,5 +661,114 @@ const handleOpenRecent = async (dir: string) => {
   height: 4px;
   border-radius: 50%;
   background: var(--erj-accent);
+}
+</style>
+
+<style>
+/* 左上角 Logo 级联主菜单（Teleport 至 body 防止顶栏裁剪，1:1 对齐 Antigravity 浮动层级） */
+.logo-menu-layer {
+  position: fixed;
+  z-index: 1200;
+  display: flex;
+  align-items: flex-start;
+  user-select: none;
+}
+
+.logo-menu-card {
+  padding: 5px;
+  border-radius: 12px;
+  border: 1px solid var(--erj-border);
+  background: var(--erj-surface-elevated);
+  box-shadow: var(--erj-shadow-modal);
+  backdrop-filter: blur(14px);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.logo-menu-card.primary-card {
+  width: 174px;
+}
+
+.logo-menu-card.sub-card {
+  min-width: 224px;
+  margin-left: 4px;
+}
+
+.logo-menu-card.sub-card.sub-zoom {
+  min-width: 180px;
+  margin-top: 35px;
+}
+
+.logo-menu-row {
+  width: 100%;
+  height: 34px;
+  padding: 0 11px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--erj-ink-primary);
+  font-size: 13.5px;
+  font-weight: 450;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.logo-menu-row:hover:not(:disabled),
+.logo-menu-row.active {
+  background: var(--erj-pill-active);
+  color: var(--erj-ink-primary);
+}
+
+.logo-menu-row:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.menu-row-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu-row-arrow {
+  color: var(--erj-ink-muted);
+  flex-shrink: 0;
+}
+
+.menu-row-kbd {
+  font-size: 12px;
+  color: var(--erj-ink-muted);
+  flex-shrink: 0;
+}
+
+.logo-menu-divider {
+  height: 1px;
+  margin: 5px -5px;
+  background: var(--erj-border-hairline);
+}
+
+.logo-menu-version {
+  padding: 6px 11px 4px;
+  font-size: 12.5px;
+  color: var(--erj-ink-muted);
+  line-height: 1.4;
+}
+
+.logo-menu-section-label {
+  padding: 4px 11px 2px;
+  font-size: 11px;
+  color: var(--erj-ink-subtle);
+}
+
+.logo-menu-row.recent-row {
+  height: 30px;
+  font-size: 12.5px;
+  color: var(--erj-ink-secondary);
 }
 </style>

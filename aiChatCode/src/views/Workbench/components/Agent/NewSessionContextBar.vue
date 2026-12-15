@@ -53,7 +53,7 @@
             @click="handleSshPlaceholder"
           >
             <Terminal :size="13.5" :stroke-width="1.55" class="item-icon" />
-            <span class="item-title">SSH Host</span>
+            <span class="item-title">SSH 远程主机</span>
             <ChevronRight :size="12.5" :stroke-width="1.6" class="item-trailing" />
           </button>
 
@@ -63,7 +63,7 @@
             @click="handleAddWorkspaceFromEnv"
           >
             <FolderPlus :size="13.5" :stroke-width="1.55" class="item-icon" />
-            <span class="item-title">新增本地工作区...</span>
+            <span class="item-title">打开本地项目目录...</span>
           </button>
         </div>
       </template>
@@ -84,7 +84,7 @@
       >
         <Folder :size="12.5" :stroke-width="1.55" class="pill-icon" />
         <span class="pill-label">
-          {{ workspaceStore.workspaceRoot ? workspaceStore.workspaceName : '新增工作区' }}
+          {{ workspaceStore.workspaceRoot ? workspaceStore.workspaceName : '打开项目' }}
         </span>
         <ChevronDown :size="11" :stroke-width="1.6" class="pill-caret" />
       </button>
@@ -146,7 +146,7 @@
             @click="handleAddWorkspace"
           >
             <FolderPlus :size="13.5" :stroke-width="1.6" class="item-icon" />
-            <span class="item-title">新增工作区目录...</span>
+            <span class="item-title">打开本地项目目录...</span>
           </button>
         </div>
       </template>
@@ -407,10 +407,10 @@ const handleCheckoutBranch = async (branch: string, create: boolean) => {
 }
 
 const handleBranchEnter = () => {
-  if (canCreateBranch.value) {
-    void handleCheckoutBranch(trimmedBranchQuery.value, true)
-  } else if (filteredBranches.value.length === 1) {
+  if (filteredBranches.value.length === 1) {
     void handleCheckoutBranch(filteredBranches.value[0], false)
+  } else if (canCreateBranch.value) {
+    void handleCheckoutBranch(trimmedBranchQuery.value, true)
   }
 }
 </script>
@@ -451,7 +451,7 @@ const handleBranchEnter = () => {
 }
 
 .ctx-pill.is-host {
-  padding: 0 9px;
+  padding: 3px 10px;
   border-radius: 9999px;
   background: var(--erj-pill-active);
   border-color: var(--erj-border);
@@ -625,7 +625,7 @@ const handleBranchEnter = () => {
 .ctx-menu-item .item-tag {
   margin-left: auto;
   flex-shrink: 0;
-  font-size: 10px;
+  font-size: 10.5px;
   padding: 1px 5px;
   border-radius: 4px;
   background: var(--erj-surface-subtle);

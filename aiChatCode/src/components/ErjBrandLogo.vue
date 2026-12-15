@@ -97,7 +97,7 @@ withDefaults(
   padding: 2px 8px;
   border-radius: 9999px;
   background: var(--erj-surface);
-  color: var(--erj-accent);
+  color: var(--erj-link-ink);
   border: 1px solid var(--erj-accent-border);
   white-space: nowrap;
 }

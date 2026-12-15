@@ -99,6 +99,130 @@ function requireGuard(): WorkspaceGuard {
   return activeGuard
 }
 
+async function isRegularFile(absPath: string): Promise<boolean> {
+  try {
+    const stat = await fsp.stat(absPath)
+    return stat.isFile()
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 将回复中的文件路径引用（含 file:///、相对路径或简写文件名）确定性地解析为工作区安全相对路径
+ * - 优先命中精确路径与同轮工具调用上下文 hintPaths
+ * - 简写路径仅在工作区内唯一命中时返回，多处同名或不存在时显式报错
+ */
+async function resolveWorkspaceFileReference(
+  guard: WorkspaceGuard,
+  rawPath: string,
+  hintPaths: string[] = [],
+): Promise<{ relativePath: string }> {
+  let candidate = rawPath.trim().replace(/^['"`]+|['"`]+$/g, '')
+  if (!candidate) {
+    throw new Error('目标文件路径不能为空')
+  }
+
+  if (/^file:\/\//i.test(candidate)) {
+    let uriPath = candidate.replace(/^file:\/\//i, '')
+    try {
+      uriPath = decodeURIComponent(uriPath)
+    } catch {
+      // 保持原始编码文本交由路径校验处理
+    }
+    if (/^\/[A-Za-z]:[\\/]/.test(uriPath)) {
+      uriPath = uriPath.slice(1)
+    }
+    candidate = uriPath
+  }
+
+  const normalizedSlashes = candidate.replace(/\\/g, '/')
+  const isAbsoluteInput =
+    path.isAbsolute(candidate) || /^[A-Za-z]:\//.test(normalizedSlashes)
+
+  // 1) 精确路径校验（越界路径由 WorkspaceGuard 直接抛出安全拦截异常）
+  const direct = guard.resolveSafePath(candidate, { allowSensitive: true })
+  if (await isRegularFile(direct.absolutePath)) {
+    return { relativePath: direct.relativePath }
+  }
+
+  if (isAbsoluteInput) {
+    throw new Error(`工作区未找到文件: ${rawPath}`)
+  }
+
+  const needle = normalizedSlashes.replace(/^\.\/+/, '').replace(/^\/+/, '').toLowerCase()
+  if (!needle) {
+    throw new Error('目标文件路径不能为空')
+  }
+
+  // 2) 优先在当前回复关联的工具调用路径中做精确后缀消歧
+  const hintMatches = new Set<string>()
+  for (const hint of hintPaths) {
+    const cleanHint = hint.trim()
+    if (!cleanHint) continue
+    try {
+      const resolvedHint = guard.resolveSafePath(cleanHint, { allowSensitive: true })
+      const relLower = resolvedHint.relativePath.toLowerCase()
+      if (
+        (relLower === needle || relLower.endsWith(`/${needle}`)) &&
+        (await isRegularFile(resolvedHint.absolutePath))
+      ) {
+        hintMatches.add(resolvedHint.relativePath)
+      }
+    } catch {
+      // 忽略无效提示路径
+    }
+  }
+  if (hintMatches.size === 1) {
+    return { relativePath: Array.from(hintMatches)[0] }
+  }
+
+  // 3) 受控遍历工作区后缀匹配（跳过依赖与构建产物目录）
+  const matches: string[] = []
+  const rootPath = guard.getRoot()
+  let visitedDirs = 0
+  const MAX_DIRS = 1500
+  const MAX_DEPTH = 10
+
+  const walk = async (dirPath: string, depth: number): Promise<void> => {
+    if (depth > MAX_DEPTH || visitedDirs >= MAX_DIRS || matches.length >= 4) return
+    visitedDirs += 1
+    let entries: fs.Dirent[]
+    try {
+      entries = await fsp.readdir(dirPath, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const entry of entries) {
+      if (matches.length >= 4) return
+      if (entry.isDirectory()) {
+        if (IGNORED_TREE_DIRS.has(entry.name)) continue
+        await walk(path.join(dirPath, entry.name), depth + 1)
+      } else if (entry.isFile()) {
+        const fullPath = path.join(dirPath, entry.name)
+        const rel = path.relative(rootPath, fullPath).split(path.sep).join('/')
+        const relLower = rel.toLowerCase()
+        if (relLower === needle || relLower.endsWith(`/${needle}`)) {
+          matches.push(rel)
+        }
+      }
+    }
+  }
+
+  await walk(rootPath, 1)
+
+  if (matches.length === 1) {
+    const verified = guard.resolveSafePath(matches[0], { allowSensitive: true })
+    return { relativePath: verified.relativePath }
+  }
+  if (matches.length > 1) {
+    throw new Error(
+      `存在多个同名文件（${matches.slice(0, 3).join('、')}），请使用工作区检索定位`,
+    )
+  }
+  throw new Error(`工作区未找到文件: ${rawPath}`)
+}
+
 async function buildDirectoryTree(
   dirPath: string,
   rootPath: string,
@@ -435,6 +559,10 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
         1,
         Math.min(5, Math.max(1, req.maxDepth ?? 3)),
       )
+    }
+    case 'workspace:resolve-file': {
+      const guard = requireGuard()
+      return resolveWorkspaceFileReference(guard, req.rawPath, req.hintPaths)
     }
     case 'workspace:read-file': {
       const guard = requireGuard()

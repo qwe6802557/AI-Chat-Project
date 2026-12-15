@@ -176,4 +176,78 @@ describe('useAgentTaskStore', () => {
     expect(restored.requireEditApproval).toBe(true)
     expect(restored.trustReadonlyCommands).toBe(false)
   })
+
+  it('流式消费旁白与多步工具事件时按真实顺序交错构建 segments 并忽略工具前纯空白增量', () => {
+    const agentStore = useAgentTaskStore()
+    const sid = agentStore.activeSessionId
+
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:run-started',
+      sessionId: sid,
+      turnId: 't-seg',
+      userMessage: {
+        id: 'u-seg',
+        turnId: 't-seg',
+        role: 'user',
+        content: '排查登录流程',
+        timestamp: Date.now(),
+      },
+      assistantMessageId: 'a-seg',
+    })
+
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:answer-delta',
+      sessionId: sid,
+      messageId: 'a-seg',
+      delta: '\n  ',
+    })
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:answer-delta',
+      sessionId: sid,
+      messageId: 'a-seg',
+      delta: '先检查登录页组件。',
+    })
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:tool-step',
+      sessionId: sid,
+      messageId: 'a-seg',
+      step: {
+        id: 'step_1',
+        name: 'read_file',
+        title: '读取文件',
+        status: 'calling',
+        args: { path: 'src/views/Login/LoginView.vue' },
+      },
+    })
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:tool-step',
+      sessionId: sid,
+      messageId: 'a-seg',
+      step: {
+        id: 'step_1',
+        name: 'read_file',
+        title: '读取文件',
+        status: 'success',
+        args: { path: 'src/views/Login/LoginView.vue' },
+      },
+    })
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:answer-delta',
+      sessionId: sid,
+      messageId: 'a-seg',
+      delta: '\n\n已定位问题原因。',
+    })
+
+    expect(agentStore.messages[1]?.segments).toEqual([
+      { id: 'seg_txt_1', kind: 'text', content: '先检查登录页组件。' },
+      { id: 'seg_tools_2', kind: 'tools', stepIds: ['step_1'] },
+      { id: 'seg_txt_3', kind: 'text', content: '已定位问题原因。' },
+    ])
+  })
 })

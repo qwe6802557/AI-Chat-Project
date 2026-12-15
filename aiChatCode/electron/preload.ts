@@ -27,6 +27,12 @@ const erjCodeAPI = {
     ipcRenderer.invoke('erj-code:clear-credentials'),
   requestRuntimePort: (): Promise<boolean> =>
     ipcRenderer.invoke('erj-code:request-runtime-port'),
+  getAppVersion: (): Promise<string> =>
+    ipcRenderer.invoke('erj-code:get-app-version'),
+  getZoomFactor: (): Promise<number> =>
+    ipcRenderer.invoke('erj-code:get-zoom-factor'),
+  setZoomFactor: (factor: number): Promise<number> =>
+    ipcRenderer.invoke('erj-code:set-zoom-factor', factor),
 }
 
 export type ErjCodeAPI = typeof erjCodeAPI

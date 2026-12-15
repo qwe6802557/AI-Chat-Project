@@ -31,6 +31,11 @@ import { EditorView, keymap, lineNumbers } from '@codemirror/view'
 import type { FileDiffRecord } from '../../../../../electron/ipc/protocol'
 import { useAppearanceStore } from '@/stores/appearance'
 import {
+  createJumpHighlightExtension,
+  revealEditorLocation,
+  type CodeMirrorRevealRequest,
+} from './codemirror-reveal'
+import {
   buildEditorThemeExtension,
   resolveLanguageExtension,
 } from './codemirror-theme'
@@ -38,6 +43,7 @@ import {
 const props = defineProps<{
   diff: FileDiffRecord
   currentContent: string
+  revealTarget?: CodeMirrorRevealRequest | null
 }>()
 
 const emit = defineEmits<{
@@ -71,6 +77,15 @@ const fileType = computed(() => {
 const hostRef = ref<HTMLElement | null>(null)
 const themeCompartment = new Compartment()
 let view: EditorView | null = null
+let cancelPendingReveal: (() => void) | null = null
+let lastAppliedRevealSeq = 0
+
+const applyRevealIfNeeded = (target?: CodeMirrorRevealRequest | null) => {
+  if (!view || !target || target.seq === lastAppliedRevealSeq) return
+  lastAppliedRevealSeq = target.seq
+  cancelPendingReveal?.()
+  cancelPendingReveal = revealEditorLocation(view, target)
+}
 
 const mountMergeView = () => {
   if (!hostRef.value) return
@@ -80,6 +95,7 @@ const mountMergeView = () => {
     doc: props.currentContent,
     extensions: [
       lineNumbers(),
+      createJumpHighlightExtension(),
       history(),
       keymap.of([
         {
@@ -122,12 +138,20 @@ const mountMergeView = () => {
     state,
     parent: hostRef.value,
   })
+  applyRevealIfNeeded(props.revealTarget)
 }
 
 watch(
   () => [props.diff.relativePath, props.diff.updatedAt],
   () => {
     mountMergeView()
+  },
+)
+
+watch(
+  () => props.revealTarget?.seq,
+  () => {
+    applyRevealIfNeeded(props.revealTarget)
   },
 )
 
@@ -146,6 +170,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  cancelPendingReveal?.()
+  cancelPendingReveal = null
   view?.destroy()
   view = null
 })

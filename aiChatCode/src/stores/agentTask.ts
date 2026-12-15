@@ -1,6 +1,10 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import type { SharedAiModel } from '@erj/shared'
+import {
+  appendAnswerToSegments,
+  registerToolStepInSegments,
+} from '../../electron/ipc/agent-segments'
 import type {
   AgentExecutionMode,
   ContextMentionPayload,
@@ -164,6 +168,8 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
   const setTrustReadonlyCommands = (enabled: boolean) => {
     trustReadonlyCommands.value = enabled
     if (permissionMode.value === 'strict' && enabled) {
+      permissionMode.value = 'balanced'
+    } else if (permissionMode.value === 'turbo' && !enabled) {
       permissionMode.value = 'balanced'
     }
     persistPermissionPolicy()
@@ -791,7 +797,9 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
   ) => {
     const pending = pendingApproval.value
     if (!pending?.step.approvalId) return
-    if (trustReadonly) {
+    const effectiveTrustReadonly = decision === 'approved' && trustReadonly
+    const effectiveTrustMcpServerId = decision === 'approved' ? trustMcpServerId : undefined
+    if (effectiveTrustReadonly) {
       trustReadonlyCommands.value = true
     }
     const authStore = useAuthStore()
@@ -822,8 +830,8 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
       type: 'agent:decide-approval',
       approvalId: pending.step.approvalId,
       decision,
-      trustReadonlyCommands: trustReadonly,
-      trustMcpServerId,
+      trustReadonlyCommands: effectiveTrustReadonly,
+      trustMcpServerId: effectiveTrustMcpServerId,
     })
     pendingApproval.value = null
     runStatus.value = 'running'
@@ -865,6 +873,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
           content: '',
           reasoning: '',
           toolSteps: [],
+          segments: [],
           timestamp: Date.now(),
           status: 'streaming',
         })
@@ -894,6 +903,10 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
         const target = messages.value.find((m) => m.id === event.messageId)
         if (target) {
           target.content += event.delta
+          target.segments = appendAnswerToSegments(
+            target.segments || [],
+            event.delta,
+          )
         }
         break
       }
@@ -905,6 +918,10 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
           if (idx === -1) list.push(event.step)
           else list[idx] = event.step
           target.toolSteps = list
+          target.segments = registerToolStepInSegments(
+            target.segments || [],
+            event.step.id,
+          )
         }
         break
       }
@@ -926,6 +943,9 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
           target.error = event.error
           if (typeof event.cleanedContent === 'string') {
             target.content = event.cleanedContent
+          }
+          if (Array.isArray(event.segments)) {
+            target.segments = event.segments
           }
           if (event.proposedPlan !== undefined) {
             target.proposedPlan = event.proposedPlan

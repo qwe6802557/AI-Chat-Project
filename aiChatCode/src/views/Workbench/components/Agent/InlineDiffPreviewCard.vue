@@ -32,7 +32,7 @@
         @click="handleRollback"
       >
         <RotateCcw :size="12" :stroke-width="1.7" />
-        <span>Checkpoint 一键回滚</span>
+        <span>回滚此文件</span>
       </button>
 
       <button
@@ -176,15 +176,15 @@ const handleRollback = async () => {
 }
 
 .preview-line.line-add {
-  background: rgba(16, 185, 129, 0.08);
-  box-shadow: inset 3px 0 0 #10b981;
+  background: var(--erj-diff-add-bg);
+  box-shadow: inset 3px 0 0 var(--erj-mint);
   color: var(--erj-ink-primary);
 }
 
 .preview-line.line-del {
-  background: rgba(244, 63, 94, 0.08);
-  box-shadow: inset 3px 0 0 #f43f5e;
-  color: var(--erj-ink-muted);
+  background: var(--erj-diff-del-bg);
+  box-shadow: inset 3px 0 0 var(--erj-coral);
+  color: var(--erj-ink-secondary);
 }
 
 .preview-line.line-ctx {

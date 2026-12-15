@@ -65,7 +65,7 @@
                 <header class="section-header">
                   <h2 class="section-title">内置工具</h2>
                   <p class="section-subtitle">
-                    本地 UtilityProcess Runtime 原生提供，受 WorkspaceGuard 路径边界与三级权限引擎管控。
+                    本地独立运行引擎原生提供，受工作区路径边界与三级权限策略管控。
                   </p>
                 </header>
 
@@ -124,8 +124,8 @@ const activeTab = ref<'mcp' | 'skills' | 'tools'>('mcp')
 
 const categoryLabel = (cat: 'readonly' | 'write' | 'terminal') => {
   if (cat === 'readonly') return '只读安全'
-  if (cat === 'write') return 'Checkpoint 写入'
-  return 'HITL 审批终端'
+  if (cat === 'write') return '快照保护写入'
+  return '人工审批终端'
 }
 
 const handleApplyBuiltinSkill = (skill: SlashSkillItem) => {
@@ -293,7 +293,7 @@ onBeforeUnmount(() => {
   min-height: 0;
   width: 100%;
   overflow-y: auto;
-  padding: 28px 36px 36px;
+  padding: 44px 36px 36px;
 }
 
 .main-inner {

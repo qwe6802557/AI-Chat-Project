@@ -85,11 +85,10 @@
           <div v-else class="block-empty">暂无文件变更快照</div>
         </section>
 
-        <!-- 分区 3：后台任务 -->
+        <!-- 分区 3：运行环境与快捷入口 -->
         <section class="rail-block">
           <div class="block-head">
-            <span class="block-title">后台任务</span>
-            <span class="block-count mono-num">2</span>
+            <span class="block-title">运行通道</span>
           </div>
 
           <div class="plain-list">
@@ -111,9 +110,7 @@
               @click="openSplitTerminal"
             >
               <Terminal :size="14" :stroke-width="1.6" class="row-icon" />
-              <span class="row-label">
-                {{ isLocalDevHost ? `Vite Dev (${localHostLabel})` : '本地集成终端' }}
-              </span>
+              <span class="row-label">本地集成终端</span>
             </button>
           </div>
         </section>
@@ -130,16 +127,25 @@
           <template v-if="agentStore.activeTaskSteps.total > 0">
             <div class="progress-summary-box">
               <div class="summary-left">
+                <Clock3
+                  v-if="isTaskActive"
+                  :size="13"
+                  :stroke-width="1.6"
+                  class="summary-icon"
+                />
+                <AlertCircle
+                  v-else-if="failedStepsCount > 0"
+                  :size="13"
+                  :stroke-width="1.6"
+                  class="summary-icon warn"
+                />
                 <CheckCircle2
-                  v-if="agentStore.activeTaskSteps.percent === 100"
+                  v-else
                   :size="13"
                   :stroke-width="1.6"
                   class="summary-icon ok"
                 />
-                <Clock3 v-else :size="13" :stroke-width="1.6" class="summary-icon" />
-                <span class="summary-state">
-                  {{ agentStore.activeTaskSteps.percent === 100 ? '已完成' : '执行中' }}
-                </span>
+                <span class="summary-state">{{ progressStatusText }}</span>
               </div>
               <span class="summary-pct mono-num">
                 {{ agentStore.activeTaskSteps.percent }}%
@@ -150,13 +156,7 @@
               <span
                 v-for="idx in 24"
                 :key="idx"
-                :class="[
-                  'track-tick',
-                  {
-                    filled: idx <= filledTicks,
-                    complete: agentStore.activeTaskSteps.percent === 100,
-                  },
-                ]"
+                :class="['track-tick', getTickStateClass(idx)]"
               />
             </div>
 
@@ -184,10 +184,10 @@
                   :stroke-width="1.6"
                   class="step-mark err"
                 />
-                <Loader2 v-else :size="11.5" :stroke-width="1.6" class="step-mark" />
+                <Loader2 v-else :size="11.5" :stroke-width="1.6" class="step-mark spin" />
 
                 <span class="step-name" :title="step.summary || step.title">
-                  {{ step.title }}
+                  {{ formatStepLabel(step) }}
                 </span>
               </li>
             </ul>
@@ -199,7 +199,6 @@
       <footer class="overview-foot mono-num">
         <span class="foot-calls">
           <span>工具调用 {{ agentStore.activeTaskSteps.total }}</span>
-          <ChevronRight :size="11" :stroke-width="1.6" />
         </span>
       </footer>
     </div>
@@ -210,10 +209,10 @@
 import { computed } from 'vue'
 import { message } from 'ant-design-vue'
 import {
+  AlertCircle,
   Blocks,
   Check,
   CheckCircle2,
-  ChevronRight,
   Clock3,
   Folder,
   GitCompare,
@@ -226,6 +225,7 @@ import {
   Terminal,
   XCircle,
 } from 'lucide-vue-next'
+import type { LocalToolStep } from '../../../../../electron/ipc/protocol'
 import { useAgentTaskStore } from '@/stores/agentTask'
 import { useAppearanceStore } from '@/stores/appearance'
 import { useAuthStore } from '@/stores/auth'
@@ -247,18 +247,81 @@ const workspaceStore = useWorkspaceStore()
 const terminalStore = useTerminalStore()
 const layoutStore = useWorkbenchLayoutStore()
 
+const failedStepsCount = computed(
+  () =>
+    agentStore.activeTaskSteps.items.filter(
+      (s) => s.status === 'error' || s.status === 'rejected',
+    ).length,
+)
+
+const isTaskActive = computed(
+  () =>
+    agentStore.isRunning ||
+    agentStore.activeTaskSteps.items.some(
+      (s) =>
+        s.status === 'calling' ||
+        s.status === 'executing' ||
+        s.status === 'pending_approval',
+    ),
+)
+
+const progressStatusText = computed(() => {
+  if (isTaskActive.value) return '执行中'
+  if (failedStepsCount.value > 0) return `已完成 · ${failedStepsCount.value} 项异常`
+  return '已完成'
+})
+
 const filledTicks = computed(() =>
   Math.round((agentStore.activeTaskSteps.percent / 100) * 24),
 )
 
-const isLocalDevHost = computed(() => {
-  if (typeof window === 'undefined') return false
-  return ['localhost', '127.0.0.1'].includes(window.location.hostname)
+const failedTicks = computed(() => {
+  const total = agentStore.activeTaskSteps.total
+  if (!total || failedStepsCount.value === 0) return 0
+  return Math.max(1, Math.round((failedStepsCount.value / total) * 24))
 })
 
-const localHostLabel = computed(() =>
-  typeof window !== 'undefined' ? window.location.host : 'localhost:5174',
-)
+const getTickStateClass = (idx: number): string => {
+  if (idx <= filledTicks.value) {
+    return !isTaskActive.value && failedStepsCount.value === 0 ? 'filled complete' : 'filled'
+  }
+  if (!isTaskActive.value && failedStepsCount.value > 0 && idx <= filledTicks.value + failedTicks.value) {
+    return 'failed'
+  }
+  return ''
+}
+
+/**
+ * 提取工具步骤的目标文件名或检索词，避免右侧栏连续重复展示通用动作名称
+ */
+const formatStepLabel = (step: LocalToolStep): string => {
+  const pickPathBase = (raw: unknown): string => {
+    if (typeof raw !== 'string' || !raw.trim()) return ''
+    const clean = raw.trim().replace(/\\/g, '/').replace(/\/+$/, '')
+    return clean.split('/').pop() || clean
+  }
+  const args = step.args || {}
+  if (step.name === 'read_file') {
+    const base = pickPathBase(args.path ?? args.relativePath)
+    if (base) return `读取 ${base}`
+  } else if (step.name === 'edit_file' || step.name === 'write_file') {
+    const base = pickPathBase(args.path ?? args.relativePath)
+    if (base) return `编辑 ${base}`
+  } else if (step.name === 'list_dir') {
+    const base = pickPathBase(args.path ?? args.relativePath)
+    if (base) return `扫描 ${base}`
+  } else if (step.name === 'grep_search') {
+    const q = typeof args.query === 'string' ? args.query : typeof args.pattern === 'string' ? args.pattern : ''
+    if (q.trim()) return `检索 ${q.trim()}`
+  } else if (step.name === 'run_command') {
+    const cmd = typeof args.command === 'string' ? args.command.trim() : ''
+    if (cmd) return `执行 ${cmd}`
+  } else if (step.name === 'load_skill') {
+    const name = typeof args.name === 'string' ? args.name.trim() : ''
+    if (name) return `加载 ${name}`
+  }
+  return step.title
+}
 
 const activeEndpointLabel = computed(() => {
   if (layoutStore.isByokActive) {
@@ -280,6 +343,10 @@ const openSplitTerminal = () => {
 }
 
 const handleToggleTerminal = () => {
+  if (terminalStore.dockVisible && terminalStore.activeTab === 'terminal') {
+    terminalStore.toggleDock()
+    return
+  }
   terminalStore.setActiveTab('terminal')
 }
 
@@ -370,7 +437,7 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
 
 .block-title {
   font-family: var(--erj-font-body);
-  font-size: 14px;
+  font-size: var(--erj-font-size, 14px);
   font-weight: 500;
   line-height: 1.4;
   color: var(--erj-ink-subtle);
@@ -409,7 +476,7 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
 .overview-row.compact {
   min-height: 28px;
   font-family: var(--erj-font-body);
-  font-size: 14px;
+  font-size: var(--erj-font-size, 14px);
 }
 
 .overview-row:hover,
@@ -424,7 +491,7 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
   margin: 0 -6px;
   border-radius: 6px;
   font-family: var(--erj-font-body);
-  font-size: 14px;
+  font-size: var(--erj-font-size, 14px);
   display: flex;
   align-items: center;
   gap: 7px;
@@ -503,7 +570,7 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
 
 .block-empty {
   font-family: var(--erj-font-body);
-  font-size: 14px;
+  font-size: var(--erj-font-size, 14px);
   line-height: 1.45;
   color: var(--erj-ink-subtle);
   padding: 2px 0;
@@ -518,32 +585,44 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 6px;
 }
 
 .summary-left {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  flex: 1;
 }
 
 .summary-icon {
   color: var(--erj-ink-muted);
+  flex-shrink: 0;
 }
 
 .summary-icon.ok {
   color: var(--erj-mint);
 }
 
+.summary-icon.warn {
+  color: var(--erj-amber);
+}
+
 .summary-state {
   font-family: var(--erj-font-body);
-  font-size: 14px;
+  font-size: var(--erj-font-size, 14px);
   font-weight: 500;
   color: var(--erj-ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .summary-pct {
   font-size: 13px;
   color: var(--erj-ink-subtle);
+  flex-shrink: 0;
 }
 
 .tick-track {
@@ -571,10 +650,15 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
   opacity: 0.85;
 }
 
+.track-tick.failed {
+  background: var(--erj-coral);
+  opacity: 0.78;
+}
+
 .step-list {
   list-style: none;
   margin: 2px 0 0;
-  padding: 0;
+  padding: 0 0 6px;
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -585,7 +669,7 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
   align-items: center;
   gap: 6px;
   font-family: var(--erj-font-body);
-  font-size: 14px;
+  font-size: var(--erj-font-size, 14px);
   line-height: 1.4;
   color: var(--erj-ink-muted);
 }
@@ -593,6 +677,20 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
 .step-mark {
   flex-shrink: 0;
   color: var(--erj-ink-subtle);
+}
+
+.step-mark.spin {
+  color: var(--erj-accent);
+  animation: erj-spin 0.9s linear infinite;
+}
+
+@keyframes erj-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .step-mark.ok {
@@ -620,7 +718,7 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
   padding: 5px 12px 7px;
   border-top: 1px solid var(--erj-border-hairline);
   font-family: var(--erj-font-body);
-  font-size: 14px;
+  font-size: var(--erj-font-size, 14px);
   color: var(--erj-ink-subtle);
   display: flex;
   align-items: center;

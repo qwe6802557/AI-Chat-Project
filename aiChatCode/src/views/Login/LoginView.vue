@@ -81,7 +81,7 @@
                 type="button"
                 class="captcha-box"
                 title="点击刷新验证码"
-                @click="loadCaptcha"
+                @click="loadCaptcha()"
               >
                 <img
                   v-if="captchaImage"
@@ -95,7 +95,7 @@
             </div>
           </label>
 
-          <div v-if="errorMsg" class="error-banner">{{ errorMsg }}</div>
+          <div v-if="errorMsg" class="error-banner" role="alert">{{ errorMsg }}</div>
 
           <button type="submit" class="primary-cta" :disabled="submitting">
             <span>{{ submitting ? '正在验证身份...' : '进入研发工作台' }}</span>
@@ -145,8 +145,14 @@ const errorMsg = ref('')
 const isCloudNode = computed(() => authStore.apiBaseUrl === DEFAULT_CLOUD_API_BASE)
 const isLocalNode = computed(() => authStore.apiBaseUrl === DEFAULT_LOCAL_API_BASE)
 
-const loadCaptcha = async () => {
-  errorMsg.value = ''
+/**
+ * 拉取图形验证码
+ * @param options.preserveError 登录失败自动刷新验证码时保留既有错误提示，避免吞错
+ */
+const loadCaptcha = async (options?: { preserveError?: boolean }) => {
+  if (!options?.preserveError) {
+    errorMsg.value = ''
+  }
   try {
     const res = await getCaptcha()
     captchaId.value = res.data.captchaId
@@ -162,7 +168,9 @@ const loadCaptcha = async () => {
   } catch (err) {
     captchaImage.value = ''
     captchaSvg.value = ''
-    errorMsg.value = err instanceof Error ? err.message : '验证码拉取失败，请检查服务节点'
+    if (!options?.preserveError || !errorMsg.value) {
+      errorMsg.value = err instanceof Error ? err.message : '验证码拉取失败，请检查服务节点'
+    }
   }
 }
 
@@ -194,7 +202,7 @@ const handleSubmit = async () => {
   } catch (err) {
     errorMsg.value = err instanceof Error ? err.message : '登录失败，请重试'
     captchaCode.value = ''
-    await loadCaptcha()
+    await loadCaptcha({ preserveError: true })
   } finally {
     submitting.value = false
   }
@@ -291,7 +299,7 @@ onMounted(() => {
 
 .node-pill.active {
   background: var(--erj-surface);
-  color: var(--erj-accent);
+  color: var(--erj-link-ink);
   box-shadow: var(--erj-shadow-subtle);
 }
 
@@ -449,7 +457,7 @@ onMounted(() => {
 
 .preview-sandbox-btn:hover {
   border-color: var(--erj-accent-border);
-  color: var(--erj-accent);
+  color: var(--erj-link-ink);
   background: var(--erj-accent-soft);
   transform: translateY(-1px);
 }

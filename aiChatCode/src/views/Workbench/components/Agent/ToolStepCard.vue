@@ -6,7 +6,9 @@
         {{ step.serverName }}
       </span>
       <span class="trace-title">{{ step.title }}</span>
-      <span v-if="step.summary" class="trace-summary mono-num">{{ step.summary }}</span>
+      <span v-if="displaySummary" class="trace-summary mono-num" :title="step.summary">
+        {{ displaySummary }}
+      </span>
 
       <span class="trace-right">
         <button
@@ -111,6 +113,18 @@ const statusHint = computed(() => {
     default:
       return ''
   }
+})
+
+const displaySummary = computed(() => {
+  const raw = props.step.summary || ''
+  if (!raw) return ''
+  return raw.replace(
+    /([A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+){2,})/g,
+    (matched) => {
+      const parts = matched.split('/')
+      return parts.length > 2 ? `…/${parts.slice(-2).join('/')}` : matched
+    },
+  )
 })
 
 const formattedArgs = computed(() => {

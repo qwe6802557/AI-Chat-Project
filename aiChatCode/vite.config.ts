@@ -1,9 +1,14 @@
+import { readFileSync } from 'node:fs'
 import { fileURLToPath, URL } from 'node:url'
 import { defineConfig } from 'vitest/config'
 import vue from '@vitejs/plugin-vue'
 import electron from 'vite-plugin-electron'
 
 const projectRoot = fileURLToPath(new URL('.', import.meta.url))
+const pkgJson = JSON.parse(
+  readFileSync(new URL('./package.json', import.meta.url), 'utf8'),
+) as { version?: string }
+const APP_VERSION = pkgJson.version || '0.1.0'
 const isElectron = process.env.ELECTRON === 'true'
 
 const nativeExternals = ['electron', 'node-pty', '@vscode/ripgrep']
@@ -11,6 +16,9 @@ const nativeExternals = ['electron', 'node-pty', '@vscode/ripgrep']
 export default defineConfig({
   root: projectRoot,
   base: './',
+  define: {
+    __APP_VERSION__: JSON.stringify(APP_VERSION),
+  },
   plugins: [
     vue(),
     ...(isElectron

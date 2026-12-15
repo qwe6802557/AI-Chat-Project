@@ -530,7 +530,7 @@ test.describe('ERJ Code 真实打包桌面产物 E2E 闭环验证', () => {
     await expect(win.locator('.eco-window .preview-pre')).toContainText('严禁静默兜底代码')
     await expect(win.locator('.eco-window .resource-strip')).toContainText('references/checklist.md')
     await win.screenshot({ path: path.join(screenshotDir, 'erj_code_skills_modal_dark.png') })
-    await win.locator('.eco-window .apply-btn', { hasText: '载入指令舱' }).first().click()
+    await win.locator('.eco-window .apply-btn', { hasText: '填入输入框' }).first().click()
     await expect(win.locator('.eco-window')).toBeHidden()
     await expect(win.locator('.composer-textarea')).toHaveValue('/code-audit ')
     await win.locator('.composer-textarea').fill('')

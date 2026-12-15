@@ -1,34 +1,129 @@
 <template>
   <div class="composer-wrap" :class="{ 'is-compact': compact }">
     <div class="composer-inner">
-      <div v-if="slashMatches.length > 0" class="mention-popover">
+      <div
+        v-if="plusMenuOpen"
+        ref="plusPopoverRef"
+        class="mention-popover plus-popover"
+        role="menu"
+        aria-label="快捷技能指令与上下文引用"
+      >
+        <template v-if="discoveredSlashOptions.length > 0">
+          <button
+            v-for="skill in discoveredSlashOptions"
+            :key="`ws:${skill.command}`"
+            type="button"
+            :class="['match-row', 'plus-item', { active: plusActiveKey === `ws:${skill.command}` }]"
+            role="menuitem"
+            :title="`${skill.command} — ${skill.description}`"
+            @mouseenter="plusActiveKey = `ws:${skill.command}`"
+            @mousedown.prevent="selectPlusSkill(skill)"
+          >
+            <component
+              :is="resolveSlashIcon(skill)"
+              :size="15"
+              :stroke-width="1.6"
+              class="match-icon"
+            />
+            <span class="match-name">{{ formatSlashName(skill.command) }}</span>
+            <span class="match-desc">{{ skill.description }}</span>
+          </button>
+          <div class="plus-popover-divider" role="separator" />
+        </template>
+
         <button
-          v-for="skill in slashMatches"
-          :key="`${skill.source}:${skill.command}`"
+          v-for="skill in builtinSlashOptions"
+          :key="`builtin:${skill.command}`"
           type="button"
-          class="slash-item"
-          @click="selectSlashSkill(skill)"
+          :class="['match-row', 'plus-item', { active: plusActiveKey === `builtin:${skill.command}` }]"
+          role="menuitem"
+          :title="`${skill.command} — ${skill.description}`"
+          @mouseenter="plusActiveKey = `builtin:${skill.command}`"
+          @mousedown.prevent="selectPlusSkill(skill)"
         >
-          <span class="slash-cmd mono-num">{{ skill.command }}</span>
-          <span v-if="skill.source === 'skill'" class="slash-badge mono-num">SKILL</span>
-          <span class="slash-title">{{ skill.title }}</span>
-          <span class="slash-desc">{{ skill.description }}</span>
+          <component
+            :is="resolveSlashIcon(skill)"
+            :size="15"
+            :stroke-width="1.6"
+            class="match-icon"
+          />
+          <span class="match-name">{{ formatSlashName(skill.command) }}</span>
+          <span class="match-desc">{{ skill.description }}</span>
+        </button>
+
+        <div class="plus-popover-divider" role="separator" />
+
+        <button
+          type="button"
+          :class="['match-row', 'plus-item', { active: plusActiveKey === 'action:mention' }]"
+          role="menuitem"
+          title="插入 @ 引用文件、目录、符号、Diff 或终端"
+          @mouseenter="plusActiveKey = 'action:mention'"
+          @mousedown.prevent="selectPlusMention()"
+        >
+          <AtSign :size="15" :stroke-width="1.6" class="match-icon" />
+          <span class="match-name">引用上下文</span>
+          <span class="match-desc">插入 @ 附加文件、目录、符号、Diff 或终端</span>
         </button>
       </div>
 
-      <div v-else-if="mentionOptions.length > 0" class="mention-popover">
+      <div
+        v-else-if="visibleSlashMatches.length > 0"
+        ref="popoverRef"
+        class="mention-popover"
+        role="listbox"
+        aria-label="技能与斜杠指令匹配"
+      >
         <button
-          v-for="item in mentionOptions"
+          v-for="(skill, idx) in visibleSlashMatches"
+          :key="`${skill.source}:${skill.command}`"
+          type="button"
+          :class="['match-row', 'slash-item', { active: idx === activePopoverIndex }]"
+          role="option"
+          :aria-selected="idx === activePopoverIndex"
+          :title="`${skill.command} — ${skill.description}`"
+          @mouseenter="activePopoverIndex = idx"
+          @mousedown.prevent="selectSlashSkill(skill)"
+        >
+          <component
+            :is="resolveSlashIcon(skill)"
+            :size="15"
+            :stroke-width="1.6"
+            class="match-icon"
+          />
+          <span class="match-name">{{ formatSlashName(skill.command) }}</span>
+          <span class="match-desc">{{ skill.description }}</span>
+        </button>
+      </div>
+
+      <div
+        v-else-if="visibleMentionOptions.length > 0"
+        ref="popoverRef"
+        class="mention-popover"
+        role="listbox"
+        aria-label="上下文引用匹配"
+      >
+        <button
+          v-for="(item, idx) in visibleMentionOptions"
           :key="`${item.kind}:${item.value}`"
           type="button"
-          class="mention-item"
-          @click="selectMentionOption(item)"
+          :class="['match-row', 'mention-item', { active: idx === activePopoverIndex }]"
+          role="option"
+          :aria-selected="idx === activePopoverIndex"
+          :title="`${item.label}${item.hint ? ` — ${item.hint}` : ''}`"
+          @mouseenter="activePopoverIndex = idx"
+          @mousedown.prevent="selectMentionOption(item)"
         >
-          <span :class="['mention-kind-tag', 'mono-num', `mk-${item.kind}`]">
-            {{ mentionKindLabel(item.kind) }}
+          <component
+            :is="resolveMentionIcon(item.kind)"
+            :size="15"
+            :stroke-width="1.6"
+            class="match-icon"
+          />
+          <span class="match-name">{{ formatMentionName(item) }}</span>
+          <span v-if="formatMentionDesc(item)" class="match-desc">
+            {{ formatMentionDesc(item) }}
           </span>
-          <span class="mention-label mono-num">{{ item.label }}</span>
-          <span v-if="item.hint" class="mention-hint">{{ item.hint }}</span>
         </button>
       </div>
 
@@ -59,7 +154,7 @@
           class="composer-textarea"
           :placeholder="
             agentStore.isRunning
-              ? '输入消息，运行中可即时 Steer 干预...'
+              ? '输入即时干预指令，将在下一步骤生效...'
               : '输入消息，@ 引用文件，/ 选择技能指令'
           "
           :rows="1"
@@ -69,38 +164,27 @@
         <!-- 单行极简幽灵控制条（零嵌套边框，对齐 Antigravity 底部输入栏） -->
         <div class="composer-bar">
           <div class="bar-left">
-            <a-dropdown :trigger="['click']" placement="topLeft">
-              <button type="button" class="ghost-plus-btn" title="插入快捷技能或 @ 引用">
-                <Plus :size="14" :stroke-width="1.6" />
-              </button>
-              <template #overlay>
-                <a-menu>
-                  <template v-if="discoveredSlashOptions.length > 0">
-                    <a-menu-item
-                      v-for="skill in discoveredSlashOptions"
-                      :key="`ws-${skill.command}`"
-                      @click="selectSlashSkill(skill)"
-                    >
-                      <span class="mono-num">{{ skill.command }}</span> · {{ skill.description }}
-                    </a-menu-item>
-                    <a-menu-divider />
-                  </template>
-                  <a-menu-item
-                    v-for="skill in builtinSlashOptions"
-                    :key="skill.command"
-                    @click="selectSlashSkill(skill)"
-                  >
-                    <span class="mono-num">{{ skill.command }}</span> · {{ skill.title }}
-                  </a-menu-item>
-                </a-menu>
-              </template>
-            </a-dropdown>
+            <button
+              ref="plusBtnRef"
+              type="button"
+              :class="['ghost-plus-btn', { 'is-open': plusMenuOpen }]"
+              title="插入快捷技能指令或上下文引用"
+              aria-haspopup="menu"
+              :aria-expanded="plusMenuOpen"
+              @click="togglePlusMenu"
+            >
+              <Plus :size="14" :stroke-width="1.6" />
+            </button>
 
-            <!-- 独立执行模式选择器：Agent / Plan / Ask 单独展示与切换 -->
-            <a-dropdown :trigger="['click']" placement="topLeft">
+            <!-- 独立执行模式选择器：双行纵排卡片（对齐 Antigravity 浮层规范） -->
+            <a-dropdown
+              v-model:open="modeMenuOpen"
+              :trigger="['click']"
+              placement="topLeft"
+            >
               <button
                 type="button"
-                :class="['ghost-mode-btn', `mode-${agentStore.mode}`]"
+                :class="['ghost-mode-btn', `mode-${agentStore.mode}`, { 'is-open': modeMenuOpen }]"
                 :disabled="agentStore.isRunning"
                 title="切换执行模式（Agent / Plan / Ask）"
               >
@@ -114,27 +198,37 @@
                 <ChevronDown :size="11" :stroke-width="1.6" class="caret" />
               </button>
               <template #overlay>
-                <a-menu class="erj-composer-pop-menu">
-                  <a-menu-item
-                    v-for="item in MODE_OPTIONS"
-                    :key="`mode-${item.value}`"
-                    @click="agentStore.mode = item.value"
-                  >
-                    <div class="erj-pop-row">
-                      <span class="erj-pop-main">
-                        <component :is="item.icon" :size="13" :stroke-width="1.55" />
-                        <span class="erj-pop-title">{{ item.label }}</span>
-                        <span class="erj-pop-desc">{{ item.desc }}</span>
+                <div class="erj-stacked-menu is-mode-menu" role="menu" aria-label="执行模式">
+                  <div class="erj-sm-head">执行模式</div>
+                  <div class="erj-sm-list">
+                    <button
+                      v-for="item in MODE_OPTIONS"
+                      :key="`mode-${item.value}`"
+                      type="button"
+                      :class="['erj-sm-item', { active: agentStore.mode === item.value }]"
+                      role="menuitemradio"
+                      :aria-checked="agentStore.mode === item.value"
+                      @click="selectModeOption(item.value)"
+                    >
+                      <component
+                        :is="item.icon"
+                        :size="16"
+                        :stroke-width="1.6"
+                        class="erj-sm-icon"
+                      />
+                      <span class="erj-sm-copy">
+                        <span class="erj-sm-title">{{ item.label }}</span>
+                        <span class="erj-sm-desc">{{ item.desc }}</span>
                       </span>
                       <Check
                         v-if="agentStore.mode === item.value"
-                        :size="12.5"
-                        :stroke-width="1.8"
-                        class="erj-pop-check"
+                        :size="15"
+                        :stroke-width="1.85"
+                        class="erj-sm-check"
                       />
-                    </div>
-                  </a-menu-item>
-                </a-menu>
+                    </button>
+                  </div>
+                </div>
               </template>
             </a-dropdown>
 
@@ -224,49 +318,68 @@
           </div>
 
           <div class="bar-right">
-            <a-dropdown v-if="!compact" :trigger="['click']" placement="topRight">
+            <a-dropdown
+              v-if="!compact"
+              v-model:open="policyMenuOpen"
+              :trigger="['click']"
+              placement="topRight"
+            >
               <button
                 type="button"
-                class="ghost-policy-btn"
+                :class="['ghost-policy-btn', { 'is-open': policyMenuOpen }]"
                 title="切换本机执行权限模式（严格确认 / 受控审批 / 完全访问）"
               >
-                <Zap
-                  v-if="agentStore.permissionMode === 'turbo'"
+                <component
+                  :is="activePermissionOption.icon"
                   :size="12.5"
                   :stroke-width="1.6"
                   class="policy-icon"
                 />
-                <Shield v-else :size="12.5" :stroke-width="1.6" class="policy-icon" />
                 <span>{{ sandboxLabel }}</span>
                 <ChevronDown :size="11" :stroke-width="1.6" class="caret" />
               </button>
               <template #overlay>
-                <a-menu class="erj-composer-pop-menu">
-                  <a-menu-item
-                    v-for="opt in PERMISSION_OPTIONS"
-                    :key="`perm-${opt.value}`"
-                    @click="agentStore.setPermissionMode(opt.value)"
-                  >
-                    <div class="erj-pop-row">
-                      <span class="erj-pop-main">
-                        <span class="erj-pop-title">{{ opt.label }}</span>
-                        <span class="erj-pop-desc">{{ opt.desc }}</span>
+                <div class="erj-stacked-menu is-policy-menu" role="menu" aria-label="本地权限">
+                  <div class="erj-sm-head">本地权限</div>
+                  <div class="erj-sm-list">
+                    <button
+                      v-for="opt in PERMISSION_OPTIONS"
+                      :key="`perm-${opt.value}`"
+                      type="button"
+                      :class="['erj-sm-item', { active: agentStore.permissionMode === opt.value }]"
+                      role="menuitemradio"
+                      :aria-checked="agentStore.permissionMode === opt.value"
+                      @click="selectPermissionOption(opt.value)"
+                    >
+                      <component
+                        :is="opt.icon"
+                        :size="16"
+                        :stroke-width="1.6"
+                        class="erj-sm-icon"
+                      />
+                      <span class="erj-sm-copy">
+                        <span class="erj-sm-title">{{ opt.label }}</span>
+                        <span class="erj-sm-desc">{{ opt.desc }}</span>
                       </span>
                       <Check
                         v-if="agentStore.permissionMode === opt.value"
-                        :size="12.5"
-                        :stroke-width="1.8"
-                        class="erj-pop-check"
+                        :size="15"
+                        :stroke-width="1.85"
+                        class="erj-sm-check"
                       />
-                    </div>
-                  </a-menu-item>
-                  <a-menu-divider />
-                  <a-menu-item key="perm-settings" @click="appearanceStore.openSettings('terminal')">
-                    <div class="erj-pop-row">
-                      <span class="erj-pop-desc">打开完整终端与安全设置...</span>
-                    </div>
-                  </a-menu-item>
-                </a-menu>
+                    </button>
+                  </div>
+                  <div class="erj-sm-foot">
+                    <button
+                      type="button"
+                      class="erj-sm-foot-btn"
+                      @click="openTerminalPermissionSettings"
+                    >
+                      <SlidersHorizontal :size="14" :stroke-width="1.6" class="erj-sm-foot-icon" />
+                      <span>打开完整终端与安全设置...</span>
+                    </button>
+                  </div>
+                </div>
               </template>
             </a-dropdown>
 
@@ -279,7 +392,7 @@
                 @click="handleSteer"
               >
                 <Zap :size="12.5" :stroke-width="1.7" />
-                <span>Steer</span>
+                <span>即时干预</span>
               </button>
               <button
                 type="button"
@@ -310,18 +423,36 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import {
   ArrowRight,
+  AtSign,
+  BookOpen,
+  Braces,
   Check,
   ChevronDown,
+  ChevronsDownUp,
+  ClipboardList,
   Code2,
   Compass,
+  FileCode2,
+  FileText,
+  Folder,
+  GitCompare,
+  Globe,
+  Lock,
   MessageSquare,
+  Palette,
   Plus,
   Shield,
+  ShieldAlert,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
   Square,
+  SquareTerminal,
+  Wrench,
   X,
   Zap,
 } from 'lucide-vue-next'
@@ -374,7 +505,16 @@ const terminalStore = useTerminalStore()
 const layoutStore = useWorkbenchLayoutStore()
 
 const textareaRef = ref<HTMLTextAreaElement | null>(null)
+const popoverRef = ref<HTMLElement | null>(null)
+const plusPopoverRef = ref<HTMLElement | null>(null)
+const plusBtnRef = ref<HTMLButtonElement | null>(null)
 const draft = ref('')
+const plusMenuOpen = ref(false)
+const plusActiveKey = ref('')
+const modeMenuOpen = ref(false)
+const policyMenuOpen = ref(false)
+const activePopoverIndex = ref(0)
+const popoverDismissed = ref(false)
 const contextMentions = ref<ContextMentionPayload[]>([])
 const symbolMatches = ref<WorkspaceSymbolMatch[]>([])
 let symbolSearchTimer: ReturnType<typeof setTimeout> | null = null
@@ -385,6 +525,7 @@ watch(
   () => agentStore.activeSessionId,
   () => {
     draft.value = ''
+    plusMenuOpen.value = false
     contextMentions.value = []
     symbolMatches.value = []
   },
@@ -392,6 +533,7 @@ watch(
 
 onBeforeUnmount(() => {
   if (symbolSearchTimer) clearTimeout(symbolSearchTimer)
+  detachPlusMenuListeners()
 })
 
 const applyStarterPrompt = (prompt: string) => {
@@ -409,10 +551,15 @@ const MODE_OPTIONS: Array<{
   desc: string
   icon: typeof Code2
 }> = [
-  { value: 'agent', label: 'Agent', desc: '自主读写与终端验证', icon: Code2 },
-  { value: 'plan', label: 'Plan', desc: '只读架构规划方案', icon: Compass },
-  { value: 'ask', label: 'Ask', desc: '只读代码检索问答', icon: MessageSquare },
+  { value: 'agent', label: 'Agent', desc: '自主读写源码与终端验证。', icon: Code2 },
+  { value: 'plan', label: 'Plan', desc: '只读检索并输出架构规划。', icon: Compass },
+  { value: 'ask', label: 'Ask', desc: '仅做只读代码检索与问答。', icon: MessageSquare },
 ]
+
+const selectModeOption = (mode: 'agent' | 'plan' | 'ask') => {
+  agentStore.mode = mode
+  modeMenuOpen.value = false
+}
 
 const activeModeOption = computed(
   () => MODE_OPTIONS.find((item) => item.value === agentStore.mode) || MODE_OPTIONS[0],
@@ -447,11 +594,28 @@ const PERMISSION_OPTIONS: Array<{
   value: ExecutionPermissionMode
   label: string
   desc: string
+  icon: typeof Shield
 }> = [
-  { value: 'strict', label: '严格确认', desc: '写文件/命令/MCP 逐次审批' },
-  { value: 'balanced', label: '受控审批', desc: '改写与只读自动，高危审批' },
-  { value: 'turbo', label: '完全访问', desc: '自动执行不再询问' },
+  { value: 'strict', label: '严格确认', desc: '写文件、命令与 MCP 均需批准。', icon: Lock },
+  { value: 'balanced', label: '受控审批', desc: '改写与只读自动，高危命令审批。', icon: Shield },
+  { value: 'turbo', label: '完全访问', desc: '无限制自动运行常规命令与写入。', icon: ShieldAlert },
 ]
+
+const activePermissionOption = computed(
+  () =>
+    PERMISSION_OPTIONS.find((item) => item.value === agentStore.permissionMode) ||
+    PERMISSION_OPTIONS[1],
+)
+
+const selectPermissionOption = (nextMode: ExecutionPermissionMode) => {
+  agentStore.setPermissionMode(nextMode)
+  policyMenuOpen.value = false
+}
+
+const openTerminalPermissionSettings = () => {
+  policyMenuOpen.value = false
+  appearanceStore.openSettings('terminal')
+}
 
 const sandboxLabel = computed(() => {
   if (agentStore.permissionMode === 'turbo') return '完全访问'
@@ -466,17 +630,19 @@ const telemetryText = computed(() => {
   if (!t.totalTokens && t.credits === null) return ''
   const tokStr =
     t.totalTokens >= 1000
-      ? `${(t.totalTokens / 1000).toFixed(1)}k tok`
-      : `${t.totalTokens} tok`
+      ? `${(t.totalTokens / 1000).toFixed(1).replace(/\.0$/, '')}K tokens`
+      : `${t.totalTokens} tokens`
   if (t.isByok) return `${tokStr} · BYOK`
   if (t.credits !== null) return `${tokStr} · ${t.credits} 积分`
   return tokStr
 })
 
+/**
+ * 支持句首与句中空格后键入 / 触发技能联想，避免文件路径（如 src/views）误触发
+ */
 const activeSlashQuery = computed(() => {
-  const trimmed = draft.value.trimStart()
-  if (!trimmed.startsWith('/') || trimmed.includes(' ')) return null
-  return trimmed.toLowerCase()
+  const match = draft.value.match(/(?:^|\s)(\/[^\s/]*)$/)
+  return match ? match[1].toLowerCase() : null
 })
 
 const builtinSlashOptions = computed<UnifiedSlashOption[]>(() =>
@@ -509,8 +675,12 @@ const slashMatches = computed<UnifiedSlashOption[]>(() => {
         s.title.toLowerCase().includes(q) ||
         s.description.toLowerCase().includes(q),
     )
-    .slice(0, 10)
+    .slice(0, 16)
 })
+
+const visibleSlashMatches = computed(() =>
+  popoverDismissed.value ? [] : slashMatches.value,
+)
 
 const activeMentionQuery = computed(() => {
   const match = draft.value.match(/@([^\s@]*)$/)
@@ -545,19 +715,63 @@ watch(activeMentionQuery, (query) => {
   }, 160)
 })
 
-const mentionKindLabel = (kind: ContextMentionKind): string => {
+/**
+ * 按技能/内置指令语义解析左侧精致线性图标（对齐 Antigravity 匹配弹层）
+ */
+const resolveSlashIcon = (skill: UnifiedSlashOption) => {
+  const key = skill.command.replace(/^\//, '').toLowerCase()
+  if (key === 'compact') return ChevronsDownUp
+  if (key === 'plan') return ClipboardList
+  if (key === 'review-diff') return GitCompare
+  if (key === 'fix-tests') return Wrench
+  if (key === 'security-audit') return ShieldCheck
+  if (key.includes('chrome') || key.includes('browser') || key.includes('devtools')) return Globe
+  if (key.includes('design') || key.includes('taste') || key.includes('stitch')) return Palette
+  if (key.includes('grill') || key.includes('chat')) return MessageSquare
+  if (key.includes('note') || key.includes('read') || key.includes('save')) return FileText
+  if (key.includes('guideline') || key.includes('audit') || key.includes('karpathy')) return BookOpen
+  return Sparkles
+}
+
+const formatSlashName = (command: string): string => command.replace(/^\//, '')
+
+const resolveMentionIcon = (kind: ContextMentionKind) => {
   switch (kind) {
     case 'diff':
-      return 'DIFF'
+      return GitCompare
     case 'terminal':
-      return 'TERM'
+      return SquareTerminal
     case 'folder':
-      return 'DIR'
+      return Folder
     case 'symbol':
-      return 'SYM'
+      return Braces
     default:
-      return 'FILE'
+      return FileCode2
   }
+}
+
+const formatMentionName = (item: MentionOptionItem): string => {
+  if (item.kind === 'diff') return 'diff'
+  if (item.kind === 'terminal') return 'terminal'
+  if (item.kind === 'symbol') return item.label.replace(/^@symbol:/, '')
+  if (item.kind === 'folder') {
+    const clean = item.value.replace(/\\/g, '/').replace(/\/+$/, '')
+    return clean.split('/').pop() || clean
+  }
+  const clean = item.value.replace(/\\/g, '/')
+  return clean.split('/').pop() || clean
+}
+
+const formatMentionDesc = (item: MentionOptionItem): string => {
+  if (item.hint) return item.hint
+  if (item.kind === 'folder') {
+    const clean = item.value.replace(/\\/g, '/').replace(/\/+$/, '')
+    return clean ? `${clean}/` : ''
+  }
+  if (item.kind === 'file') {
+    return item.value.replace(/\\/g, '/')
+  }
+  return ''
 }
 
 const mentionOptions = computed<MentionOptionItem[]>(() => {
@@ -612,7 +826,6 @@ const mentionOptions = computed<MentionOptionItem[]>(() => {
           kind: 'folder',
           label: `@folder:${dir}`,
           value: dir,
-          hint: '目录结构',
         })
         if (list.length >= 5 && !q.startsWith('folder:')) break
       }
@@ -647,8 +860,140 @@ const mentionOptions = computed<MentionOptionItem[]>(() => {
     }
   }
 
-  return list.slice(0, 10)
+  return list.slice(0, 12)
 })
+
+const visibleMentionOptions = computed(() =>
+  popoverDismissed.value ? [] : mentionOptions.value,
+)
+
+watch(draft, () => {
+  popoverDismissed.value = false
+  plusMenuOpen.value = false
+})
+
+watch(
+  () => [visibleSlashMatches.value.length, visibleMentionOptions.value.length] as const,
+  () => {
+    activePopoverIndex.value = 0
+  },
+)
+
+interface PlusMenuActionItem {
+  key: string
+  skill?: UnifiedSlashOption
+  action?: 'mention'
+}
+
+const plusMenuItems = computed<PlusMenuActionItem[]>(() => [
+  ...discoveredSlashOptions.value.map((skill) => ({
+    key: `ws:${skill.command}`,
+    skill,
+  })),
+  ...builtinSlashOptions.value.map((skill) => ({
+    key: `builtin:${skill.command}`,
+    skill,
+  })),
+  { key: 'action:mention', action: 'mention' },
+])
+
+const scrollActivePlusItem = async () => {
+  await nextTick()
+  const activeEl = plusPopoverRef.value?.querySelector<HTMLElement>('.match-row.active')
+  if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+    activeEl.scrollIntoView({ block: 'nearest' })
+  }
+}
+
+const handlePlusOutsideClick = (event: PointerEvent) => {
+  const target = event.target as Node | null
+  if (!target) return
+  if (plusPopoverRef.value?.contains(target) || plusBtnRef.value?.contains(target)) {
+    return
+  }
+  plusMenuOpen.value = false
+}
+
+const handlePlusKeydown = (event: KeyboardEvent) => {
+  if (!plusMenuOpen.value) return
+  const items = plusMenuItems.value
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    plusMenuOpen.value = false
+    textareaRef.value?.focus()
+    return
+  }
+  if (items.length === 0) return
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault()
+    const currentIdx = items.findIndex((item) => item.key === plusActiveKey.value)
+    const baseIdx = currentIdx >= 0 ? currentIdx : 0
+    const nextIdx =
+      event.key === 'ArrowDown'
+        ? (baseIdx + 1) % items.length
+        : (baseIdx - 1 + items.length) % items.length
+    plusActiveKey.value = items[nextIdx].key
+    void scrollActivePlusItem()
+    return
+  }
+  if (event.key === 'Enter' && !event.shiftKey) {
+    event.preventDefault()
+    event.stopPropagation()
+    const activeItem = items.find((item) => item.key === plusActiveKey.value) || items[0]
+    if (activeItem.skill) {
+      selectPlusSkill(activeItem.skill)
+    } else if (activeItem.action === 'mention') {
+      selectPlusMention()
+    }
+  }
+}
+
+function detachPlusMenuListeners() {
+  document.removeEventListener('pointerdown', handlePlusOutsideClick, true)
+  window.removeEventListener('keydown', handlePlusKeydown, true)
+}
+
+watch(plusMenuOpen, (open) => {
+  if (open) {
+    plusActiveKey.value = plusMenuItems.value[0]?.key ?? ''
+    document.addEventListener('pointerdown', handlePlusOutsideClick, true)
+    window.addEventListener('keydown', handlePlusKeydown, true)
+  } else {
+    detachPlusMenuListeners()
+  }
+})
+
+/**
+ * 切换输入舱正上方的「+」全宽快捷浮层，并与模式/权限弹层互斥
+ */
+const togglePlusMenu = () => {
+  if (plusMenuOpen.value) {
+    plusMenuOpen.value = false
+    return
+  }
+  modeMenuOpen.value = false
+  policyMenuOpen.value = false
+  plusMenuOpen.value = true
+}
+
+const selectPlusSkill = (skill: UnifiedSlashOption) => {
+  plusMenuOpen.value = false
+  selectSlashSkill(skill)
+}
+
+const selectPlusMention = () => {
+  plusMenuOpen.value = false
+  insertAtMentionTrigger()
+}
+
+const scrollActivePopoverItem = async () => {
+  await nextTick()
+  const activeEl = popoverRef.value?.querySelector<HTMLElement>('.match-row.active')
+  if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+    activeEl.scrollIntoView({ block: 'nearest' })
+  }
+}
 
 const selectCloudModel = (modelId: string) => {
   if (layoutStore.byokConfig.enabled) {
@@ -692,7 +1037,22 @@ const selectSlashSkill = (skill: UnifiedSlashOption) => {
   if (skill.recommendedMode && !agentStore.isRunning) {
     agentStore.mode = skill.recommendedMode
   }
-  draft.value = skill.template
+
+  const trailingSlashMatch = draft.value.match(/(^|\s)(\/[^\s/]*)$/)
+  if (trailingSlashMatch) {
+    const prefix = draft.value.slice(0, draft.value.length - trailingSlashMatch[2].length)
+    // 内置长指令仅在句首完整替换模板；工作区/全局技能或句中补全均原地替换为 /name 并保留前置正文
+    if (skill.source === 'builtin' && prefix.trim().length === 0) {
+      draft.value = skill.template
+    } else {
+      draft.value = `${prefix}${skill.command} `
+    }
+  } else if (skill.source === 'skill' && draft.value.trim().length > 0) {
+    const needsSpace = !/\s$/.test(draft.value)
+    draft.value = `${draft.value}${needsSpace ? ' ' : ''}${skill.command} `
+  } else {
+    draft.value = skill.template
+  }
   textareaRef.value?.focus()
 }
 
@@ -707,6 +1067,12 @@ const selectMentionOption = (item: MentionOptionItem) => {
   textareaRef.value?.focus()
 }
 
+const insertAtMentionTrigger = () => {
+  const needsSpace = draft.value.length > 0 && !/\s$/.test(draft.value)
+  draft.value = `${draft.value}${needsSpace ? ' ' : ''}@`
+  textareaRef.value?.focus()
+}
+
 const removeMention = (kind: ContextMentionKind, value: string) => {
   contextMentions.value = contextMentions.value.filter(
     (item) => !(item.kind === kind && item.value === value),
@@ -714,12 +1080,21 @@ const removeMention = (kind: ContextMentionKind, value: string) => {
 }
 
 const handleSend = async () => {
-  const text = draft.value.trim()
+  let text = draft.value.trim()
   if (!text) return
   if (text === '/compact') {
     draft.value = ''
     await handleCompactSession()
     return
+  }
+  const exactBuiltin = builtinSlashOptions.value.find(
+    (s) => s.command.toLowerCase() === text.toLowerCase(),
+  )
+  if (exactBuiltin) {
+    if (exactBuiltin.recommendedMode && !agentStore.isRunning) {
+      agentStore.mode = exactBuiltin.recommendedMode
+    }
+    text = exactBuiltin.template
   }
   if (authStore.isUiPreviewMode) {
     message.info('当前为离线 UI 预览沙盒，登录后或配置 BYOK 即可在桌面端执行真实编码任务')
@@ -727,13 +1102,18 @@ const handleSend = async () => {
   }
   const mentions = [...contextMentions.value]
   const files = mentions.filter((m) => m.kind === 'file').map((m) => m.value)
-  const leadingSkillMatch = text.match(/^\/([a-z0-9][a-z0-9_-]{0,63})(?:\s|$)/i)
-  const matchedSkill = leadingSkillMatch?.[1]
-    ? ecosystemStore.workspaceSkills.find(
-        (s) => s.name === leadingSkillMatch[1].toLowerCase(),
-      )
-    : undefined
-  const activatedSkills = matchedSkill ? [matchedSkill.name] : undefined
+  const knownSkillNames = new Set(ecosystemStore.workspaceSkills.map((s) => s.name))
+  const activatedSet = new Set<string>()
+  const slashTokenRe =
+    /(?:^|\s)\/([a-z0-9][a-z0-9_-]{0,63})(?=$|[\s,，。；;!?！？)）])/gi
+  let skillMatch: RegExpExecArray | null
+  while ((skillMatch = slashTokenRe.exec(text)) !== null) {
+    const candidate = skillMatch[1].toLowerCase()
+    if (knownSkillNames.has(candidate)) {
+      activatedSet.add(candidate)
+    }
+  }
+  const activatedSkills = activatedSet.size > 0 ? Array.from(activatedSet).slice(0, 3) : undefined
 
   draft.value = ''
   contextMentions.value = []
@@ -762,6 +1142,40 @@ const handleSteer = async () => {
 }
 
 const handleKeydown = (e: KeyboardEvent) => {
+  const slashList = visibleSlashMatches.value
+  const mentionList = slashList.length === 0 ? visibleMentionOptions.value : []
+  const activeCount = slashList.length > 0 ? slashList.length : mentionList.length
+
+  if (activeCount > 0) {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      activePopoverIndex.value = (activePopoverIndex.value + 1) % activeCount
+      void scrollActivePopoverItem()
+      return
+    }
+    if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      activePopoverIndex.value = (activePopoverIndex.value - 1 + activeCount) % activeCount
+      void scrollActivePopoverItem()
+      return
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      popoverDismissed.value = true
+      return
+    }
+    if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
+      e.preventDefault()
+      const pickedIdx = Math.min(activePopoverIndex.value, activeCount - 1)
+      if (slashList.length > 0) {
+        selectSlashSkill(slashList[pickedIdx])
+      } else {
+        selectMentionOption(mentionList[pickedIdx])
+      }
+      return
+    }
+  }
+
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault()
     if (agentStore.isRunning) {
@@ -798,111 +1212,98 @@ const handleKeydown = (e: KeyboardEvent) => {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: calc(100% + 6px);
-  padding: 5px;
-  border-radius: 10px;
-  background: var(--erj-surface);
+  bottom: calc(100% + 8px);
+  padding: 6px;
+  max-height: 312px;
+  overflow-y: auto;
+  border-radius: 13px;
+  background: var(--erj-surface-elevated);
   border: 1px solid var(--erj-border);
-  box-shadow: var(--erj-shadow-floating);
+  box-shadow: var(--erj-shadow-modal);
+  backdrop-filter: blur(14px);
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   z-index: 30;
 }
 
-.mention-item,
-.slash-item {
-  border: none;
+.mention-popover::-webkit-scrollbar {
+  width: 5px;
+}
+
+.mention-popover::-webkit-scrollbar-track {
   background: transparent;
-  padding: 6px 9px;
+}
+
+.mention-popover::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--erj-ink-muted) 26%, transparent);
+  border-radius: 999px;
+}
+
+.mention-popover::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--erj-ink-muted) 46%, transparent);
+}
+
+.match-row {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: none;
   border-radius: 7px;
+  background: transparent;
   text-align: left;
   font-family: var(--erj-font-body);
-  font-size: var(--erj-font-size-sm, 12.5px);
-  color: var(--erj-ink-secondary);
   cursor: pointer;
   display: flex;
   align-items: center;
-  gap: 8px;
-}
-
-.mention-item:hover,
-.slash-item:hover {
-  background: var(--erj-surface-subtle);
-  color: var(--erj-ink-primary);
-}
-
-.mention-kind-tag {
-  min-width: 34px;
-  height: 17px;
-  padding: 0 4px;
-  border-radius: 4px;
-  background: var(--erj-surface-subtle);
-  color: var(--erj-ink-muted);
-  font-size: 10px;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  gap: 10px;
   flex-shrink: 0;
+  transition: background-color 0.11s ease;
 }
 
-.mention-kind-tag.mk-diff {
-  color: var(--erj-emerald);
+.match-row.active {
+  background: var(--erj-pill-active);
 }
 
-.mention-kind-tag.mk-terminal {
-  color: var(--erj-amber);
-}
-
-.mention-kind-tag.mk-symbol {
-  color: var(--erj-accent);
-}
-
-.mention-label {
-  color: var(--erj-ink-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.mention-hint {
-  margin-left: auto;
-  font-size: 11px;
-  color: var(--erj-ink-subtle);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 210px;
-}
-
-.slash-cmd {
-  font-weight: 600;
-  color: var(--erj-accent);
-  min-width: 92px;
-}
-
-.slash-badge {
-  font-size: 9.5px;
-  font-weight: 600;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--erj-surface-subtle);
+.match-icon {
   color: var(--erj-ink-muted);
   flex-shrink: 0;
 }
 
-.slash-title {
+.match-row.active .match-icon {
+  color: var(--erj-ink-secondary);
+}
+
+.match-name {
+  font-size: 13px;
   font-weight: 500;
+  line-height: 1.35;
   color: var(--erj-ink-primary);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
-.slash-desc {
+.match-desc {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.35;
   color: var(--erj-ink-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.plus-popover {
+  max-height: min(368px, 50vh);
+}
+
+.plus-popover-divider {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--erj-border-hairline);
+  flex-shrink: 0;
 }
 
 .mentioned-strip {
@@ -1013,7 +1414,8 @@ const handleKeydown = (e: KeyboardEvent) => {
   flex-shrink: 0;
 }
 
-.ghost-plus-btn:hover {
+.ghost-plus-btn:hover,
+.ghost-plus-btn.is-open {
   background: var(--erj-surface-subtle);
   color: var(--erj-ink-primary);
 }
@@ -1127,7 +1529,8 @@ const handleKeydown = (e: KeyboardEvent) => {
   white-space: nowrap;
 }
 
-.ghost-policy-btn:hover {
+.ghost-policy-btn:hover,
+.ghost-policy-btn.is-open {
   background: var(--erj-surface-subtle);
   color: var(--erj-ink-primary);
 }
@@ -1234,6 +1637,122 @@ const handleKeydown = (e: KeyboardEvent) => {
 
 .erj-pop-check {
   color: var(--erj-accent);
+  flex-shrink: 0;
+}
+
+/* 对齐 Antigravity 底部弹层规范的双行纵排卡片菜单（执行模式 / 本地权限共用） */
+.erj-stacked-menu {
+  min-width: 268px;
+  max-width: 296px;
+  border-radius: 13px;
+  border: 1px solid var(--erj-border);
+  background: var(--erj-surface-elevated);
+  box-shadow: var(--erj-shadow-modal);
+  backdrop-filter: blur(14px);
+  overflow: hidden;
+  user-select: none;
+}
+
+.erj-sm-head {
+  padding: 10px 14px 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--erj-ink-muted);
+  line-height: 1.3;
+}
+
+.erj-sm-list {
+  padding: 4px 6px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.erj-sm-item {
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.13s ease;
+}
+
+.erj-sm-item:hover {
+  background: var(--erj-surface-subtle);
+}
+
+.erj-sm-item.active {
+  background: var(--erj-pill-active);
+}
+
+.erj-sm-icon {
+  color: var(--erj-ink-secondary);
+  flex-shrink: 0;
+}
+
+.erj-sm-item.active .erj-sm-icon {
+  color: var(--erj-ink-primary);
+}
+
+.erj-sm-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.erj-sm-title {
+  font-size: 13.5px;
+  font-weight: 550;
+  line-height: 1.35;
+  color: var(--erj-ink-primary);
+}
+
+.erj-sm-desc {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--erj-ink-muted);
+}
+
+.erj-sm-check {
+  color: var(--erj-ink-primary);
+  flex-shrink: 0;
+}
+
+.erj-sm-foot {
+  border-top: 1px solid var(--erj-border-hairline);
+  padding: 6px;
+}
+
+.erj-sm-foot-btn {
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--erj-ink-muted);
+  font-size: 12px;
+  line-height: 1.4;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.13s ease, color 0.13s ease;
+}
+
+.erj-sm-foot-btn:hover {
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-primary);
+}
+
+.erj-sm-foot-icon {
   flex-shrink: 0;
 }
 </style>

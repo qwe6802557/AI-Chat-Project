@@ -36,6 +36,7 @@
           type="button"
           class="flat-file-item mono-num"
           :class="{ active: workspaceStore.activeTabPath === filePath }"
+          :title="filePath"
           @click="handleSelectFile(filePath)"
         >
           {{ filePath }}
@@ -154,6 +155,12 @@ const handleOpenFolder = async () => {
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.refresh-btn:hover {
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-primary);
 }
 
 .tree-scroll {
@@ -169,7 +176,7 @@ const handleOpenFolder = async () => {
   border-radius: 6px;
   background: transparent;
   color: var(--erj-ink-secondary);
-  font-size: 11px;
+  font-size: var(--erj-font-size-sm, 12px);
   text-align: left;
   cursor: pointer;
   overflow: hidden;
@@ -217,6 +224,12 @@ const handleOpenFolder = async () => {
   font-weight: 600;
   cursor: pointer;
   box-shadow: var(--erj-shadow-ceramic-btn);
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.open-dir-btn:hover {
+  background: var(--erj-surface-subtle);
+  border-color: var(--erj-border-strong);
 }
 
 .no-match {

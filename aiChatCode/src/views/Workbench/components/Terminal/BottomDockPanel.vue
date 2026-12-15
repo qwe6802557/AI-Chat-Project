@@ -1,6 +1,7 @@
 <template>
   <section
-    v-if="terminalStore.dockVisible"
+    v-if="hasMountedDock"
+    v-show="terminalStore.dockVisible"
     class="bottom-dock"
     :style="{ height: `${terminalStore.dockHeight}px` }"
   >
@@ -39,7 +40,7 @@
           <button
             type="button"
             class="dock-icon-btn"
-            :title="terminalStore.themeMode === 'ceramic-light' ? '切换深石板终端配色' : '切换浅色陶瓷终端配色'"
+            :title="terminalStore.themeMode === 'ceramic-light' ? '切换深色终端配色' : '切换浅色终端配色'"
             @click="terminalStore.toggleTheme"
           >
             <Moon v-if="terminalStore.themeMode === 'ceramic-light'" :size="13" :stroke-width="1.5" />
@@ -87,7 +88,7 @@
           class="change-row"
           @click="openDiffFile(item.relativePath)"
         >
-          <span class="change-path mono-num">{{ item.relativePath }}</span>
+          <span class="change-path mono-num" :title="item.relativePath">{{ item.relativePath }}</span>
           <span class="change-stats mono-num">
             <span class="add">+{{ item.additions }}</span>
             <span class="del">-{{ item.deletions }}</span>
@@ -95,7 +96,7 @@
           <button
             type="button"
             class="row-revert-btn"
-            @click.stop="diffStore.revertFile(item.relativePath)"
+            @click.stop="handleRevertFile(item.relativePath)"
           >
             撤回
           </button>
@@ -110,7 +111,8 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
+import { message } from 'ant-design-vue'
 import {
   ChevronDown,
   Eraser,
@@ -122,15 +124,25 @@ import {
 } from 'lucide-vue-next'
 import { useDiffReviewStore } from '@/stores/diffReview'
 import { useTerminalStore } from '@/stores/terminal'
+import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
 import XtermTerminalPane from './XtermTerminalPane.vue'
 
 const terminalStore = useTerminalStore()
 const diffStore = useDiffReviewStore()
 const workspaceStore = useWorkspaceStore()
+const layoutStore = useWorkbenchLayoutStore()
 
 const xtermRef = ref<InstanceType<typeof XtermTerminalPane> | null>(null)
+const hasMountedDock = ref(terminalStore.dockVisible)
 const resizing = ref(false)
+
+watch(
+  () => terminalStore.dockVisible,
+  (visible) => {
+    if (visible) hasMountedDock.value = true
+  },
+)
 let startY = 0
 let startHeight = 220
 
@@ -160,7 +172,21 @@ onBeforeUnmount(() => {
 })
 
 const openDiffFile = async (relativePath: string) => {
-  await workspaceStore.openFile(relativePath, 'diff')
+  try {
+    await workspaceStore.openFile(relativePath, 'diff')
+    layoutStore.switchToSplit('editor')
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '打开变更文件失败')
+  }
+}
+
+const handleRevertFile = async (relativePath: string) => {
+  try {
+    await diffStore.revertFile(relativePath)
+    message.success(`已撤回 ${relativePath} 的改动`)
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '撤回改动失败')
+  }
 }
 </script>
 
@@ -294,8 +320,12 @@ const openDiffFile = async (relativePath: string) => {
 
 .change-path {
   flex: 1;
+  min-width: 0;
   font-size: 12px;
   color: var(--erj-ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .change-stats {
@@ -322,6 +352,13 @@ const openDiffFile = async (relativePath: string) => {
   color: var(--erj-coral);
   font-size: 11px;
   cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.row-revert-btn:hover {
+  background: var(--erj-coral-soft);
+  border-color: var(--erj-coral);
 }
 
 .empty-changes {

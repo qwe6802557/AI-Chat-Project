@@ -68,22 +68,52 @@ async function listSkillResources(
   return files.sort((a, b) => a.localeCompare(b))
 }
 
+export interface SkillRootSpec {
+  dir: string
+  displayBase: string
+}
+
 /**
  * `.agents/skills/<name>/SKILL.md` 两阶段渐进式技能引擎
  * - Stage 1：低开销扫描 Frontmatter 索引（供 System Prompt 与 UI 展示），非法文件显式记录诊断
  * - Stage 2：按需读取完整 SKILL.md 正文与受目录边界校验保护的附属参考文件
  */
 export class SkillRegistryService {
-  private readonly globalSkillsRoot: string | null
+  private readonly globalSkillsRoots: SkillRootSpec[]
   private workspaceRoot = ''
   private readonly indexedByName = new Map<string, IndexedSkillRecord>()
   private diagnostics: SkillDiagnostic[] = []
 
-  constructor(options?: { globalSkillsRoot?: string | null }) {
-    this.globalSkillsRoot =
-      options?.globalSkillsRoot === undefined
-        ? path.join(os.homedir(), '.erj-code', 'skills')
-        : options.globalSkillsRoot
+  constructor(options?: {
+    globalSkillsRoot?: string | null
+    globalSkillsRoots?: SkillRootSpec[]
+  }) {
+    if (options?.globalSkillsRoots !== undefined) {
+      this.globalSkillsRoots = options.globalSkillsRoots
+    } else if (options?.globalSkillsRoot === null) {
+      this.globalSkillsRoots = []
+    } else if (typeof options?.globalSkillsRoot === 'string') {
+      this.globalSkillsRoots = [
+        { dir: options.globalSkillsRoot, displayBase: '~/.erj-code/skills' },
+      ]
+    } else {
+      const home = os.homedir()
+      // 按优先级升序扫描：Antigravity 全局技能 -> 通用 ~/.agents/skills -> ~/.erj-code/skills（后者与工作区覆盖前者）
+      this.globalSkillsRoots = [
+        {
+          dir: path.join(home, '.gemini', 'config', 'skills'),
+          displayBase: '~/.gemini/config/skills',
+        },
+        {
+          dir: path.join(home, '.agents', 'skills'),
+          displayBase: '~/.agents/skills',
+        },
+        {
+          dir: path.join(home, '.erj-code', 'skills'),
+          displayBase: '~/.erj-code/skills',
+        },
+      ]
+    }
   }
 
   getCatalogSnapshot(): SkillCatalogSnapshot {
@@ -112,14 +142,12 @@ export class SkillRegistryService {
     this.indexedByName.clear()
     this.diagnostics = []
 
-    const roots: Array<{ dir: string; scope: SkillScope; displayBase: string }> = []
-    if (this.globalSkillsRoot) {
-      roots.push({
-        dir: this.globalSkillsRoot,
+    const roots: Array<{ dir: string; scope: SkillScope; displayBase: string }> =
+      this.globalSkillsRoots.map((root) => ({
+        dir: root.dir,
         scope: 'global',
-        displayBase: '~/.erj-code/skills',
-      })
-    }
+        displayBase: root.displayBase,
+      }))
     if (workspaceRoot) {
       roots.push({
         dir: path.join(workspaceRoot, '.agents', 'skills'),

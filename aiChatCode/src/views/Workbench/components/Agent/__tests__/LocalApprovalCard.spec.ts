@@ -29,7 +29,19 @@ describe('LocalApprovalCard', () => {
     expect(wrapper.emitted('decide')?.[0]).toEqual(['approved', true])
 
     await wrapper.find('.action-btn.reject').trigger('click')
-    expect(wrapper.emitted('decide')?.[1]).toEqual(['rejected', true])
+    expect(wrapper.emitted('decide')?.[1]).toEqual(['rejected', false])
+
+    await wrapper.setProps({
+      step: {
+        id: 'call-2',
+        name: 'edit_file',
+        title: '应用精准补丁',
+        status: 'pending_approval',
+        args: { path: 'src/App.vue' },
+        approvalId: 'apr-02',
+      },
+    })
+    expect(wrapper.find('.action-btn.approve').text()).toBe('允许写入')
   })
 
   it('针对标注为只读的外部 MCP 工具展示服务来源并支持本会话放行勾选', async () => {

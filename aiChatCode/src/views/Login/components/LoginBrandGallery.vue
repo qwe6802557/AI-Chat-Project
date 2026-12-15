@@ -199,7 +199,7 @@ import ErjBrandLogo from '@/components/ErjBrandLogo.vue'
 
 .foot-chip.accent {
   background: var(--erj-accent-soft);
-  color: var(--erj-accent);
+  color: var(--erj-link-ink);
 }
 
 .capability-list {
@@ -222,7 +222,7 @@ import ErjBrandLogo from '@/components/ErjBrandLogo.vue'
   border-radius: 8px;
   background: var(--erj-surface);
   border: 1px solid var(--erj-border);
-  color: var(--erj-accent);
+  color: var(--erj-link-ink);
   display: inline-flex;
   align-items: center;
   justify-content: center;

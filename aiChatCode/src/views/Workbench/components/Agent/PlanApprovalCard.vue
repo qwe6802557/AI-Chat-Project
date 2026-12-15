@@ -38,9 +38,9 @@
       </button>
     </div>
 
-    <div v-if="plan.verificationCommand" class="plan-verify mono-num">
-      <Terminal :size="11" :stroke-width="1.55" />
-      <span>{{ plan.verificationCommand }}</span>
+    <div v-if="plan.verificationCommand" class="plan-verify mono-num" :title="plan.verificationCommand">
+      <Terminal :size="11" :stroke-width="1.55" class="verify-icon" />
+      <span class="verify-cmd">{{ plan.verificationCommand }}</span>
     </div>
 
     <div class="plan-footer">
@@ -170,7 +170,7 @@ const shortFileName = (relPath: string): string => {
 }
 
 .plan-card.plan-completed {
-  border-left-color: var(--erj-emerald);
+  border-left-color: var(--erj-mint);
 }
 
 .plan-head {
@@ -272,6 +272,15 @@ const shortFileName = (relPath: string): string => {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+}
+
+.verify-icon {
+  flex-shrink: 0;
+}
+
+.verify-cmd {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -283,7 +292,8 @@ const shortFileName = (relPath: string): string => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px 10px;
 }
 
 .executor-row {
@@ -316,6 +326,13 @@ const shortFileName = (relPath: string): string => {
   border: 1px solid var(--erj-border-hairline);
   background: transparent;
   cursor: pointer;
+  max-width: 156px;
+  overflow: hidden;
+}
+
+.exec-model-btn > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .exec-model-btn:hover {
@@ -342,7 +359,7 @@ const shortFileName = (relPath: string): string => {
 }
 
 .plan-btn:active:not(:disabled) {
-  transform: translateY(-1px);
+  transform: translateY(1px);
 }
 
 .plan-btn:disabled {
@@ -380,6 +397,6 @@ const shortFileName = (relPath: string): string => {
 }
 
 .plan-state-text.done {
-  color: var(--erj-emerald);
+  color: var(--erj-mint);
 }
 </style>

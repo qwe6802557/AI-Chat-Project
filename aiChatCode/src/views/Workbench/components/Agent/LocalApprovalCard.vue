@@ -3,13 +3,13 @@
     <div class="approval-head">
       <div class="head-left">
         <component
-          :is="isMcpTool ? Plug : Terminal"
+          :is="toolIcon"
           :size="13"
           :stroke-width="1.55"
           class="cmd-icon"
         />
         <span class="head-title">{{ step.title }}</span>
-        <span v-if="isMcpTool && step.serverName" class="mcp-tag mono-num">
+        <span v-if="isMcpTool && step.serverName" class="mcp-tag mono-num" :title="`MCP · ${step.serverName}/${step.originalToolName || step.name}`">
           MCP · {{ step.serverName }}/{{ step.originalToolName || step.name }}
         </span>
       </div>
@@ -29,7 +29,7 @@
           :disabled="submitting"
           @click="handleDecide('approved')"
         >
-          允许运行
+          {{ approveLabel }}
         </button>
       </div>
     </div>
@@ -52,8 +52,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { Plug, Terminal } from 'lucide-vue-next'
+import { computed, ref, watch } from 'vue'
+import { FilePenLine, Plug, Terminal } from 'lucide-vue-next'
 import type { LocalToolStep } from '../../../../../electron/ipc/protocol'
 
 const props = defineProps<{
@@ -72,9 +72,33 @@ const emit = defineEmits<{
 const trustReadonly = ref(false)
 const trustMcpReadonly = ref(false)
 
+watch(
+  () => props.step.id,
+  () => {
+    trustReadonly.value = false
+    trustMcpReadonly.value = false
+  },
+)
+
 const isMcpTool = computed(
   () => props.step.source === 'mcp' || props.step.name.startsWith('mcp__'),
 )
+
+const isFileWriteTool = computed(
+  () => props.step.name === 'edit_file' || props.step.name === 'write_file',
+)
+
+const toolIcon = computed(() => {
+  if (isMcpTool.value) return Plug
+  if (isFileWriteTool.value) return FilePenLine
+  return Terminal
+})
+
+const approveLabel = computed(() => {
+  if (isFileWriteTool.value) return '允许写入'
+  if (isMcpTool.value) return '允许调用'
+  return '允许运行'
+})
 
 const previewText = computed(() => {
   if (props.step.name === 'run_command' && typeof props.step.args.command === 'string') {
@@ -88,6 +112,10 @@ const previewText = computed(() => {
 })
 
 const handleDecide = (decision: 'approved' | 'rejected') => {
+  if (decision !== 'approved') {
+    emit('decide', decision, false)
+    return
+  }
   if (isMcpTool.value && trustMcpReadonly.value && props.step.serverId) {
     emit('decide', decision, false, props.step.serverId)
     return
@@ -142,7 +170,10 @@ const handleDecide = (decision: 'approved' | 'rejected') => {
   background: var(--erj-surface-subtle);
   color: var(--erj-ink-muted);
   white-space: nowrap;
-  flex-shrink: 0;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 1;
 }
 
 .well-pre {

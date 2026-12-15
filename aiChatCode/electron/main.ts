@@ -67,8 +67,8 @@ function registerIpcHandlers(): void {
     }
     if (!mainWindow) return null
     const result = await dialog.showOpenDialog(mainWindow, {
-      title: '选择本地项目工作区',
-      properties: ['openDirectory'],
+      title: '选择或新建本地项目工作区',
+      properties: ['openDirectory', 'createDirectory'],
     })
     if (result.canceled || result.filePaths.length === 0) {
       return null
@@ -118,6 +118,21 @@ function registerIpcHandlers(): void {
   ipcMain.handle('erj-code:clear-credentials', async () => {
     await fs.rm(getCredentialsFilePath(), { force: true })
     return true
+  })
+
+  ipcMain.handle('erj-code:get-app-version', () => app.getVersion())
+
+  ipcMain.handle('erj-code:get-zoom-factor', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    return win ? Number(win.webContents.getZoomFactor().toFixed(2)) : 1
+  })
+
+  ipcMain.handle('erj-code:set-zoom-factor', (event, factor: number) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (!win || typeof factor !== 'number' || !Number.isFinite(factor)) return 1
+    const clamped = Math.min(1.5, Math.max(0.75, Math.round(factor * 100) / 100))
+    win.webContents.setZoomFactor(clamped)
+    return clamped
   })
 }
 

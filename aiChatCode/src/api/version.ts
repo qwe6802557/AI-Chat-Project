@@ -17,7 +17,8 @@ export interface AppVersionCheckResult {
   currentVersion: string
 }
 
-export const CURRENT_APP_VERSION = '0.1.0'
+export const CURRENT_APP_VERSION =
+  typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.1.0'
 export const DESKTOP_UPDATE_PLATFORM = 'windows-code'
 
 /**

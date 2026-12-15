@@ -52,6 +52,13 @@ const SLATE_DARK_THEME: ITheme = {
   cyan: '#22D3EE',
   white: '#E4E4E7',
   brightBlack: '#8E8E93',
+  brightRed: '#FCA5A5',
+  brightGreen: '#6EE7B7',
+  brightYellow: '#FDE68A',
+  brightBlue: '#93C5FD',
+  brightMagenta: '#D8B4FE',
+  brightCyan: '#67E8F9',
+  brightWhite: '#F4F4F5',
 }
 
 const appearanceStore = useAppearanceStore()

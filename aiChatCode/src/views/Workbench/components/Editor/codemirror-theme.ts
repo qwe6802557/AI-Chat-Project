@@ -53,6 +53,11 @@ export const erjCeramicEditorTheme = EditorView.theme(
     '.cm-activeLine': {
       backgroundColor: 'rgba(37, 99, 235, 0.04)',
     },
+    '.cm-jump-highlight-line': {
+      backgroundColor: 'rgba(37, 99, 235, 0.14)',
+      boxShadow: 'inset 3px 0 0 #2563EB',
+      transition: 'background-color 0.25s ease',
+    },
     '.cm-cursor': {
       borderLeftColor: '#2563EB',
       borderLeftWidth: '2px',
@@ -176,7 +181,7 @@ export const erjCeramicHighlight = syntaxHighlighting(
     { tag: [tags.number, tags.bool, tags.atom], color: '#D97706' },
     { tag: [tags.typeName, tags.className, tags.namespace], color: '#0284C7' },
     { tag: [tags.function(tags.variableName), tags.propertyName], color: '#1E293B' },
-    { tag: [tags.comment, tags.meta], color: '#94A3B8', fontStyle: 'italic' },
+    { tag: [tags.comment, tags.meta], color: '#94A3B8', fontStyle: 'normal' },
     { tag: [tags.tagName], color: '#2F75C3' },
     { tag: [tags.attributeName], color: '#475569' },
   ]),
@@ -221,6 +226,11 @@ export const erjObsidianDarkEditorTheme = EditorView.theme(
     },
     '.cm-activeLine': {
       backgroundColor: 'rgba(47, 113, 227, 0.08)',
+    },
+    '.cm-jump-highlight-line': {
+      backgroundColor: 'rgba(96, 165, 250, 0.2)',
+      boxShadow: 'inset 3px 0 0 #60A5FA',
+      transition: 'background-color 0.25s ease',
     },
     '.cm-cursor': {
       borderLeftColor: '#2F71E3',
@@ -327,7 +337,7 @@ export const erjObsidianDarkHighlight = syntaxHighlighting(
     { tag: [tags.number, tags.bool, tags.atom], color: '#FBBF24' },
     { tag: [tags.typeName, tags.className, tags.namespace], color: '#38BDF8' },
     { tag: [tags.function(tags.variableName), tags.propertyName], color: '#F4F4F5' },
-    { tag: [tags.comment, tags.meta], color: '#8A909E', fontStyle: 'italic' },
+    { tag: [tags.comment, tags.meta], color: '#8A909E', fontStyle: 'normal' },
     { tag: [tags.tagName], color: '#60A5FA' },
     { tag: [tags.attributeName], color: '#A1A1AA' },
   ]),

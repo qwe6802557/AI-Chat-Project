@@ -54,13 +54,13 @@ const accentColor = computed(() =>
 .mode-light {
   background: #ffffff;
   border: 1px solid #e5e7eb;
-  color: #0a0a0c;
+  color: #111318;
 }
 
 .mode-dark {
   background: #070708;
   border: 1px solid #222226;
-  color: #e4e4e7;
+  color: #eceef2;
 }
 
 .preview-header {
@@ -90,15 +90,15 @@ const accentColor = computed(() =>
 
 .preview-body {
   padding: 6px 0;
+  overflow-x: auto;
 }
 
 .code-line {
   padding: 1px 12px;
   display: flex;
   gap: 12px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: pre;
+  min-width: max-content;
 }
 
 .ln {

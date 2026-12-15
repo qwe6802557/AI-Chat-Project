@@ -208,9 +208,10 @@
           <button
             type="button"
             class="credits-ghost mono-num"
-            :title="`账户 ${authStore.user?.username || 'developer'} · 点击切换节点或刷新余额`"
+            :title="`账户 ${authStore.user?.username || 'developer'} · 可用积分 ${formattedCredits} · 点击切换节点或刷新余额`"
           >
-            {{ formattedCredits }}
+            <Coins :size="12" :stroke-width="1.6" class="credits-icon" />
+            <span>{{ compactCredits }}</span>
           </button>
           <template #overlay>
             <a-menu>
@@ -261,6 +262,7 @@ import { computed, reactive } from 'vue'
 import { message } from 'ant-design-vue'
 import {
   Blocks,
+  Coins,
   Folder,
   KeyRound,
   LogOut,
@@ -307,6 +309,13 @@ const isLocal = computed(() => authStore.apiBaseUrl === DEFAULT_LOCAL_API_BASE)
 const formattedCredits = computed(() =>
   Number(authStore.credits.remaining || 0).toLocaleString('en-US'),
 )
+
+const compactCredits = computed(() => {
+  const n = Number(authStore.credits.remaining || 0)
+  if (n >= 1_000_000) return `${(Math.floor(n / 100_000) / 10).toFixed(1).replace(/\.0$/, '')}M`
+  if (n >= 10_000) return `${(Math.floor(n / 100) / 10).toFixed(1).replace(/\.0$/, '')}K`
+  return n.toLocaleString('en-US')
+})
 
 const formatAge = (timestamp: number): string => {
   const diffMin = Math.max(1, Math.round((Date.now() - timestamp) / 60_000))
@@ -580,7 +589,7 @@ const handleExitPreview = () => {
 
 .section-title {
   font-family: var(--erj-font-body);
-  font-size: 14px;
+  font-size: var(--erj-font-size, 14px);
   font-weight: 500;
   line-height: 1.4;
   color: var(--erj-ink-subtle);
@@ -800,6 +809,8 @@ const handleExitPreview = () => {
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
 }
 
@@ -812,6 +823,8 @@ const handleExitPreview = () => {
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .credits-ghost {
@@ -822,8 +835,16 @@ const handleExitPreview = () => {
   background: transparent;
   color: var(--erj-ink-muted);
   font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   cursor: pointer;
   white-space: nowrap;
+}
+
+.credits-icon {
+  flex-shrink: 0;
+  opacity: 0.78;
 }
 
 .credits-ghost:hover {

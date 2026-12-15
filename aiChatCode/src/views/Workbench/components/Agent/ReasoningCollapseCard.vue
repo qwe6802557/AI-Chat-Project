@@ -4,7 +4,7 @@
       <span class="trace-label">{{ statusLabel }}</span>
       <ChevronRight :size="13.5" :stroke-width="1.6" :class="['chevron', { rotated: expanded }]" />
     </button>
-    <div v-if="expanded" class="trace-body mono-num">{{ content }}</div>
+    <div v-if="expanded" class="trace-body">{{ content }}</div>
   </div>
 </template>
 
@@ -32,7 +32,7 @@ const expanded = ref(
 watch(
   () => appearanceStore.sessionDetailMode,
   (mode) => {
-    if (mode === 'detailed') expanded.value = true
+    expanded.value = mode === 'detailed' || props.status === 'thinking'
   },
 )
 
@@ -86,9 +86,11 @@ const statusLabel = computed(() => {
   margin: 4px 0 6px 4px;
   padding: 2px 0 2px 12px;
   border-left: 1px solid var(--erj-border);
-  font-size: calc(var(--erj-code-font-size, 14px) - 1px);
+  font-family: var(--erj-font-body);
+  font-size: var(--erj-font-size-sm, 12.5px);
   line-height: 1.65;
   color: var(--erj-ink-muted);
   white-space: pre-wrap;
+  overflow-wrap: break-word;
 }
 </style>

@@ -9,6 +9,11 @@ import { Compartment, EditorState } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter } from '@codemirror/view'
 import { useAppearanceStore } from '@/stores/appearance'
 import {
+  createJumpHighlightExtension,
+  revealEditorLocation,
+  type CodeMirrorRevealRequest,
+} from './codemirror-reveal'
+import {
   buildEditorThemeExtension,
   resolveLanguageExtension,
 } from './codemirror-theme'
@@ -16,6 +21,7 @@ import {
 const props = defineProps<{
   modelValue: string
   filePath: string
+  revealTarget?: CodeMirrorRevealRequest | null
 }>()
 
 const emit = defineEmits<{
@@ -28,6 +34,15 @@ const containerRef = ref<HTMLElement | null>(null)
 const themeCompartment = new Compartment()
 let view: EditorView | null = null
 let suppressEmit = false
+let cancelPendingReveal: (() => void) | null = null
+let lastAppliedRevealSeq = 0
+
+const applyRevealIfNeeded = (target?: CodeMirrorRevealRequest | null) => {
+  if (!view || !target || target.seq === lastAppliedRevealSeq) return
+  lastAppliedRevealSeq = target.seq
+  cancelPendingReveal?.()
+  cancelPendingReveal = revealEditorLocation(view, target)
+}
 
 const createEditor = () => {
   if (!containerRef.value) return
@@ -50,6 +65,7 @@ const createEditor = () => {
       lineNumbers(),
       highlightActiveLine(),
       highlightActiveLineGutter(),
+      createJumpHighlightExtension(),
       history(),
       saveShortcut,
       keymap.of([...defaultKeymap, ...historyKeymap]),
@@ -69,12 +85,20 @@ const createEditor = () => {
     state,
     parent: containerRef.value,
   })
+  applyRevealIfNeeded(props.revealTarget)
 }
 
 watch(
   () => props.filePath,
   () => {
     createEditor()
+  },
+)
+
+watch(
+  () => props.revealTarget?.seq,
+  () => {
+    applyRevealIfNeeded(props.revealTarget)
   },
 )
 
@@ -107,6 +131,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  cancelPendingReveal?.()
+  cancelPendingReveal = null
   view?.destroy()
   view = null
 })

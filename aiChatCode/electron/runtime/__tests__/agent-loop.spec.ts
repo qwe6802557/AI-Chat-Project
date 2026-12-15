@@ -404,5 +404,15 @@ describe('AgentLoopEngine', () => {
     expect(saved?.messages[1]?.content).toBe(
       '先读取目录统计隐藏项：\n\n工作区根目录共有 59 个子文件夹。',
     )
+    expect(saved?.messages[1]?.segments).toEqual([
+      { id: 'seg_txt_1', kind: 'text', content: '先读取目录统计隐藏项：' },
+      { id: 'seg_tools_2', kind: 'tools', stepIds: ['c_list'] },
+      { id: 'seg_txt_3', kind: 'text', content: '工作区根目录共有 59 个子文件夹。' },
+    ])
+    const finishedEvt = events.find(
+      (e): e is Extract<RuntimeEvent, { type: 'agent:run-finished' }> =>
+        e.type === 'agent:run-finished',
+    )
+    expect(finishedEvt?.segments).toEqual(saved?.messages[1]?.segments)
   })
 })

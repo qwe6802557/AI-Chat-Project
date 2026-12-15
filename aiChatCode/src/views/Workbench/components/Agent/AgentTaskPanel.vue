@@ -28,6 +28,7 @@
       <div class="approval-inner">
         <LocalApprovalCard
           :step="agentStore.pendingApproval.step"
+          :submitting="approvalSubmitting"
           @decide="handleApprovalDecide"
         />
       </div>
@@ -56,7 +57,7 @@ import { useAgentTaskStore } from '@/stores/agentTask'
 import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
 import AgentComposerBar from './AgentComposerBar.vue'
-import AgentMessageList from './AgentMessageList.vue'
+import AgentMessageList, { type MessageFileOpenOptions } from './AgentMessageList.vue'
 import LocalApprovalCard from './LocalApprovalCard.vue'
 
 withDefaults(
@@ -73,6 +74,7 @@ const agentStore = useAgentTaskStore()
 const workspaceStore = useWorkspaceStore()
 const layoutStore = useWorkbenchLayoutStore()
 const composerRef = ref<InstanceType<typeof AgentComposerBar> | null>(null)
+const approvalSubmitting = ref(false)
 
 const modelOptions = computed(() =>
   agentStore.models.map((m) => ({
@@ -91,12 +93,15 @@ const handlePickStarterPrompt = (prompt: string) => {
   composerRef.value?.applyStarterPrompt(prompt)
 }
 
-const handleOpenFile = async (relativePath: string) => {
+const handleOpenFile = async (relativePath: string, options?: MessageFileOpenOptions) => {
   try {
-    await workspaceStore.openFile(relativePath, 'code')
+    await workspaceStore.openFileByReference(relativePath, {
+      ...options,
+      preferredMode: 'code',
+    })
     layoutStore.switchToSplit('editor')
   } catch (err) {
-    message.error(err instanceof Error ? err.message : '打开文件失败')
+    message.warning(err instanceof Error ? err.message : '打开文件失败')
   }
 }
 
@@ -132,10 +137,14 @@ const handleApprovalDecide = async (
   trustReadonly: boolean,
   trustMcpServerId?: string,
 ) => {
+  if (approvalSubmitting.value) return
+  approvalSubmitting.value = true
   try {
     await agentStore.decideApproval(decision, trustReadonly, trustMcpServerId)
   } catch (err) {
     message.error(err instanceof Error ? err.message : '提交审批失败')
+  } finally {
+    approvalSubmitting.value = false
   }
 }
 

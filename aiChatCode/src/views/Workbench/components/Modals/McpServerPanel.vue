@@ -4,7 +4,7 @@
       <div class="header-copy">
         <h2 class="section-title">MCP 服务</h2>
         <p class="section-subtitle">
-          挂载本地 stdio 或远端 Streamable HTTP / SSE 服务，动态注册工具并受 HITL 审批保护。
+          挂载本地 stdio 或远端 Streamable HTTP / SSE 服务，动态注册工具并受人工审批保护。
         </p>
       </div>
       <div class="header-actions">
@@ -81,7 +81,7 @@
             />
           </label>
           <label class="field-group">
-            <span class="field-label">启动参数 (空格分隔或每行一项)</span>
+            <span class="field-label">启动参数（空格分隔，含空格路径请加引号）</span>
             <input
               v-model="form.argsText"
               type="text"
@@ -255,12 +255,13 @@
             >
               移除
             </button>
-            <ChevronRight
-              :size="13"
-              :stroke-width="1.6"
-              :class="['expand-chevron', { open: expandedIds.has(srv.config.id) }]"
-            />
           </div>
+
+          <ChevronRight
+            :size="13"
+            :stroke-width="1.6"
+            :class="['expand-chevron', { open: expandedIds.has(srv.config.id) }]"
+          />
         </div>
 
         <div v-if="srv.error" class="server-error-bar">
@@ -290,7 +291,7 @@
                   写/破坏性
                 </span>
               </div>
-              <p class="mcp-tool-desc">{{ tool.description }}</p>
+              <p class="mcp-tool-desc" :title="tool.description">{{ tool.description }}</p>
             </div>
           </div>
 
@@ -380,7 +381,9 @@ const openEditForm = (srv: McpServerRuntimeState) => {
   form.name = srv.config.name
   form.transport = srv.config.transport
   form.command = srv.config.command || ''
-  form.argsText = (srv.config.args || []).join(' ')
+  form.argsText = (srv.config.args || [])
+    .map((arg) => (/\s/.test(arg) ? `"${arg.replace(/"/g, '\\"')}"` : arg))
+    .join(' ')
   form.cwd = srv.config.cwd || ''
   form.envText = srv.config.env
     ? Object.entries(srv.config.env)
@@ -574,12 +577,45 @@ const statusLabel = (status: McpServerRuntimeState['status']): string => {
   }
 }
 
+const SENSITIVE_ARG_FLAG_RE = /^--(api[-_]?key|token|secret|password|auth)$/i
+const SENSITIVE_ARG_ASSIGN_RE = /^(--(?:api[-_]?key|token|secret|password|auth)=)(.+)$/i
+const SENSITIVE_QUERY_KEY_RE = /(api[-_]?key|token|secret|password|^key$)/i
+
+/**
+ * 脱敏展示 MCP 启动参数与远端 URL，防止界面截屏/录屏泄露 API Key 或 Token
+ */
 const formatEndpointSummary = (srv: McpServerRuntimeState): string => {
   if (srv.config.transport === 'stdio') {
-    const args = srv.config.args?.length ? ` ${srv.config.args.join(' ')}` : ''
-    return `${srv.config.command || ''}${args}`
+    const rawArgs = srv.config.args || []
+    const maskedArgs: string[] = []
+    for (let i = 0; i < rawArgs.length; i += 1) {
+      const arg = rawArgs[i]
+      const assignMatch = arg.match(SENSITIVE_ARG_ASSIGN_RE)
+      if (assignMatch) {
+        maskedArgs.push(`${assignMatch[1]}••••••••`)
+        continue
+      }
+      maskedArgs.push(arg)
+      if ((SENSITIVE_ARG_FLAG_RE.test(arg) || arg === '-k') && i + 1 < rawArgs.length) {
+        maskedArgs.push('••••••••')
+        i += 1
+      }
+    }
+    const argsStr = maskedArgs.length ? ` ${maskedArgs.join(' ')}` : ''
+    return `${srv.config.command || ''}${argsStr}`
   }
-  return srv.config.url || ''
+  const rawUrl = srv.config.url || ''
+  try {
+    const parsed = new URL(rawUrl)
+    for (const key of Array.from(parsed.searchParams.keys())) {
+      if (SENSITIVE_QUERY_KEY_RE.test(key)) {
+        parsed.searchParams.set(key, '••••••••')
+      }
+    }
+    return parsed.toString()
+  } catch {
+    return rawUrl
+  }
 }
 </script>
 
@@ -868,6 +904,7 @@ const formatEndpointSummary = (srv: McpServerRuntimeState): string => {
 }
 
 .server-left {
+  flex: 1;
   display: flex;
   align-items: flex-start;
   gap: 10px;
@@ -932,7 +969,7 @@ const formatEndpointSummary = (srv: McpServerRuntimeState): string => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 420px;
+  max-width: 100%;
 }
 
 .server-actions {
@@ -1051,6 +1088,10 @@ const formatEndpointSummary = (srv: McpServerRuntimeState): string => {
   font-size: 11.5px;
   color: var(--erj-ink-muted);
   line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .detail-empty {

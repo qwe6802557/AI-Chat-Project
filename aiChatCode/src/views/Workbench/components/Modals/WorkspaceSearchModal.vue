@@ -16,8 +16,11 @@
             v-model="query"
             type="text"
             class="bar-input"
-            placeholder="输入文件名或代码关键字进行全局检索（Esc 关闭）..."
-            @keydown.esc="layoutStore.closeSearchModal()"
+            :placeholder="
+              isCommandMode
+                ? '输入命令关键字，例如 新建会话、主题、终端、缩放（Esc 关闭）...'
+                : '输入文件名或代码关键字，键入 > 打开命令面板（Esc 关闭）...'
+            "
             @keydown.enter.prevent="openFirstResult"
           />
           <span v-if="searching" class="searching-tag">检索中...</span>
@@ -32,52 +35,77 @@
         </div>
 
         <div class="results-scroll">
-          <section class="result-group">
+          <section v-if="isCommandMode" class="result-group">
             <div class="group-title">
-              <span>匹配文件 ({{ matchedFiles.length }})</span>
-              <span class="mono-num">{{ workspaceStore.workspaceName }}</span>
+              <span>工作台命令 ({{ filteredCommands.length }})</span>
+              <span class="mono-num">Command Palette</span>
             </div>
 
             <button
-              v-for="file in matchedFiles"
-              :key="file"
+              v-for="cmd in filteredCommands"
+              :key="cmd.id"
               type="button"
               class="result-row"
-              @click="openFileResult(file)"
+              @click="runCommand(cmd)"
             >
-              <FileCode2 :size="13.5" :stroke-width="1.6" class="row-icon" />
-              <span class="row-path mono-num">{{ file }}</span>
-              <span class="row-action">分屏打开</span>
+              <Command :size="13.5" :stroke-width="1.6" class="row-icon" />
+              <span class="row-path">{{ cmd.label }}</span>
+              <span v-if="cmd.shortcut" class="row-action mono-num">{{ cmd.shortcut }}</span>
             </button>
 
-            <div v-if="matchedFiles.length === 0" class="empty-hint">
-              无匹配文件名
+            <div v-if="filteredCommands.length === 0" class="empty-hint">
+              无匹配的工作台命令
             </div>
           </section>
 
-          <section v-if="query.trim().length >= 2" class="result-group">
-            <div class="group-title">
-              <span>代码全文命中 ({{ textMatches.length }})</span>
-            </div>
-
-            <button
-              v-for="(item, idx) in textMatches"
-              :key="`${item.relativePath}:${item.line}:${idx}`"
-              type="button"
-              class="result-row multiline"
-              @click="openFileResult(item.relativePath)"
-            >
-              <div class="hit-head mono-num">
-                <span>{{ item.relativePath }}</span>
-                <span class="hit-line">:{{ item.line }}</span>
+          <template v-else>
+            <section class="result-group">
+              <div class="group-title">
+                <span>匹配文件 ({{ matchedFiles.length }})</span>
+                <span class="mono-num">{{ workspaceStore.workspaceName }}</span>
               </div>
-              <div class="hit-preview mono-num">{{ item.preview }}</div>
-            </button>
 
-            <div v-if="!searching && textMatches.length === 0" class="empty-hint">
-              未找到匹配的代码行
-            </div>
-          </section>
+              <button
+                v-for="file in matchedFiles"
+                :key="file"
+                type="button"
+                class="result-row"
+                @click="openFileResult(file)"
+              >
+                <FileCode2 :size="13.5" :stroke-width="1.6" class="row-icon" />
+                <span class="row-path mono-num">{{ file }}</span>
+                <span class="row-action">分屏打开</span>
+              </button>
+
+              <div v-if="matchedFiles.length === 0" class="empty-hint">
+                无匹配文件名
+              </div>
+            </section>
+
+            <section v-if="query.trim().length >= 2" class="result-group">
+              <div class="group-title">
+                <span>代码全文命中 ({{ textMatches.length }})</span>
+              </div>
+
+              <button
+                v-for="(item, idx) in textMatches"
+                :key="`${item.relativePath}:${item.line}:${idx}`"
+                type="button"
+                class="result-row multiline"
+                @click="openFileResult(item.relativePath, item.line)"
+              >
+                <div class="hit-head mono-num">
+                  <span>{{ item.relativePath }}</span>
+                  <span class="hit-line">:{{ item.line }}</span>
+                </div>
+                <div class="hit-preview mono-num">{{ item.preview }}</div>
+              </button>
+
+              <div v-if="!searching && textMatches.length === 0" class="empty-hint">
+                未找到匹配的代码行
+              </div>
+            </section>
+          </template>
         </div>
       </div>
     </div>
@@ -85,23 +113,150 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
-import { FileCode2, Search, X } from 'lucide-vue-next'
+import { Command, FileCode2, Search, X } from 'lucide-vue-next'
 import type { WorkspaceSearchMatch } from '../../../../../electron/ipc/protocol'
+import { useAgentTaskStore } from '@/stores/agentTask'
+import { useAppearanceStore } from '@/stores/appearance'
+import { useAuthStore } from '@/stores/auth'
 import { useDiffReviewStore } from '@/stores/diffReview'
+import { useTerminalStore } from '@/stores/terminal'
 import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
+
+interface WorkbenchCommandItem {
+  id: string
+  label: string
+  keywords: string
+  shortcut?: string
+  run: () => void | Promise<void>
+}
 
 const layoutStore = useWorkbenchLayoutStore()
 const workspaceStore = useWorkspaceStore()
 const diffStore = useDiffReviewStore()
+const agentStore = useAgentTaskStore()
+const appearanceStore = useAppearanceStore()
+const authStore = useAuthStore()
+const terminalStore = useTerminalStore()
 
 const inputRef = ref<HTMLInputElement | null>(null)
 const query = ref('')
 const textMatches = ref<WorkspaceSearchMatch[]>([])
 const searching = ref(false)
 let debounceTimer: ReturnType<typeof setTimeout> | null = null
+
+const isCommandMode = computed(() => query.value.trimStart().startsWith('>'))
+
+const workbenchCommands = computed<WorkbenchCommandItem[]>(() => [
+  {
+    id: 'new-session',
+    label: '新建会话',
+    keywords: 'new session chat 新建会话 对话',
+    shortcut: 'Ctrl+N',
+    run: () => {
+      if (agentStore.isRunning && !authStore.isUiPreviewMode) {
+        message.info('当前任务正在执行中，请先停止或等待完成')
+        return
+      }
+      agentStore.createNewSession()
+      layoutStore.switchToOverview()
+    },
+  },
+  {
+    id: 'open-project',
+    label: '打开本地项目目录',
+    keywords: 'open project workspace folder 打开 项目 工作区',
+    shortcut: 'Ctrl+O',
+    run: async () => {
+      const ok = await workspaceStore.pickAndOpenWorkspace()
+      if (ok) await agentStore.refreshSessions()
+    },
+  },
+  {
+    id: 'toggle-theme',
+    label: appearanceStore.isDark ? '切换为浅色主题' : '切换为深色主题',
+    keywords: 'theme dark light 主题 浅色 深色 外观',
+    run: () => {
+      appearanceStore.setThemePreference(appearanceStore.isDark ? 'light' : 'dark')
+    },
+  },
+  {
+    id: 'switch-split',
+    label: '切换至分屏代码审查视图',
+    keywords: 'split diff review editor 分屏 代码 审查',
+    shortcut: 'Alt+2',
+    run: () => layoutStore.switchToSplit('editor'),
+  },
+  {
+    id: 'switch-overview',
+    label: '返回全景协作视图',
+    keywords: 'overview 全景 概览 视图',
+    shortcut: 'Alt+1',
+    run: () => layoutStore.switchToOverview(),
+  },
+  {
+    id: 'toggle-terminal',
+    label: '显示 / 隐藏集成终端',
+    keywords: 'terminal pty shell 终端',
+    shortcut: 'Ctrl+J',
+    run: () => terminalStore.toggleDock(),
+  },
+  {
+    id: 'open-plugins',
+    label: '打开插件与技能管理',
+    keywords: 'mcp plugins skills 插件 技能',
+    run: () => layoutStore.openMcpModal(),
+  },
+  {
+    id: 'open-settings',
+    label: '打开系统设置',
+    keywords: 'settings appearance preferences 设置 外观 偏好',
+    shortcut: 'Ctrl+,',
+    run: () => appearanceStore.openSettings('general'),
+  },
+  {
+    id: 'zoom-in',
+    label: '放大界面',
+    keywords: 'zoom in 放大 缩放',
+    shortcut: 'Ctrl+=',
+    run: async () => {
+      const next = await layoutStore.zoomIn()
+      message.info(`界面缩放：${Math.round(next * 100)}%`)
+    },
+  },
+  {
+    id: 'zoom-out',
+    label: '缩小界面',
+    keywords: 'zoom out 缩小 缩放',
+    shortcut: 'Ctrl+-',
+    run: async () => {
+      const next = await layoutStore.zoomOut()
+      message.info(`界面缩放：${Math.round(next * 100)}%`)
+    },
+  },
+  {
+    id: 'zoom-reset',
+    label: '重置界面缩放',
+    keywords: 'zoom reset 重置 缩放 100%',
+    shortcut: 'Ctrl+0',
+    run: async () => {
+      await layoutStore.resetZoom()
+      message.info('界面缩放已重置为 100%')
+    },
+  },
+])
+
+const filteredCommands = computed(() => {
+  const needle = query.value.trimStart().slice(1).trim().toLowerCase()
+  if (!needle) return workbenchCommands.value
+  return workbenchCommands.value.filter(
+    (cmd) =>
+      cmd.label.toLowerCase().includes(needle) ||
+      cmd.keywords.toLowerCase().includes(needle),
+  )
+})
 
 const matchedFiles = computed(() => {
   const q = query.value.trim().toLowerCase()
@@ -110,14 +265,46 @@ const matchedFiles = computed(() => {
   return list.filter((p) => p.toLowerCase().includes(q)).slice(0, 18)
 })
 
+const clearDebounce = () => {
+  if (debounceTimer) {
+    clearTimeout(debounceTimer)
+    debounceTimer = null
+  }
+}
+
+const handleWindowKeydown = (e: KeyboardEvent) => {
+  if (layoutStore.searchModalOpen && e.key === 'Escape') {
+    e.preventDefault()
+    layoutStore.closeSearchModal()
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', handleWindowKeydown)
+})
+
+onBeforeUnmount(() => {
+  clearDebounce()
+  window.removeEventListener('keydown', handleWindowKeydown)
+})
+
 watch(
   () => layoutStore.searchModalOpen,
   async (open) => {
+    clearDebounce()
     if (open) {
+      query.value = layoutStore.searchModalInitialQuery || ''
+      textMatches.value = []
+      searching.value = false
       await nextTick()
       inputRef.value?.focus()
-      inputRef.value?.select()
+      if (query.value === '>') {
+        inputRef.value?.setSelectionRange(1, 1)
+      } else {
+        inputRef.value?.select()
+      }
     } else {
+      query.value = ''
       textMatches.value = []
       searching.value = false
     }
@@ -125,7 +312,12 @@ watch(
 )
 
 watch(query, (val) => {
-  if (debounceTimer) clearTimeout(debounceTimer)
+  clearDebounce()
+  if (!layoutStore.searchModalOpen || val.trimStart().startsWith('>')) {
+    textMatches.value = []
+    searching.value = false
+    return
+  }
   const trimmed = val.trim()
   if (trimmed.length < 2) {
     textMatches.value = []
@@ -144,10 +336,23 @@ watch(query, (val) => {
   }, 180)
 })
 
-const openFileResult = async (relativePath: string) => {
+const runCommand = async (cmd: WorkbenchCommandItem) => {
+  layoutStore.closeSearchModal()
   try {
-    const hasDiff = Boolean(diffStore.getDiffByPath(relativePath))
-    await workspaceStore.openFile(relativePath, hasDiff ? 'diff' : 'code')
+    await cmd.run()
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '执行命令失败')
+  }
+}
+
+const openFileResult = async (relativePath: string, line?: number) => {
+  try {
+    const hasDiff = !line && Boolean(diffStore.getDiffByPath(relativePath))
+    await workspaceStore.openFile(
+      relativePath,
+      hasDiff ? 'diff' : 'code',
+      line ? { line } : undefined,
+    )
     layoutStore.switchToSplit('editor')
     layoutStore.closeSearchModal()
   } catch (err) {
@@ -156,9 +361,18 @@ const openFileResult = async (relativePath: string) => {
 }
 
 const openFirstResult = () => {
-  const firstFile = matchedFiles.value[0] || textMatches.value[0]?.relativePath
-  if (firstFile) {
-    void openFileResult(firstFile)
+  if (isCommandMode.value) {
+    const firstCmd = filteredCommands.value[0]
+    if (firstCmd) void runCommand(firstCmd)
+    return
+  }
+  if (matchedFiles.value[0]) {
+    void openFileResult(matchedFiles.value[0])
+    return
+  }
+  const firstHit = textMatches.value[0]
+  if (firstHit) {
+    void openFileResult(firstHit.relativePath, firstHit.line)
   }
 }
 </script>

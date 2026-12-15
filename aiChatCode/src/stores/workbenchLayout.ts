@@ -223,7 +223,9 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
   const rightOverviewVisible = ref(true)
 
   const searchModalOpen = ref(false)
+  const searchModalInitialQuery = ref('')
   const mcpModalOpen = ref(false)
+  const zoomFactor = ref(1)
 
   const byokConfig = ref<ByokSettingsState>(loadByokSettings())
   const dualModelConfig = ref<DualModelConfig>(loadDualModelConfig())
@@ -309,13 +311,46 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
     rightOverviewVisible.value = !rightOverviewVisible.value
   }
 
-  const openSearchModal = () => {
+  const openSearchModal = (initialQuery = '') => {
+    searchModalInitialQuery.value = initialQuery
     searchModalOpen.value = true
+  }
+
+  const openCommandPalette = () => {
+    openSearchModal('>')
   }
 
   const closeSearchModal = () => {
     searchModalOpen.value = false
+    searchModalInitialQuery.value = ''
   }
+
+  const clampZoom = (value: number): number =>
+    Math.min(1.5, Math.max(0.75, Math.round(value * 100) / 100))
+
+  const applyZoomFactor = async (next: number): Promise<number> => {
+    const clamped = clampZoom(next)
+    if (typeof window !== 'undefined' && window.erjCodeAPI?.setZoomFactor) {
+      const actual = await window.erjCodeAPI.setZoomFactor(clamped)
+      zoomFactor.value = actual
+      return actual
+    }
+    zoomFactor.value = clamped
+    if (typeof document !== 'undefined') {
+      document.documentElement.style.zoom = clamped === 1 ? '' : String(clamped)
+    }
+    return clamped
+  }
+
+  const syncZoomFactor = async (): Promise<void> => {
+    if (typeof window !== 'undefined' && window.erjCodeAPI?.getZoomFactor) {
+      zoomFactor.value = await window.erjCodeAPI.getZoomFactor().catch(() => 1)
+    }
+  }
+
+  const zoomIn = (): Promise<number> => applyZoomFactor(zoomFactor.value + 0.1)
+  const zoomOut = (): Promise<number> => applyZoomFactor(zoomFactor.value - 0.1)
+  const resetZoom = (): Promise<number> => applyZoomFactor(1)
 
   const openMcpModal = () => {
     mcpModalOpen.value = true
@@ -343,7 +378,9 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
     leftHubCollapsed,
     rightOverviewVisible,
     searchModalOpen,
+    searchModalInitialQuery,
     mcpModalOpen,
+    zoomFactor,
     byokConfig,
     dualModelConfig,
     isByokActive,
@@ -355,9 +392,14 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
     toggleLeftHubCollapsed,
     toggleRightOverview,
     openSearchModal,
+    openCommandPalette,
     closeSearchModal,
     openMcpModal,
     closeMcpModal,
+    syncZoomFactor,
+    zoomIn,
+    zoomOut,
+    resetZoom,
     updateByokConfig,
     updateDualModelConfig,
   }

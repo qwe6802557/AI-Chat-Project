@@ -18,7 +18,7 @@
         <main v-if="layoutStore.viewMode === 'overview'" class="plane-body overview-body">
           <div class="overview-center-col">
             <AgentTaskPanel ref="agentPanelRef" variant="overview" />
-            <BottomDockPanel v-if="terminalStore.dockVisible" />
+            <BottomDockPanel v-if="terminalMounted" v-show="terminalStore.dockVisible" />
           </div>
 
           <template v-if="layoutStore.rightOverviewVisible">
@@ -58,7 +58,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { message } from 'ant-design-vue'
 import { runtimeBridge } from '@/services/runtime-bridge'
 import { useAgentTaskStore } from '@/stores/agentTask'
 import { useAuthStore } from '@/stores/auth'
@@ -89,7 +90,15 @@ const agentPanelRef = ref<InstanceType<typeof AgentTaskPanel> | null>(null)
 const leftHubWidth = ref(192)
 const bentoDeckWidth = ref(224)
 const splitAgentWidth = ref(430)
+const terminalMounted = ref(terminalStore.dockVisible)
 const resizingSide = ref<ResizeTarget | null>(null)
+
+watch(
+  () => terminalStore.dockVisible,
+  (visible) => {
+    if (visible) terminalMounted.value = true
+  },
+)
 let resizeStartX = 0
 let resizeInitialWidth = 0
 let unsubscribeRuntime: (() => void) | null = null
@@ -140,12 +149,53 @@ const handleApplySkill = (prompt: string) => {
 
 const handleGlobalKeydown = (e: KeyboardEvent) => {
   const key = e.key.toLowerCase()
-  if ((e.ctrlKey || e.metaKey) && key === 'j') {
+  const mod = e.ctrlKey || e.metaKey
+  if (mod && e.shiftKey && key === 'p') {
+    e.preventDefault()
+    layoutStore.openCommandPalette()
+    return
+  }
+  if (mod && !e.shiftKey && key === 'n') {
+    e.preventDefault()
+    if (!agentStore.isRunning || authStore.isUiPreviewMode) {
+      agentStore.createNewSession()
+      layoutStore.switchToOverview()
+    }
+    return
+  }
+  if (mod && !e.shiftKey && key === 'o') {
+    e.preventDefault()
+    void workspaceStore
+      .pickAndOpenWorkspace()
+      .then((ok) => {
+        if (ok) void agentStore.refreshSessions()
+      })
+      .catch((err) => {
+        message.error(err instanceof Error ? err.message : '打开工作区失败')
+      })
+    return
+  }
+  if (mod && (e.key === '=' || e.key === '+')) {
+    e.preventDefault()
+    void layoutStore.zoomIn()
+    return
+  }
+  if (mod && e.key === '-') {
+    e.preventDefault()
+    void layoutStore.zoomOut()
+    return
+  }
+  if (mod && e.key === '0') {
+    e.preventDefault()
+    void layoutStore.resetZoom()
+    return
+  }
+  if (mod && key === 'j') {
     e.preventDefault()
     terminalStore.toggleDock()
     return
   }
-  if ((e.ctrlKey || e.metaKey) && key === 'k') {
+  if (mod && key === 'k') {
     e.preventDefault()
     if (layoutStore.searchModalOpen) layoutStore.closeSearchModal()
     else layoutStore.openSearchModal()
@@ -164,6 +214,7 @@ const handleGlobalKeydown = (e: KeyboardEvent) => {
 
 onMounted(async () => {
   window.addEventListener('keydown', handleGlobalKeydown)
+  void layoutStore.syncZoomFactor()
 
   if (authStore.isUiPreviewMode) {
     workspaceStore.hydratePreviewWorkspace()

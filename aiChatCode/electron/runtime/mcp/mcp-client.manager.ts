@@ -22,11 +22,53 @@ import {
   validateMcpServerConfig,
 } from './mcp-config.store'
 
-const CONNECT_TIMEOUT_MS = 15_000
+const CONNECT_TIMEOUT_MS = 45_000
 const DEFAULT_CALL_TIMEOUT_MS = 30_000
 const MAX_STDERR_LINES = 20
 const MAX_TOOL_OUTPUT_CHARS = 24_000
 const MAX_TOOL_NAME_LEN = 64
+
+/**
+ * 除 MCP SDK 默认白名单外，额外安全透传的宿主工具链、代理与包管理器缓存环境变量
+ */
+const EXTRA_STDIO_INHERITED_ENV_VARS = [
+  'TMP',
+  'TEMP',
+  'COMSPEC',
+  'PATHEXT',
+  'WINDIR',
+  'ProgramData',
+  'NVM_HOME',
+  'NVM_SYMLINK',
+  'NODE_EXTRA_CA_CERTS',
+  'HTTP_PROXY',
+  'HTTPS_PROXY',
+  'NO_PROXY',
+  'http_proxy',
+  'https_proxy',
+  'no_proxy',
+  'npm_config_cache',
+  'NPM_CONFIG_CACHE',
+  'npm_config_registry',
+  'UV_CACHE_DIR',
+  'PIP_CACHE_DIR',
+]
+
+function buildStdioProcessEnv(configEnv?: Record<string, string>): Record<string, string> {
+  const inherited: Record<string, string> = {
+    ...getDefaultEnvironment(),
+  }
+  for (const key of EXTRA_STDIO_INHERITED_ENV_VARS) {
+    const val = process.env[key]
+    if (typeof val === 'string' && val.length > 0 && !val.startsWith('()')) {
+      inherited[key] = val
+    }
+  }
+  return {
+    ...inherited,
+    ...(configEnv || {}),
+  }
+}
 
 interface RawMcpTool {
   name: string
@@ -452,10 +494,7 @@ export class McpClientManager {
     const { config } = entry
 
     if (config.transport === 'stdio') {
-      const mergedEnv: Record<string, string> = {
-        ...getDefaultEnvironment(),
-        ...(config.env || {}),
-      }
+      const mergedEnv = buildStdioProcessEnv(config.env)
       const stdioTransport = new StdioClientTransport({
         command: config.command!,
         args: config.args || [],

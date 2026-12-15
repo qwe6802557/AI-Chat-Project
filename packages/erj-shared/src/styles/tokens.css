@@ -6,7 +6,7 @@
   --erj-bento-card-bg: #F8F9FA;
   --erj-island-radius: 12px;
   --erj-island-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  --erj-rail-bg: #F8F9FA;
+  --erj-rail-bg: #F7F8FA;
   --erj-canvas-skylight: radial-gradient(
     ellipse 68% 36% at 50% 0%,
     rgba(59, 130, 246, 0.085) 0%,
@@ -23,14 +23,14 @@
   --erj-surface: #FFFFFF;
   --erj-surface-subtle: rgba(15, 23, 42, 0.045);
   --erj-pill-active: rgba(15, 23, 42, 0.068);
-  --erj-surface-code: #F8FAFC;
+  --erj-surface-code: #F6F8FA;
   --erj-surface-elevated: rgba(255, 255, 255, 0.92);
   --erj-border: rgba(15, 23, 42, 0.09);
   --erj-border-hairline: rgba(15, 23, 42, 0.055);
   --erj-border-strong: rgba(15, 23, 42, 0.16);
 
-  --erj-ink-primary: #0A0A0C;
-  --erj-ink-secondary: #1E293B;
+  --erj-ink-primary: #111318;
+  --erj-ink-secondary: #334155;
   --erj-ink-muted: #64748B;
   --erj-ink-subtle: #94A3B8;
 
@@ -80,12 +80,22 @@
   --erj-term-light-fg: #0A0A0C;
   --erj-term-dark-bg: #0B0B0E;
   --erj-term-dark-fg: #E4E4E7;
+  --erj-inline-code-bg: rgba(15, 23, 42, 0.06);
+  --erj-inline-code-ink: #1E293B;
+  --erj-link-ink: #1D63B8;
+  --erj-hljs-comment: #6E7781;
+  --erj-hljs-keyword: #CF222E;
+  --erj-hljs-string: #0A3069;
+  --erj-hljs-number: #0550AE;
+  --erj-hljs-title: #8250DF;
+  --erj-hljs-type: #953800;
+  --erj-hljs-attr: #116329;
   --erj-font-size: 14px;
   --erj-font-size-sm: 12.5px;
   --erj-code-font-size: 14px;
 
-  --erj-font-display: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
-  --erj-font-body: 'Instrument Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
+  --erj-font-display: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
+  --erj-font-body: 'Instrument Sans', 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
   --erj-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   --erj-space-xs: 4px;
@@ -108,9 +118,9 @@
   --erj-canvas: #070708;
   --erj-stage-bg: #070708;
   --erj-island-bg: #070708;
-  --erj-bento-card-bg: #131316;
-  --erj-island-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.035);
-  --erj-rail-bg: #0C0C0E;
+  --erj-bento-card-bg: #14161D;
+  --erj-island-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  --erj-rail-bg: #101218;
   --erj-canvas-skylight: radial-gradient(
     ellipse 68% 36% at 50% 0%,
     rgba(47, 113, 227, 0.12) 0%,
@@ -124,19 +134,19 @@
     rgba(7, 7, 8, 0) 78%
   );
   --erj-grid-dot: rgba(148, 163, 184, 0.12);
-  --erj-surface: #141417;
-  --erj-surface-subtle: rgba(255, 255, 255, 0.055);
-  --erj-pill-active: rgba(255, 255, 255, 0.085);
-  --erj-surface-code: #0D0D10;
-  --erj-surface-elevated: rgba(20, 20, 23, 0.94);
-  --erj-border: rgba(255, 255, 255, 0.085);
-  --erj-border-hairline: rgba(255, 255, 255, 0.055);
-  --erj-border-strong: rgba(255, 255, 255, 0.16);
+  --erj-surface: #14151A;
+  --erj-surface-subtle: rgba(255, 255, 255, 0.065);
+  --erj-pill-active: rgba(255, 255, 255, 0.095);
+  --erj-surface-code: #0E1016;
+  --erj-surface-elevated: rgba(20, 21, 26, 0.94);
+  --erj-border: rgba(255, 255, 255, 0.1);
+  --erj-border-hairline: rgba(255, 255, 255, 0.075);
+  --erj-border-strong: rgba(255, 255, 255, 0.18);
 
-  --erj-ink-primary: #FFFFFF;
-  --erj-ink-secondary: #E4E4E7;
-  --erj-ink-muted: #8E8E93;
-  --erj-ink-subtle: #636366;
+  --erj-ink-primary: #ECEEF2;
+  --erj-ink-secondary: #C8CDD6;
+  --erj-ink-muted: #8E95A2;
+  --erj-ink-subtle: #686E7A;
 
   --erj-accent: #2F71E3;
   --erj-accent-hover: #3B82F6;
@@ -163,6 +173,16 @@
   --erj-diff-del-bg: rgba(244, 63, 94, 0.1);
   --erj-diff-del-border: rgba(244, 63, 94, 0.34);
   --erj-diff-del-ink: #FDA4AF;
+  --erj-inline-code-bg: rgba(255, 255, 255, 0.088);
+  --erj-inline-code-ink: #E2E8F0;
+  --erj-link-ink: #79B8FF;
+  --erj-hljs-comment: #7F8794;
+  --erj-hljs-keyword: #C678DD;
+  --erj-hljs-string: #98C379;
+  --erj-hljs-number: #D19A66;
+  --erj-hljs-title: #61AFEF;
+  --erj-hljs-type: #E5C07B;
+  --erj-hljs-attr: #56B6C2;
 
   --erj-shadow-subtle: 0 1px 2px rgba(0, 0, 0, 0.35);
   --erj-shadow-card: 0 2px 6px rgba(0, 0, 0, 0.35), 0 12px 28px -8px rgba(0, 0, 0, 0.55);

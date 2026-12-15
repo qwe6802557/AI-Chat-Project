@@ -254,6 +254,23 @@ export interface FileDiffRecord {
 }
 
 /**
+ * 助手消息时间线分段（支持多步旁白文本与工具调用批按真实发生顺序交错呈现）
+ * - text 段存储该阶段的 Markdown 旁白/正文
+ * - tools 段仅引用对应 LocalToolStep 的 id 列表，步骤详情以 msg.toolSteps 为唯一事实源
+ */
+export type LocalAgentSegment =
+  | {
+      id: string
+      kind: 'text'
+      content: string
+    }
+  | {
+      id: string
+      kind: 'tools'
+      stepIds: string[]
+    }
+
+/**
  * 会话轮次消息（用于本地持久化与 UI 渲染）
  */
 export interface LocalAgentMessage {
@@ -264,6 +281,7 @@ export interface LocalAgentMessage {
   reasoning?: string
   reasoningStatus?: 'thinking' | 'done' | 'stopped'
   toolSteps?: LocalToolStep[]
+  segments?: LocalAgentSegment[]
   usage?: CodeCompletionUsage | null
   charge?: ChatCreditChargeSummary | null
   mode?: AgentExecutionMode
@@ -300,6 +318,12 @@ export interface LocalSessionDetail extends LocalSessionSummary {
 export type RuntimeRequest =
   | { id: string; type: 'workspace:set-root'; rootPath: string }
   | { id: string; type: 'workspace:list-tree'; maxDepth?: number }
+  | {
+      id: string
+      type: 'workspace:resolve-file'
+      rawPath: string
+      hintPaths?: string[]
+    }
   | { id: string; type: 'workspace:read-file'; relativePath: string }
   | {
       id: string
@@ -473,6 +497,7 @@ export type RuntimeEvent =
       usage?: CodeCompletionUsage | null
       proposedPlan?: ProposedExecutionPlan | null
       cleanedContent?: string
+      segments?: LocalAgentSegment[]
     }
   | {
       kind: 'event'

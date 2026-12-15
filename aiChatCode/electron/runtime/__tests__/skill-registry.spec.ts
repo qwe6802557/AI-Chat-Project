@@ -119,4 +119,42 @@ describe('SkillRegistryService & Frontmatter Parser', () => {
       registry.loadSkillResource('shared-skill', '../../../etc/passwd'),
     ).rejects.toThrow('安全拦截')
   })
+
+  it('支持多全局目录按优先级叠加（如 Antigravity 全局技能目录 + ERJ 全局目录 + 工作区覆盖）', async () => {
+    const agyGlobal = await fs.mkdtemp(path.join(os.tmpdir(), 'erj-skill-agy-'))
+    try {
+      const readSkillDir = path.join(agyGlobal, 'read-aichat')
+      await fs.mkdir(readSkillDir, { recursive: true })
+      await fs.writeFile(
+        path.join(readSkillDir, 'SKILL.md'),
+        '---\nname: read-aichat\ndescription: 读取云笔记上下文\n---\n# read-aichat',
+        'utf8',
+      )
+
+      const overrideDir = path.join(tmpGlobal, 'read-aichat')
+      await fs.mkdir(overrideDir, { recursive: true })
+      await fs.writeFile(
+        path.join(overrideDir, 'SKILL.md'),
+        '---\nname: read-aichat\ndescription: ERJ 覆盖版本\n---\n# override',
+        'utf8',
+      )
+
+      const registry = new SkillRegistryService({
+        globalSkillsRoots: [
+          { dir: agyGlobal, displayBase: '~/.gemini/config/skills' },
+          { dir: tmpGlobal, displayBase: '~/.erj-code/skills' },
+        ],
+      })
+      const snapshot = await registry.scan(tmpWorkspace)
+      expect(snapshot.skills).toHaveLength(1)
+      expect(snapshot.skills[0]).toMatchObject({
+        name: 'read-aichat',
+        scope: 'global',
+        description: 'ERJ 覆盖版本',
+        relativePath: '~/.erj-code/skills/read-aichat/SKILL.md',
+      })
+    } finally {
+      await fs.rm(agyGlobal, { recursive: true, force: true })
+    }
+  })
 })

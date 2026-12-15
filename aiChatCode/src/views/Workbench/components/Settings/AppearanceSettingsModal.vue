@@ -8,7 +8,7 @@
       aria-label="ERJ Code 外观与系统设置"
       @click.self="appearanceStore.closeSettings()"
     >
-      <div class="settings-window">
+      <div class="settings-window" @pointerdown="handleWindowPointerDown">
         <aside class="settings-rail">
           <div class="rail-search">
             <Search :size="13" :stroke-width="1.55" class="search-icon" />
@@ -32,15 +32,19 @@
               <span>{{ item.label }}</span>
             </button>
 
-            <div class="rail-group-label spaced">项目</div>
-            <div
-              v-for="proj in projectLabels"
-              :key="proj"
-              class="rail-project-item"
-              :title="proj"
-            >
-              <span>{{ proj }}</span>
-            </div>
+            <template v-if="projectItems.length > 0">
+              <div class="rail-group-label spaced">项目</div>
+              <button
+                v-for="proj in projectItems"
+                :key="proj.rootPath"
+                type="button"
+                class="rail-project-item"
+                :title="proj.rootPath"
+                @click="handleSelectProjectFromRail(proj.rootPath)"
+              >
+                <span>{{ proj.name }}</span>
+              </button>
+            </template>
           </div>
         </aside>
 
@@ -186,7 +190,6 @@
                       <div class="row-copy"><div class="row-title">预设</div></div>
                       <span class="token-pill uniform">
                         <span>默认浅色</span>
-                        <ChevronDown :size="12.5" :stroke-width="1.55" class="pill-caret" />
                       </span>
                     </div>
                     <div class="setting-row">
@@ -202,8 +205,8 @@
                       <div class="row-copy"><div class="row-title">前景</div></div>
                       <span class="token-pill uniform mono-num">
                         <span class="swatch-pair">
-                          <span class="swatch" style="background: #0A0A0C" />
-                          <span>#0A0A0C</span>
+                          <span class="swatch" style="background: #111318; border-color: #64748B" />
+                          <span>#111318</span>
                         </span>
                       </span>
                     </div>
@@ -253,8 +256,7 @@
                     <div class="setting-row">
                       <div class="row-copy"><div class="row-title">预设</div></div>
                       <span class="token-pill uniform">
-                        <span>默认深色</span>
-                        <ChevronDown :size="12.5" :stroke-width="1.55" class="pill-caret" />
+                        <span>曜石深色</span>
                       </span>
                     </div>
                     <div class="setting-row">
@@ -270,8 +272,8 @@
                       <div class="row-copy"><div class="row-title">前景</div></div>
                       <span class="token-pill uniform mono-num">
                         <span class="swatch-pair">
-                          <span class="swatch" style="background: #FFFFFF; border-color: #CBD5E1" />
-                          <span>#FFFFFF</span>
+                          <span class="swatch" style="background: #ECEEF2; border-color: #94A3B8" />
+                          <span>#ECEEF2</span>
                         </span>
                       </span>
                     </div>
@@ -314,15 +316,30 @@
                     <ThemeCodePreviewBox v-if="showDarkPreview" preview-mode="dark" />
                   </div>
                 </div>
+                <div
+                  v-if="
+                    searchKeyword.trim() &&
+                    !matchesFilter('聊天 会话详情 执行详情') &&
+                    !matchesFilter('外观 主题 对比度 字体 大小') &&
+                    !matchesFilter('浅色主题 背景 前景 强调色 预设') &&
+                    !matchesFilter('深色主题 曜石 背景 前景 强调色 预设')
+                  "
+                  class="empty-filter-hint"
+                >
+                  当前「外观」分组无匹配设置项，可切换左侧分类或清空搜索词。
+                </div>
               </template>
 
               <!-- 通用设置 -->
               <template v-else-if="appearanceStore.activeSettingsSection === 'general'">
                 <header class="section-header">
                   <h2 class="section-title">通用</h2>
-                  <p class="section-subtitle">管理工作区常规行为与会话默认模式。</p>
+                  <p class="section-subtitle">管理工作区常规行为、当前模式与桌面客户端版本。</p>
                 </header>
-                <div class="settings-group">
+                <div
+                  v-if="matchesFilter('通用 布局 启动视图 全景 分屏 运行模式 agent plan ask')"
+                  class="settings-group"
+                >
                   <div class="group-title">工作台布局与执行模式</div>
                   <div class="settings-card">
                     <div class="setting-row">
@@ -349,7 +366,7 @@
                     </div>
                     <div class="setting-row">
                       <div class="row-copy">
-                        <div class="row-title">默认运行模式</div>
+                        <div class="row-title">当前运行模式</div>
                         <div class="row-desc">Agent 自主读写与测试；Plan 只读架构规划；Ask 只读代码问答。</div>
                       </div>
                       <div class="seg-pill-group">
@@ -407,6 +424,16 @@
                     </div>
                   </div>
                 </div>
+                <div
+                  v-if="
+                    searchKeyword.trim() &&
+                    !matchesFilter('通用 布局 启动视图 全景 分屏 运行模式 agent plan ask') &&
+                    !matchesFilter('通用 版本 更新 安装包 下载 erj code')
+                  "
+                  class="empty-filter-hint"
+                >
+                  当前「通用」分组无匹配设置项，可切换左侧分类或清空搜索词。
+                </div>
               </template>
 
               <!-- 快捷键 -->
@@ -415,16 +442,31 @@
                   <h2 class="section-title">快捷键</h2>
                   <p class="section-subtitle">ERJ Code 桌面工作台核心高频快捷操作。</p>
                 </header>
-                <div class="settings-group">
+                <div
+                  v-if="matchesFilter('快捷键 全局 编辑器 设置 检索 命令面板 新建会话 打开项目 终端 分屏 缩放 保存 引用')"
+                  class="settings-group"
+                >
                   <div class="group-title">全局与编辑器</div>
                   <div class="settings-card">
                     <div class="setting-row">
-                      <div class="row-copy"><div class="row-title">打开 / 关闭外观设置</div></div>
-                      <span class="token-pill mono-num">Ctrl + ,</span>
+                      <div class="row-copy"><div class="row-title">新建会话</div></div>
+                      <span class="token-pill mono-num">Ctrl + N</span>
+                    </div>
+                    <div class="setting-row">
+                      <div class="row-copy"><div class="row-title">打开本地项目目录</div></div>
+                      <span class="token-pill mono-num">Ctrl + O</span>
+                    </div>
+                    <div class="setting-row">
+                      <div class="row-copy"><div class="row-title">打开命令面板</div></div>
+                      <span class="token-pill mono-num">Ctrl + Shift + P</span>
                     </div>
                     <div class="setting-row">
                       <div class="row-copy"><div class="row-title">工作区文件与代码全文检索</div></div>
                       <span class="token-pill mono-num">Ctrl + K</span>
+                    </div>
+                    <div class="setting-row">
+                      <div class="row-copy"><div class="row-title">打开 / 关闭系统设置</div></div>
+                      <span class="token-pill mono-num">Ctrl + ,</span>
                     </div>
                     <div class="setting-row">
                       <div class="row-copy"><div class="row-title">切换全景视图 / 分屏审查</div></div>
@@ -435,14 +477,21 @@
                       <span class="token-pill mono-num">Ctrl + J</span>
                     </div>
                     <div class="setting-row">
+                      <div class="row-copy"><div class="row-title">放大 / 缩小 / 重置界面缩放</div></div>
+                      <span class="token-pill mono-num">Ctrl + = / - / 0</span>
+                    </div>
+                    <div class="setting-row">
                       <div class="row-copy"><div class="row-title">保存当前文件微调</div></div>
                       <span class="token-pill mono-num">Ctrl + S</span>
                     </div>
                     <div class="setting-row">
-                      <div class="row-copy"><div class="row-title">在输入框中引用文件</div></div>
+                      <div class="row-copy"><div class="row-title">在输入框中引用文件或符号</div></div>
                       <span class="token-pill mono-num">@filename</span>
                     </div>
                   </div>
+                </div>
+                <div v-else class="empty-filter-hint">
+                  当前「快捷键」分组无匹配设置项，可切换左侧分类或清空搜索词。
                 </div>
               </template>
 
@@ -452,7 +501,7 @@
                   <h2 class="section-title">模型与自有 Key</h2>
                   <p class="section-subtitle">切换 ERJ 云端编码网关节点，或启用自有 OpenAI 兼容 API Key 直连。</p>
                 </header>
-                <div class="settings-group">
+                <div v-if="matchesFilter('模型 网关 节点 服务地址 云端 本地')" class="settings-group">
                   <div class="group-title">ERJ 云端网关节点</div>
                   <div class="settings-card">
                     <div class="setting-row">
@@ -464,14 +513,14 @@
                         <button
                           type="button"
                           :class="['seg-pill', { active: authStore.apiBaseUrl === DEFAULT_CLOUD_API_BASE }]"
-                          @click="authStore.switchApiBaseUrl(DEFAULT_CLOUD_API_BASE)"
+                          @click="handleSwitchGatewayNode(DEFAULT_CLOUD_API_BASE, '线上云端')"
                         >
                           线上云端
                         </button>
                         <button
                           type="button"
                           :class="['seg-pill', { active: authStore.apiBaseUrl === DEFAULT_LOCAL_API_BASE }]"
-                          @click="authStore.switchApiBaseUrl(DEFAULT_LOCAL_API_BASE)"
+                          @click="handleSwitchGatewayNode(DEFAULT_LOCAL_API_BASE, '本地 :3000')"
                         >
                           本地 :3000
                         </button>
@@ -480,7 +529,7 @@
                   </div>
                 </div>
 
-                <div class="settings-group">
+                <div v-if="matchesFilter('模型 双模型 编排 规划 执行 plan agent')" class="settings-group">
                   <div class="group-title">Plan / Agent 双模型编排</div>
                   <div class="settings-card">
                     <div class="setting-row">
@@ -570,13 +619,13 @@
                   </div>
                 </div>
 
-                <div class="settings-group">
+                <div v-if="matchesFilter('模型 自有 api key byok base url deepseek openai')" class="settings-group">
                   <div class="group-title">自有 API Key 直连 (BYOK · 不消耗云端积分)</div>
                   <div class="settings-card">
                     <div class="setting-row">
                       <div class="row-copy">
                         <div class="row-title">推理路由</div>
-                        <div class="row-desc">开启后本地 Runtime 将直连您填写的 OpenAI 兼容接口（如 DeepSeek / OpenAI / OpenRouter）。</div>
+                        <div class="row-desc">开启后本地运行引擎将直连你填写的 OpenAI 兼容接口（如 DeepSeek / OpenAI / OpenRouter）。</div>
                       </div>
                       <div class="seg-pill-group">
                         <button
@@ -648,6 +697,17 @@
                     </div>
                   </div>
                 </div>
+                <div
+                  v-if="
+                    searchKeyword.trim() &&
+                    !matchesFilter('模型 网关 节点 服务地址 云端 本地') &&
+                    !matchesFilter('模型 双模型 编排 规划 执行 plan agent') &&
+                    !matchesFilter('模型 自有 api key byok base url deepseek openai')
+                  "
+                  class="empty-filter-hint"
+                >
+                  当前「模型」分组无匹配设置项，可切换左侧分类或清空搜索词。
+                </div>
               </template>
 
               <!-- 终端与安全 -->
@@ -656,7 +716,7 @@
                   <h2 class="section-title">终端与安全</h2>
                   <p class="section-subtitle">控制本地高危操作的人工确认策略与终端默认行为。</p>
                 </header>
-                <div class="settings-group">
+                <div v-if="matchesFilter('终端 安全 诊断 静态 自愈 type-check 语法')" class="settings-group">
                   <div class="group-title">写后静态诊断与自愈门禁</div>
                   <div class="settings-card">
                     <div class="setting-row">
@@ -684,7 +744,7 @@
                   </div>
                 </div>
 
-                <div class="settings-group">
+                <div v-if="matchesFilter('终端 安全 权限 审批 严格 受控 完全访问 写入 只读 命令')" class="settings-group">
                   <div class="group-title">权限</div>
                   <div class="settings-card">
                     <div class="setting-row">
@@ -733,6 +793,7 @@
                       <div class="seg-pill-group">
                         <button
                           type="button"
+                          :disabled="agentStore.permissionMode === 'turbo'"
                           :class="['seg-pill', { active: !agentStore.requireEditApproval }]"
                           @click="agentStore.setRequireEditApproval(false)"
                         >
@@ -740,6 +801,7 @@
                         </button>
                         <button
                           type="button"
+                          :disabled="agentStore.permissionMode === 'turbo'"
                           :class="['seg-pill', { active: agentStore.requireEditApproval }]"
                           @click="agentStore.setRequireEditApproval(true)"
                         >
@@ -765,6 +827,7 @@
                       <div class="seg-pill-group">
                         <button
                           type="button"
+                          :disabled="agentStore.permissionMode === 'turbo'"
                           :class="['seg-pill', { active: !agentStore.trustReadonlyCommands }]"
                           @click="agentStore.setTrustReadonlyCommands(false)"
                         >
@@ -772,6 +835,7 @@
                         </button>
                         <button
                           type="button"
+                          :disabled="agentStore.permissionMode === 'turbo'"
                           :class="['seg-pill', { active: agentStore.trustReadonlyCommands }]"
                           @click="agentStore.setTrustReadonlyCommands(true)"
                         >
@@ -780,6 +844,16 @@
                       </div>
                     </div>
                   </div>
+                </div>
+                <div
+                  v-if="
+                    searchKeyword.trim() &&
+                    !matchesFilter('终端 安全 诊断 静态 自愈 type-check 语法') &&
+                    !matchesFilter('终端 安全 权限 审批 严格 受控 完全访问 写入 只读 命令')
+                  "
+                  class="empty-filter-hint"
+                >
+                  当前「终端与安全」分组无匹配设置项，可切换左侧分类或清空搜索词。
                 </div>
               </template>
             </div>
@@ -791,7 +865,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { message } from 'ant-design-vue'
 import { ChevronDown, ChevronRight, Search, X } from 'lucide-vue-next'
 import type { ExecutionPermissionMode } from '../../../../../electron/ipc/protocol'
 import { DEFAULT_CLOUD_API_BASE, DEFAULT_LOCAL_API_BASE } from '@/api/request'
@@ -921,15 +996,42 @@ const NAV_ITEMS = [
   { key: 'terminal', label: '终端与安全' },
 ] as const
 
-const projectLabels = computed(() => {
-  const fromRecent = workspaceStore.recentWorkspaces.map(
-    (dir) => dir.replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop() || dir,
-  )
-  const list = [...new Set([workspaceStore.workspaceName, ...fromRecent])].filter(
-    (name) => name && name !== '未打开工作区',
-  )
-  return list.length > 0 ? list.slice(0, 4) : ['aiChatProjects']
-})
+const projectItems = computed(() => workspaceStore.knownWorkspaces.slice(0, 4))
+
+const handleSelectProjectFromRail = async (rootPath: string) => {
+  try {
+    await workspaceStore.switchWorkspaceProject(rootPath)
+    await agentStore.refreshSessions()
+    appearanceStore.closeSettings()
+    message.success(`已切换项目：${workspaceStore.workspaceName}`)
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '切换项目失败')
+  }
+}
+
+const handleSwitchGatewayNode = async (url: string, label: string) => {
+  if (authStore.apiBaseUrl === url) return
+  authStore.switchApiBaseUrl(url)
+  message.info(`已切换网关节点至${label}，正在刷新模型与额度...`)
+  await Promise.all([
+    agentStore.loadModels().catch(() => undefined),
+    authStore.refreshAccount().catch(() => undefined),
+  ])
+}
+
+const handleWindowPointerDown = (e: PointerEvent) => {
+  if (!openMenu.value) return
+  const target = e.target as HTMLElement | null
+  if (target?.closest('.popover-host')) return
+  openMenu.value = null
+}
+
+watch(
+  () => [appearanceStore.settingsOpen, appearanceStore.activeSettingsSection],
+  () => {
+    openMenu.value = null
+  },
+)
 
 const matchesFilter = (keywords: string) => {
   const q = searchKeyword.value.trim().toLowerCase()
@@ -1123,16 +1225,27 @@ onBeforeUnmount(() => {
 }
 
 .rail-project-item {
+  width: 100%;
   height: 29px;
   padding: 0 10px;
+  border: none;
   border-radius: 7px;
+  background: transparent;
   color: var(--erj-ink-muted);
   font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
   display: flex;
   align-items: center;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.rail-project-item:hover {
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-primary);
 }
 
 .settings-main {
@@ -1191,10 +1304,19 @@ onBeforeUnmount(() => {
 .section-title {
   margin: 0 0 6px;
   font-family: var(--erj-font-display);
-  font-size: 21px;
+  font-size: 20px;
   font-weight: 600;
   letter-spacing: -0.02em;
   color: var(--erj-ink-primary);
+}
+
+.empty-filter-hint {
+  padding: 28px 16px;
+  text-align: center;
+  font-size: var(--erj-font-size-sm, 12.5px);
+  color: var(--erj-ink-subtle);
+  border-radius: 12px;
+  border: 1px dashed var(--erj-border);
 }
 
 .section-subtitle {

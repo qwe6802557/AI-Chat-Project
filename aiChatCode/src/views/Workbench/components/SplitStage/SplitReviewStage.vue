@@ -154,7 +154,7 @@
 
         <template v-else>
           <div v-if="activeTab?.diskConflict" class="conflict-banner">
-            <span>Agent 已更新磁盘上的 {{ activeTab.relativePath }}，您当前存在未保存手改。</span>
+            <span>Agent 已更新磁盘上的 {{ activeTab.relativePath }}，你当前存在未保存手改。</span>
             <div class="conflict-btns">
               <button
                 type="button"
@@ -179,6 +179,7 @@
                 v-if="activeTab.viewMode === 'diff' && activeDiff"
                 :diff="activeDiff"
                 :current-content="activeTab.content"
+                :reveal-target="activeRevealTarget"
                 @update:content="(val) => workspaceStore.updateTabContent(activeTab!.relativePath, val)"
                 @accept-file="handleAcceptFile"
                 @revert-file="handleRevertFile"
@@ -188,6 +189,7 @@
                 v-else
                 :model-value="activeTab.content"
                 :file-path="activeTab.relativePath"
+                :reveal-target="activeRevealTarget"
                 @update:model-value="(val) => workspaceStore.updateTabContent(activeTab!.relativePath, val)"
                 @save="handleSave"
               />
@@ -384,6 +386,11 @@ const activeTab = computed(() => workspaceStore.activeTab)
 const activeDiff = computed(() =>
   activeTab.value ? diffStore.getDiffByPath(activeTab.value.relativePath) : null,
 )
+const activeRevealTarget = computed(() => {
+  const reveal = workspaceStore.pendingReveal
+  if (!reveal || !activeTab.value) return null
+  return reveal.relativePath === activeTab.value.relativePath ? reveal : null
+})
 
 const stagedPaths = computed(() => workspaceStore.gitSummary.stagedPaths || [])
 
@@ -423,11 +430,11 @@ const verificationStatusClass = computed(() => {
 
 const verificationBadgeText = computed(() => {
   const st = verification.value?.status
-  if (st === 'success') return 'PASS'
+  if (st === 'success') return '通过'
   if (st === 'pending_approval') return '待授权'
   if (st === 'executing' || st === 'calling') return '运行中'
   if (st === 'error' || st === 'rejected') return '未通过'
-  return 'READY'
+  return '就绪'
 })
 
 const verificationDetailText = computed(() => {
@@ -462,8 +469,9 @@ const fileTypeBadge = (relPath: string): { label: string; cls: string } => {
 }
 
 const toggleFilterBox = () => {
-  if (!rightColumnOpen.value) {
+  if (!rightColumnOpen.value || layoutStore.splitRightTab !== 'changes') {
     rightColumnOpen.value = true
+    layoutStore.splitRightTab = 'changes'
     filterOpen.value = true
     return
   }
@@ -506,11 +514,15 @@ const handleSave = async () => {
 
 const handleAcceptFile = async () => {
   if (!activeTab.value) return
-  if (activeTab.value.isDirty) {
-    await workspaceStore.saveTab(activeTab.value.relativePath)
+  try {
+    if (activeTab.value.isDirty) {
+      await workspaceStore.saveTab(activeTab.value.relativePath)
+    }
+    diffStore.acceptFileDiff(activeTab.value.relativePath)
+    message.success(`已接受 ${activeTab.value.name} 的改动`)
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '保存并接受改动失败')
   }
-  diffStore.acceptFileDiff(activeTab.value.relativePath)
-  message.success(`已接受 ${activeTab.value.name} 的改动`)
 }
 
 const handleRevertFile = async () => {
@@ -532,11 +544,13 @@ const handleRevertTurn = async () => {
   }
 }
 
-const handleStage = async (paths: string[], stage: boolean) => {
+const handleStage = async (paths: string[], stage: boolean): Promise<boolean> => {
   try {
     await workspaceStore.stageFiles(paths, stage)
+    return true
   } catch (err) {
     message.error(err instanceof Error ? err.message : 'Git 暂存操作失败')
+    return false
   }
 }
 
@@ -555,7 +569,8 @@ const toggleCommitDrawer = () => {
 const handleCommitSubmit = async () => {
   if (!commitMessageInput.value.trim() || committing.value) return
   if (stagedPaths.value.length === 0 && unstagedPaths.value.length > 0) {
-    await handleStage(unstagedPaths.value, true)
+    const stagedOk = await handleStage(unstagedPaths.value, true)
+    if (!stagedOk) return
   }
   committing.value = true
   try {
@@ -665,7 +680,7 @@ const handleCommitSubmit = async () => {
 }
 
 .ft-tag {
-  font-size: 9.5px;
+  font-size: 10.5px;
   font-weight: 700;
   letter-spacing: -0.02em;
   flex-shrink: 0;
@@ -674,19 +689,19 @@ const handleCommitSubmit = async () => {
 }
 
 .ft-ts {
-  color: #3b82f6;
+  color: var(--erj-link-ink);
 }
 
 .ft-vue {
-  color: #10b981;
+  color: var(--erj-mint);
 }
 
 .ft-json {
-  color: #f59e0b;
+  color: var(--erj-amber);
 }
 
 .ft-css {
-  color: #38bdf8;
+  color: #0284c7;
 }
 
 .ft-md {
@@ -694,7 +709,7 @@ const handleCommitSubmit = async () => {
 }
 
 .ft-js {
-  color: #eab308;
+  color: #b45309;
 }
 
 .ft-other {
@@ -886,7 +901,8 @@ const handleCommitSubmit = async () => {
 }
 
 .conflict-btn.primary {
-  background: var(--erj-amber);
+  border-color: transparent;
+  background: var(--erj-accent);
   color: #ffffff;
 }
 

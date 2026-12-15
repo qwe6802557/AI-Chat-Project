@@ -71,7 +71,7 @@
                 class="apply-btn"
                 @click="handleApplyDiscoveredSkill(skill)"
               >
-                载入指令舱
+                填入输入框
               </button>
             </div>
           </div>
@@ -132,7 +132,7 @@
               class="apply-btn"
               @click="emit('apply-builtin-skill', skill)"
             >
-              载入指令舱
+              填入输入框
             </button>
           </div>
         </div>
@@ -175,6 +175,8 @@ const handleRefresh = async () => {
     const catalog = await ecosystemStore.refreshSkills()
     if (catalog) {
       message.success(`扫描完成：发现 ${catalog.skills.length} 项可用技能`)
+    } else {
+      message.info('当前处于离线预览模式，使用内置示例技能清单')
     }
   } catch (err) {
     message.error(err instanceof Error ? err.message : '扫描工作区技能失败')
@@ -353,7 +355,7 @@ const copyTemplate = async () => {
 
 .scope-tag,
 .mode-tag {
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 500;
   padding: 1px 6px;
   border-radius: 5px;

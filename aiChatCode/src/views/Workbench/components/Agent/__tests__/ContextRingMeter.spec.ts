@@ -43,7 +43,12 @@ describe('ContextRingMeter', () => {
 
     const compactBtn = popover?.querySelector('.erj-ctx-compact-btn') as HTMLButtonElement | null
     expect(compactBtn).not.toBeNull()
-    compactBtn?.click()
+    // 直接点击触发按钮仅切换详情浮层，不再误触发压缩
+    await triggerBtn.trigger('click')
+    expect(wrapper.emitted('compact')).toBeUndefined()
+    await triggerBtn.trigger('click')
+    const reopenedCompactBtn = document.body.querySelector('.erj-ctx-compact-btn') as HTMLButtonElement | null
+    reopenedCompactBtn?.click()
     await wrapper.vm.$nextTick()
 
     expect(wrapper.emitted('compact')).toHaveLength(1)
