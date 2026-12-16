@@ -15,6 +15,7 @@ import type {
   LocalToolStep,
   ProposedExecutionPlan,
   RuntimeEvent,
+  SessionWorktreeBinding,
 } from '../../electron/ipc/protocol'
 import { getActiveChatModels } from '@/api/model'
 import {
@@ -177,6 +178,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
 
   const sessions = ref<LocalSessionSummary[]>([])
   const activeSessionId = ref<string>(createUuid())
+  const activeWorktree = ref<SessionWorktreeBinding | null>(null)
   const messages = ref<LocalAgentMessage[]>([])
   const runStatus = ref<
     'idle' | 'running' | 'awaiting_approval' | 'stopped' | 'max_steps_reached'
@@ -404,10 +406,22 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
   const refreshSessions = async () => {
     if (!runtimeBridge.isElectronRuntimeAvailable()) return
     const workspaceStore = useWorkspaceStore()
-    const roots = [workspaceStore.workspaceRoot, ...workspaceStore.recentWorkspaces].filter(
-      Boolean,
+    const roots = Array.from(
+      new Set(
+        [
+          workspaceStore.primaryProjectRoot,
+          ...workspaceStore.recentWorkspaces,
+        ].filter(Boolean),
+      ),
     )
     if (roots.length > 1) {
+      sessions.value = await runtimeBridge.invoke<LocalSessionSummary[]>({
+        type: 'agent:list-all-sessions',
+        workspaceRoots: roots,
+      })
+      return
+    }
+    if (roots.length === 1) {
       sessions.value = await runtimeBridge.invoke<LocalSessionSummary[]>({
         type: 'agent:list-all-sessions',
         workspaceRoots: roots,
@@ -441,10 +455,54 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     const authStore = useAuthStore()
     if (isRunning.value && !authStore.isUiPreviewMode) return
     activeSessionId.value = createUuid()
+    activeWorktree.value = null
     messages.value = []
     runStatus.value = 'idle'
     pendingApproval.value = null
     lastError.value = ''
+  }
+
+  /**
+   * 基于当前父仓库创建并进入独立 Worktree 隔离会话（会话归属父项目）
+   */
+  const createWorktreeSession = async (params: {
+    branch: string
+    baseBranch?: string
+    copyEnvFiles?: boolean
+  }): Promise<SessionWorktreeBinding> => {
+    const workspaceStore = useWorkspaceStore()
+    const created = await workspaceStore.createWorktreeDirectory(params)
+    const binding: SessionWorktreeBinding = {
+      worktreePath: created.worktreePath,
+      parentWorkspaceRoot: created.parentRepoRoot,
+      branch: created.branch,
+      baseBranch: created.baseBranch,
+      createdAt: Date.now(),
+    }
+    activeSessionId.value = createUuid()
+    activeWorktree.value = binding
+    messages.value = []
+    runStatus.value = 'idle'
+    pendingApproval.value = null
+    lastError.value = ''
+    return binding
+  }
+
+  /**
+   * 从当前 Worktree 视图切换回父仓库主工作区
+   */
+  const exitWorktreeToMainRepo = async () => {
+    const workspaceStore = useWorkspaceStore()
+    const mainRoot =
+      activeWorktree.value?.parentWorkspaceRoot || workspaceStore.primaryProjectRoot
+    activeWorktree.value = null
+    if (
+      mainRoot &&
+      mainRoot.toLowerCase() !== workspaceStore.workspaceRoot.toLowerCase()
+    ) {
+      await workspaceStore.openWorkspace(mainRoot, { recordRecent: true })
+    }
+    await refreshSessions()
   }
 
   const selectSession = async (sessionId: string, workspaceRoot?: string) => {
@@ -452,6 +510,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     if (authStore.isUiPreviewMode) {
       const previewDetail = PREVIEW_SESSION_DETAILS[sessionId]
       activeSessionId.value = sessionId
+      activeWorktree.value = null
       messages.value = previewDetail
         ? JSON.parse(JSON.stringify(previewDetail.messages))
         : []
@@ -471,16 +530,49 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     }
     if (isRunning.value) return
     const workspaceStore = useWorkspaceStore()
-    if (
-      workspaceRoot &&
-      workspaceRoot.toLowerCase() !== workspaceStore.workspaceRoot.toLowerCase()
-    ) {
-      await workspaceStore.openWorkspace(workspaceRoot)
-    }
+    const storageRoot = workspaceRoot || workspaceStore.primaryProjectRoot
     const detail = await runtimeBridge.invoke<LocalSessionDetail | null>({
       type: 'agent:load-session',
       sessionId,
+      workspaceRoot: storageRoot,
     })
+
+    const wt = detail?.worktree
+    if (wt && !wt.cleanedAt) {
+      try {
+        if (wt.worktreePath.toLowerCase() !== workspaceStore.workspaceRoot.toLowerCase()) {
+          await workspaceStore.openWorkspace(wt.worktreePath, {
+            recordRecent: false,
+            parentRepoRoot: wt.parentWorkspaceRoot,
+          })
+        }
+        activeWorktree.value = wt
+      } catch {
+        activeWorktree.value = null
+        await runtimeBridge
+          .invoke({
+            type: 'agent:mark-worktree-cleaned',
+            workspaceRoot: wt.parentWorkspaceRoot,
+            worktreePath: wt.worktreePath,
+          })
+          .catch(() => undefined)
+        if (
+          wt.parentWorkspaceRoot.toLowerCase() !==
+          workspaceStore.workspaceRoot.toLowerCase()
+        ) {
+          await workspaceStore.openWorkspace(wt.parentWorkspaceRoot, { recordRecent: true })
+        }
+      }
+    } else {
+      activeWorktree.value = null
+      if (
+        storageRoot &&
+        storageRoot.toLowerCase() !== workspaceStore.workspaceRoot.toLowerCase()
+      ) {
+        await workspaceStore.openWorkspace(storageRoot, { recordRecent: true })
+      }
+    }
+
     activeSessionId.value = sessionId
     messages.value = detail?.messages || []
     runStatus.value = 'idle'
@@ -488,7 +580,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     lastError.value = ''
   }
 
-  const deleteSession = async (sessionId: string) => {
+  const deleteSession = async (sessionId: string, workspaceRoot?: string) => {
     const authStore = useAuthStore()
     if (authStore.isUiPreviewMode) {
       sessions.value = sessions.value.filter((s) => s.id !== sessionId)
@@ -497,7 +589,14 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
       }
       return
     }
-    await runtimeBridge.invoke({ type: 'agent:delete-session', sessionId })
+    const workspaceStore = useWorkspaceStore()
+    const targetSession = sessions.value.find((s) => s.id === sessionId)
+    await runtimeBridge.invoke({
+      type: 'agent:delete-session',
+      sessionId,
+      workspaceRoot:
+        workspaceRoot || targetSession?.workspaceRoot || workspaceStore.primaryProjectRoot,
+    })
     if (activeSessionId.value === sessionId) {
       createNewSession()
     }
@@ -571,9 +670,14 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     runStatus.value = 'running'
     currentStepIndex.value = 1
 
+    const storageRoot =
+      activeWorktree.value?.parentWorkspaceRoot || workspaceStore.primaryProjectRoot
+
     await runtimeBridge.invoke({
       type: 'agent:start-run',
       sessionId: activeSessionId.value,
+      sessionWorkspaceRoot: storageRoot || undefined,
+      worktree: activeWorktree.value || undefined,
       prompt,
       modelId: resolvedModelId,
       mode: mode.value,
@@ -747,12 +851,17 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
       return true
     }
 
+    const workspaceStore = useWorkspaceStore()
+    const storageRoot =
+      activeWorktree.value?.parentWorkspaceRoot || workspaceStore.primaryProjectRoot
+
     const res = await runtimeBridge.invoke<{
       compacted: boolean
       messages: LocalAgentMessage[]
     }>({
       type: 'agent:compact-session',
       sessionId: activeSessionId.value,
+      sessionWorkspaceRoot: storageRoot || undefined,
       apiBaseUrl: authStore.apiBaseUrl,
       jwtToken: authStore.token || '',
       modelId: effectiveModelId.value,
@@ -999,6 +1108,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     pinnedSessions,
     groupedSessionsByProject,
     activeSessionId,
+    activeWorktree,
     messages,
     runStatus,
     currentStepIndex,
@@ -1009,6 +1119,8 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     refreshSessions,
     togglePinSession,
     createNewSession,
+    createWorktreeSession,
+    exitWorktreeToMainRepo,
     selectSession,
     deleteSession,
     startTask,

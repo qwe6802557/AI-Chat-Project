@@ -1,4 +1,3 @@
-import { execFile } from 'node:child_process'
 import fs, { type FSWatcher } from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
@@ -6,8 +5,6 @@ import type {
   RuntimeEvent,
   RuntimeOutgoingMessage,
   RuntimeRequest,
-  WorkspaceGitBranchesResult,
-  WorkspaceGitSummary,
   WorkspaceSearchMatch,
   WorkspaceSymbolMatch,
   WorkspaceTreeNode,
@@ -15,6 +12,9 @@ import type {
 import { AgentLoopEngine } from './agent/agent-loop.engine'
 import { compactSessionHistory } from './agent/context-compactor'
 import { CheckpointService } from './checkpoint/checkpoint.service'
+import { normalizePathKey } from './git/git-exec'
+import { GitWorkspaceService } from './git/git-workspace.service'
+import { GitWorktreeService } from './git/git-worktree.service'
 import { ErjCloudGatewayProvider } from './llm/cloud-gateway.provider'
 import { OpenAiByokProvider } from './llm/openai-byok.provider'
 import { McpClientManager } from './mcp/mcp-client.manager'
@@ -41,6 +41,7 @@ const storageBaseDir =
 let rendererPort: Electron.MessagePortMain | null = null
 let activeGuard: WorkspaceGuard | null = null
 let activeWatcher: FSWatcher | null = null
+let activeWatcherRoot: string | null = null
 let watchDebounceTimer: ReturnType<typeof setTimeout> | null = null
 let skillsWatchDebounceTimer: ReturnType<typeof setTimeout> | null = null
 let mcpInitPromise: Promise<void> | null = null
@@ -50,6 +51,8 @@ const terminalManager = new TerminalManagerService()
 const toolRegistry = new ToolRegistryService()
 const sessionStore = new SessionStoreService(storageBaseDir)
 const skillRegistry = new SkillRegistryService()
+const gitWorkspaceService = new GitWorkspaceService()
+const gitWorktreeService = new GitWorktreeService(storageBaseDir)
 
 const sendToRenderer = (msg: RuntimeOutgoingMessage): void => {
   rendererPort?.postMessage(msg)
@@ -280,130 +283,6 @@ async function buildDirectoryTree(
   return nodes
 }
 
-function readWorkspaceGitStatus(rootPath: string): Promise<WorkspaceGitSummary> {
-  return new Promise((resolve) => {
-    execFile(
-      'git',
-      ['status', '--porcelain', '-b'],
-      { cwd: rootPath, windowsHide: true },
-      (err, stdout) => {
-        if (err) {
-          resolve({
-            isGitRepo: false,
-            branch: '',
-            dirtyCount: 0,
-            fileStatuses: {},
-            stagedPaths: [],
-            unstagedPaths: [],
-          })
-          return
-        }
-        const lines = String(stdout || '').split(/\r?\n/).filter(Boolean)
-        let branch = 'HEAD'
-        const fileStatuses: Record<string, string> = {}
-        const stagedPaths: string[] = []
-        const unstagedPaths: string[] = []
-
-        for (const line of lines) {
-          if (line.startsWith('## ')) {
-            branch = line.slice(3).split('...')[0]?.trim() || 'HEAD'
-            continue
-          }
-          const idxFlag = line[0] || ' '
-          const wtFlag = line[1] || ' '
-          const status = line.slice(0, 2).trim() || 'M'
-          const fileRel = line.slice(3).trim().replace(/^"|"$/g, '')
-          if (fileRel) {
-            fileStatuses[fileRel] = status === '??' ? 'U' : status[0] || 'M'
-            if (idxFlag !== ' ' && idxFlag !== '?') {
-              stagedPaths.push(fileRel)
-            }
-            if (wtFlag !== ' ' || idxFlag === '?') {
-              unstagedPaths.push(fileRel)
-            }
-          }
-        }
-
-        resolve({
-          isGitRepo: true,
-          branch,
-          dirtyCount: Object.keys(fileStatuses).length,
-          fileStatuses,
-          stagedPaths,
-          unstagedPaths,
-        })
-      },
-    )
-  })
-}
-
-function runGitExec(rootPath: string, args: string[]): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile('git', args, { cwd: rootPath, windowsHide: true }, (err, stdout, stderr) => {
-      if (err) {
-        reject(new Error(String(stderr || stdout || err.message).trim() || 'Git 命令执行失败'))
-        return
-      }
-      resolve(String(stdout || '').trim())
-    })
-  })
-}
-
-const SAFE_GIT_BRANCH_RE = /^[A-Za-z0-9._/-]{1,120}$/
-
-/**
- * 严格校验 Git 分支名称，阻断参数注入与非法引用字符
- */
-function validateSafeGitBranchName(raw: string): string {
-  const clean = raw.trim()
-  if (
-    !clean ||
-    !SAFE_GIT_BRANCH_RE.test(clean) ||
-    clean.startsWith('-') ||
-    clean.startsWith('/') ||
-    clean.endsWith('/') ||
-    clean.endsWith('.lock') ||
-    clean.includes('..') ||
-    clean.includes('@{')
-  ) {
-    throw new Error('非法的 Git 分支名称')
-  }
-  return clean
-}
-
-/**
- * 读取工作区当前及全部本地 Git 分支列表（当前分支置顶）
- */
-async function readWorkspaceGitBranches(
-  rootPath: string,
-): Promise<WorkspaceGitBranchesResult> {
-  const status = await readWorkspaceGitStatus(rootPath)
-  if (!status.isGitRepo) {
-    return { isGitRepo: false, current: '', branches: [] }
-  }
-  const raw = await runGitExec(rootPath, ['branch', '--format=%(refname:short)']).catch(
-    () => '',
-  )
-  const seen = new Set<string>()
-  const branches: string[] = []
-  const pushUnique = (name: string) => {
-    const clean = name.trim()
-    if (!clean || seen.has(clean)) return
-    seen.add(clean)
-    branches.push(clean)
-  }
-  if (status.branch) pushUnique(status.branch)
-  for (const line of raw.split(/\r?\n/)) {
-    pushUnique(line)
-    if (branches.length >= 60) break
-  }
-  return {
-    isGitRepo: true,
-    current: status.branch,
-    branches,
-  }
-}
-
 async function searchWorkspaceText(
   rootPath: string,
   query: string,
@@ -504,10 +383,39 @@ async function searchWorkspaceSymbols(
   return results
 }
 
-function startWorkspaceWatcher(rootPath: string): void {
+function stopWorkspaceWatcher(): void {
   activeWatcher?.close()
   activeWatcher = null
+  activeWatcherRoot = null
+  if (watchDebounceTimer) {
+    clearTimeout(watchDebounceTimer)
+    watchDebounceTimer = null
+  }
+  if (skillsWatchDebounceTimer) {
+    clearTimeout(skillsWatchDebounceTimer)
+    skillsWatchDebounceTimer = null
+  }
+}
+
+/**
+ * 在卸载 Worktree 目录前释放本进程对其持有的 fs.watch 监听与 PTY 进程树句柄
+ */
+async function releaseDirectoryHandles(targetDir: string): Promise<void> {
+  const targetKey = normalizePathKey(targetDir)
+  const prefix = `${targetKey}/`
+  if (activeWatcherRoot) {
+    const watcherKey = normalizePathKey(activeWatcherRoot)
+    if (watcherKey === targetKey || watcherKey.startsWith(prefix)) {
+      stopWorkspaceWatcher()
+    }
+  }
+  await terminalManager.closeSessionsInDirectory(targetDir)
+}
+
+function startWorkspaceWatcher(rootPath: string): void {
+  stopWorkspaceWatcher()
   try {
+    activeWatcherRoot = rootPath
     activeWatcher = fs.watch(
       rootPath,
       { recursive: process.platform !== 'linux' },
@@ -594,20 +502,15 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
     }
     case 'workspace:git-status': {
       const guard = requireGuard()
-      return readWorkspaceGitStatus(guard.getRoot())
+      return gitWorkspaceService.getStatus(guard.getRoot())
     }
     case 'workspace:git-branches': {
       const guard = requireGuard()
-      return readWorkspaceGitBranches(guard.getRoot())
+      return gitWorkspaceService.getBranches(guard.getRoot())
     }
     case 'workspace:git-checkout': {
       const guard = requireGuard()
-      const safeBranch = validateSafeGitBranchName(req.branch)
-      const args = req.create
-        ? ['checkout', '-b', safeBranch]
-        : ['checkout', safeBranch]
-      await runGitExec(guard.getRoot(), args)
-      return readWorkspaceGitStatus(guard.getRoot())
+      return gitWorkspaceService.checkoutBranch(guard.getRoot(), req.branch, req.create)
     }
     case 'workspace:search-text': {
       const guard = requireGuard()
@@ -630,24 +533,102 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       const safeRelPaths = req.paths.map(
         (p) => guard.resolveSafePath(p, { allowSensitive: true }).relativePath,
       )
-      if (safeRelPaths.length === 0) {
-        return readWorkspaceGitStatus(guard.getRoot())
-      }
-      const gitArgs = req.stage
-        ? ['add', '--', ...safeRelPaths]
-        : ['restore', '--staged', '--', ...safeRelPaths]
-      await runGitExec(guard.getRoot(), gitArgs)
-      return readWorkspaceGitStatus(guard.getRoot())
+      return gitWorkspaceService.stageFiles(guard.getRoot(), safeRelPaths, req.stage)
+    }
+    case 'workspace:git-discard': {
+      const guard = requireGuard()
+      const safeRelPaths = req.paths.map(
+        (p) => guard.resolveSafePath(p, { allowSensitive: true }).relativePath,
+      )
+      return gitWorkspaceService.discardFiles(guard.getRoot(), safeRelPaths)
     }
     case 'workspace:git-commit': {
       const guard = requireGuard()
-      const cleanMessage = req.message.trim()
-      if (!cleanMessage) {
-        throw new Error('请填写非空的 Git 提交说明')
+      return gitWorkspaceService.commit(guard.getRoot(), req.message)
+    }
+    case 'workspace:git-file-diff': {
+      const guard = requireGuard()
+      const safeRelPath = guard.resolveSafePath(req.relativePath, {
+        allowSensitive: true,
+      }).relativePath
+      return gitWorkspaceService.getFileDiff(guard.getRoot(), safeRelPath, req.scope)
+    }
+    case 'workspace:git-log': {
+      const guard = requireGuard()
+      return gitWorkspaceService.getLog(guard.getRoot(), req.limit)
+    }
+    case 'workspace:git-commit-files': {
+      const guard = requireGuard()
+      return gitWorkspaceService.getCommitFiles(guard.getRoot(), req.hash)
+    }
+    case 'workspace:git-commit-file-diff': {
+      const guard = requireGuard()
+      const safeRelPath = guard.resolveSafePath(req.relativePath, {
+        allowSensitive: true,
+      }).relativePath
+      return gitWorkspaceService.getCommitFileDiff(guard.getRoot(), req.hash, safeRelPath)
+    }
+    case 'workspace:git-fetch': {
+      const guard = requireGuard()
+      return gitWorkspaceService.fetch(guard.getRoot())
+    }
+    case 'workspace:git-pull': {
+      const guard = requireGuard()
+      return gitWorkspaceService.pullFastForwardOnly(guard.getRoot())
+    }
+    case 'workspace:git-push': {
+      const guard = requireGuard()
+      return gitWorkspaceService.push(guard.getRoot())
+    }
+    case 'workspace:git-worktree-list': {
+      const guard = requireGuard()
+      return gitWorktreeService.listWorktrees(guard.getRoot())
+    }
+    case 'workspace:git-worktree-create': {
+      const guard = requireGuard()
+      return gitWorktreeService.createWorktree({
+        repoRoot: guard.getRoot(),
+        branch: req.branch,
+        baseBranch: req.baseBranch,
+        copyEnvFiles: req.copyEnvFiles,
+      })
+    }
+    case 'workspace:git-worktree-merge': {
+      const guard = requireGuard()
+      const result = await gitWorktreeService.mergeWorktreeBack({
+        worktreePath: req.worktreePath,
+        targetBranch: req.targetBranch,
+        strategy: req.strategy,
+        commitMessage: req.commitMessage,
+        cleanupAfterMerge: req.cleanupAfterMerge,
+        releaseHandles: releaseDirectoryHandles,
+      })
+      if (result.cleanedUp) {
+        await sessionStore.markWorktreeCleaned(result.parentRepoRoot, req.worktreePath)
+        if (normalizePathKey(guard.getRoot()) === normalizePathKey(req.worktreePath)) {
+          activeGuard = new WorkspaceGuard(result.parentRepoRoot)
+          mcpManager.setDefaultCwd(activeGuard.getRoot())
+          startWorkspaceWatcher(activeGuard.getRoot())
+        }
       }
-      const output = await runGitExec(guard.getRoot(), ['commit', '-m', cleanMessage])
-      const summary = await readWorkspaceGitStatus(guard.getRoot())
-      return { output, summary }
+      return result
+    }
+    case 'workspace:git-worktree-remove': {
+      const guard = requireGuard()
+      const result = await gitWorktreeService.removeWorktree({
+        repoRoot: guard.getRoot(),
+        worktreePath: req.worktreePath,
+        deleteBranch: req.deleteBranch,
+        forceRemove: req.forceRemove,
+        releaseHandles: releaseDirectoryHandles,
+      })
+      await sessionStore.markWorktreeCleaned(result.parentRepoRoot, req.worktreePath)
+      if (normalizePathKey(guard.getRoot()) === normalizePathKey(req.worktreePath)) {
+        activeGuard = new WorkspaceGuard(result.parentRepoRoot)
+        mcpManager.setDefaultCwd(activeGuard.getRoot())
+        startWorkspaceWatcher(activeGuard.getRoot())
+      }
+      return result
     }
     case 'agent:start-run': {
       const guard = requireGuard()
@@ -664,6 +645,8 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
           : req.modelId
       void agentEngine.executeRun({
         sessionId: req.sessionId,
+        sessionWorkspaceRoot: req.sessionWorkspaceRoot,
+        worktree: req.worktree,
         prompt: req.prompt,
         modelId: effectiveModelId,
         mode: req.mode,
@@ -682,7 +665,8 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
     }
     case 'agent:compact-session': {
       const guard = requireGuard()
-      const existing = await sessionStore.loadSession(guard.getRoot(), req.sessionId)
+      const storageRoot = req.sessionWorkspaceRoot?.trim() || guard.getRoot()
+      const existing = await sessionStore.loadSession(storageRoot, req.sessionId)
       if (!existing || existing.messages.length <= 2) {
         return { compacted: false, messages: existing?.messages || [] }
       }
@@ -747,12 +731,21 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
     }
     case 'agent:load-session': {
       const guard = requireGuard()
-      return sessionStore.loadSession(guard.getRoot(), req.sessionId)
+      const storageRoot = req.workspaceRoot?.trim() || guard.getRoot()
+      return sessionStore.loadSession(storageRoot, req.sessionId)
     }
     case 'agent:delete-session': {
       const guard = requireGuard()
-      await sessionStore.deleteSession(guard.getRoot(), req.sessionId)
+      const storageRoot = req.workspaceRoot?.trim() || guard.getRoot()
+      await sessionStore.deleteSession(storageRoot, req.sessionId)
       return { deleted: true }
+    }
+    case 'agent:mark-worktree-cleaned': {
+      const updated = await sessionStore.markWorktreeCleaned(
+        req.workspaceRoot,
+        req.worktreePath,
+      )
+      return { updated }
     }
     case 'checkpoint:revert-file': {
       return checkpointService.revertFile(req.turnId, req.relativePath)

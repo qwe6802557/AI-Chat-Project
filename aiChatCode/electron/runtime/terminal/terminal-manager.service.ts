@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import crypto from 'node:crypto'
 import { createRequire } from 'node:module'
+import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type {
   CommandExecResult,
@@ -232,6 +233,7 @@ export class TerminalManagerService {
   private readonly primaryBackend: ITerminalBackend = new NodePtyBackend()
   private readonly fallbackBackend: ITerminalBackend = new SpawnTerminalBackend()
   private readonly instances = new Map<string, ITerminalInstance>()
+  private readonly instanceCwds = new Map<string, string>()
 
   /**
    * 创建交互式终端会话（优先 node-pty，异常时自动回退 spawn）
@@ -252,9 +254,11 @@ export class TerminalManagerService {
     }
 
     this.instances.set(terminalId, instance)
+    this.instanceCwds.set(terminalId, path.resolve(options.cwd))
     instance.onData((chunk) => handlers.onData(terminalId, chunk))
     instance.onExit((exitCode) => {
       this.instances.delete(terminalId)
+      this.instanceCwds.delete(terminalId)
       handlers.onExit(terminalId, exitCode)
     })
 
@@ -274,7 +278,33 @@ export class TerminalManagerService {
     if (inst) {
       inst.kill()
       this.instances.delete(terminalId)
+      this.instanceCwds.delete(terminalId)
     }
+  }
+
+  /**
+   * 回收所有工作目录位于指定路径下的交互式终端进程树，避免 Windows 卸载 Worktree 时出现目录句柄占用
+   */
+  async closeSessionsInDirectory(dirPath: string): Promise<number> {
+    const normalizedTarget = path.resolve(dirPath).replace(/\\/g, '/').toLowerCase()
+    const prefix = normalizedTarget.endsWith('/') ? normalizedTarget : `${normalizedTarget}/`
+    const matchedIds: string[] = []
+
+    for (const [terminalId, cwd] of this.instanceCwds.entries()) {
+      const normalizedCwd = path.resolve(cwd).replace(/\\/g, '/').toLowerCase()
+      if (normalizedCwd === normalizedTarget || normalizedCwd.startsWith(prefix)) {
+        matchedIds.push(terminalId)
+      }
+    }
+
+    for (const terminalId of matchedIds) {
+      this.kill(terminalId)
+    }
+
+    if (matchedIds.length > 0 && process.platform === 'win32') {
+      await new Promise((resolve) => setTimeout(resolve, 180))
+    }
+    return matchedIds.length
   }
 
   disposeAll(): void {
@@ -282,6 +312,7 @@ export class TerminalManagerService {
       inst.kill()
     }
     this.instances.clear()
+    this.instanceCwds.clear()
   }
 
   /**

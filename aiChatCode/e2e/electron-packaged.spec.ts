@@ -571,6 +571,107 @@ test.describe('ERJ Code 真实打包桌面产物 E2E 闭环验证', () => {
     await expect(win.locator('.ctx-pill.is-branch')).toContainText('feat/e2e-new-branch')
     expect(readDiskGitBranch(repoDir)).toBe('feat/e2e-new-branch')
 
+    // 2.5 验证 Worktree 隔离创建 -> 真实 Git Diff 审查 -> 暂存提交 -> 提交历史只读审查 -> Squash 回流合并与自动清理
+    await win.locator('.ctx-pill.is-worktree-pill').click()
+    const wtBranchInput = win.locator('.is-worktree-panel .ctx-inline-input')
+    await expect(wtBranchInput).toBeVisible()
+    await wtBranchInput.fill('wt/e2e-delivery')
+    await win.locator('.is-worktree-panel .wt-create-submit').click()
+    await expect(win.locator('.ctx-pill.is-worktree-pill')).toContainText('WT · wt/e2e-delivery', {
+      timeout: 15_000,
+    })
+
+    const wtListOut = execFileSync('git', ['worktree', 'list', '--porcelain'], {
+      cwd: repoDir,
+      encoding: 'utf8',
+      windowsHide: true,
+    })
+    const wtDirLine = wtListOut
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith('worktree '))
+      .map((line) => line.slice('worktree '.length).trim())
+      .find((p) => p.toLowerCase().includes('wt-e2e-delivery'))
+    expect(wtDirLine).toBeTruthy()
+    const wtDir = path.resolve(wtDirLine!)
+
+    // 在隔离 Worktree 目录修改并新增文件（主仓保持完全干净不受污染）
+    await fs.writeFile(
+      path.join(wtDir, 'src', 'index.ts'),
+      'export const greet = (name: string): string => `Hello Worktree ${name}`\nexport const version = 2\n',
+      'utf8',
+    )
+    await fs.writeFile(
+      path.join(wtDir, 'src', 'wt-note.ts'),
+      'export const isolated = true\n',
+      'utf8',
+    )
+    const mainStatusWhileWtDirty = execFileSync('git', ['status', '--porcelain'], {
+      cwd: repoDir,
+      encoding: 'utf8',
+      windowsHide: true,
+    }).trim()
+    expect(mainStatusWhileWtDirty).toBe('')
+
+    // 切换至分屏代码审查与 Git 交付大岛，校验真实 Git 变更、Diff、暂存提交与历史只读审阅
+    await win.locator('button[title*="分屏代码审查与 Git 交付"]').click()
+    await expect(win.locator('.split-review-island')).toBeVisible()
+    await expect(win.locator('.git-sync-toolbar .branch-chip')).toContainText('wt/e2e-delivery')
+    await expect(win.locator('.git-changes-sidebar')).toContainText('index.ts', {
+      timeout: 15_000,
+    })
+    await expect(win.locator('.git-changes-sidebar')).toContainText('wt-note.ts')
+
+    // 点击变更文件，验证复用 DiffReviewEditor 展示真实 Git Diff（git-working 模式）
+    await win.locator('.git-changes-sidebar .git-file-row', { hasText: 'index.ts' }).click()
+    await expect(win.locator('.diff-review-shell .diff-actions')).toContainText('暂存')
+    await expect(win.locator('.diff-review-shell .diff-actions')).toContainText('丢弃')
+
+    // 全部暂存并提交
+    await win
+      .locator('.git-changes-sidebar .group-act-btn', { hasText: '全部暂存' })
+      .click()
+    await expect(win.locator('.git-changes-sidebar')).toContainText('已暂存更改')
+
+    await win.locator('.git-delivery-bar .commit-primary-btn').click()
+    await win.locator('.commit-composer-bar .commit-input').fill('feat(e2e): 隔离 Worktree 真实提交验证')
+    await win.locator('.commit-composer-bar .commit-primary-btn').click()
+    await expect(win.locator('.git-changes-sidebar')).toContainText('工作区干净', {
+      timeout: 15_000,
+    })
+
+    // 切换至「历史」Tab 展开刚生成的提交并打开只读 Commit Diff
+    await win.locator('.side-mode-tabs .side-tab', { hasText: '历史' }).click()
+    const latestCommitRow = win.locator('.git-history-sidebar .commit-row', {
+      hasText: 'feat(e2e): 隔离 Worktree 真实提交验证',
+    })
+    await expect(latestCommitRow).toBeVisible({ timeout: 10_000 })
+    await latestCommitRow.click()
+    await win
+      .locator('.git-history-sidebar .commit-file-row', { hasText: 'index.ts' })
+      .click()
+    await expect(win.locator('.diff-review-shell .diff-readonly-tag')).toHaveText('只读')
+    await win.locator('.diff-review-shell .diff-ghost-btn', { hasText: '返回工作区' }).click()
+
+    // 打开 Worktree 回流合并弹窗，执行 Squash 合并回 master 并自动清理 Worktree 目录
+    await win.locator('.git-sync-toolbar .wt-merge-btn').click()
+    await expect(win.locator('.wt-modal-card')).toBeVisible()
+    await win.locator('#wt-target-branch').selectOption('master')
+    await win.locator('.wt-modal-card .wt-primary-btn').click()
+    await expect(win.locator('.wt-modal-card')).toBeHidden({ timeout: 15_000 })
+    await expect(win.locator('.git-sync-toolbar .branch-chip')).toContainText('master', {
+      timeout: 15_000,
+    })
+
+    // 磁盘级校验：主仓已包含合入文件，且隔离 Worktree 目录已无锁彻底移除
+    expect(await fs.readFile(path.join(repoDir, 'src', 'wt-note.ts'), 'utf8')).toContain(
+      'isolated = true',
+    )
+    await expect(fs.access(wtDir)).rejects.toThrow()
+
+    // 返回全景视图继续后续 MCP / 技能 / 终端 / 双主题校验
+    await win.locator('button[title*="返回全景视图"]').click()
+    await expect(win.locator('.ctx-pill.is-branch')).toContainText('master')
+
     // 打开「插件」弹窗验证真实 Streamable HTTP MCP 握手、工具发现与 .agents/skills 渐进式加载
     await win.locator('.project-hub .nav-row', { hasText: '插件' }).click()
     await expect(win.locator('.eco-window')).toBeVisible()

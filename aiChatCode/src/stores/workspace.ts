@@ -2,6 +2,15 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import type {
   FileDiffRecord,
+  GitCommitFileEntry,
+  GitCommitSummary,
+  GitDiffScope,
+  GitFileDiffResult,
+  GitSyncResult,
+  GitWorktreeCreateResult,
+  GitWorktreeInfo,
+  GitWorktreeMergeResult,
+  GitWorktreeMergeStrategy,
   WorkspaceGitBranchesResult,
   WorkspaceGitSummary,
   WorkspaceSearchMatch,
@@ -105,18 +114,34 @@ export interface KnownWorkspaceOption {
 
 export const useWorkspaceStore = defineStore('workspace', () => {
   const workspaceRoot = ref<string>('')
+  const activeWorktreeParentRoot = ref<string>('')
   const recentWorkspaces = ref<string[]>(loadRecentFromStorage())
   const fileTree = ref<WorkspaceTreeNode[]>([])
   const treeLoading = ref(false)
   const gitSummary = ref<WorkspaceGitSummary>({
     isGitRepo: false,
     branch: '',
+    upstream: undefined,
+    ahead: 0,
+    behind: 0,
+    hasRemote: false,
+    isWorktree: false,
+    parentRepoRoot: undefined,
     dirtyCount: 0,
+    totalAdditions: 0,
+    totalDeletions: 0,
     fileStatuses: {},
+    fileStats: {},
     stagedPaths: [],
     unstagedPaths: [],
   })
   const gitBranches = ref<string[]>([])
+  const gitFileDiffs = ref<Record<string, GitFileDiffResult>>({})
+  const gitCommits = ref<GitCommitSummary[]>([])
+  const gitCommitsLoading = ref(false)
+  const gitSyncAction = ref<'' | 'fetch' | 'pull' | 'push'>('')
+  const gitWorktrees = ref<GitWorktreeInfo[]>([])
+  const activeCommitDiff = ref<GitFileDiffResult | null>(null)
 
   const openTabs = ref<OpenEditorTab[]>([])
   const activeTabPath = ref<string>('')
@@ -127,15 +152,23 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     () => openTabs.value.find((t) => t.relativePath === activeTabPath.value) || null,
   )
 
+  const primaryProjectRoot = computed(
+    () =>
+      gitSummary.value.parentRepoRoot ||
+      activeWorktreeParentRoot.value ||
+      workspaceRoot.value,
+  )
+
   const workspaceName = computed(() => {
-    if (!workspaceRoot.value) return '未打开工作区'
-    return extractFolderName(workspaceRoot.value)
+    const base = primaryProjectRoot.value || workspaceRoot.value
+    if (!base) return '未打开工作区'
+    return extractFolderName(base)
   })
 
   const knownWorkspaces = computed<KnownWorkspaceOption[]>(() => {
     const authStore = useAuthStore()
     const candidates = [
-      workspaceRoot.value,
+      primaryProjectRoot.value,
       ...recentWorkspaces.value,
       ...(authStore.isUiPreviewMode
         ? [PREVIEW_WORKSPACE_ROOT, PREVIEW_SECONDARY_WORKSPACE_ROOT]
@@ -218,25 +251,38 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     })
   }
 
-  const openWorkspace = async (rootPath: string) => {
+  const openWorkspace = async (
+    rootPath: string,
+    options?: { recordRecent?: boolean; parentRepoRoot?: string },
+  ) => {
     const res = await runtimeBridge.invoke<{ workspaceRoot: string }>({
       type: 'workspace:set-root',
       rootPath,
     })
     workspaceRoot.value = res.workspaceRoot
+    activeWorktreeParentRoot.value = options?.parentRepoRoot?.trim() || ''
     openTabs.value = []
     activeTabPath.value = ''
+    gitFileDiffs.value = {}
+    activeCommitDiff.value = null
 
-    const nextRecent = [
-      res.workspaceRoot,
-      ...recentWorkspaces.value.filter(
-        (p) => normalizePathKey(p) !== normalizePathKey(res.workspaceRoot),
-      ),
-    ].slice(0, 8)
-    recentWorkspaces.value = nextRecent
-    saveRecentToStorage(nextRecent)
+    if (options?.recordRecent !== false) {
+      const nextRecent = [
+        res.workspaceRoot,
+        ...recentWorkspaces.value.filter(
+          (p) => normalizePathKey(p) !== normalizePathKey(res.workspaceRoot),
+        ),
+      ].slice(0, 8)
+      recentWorkspaces.value = nextRecent
+      saveRecentToStorage(nextRecent)
+    }
 
-    await Promise.all([refreshTree(), refreshGitStatus(), refreshGitBranches()])
+    await Promise.all([
+      refreshTree(),
+      refreshGitStatus(),
+      refreshGitBranches(),
+      refreshWorktrees(),
+    ])
   }
 
   /**
@@ -362,9 +408,419 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   const refreshGitStatus = async () => {
     if (!workspaceRoot.value) return
-    gitSummary.value = await runtimeBridge.invoke<WorkspaceGitSummary>({
+    const nextSummary = await runtimeBridge.invoke<WorkspaceGitSummary>({
       type: 'workspace:git-status',
     })
+    gitSummary.value = nextSummary
+    if (nextSummary.isWorktree && nextSummary.parentRepoRoot) {
+      activeWorktreeParentRoot.value = nextSummary.parentRepoRoot
+    } else if (!nextSummary.isWorktree) {
+      activeWorktreeParentRoot.value = ''
+    }
+    const nextDiffs: Record<string, GitFileDiffResult> = {}
+    for (const [relPath, rec] of Object.entries(gitFileDiffs.value)) {
+      if (nextSummary.fileStatuses[relPath]) {
+        nextDiffs[relPath] = rec
+      }
+    }
+    gitFileDiffs.value = nextDiffs
+  }
+
+  /**
+   * 按需加载指定文件的真实 Git Diff（支持 head / staged / unstaged 三态）
+   */
+  const loadGitFileDiff = async (
+    relativePath: string,
+    scope: GitDiffScope = 'head',
+  ): Promise<GitFileDiffResult> => {
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
+      const diffStore = useDiffReviewStore()
+      const existing = diffStore.getDiffByPath(relativePath)
+      const fallbackText = PREVIEW_FILE_CONTENTS[relativePath] || ''
+      const previewRes: GitFileDiffResult = {
+        relativePath,
+        scope,
+        status: gitSummary.value.fileStatuses[relativePath] || 'M',
+        beforeContent: existing?.beforeContent ?? fallbackText,
+        afterContent: existing?.afterContent ?? fallbackText,
+        additions: existing?.additions ?? 0,
+        deletions: existing?.deletions ?? 0,
+        isBinary: false,
+        tooLarge: false,
+      }
+      gitFileDiffs.value = {
+        ...gitFileDiffs.value,
+        [relativePath]: previewRes,
+      }
+      return previewRes
+    }
+    const res = await runtimeBridge.invoke<GitFileDiffResult>({
+      type: 'workspace:git-file-diff',
+      relativePath,
+      scope,
+    })
+    gitFileDiffs.value = {
+      ...gitFileDiffs.value,
+      [relativePath]: res,
+    }
+    return res
+  }
+
+  /**
+   * 打开 Git 变更文件并自动加载真实 Git Diff（兼容已删除文件的虚拟只读 Diff 视图）
+   */
+  const openGitChangedFile = async (
+    relativePath: string,
+    scope: GitDiffScope = 'head',
+  ): Promise<GitFileDiffResult> => {
+    activeCommitDiff.value = null
+    const diffRes = await loadGitFileDiff(relativePath, scope)
+    const existingTab = openTabs.value.find((t) => t.relativePath === relativePath)
+    if (existingTab) {
+      activeTabPath.value = relativePath
+      existingTab.viewMode = 'diff'
+      if (!existingTab.isDirty && !diffRes.isBinary && !diffRes.tooLarge) {
+        existingTab.content = diffRes.afterContent
+        existingTab.savedContent = diffRes.afterContent
+      }
+      return diffRes
+    }
+
+    if (diffRes.status === 'D' || diffRes.isBinary || diffRes.tooLarge) {
+      const name = relativePath.split('/').pop() || relativePath
+      openTabs.value.push({
+        relativePath,
+        name,
+        content: diffRes.afterContent,
+        savedContent: diffRes.afterContent,
+        isDirty: false,
+        viewMode: 'diff',
+        diskConflict: null,
+      })
+      activeTabPath.value = relativePath
+      return diffRes
+    }
+
+    await openFile(relativePath, 'diff')
+    return diffRes
+  }
+
+  /**
+   * 丢弃指定路径的未提交变更（已跟踪还原至 HEAD，未跟踪删除文件）
+   */
+  const discardFiles = async (paths: string[]): Promise<void> => {
+    if (paths.length === 0) return
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
+      const removeSet = new Set(paths)
+      const nextStatuses: Record<string, string> = {}
+      for (const [k, v] of Object.entries(gitSummary.value.fileStatuses)) {
+        if (!removeSet.has(k)) nextStatuses[k] = v
+      }
+      gitSummary.value = {
+        ...gitSummary.value,
+        dirtyCount: Object.keys(nextStatuses).length,
+        fileStatuses: nextStatuses,
+        stagedPaths: (gitSummary.value.stagedPaths || []).filter((p) => !removeSet.has(p)),
+        unstagedPaths: (gitSummary.value.unstagedPaths || []).filter((p) => !removeSet.has(p)),
+      }
+      return
+    }
+    gitSummary.value = await runtimeBridge.invoke<WorkspaceGitSummary>({
+      type: 'workspace:git-discard',
+      paths,
+    })
+    const nextDiffs = { ...gitFileDiffs.value }
+    for (const p of paths) {
+      delete nextDiffs[p]
+      await reloadOpenTabFromDisk(p)
+    }
+    gitFileDiffs.value = nextDiffs
+    await refreshTree()
+  }
+
+  /**
+   * 刷新近期提交历史列表
+   */
+  const refreshGitLog = async (limit = 30): Promise<GitCommitSummary[]> => {
+    if (!workspaceRoot.value) {
+      gitCommits.value = []
+      return []
+    }
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
+      gitCommits.value = [
+        {
+          hash: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678',
+          shortHash: 'a1b2c3d',
+          subject: 'feat(code): 升级审阅台真实 Git Diff 与 Worktree 隔离交付',
+          author: 'ERJ Developer',
+          timestamp: Date.now() - 18 * 60 * 1000,
+          unpushed: true,
+        },
+        {
+          hash: '9876543210fedcba9876543210fedcba98765432',
+          shortHash: '9876543',
+          subject: 'feat(mcp): 完成 MCP Resources/Prompts 面板与结构化日志',
+          author: 'ERJ Developer',
+          timestamp: Date.now() - 3 * 60 * 60 * 1000,
+          unpushed: false,
+        },
+      ]
+      return gitCommits.value
+    }
+    if (!gitSummary.value.isGitRepo) {
+      gitCommits.value = []
+      return []
+    }
+    gitCommitsLoading.value = true
+    try {
+      gitCommits.value = await runtimeBridge.invoke<GitCommitSummary[]>({
+        type: 'workspace:git-log',
+        limit,
+      })
+      return gitCommits.value
+    } finally {
+      gitCommitsLoading.value = false
+    }
+  }
+
+  /**
+   * 读取单次历史提交涉及的文件清单
+   */
+  const loadCommitFiles = async (hash: string): Promise<GitCommitFileEntry[]> => {
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
+      return [
+        {
+          relativePath: PREVIEW_DIFF_RECORD.relativePath,
+          status: 'M',
+          additions: PREVIEW_DIFF_RECORD.additions,
+          deletions: PREVIEW_DIFF_RECORD.deletions,
+        },
+      ]
+    }
+    return runtimeBridge.invoke<GitCommitFileEntry[]>({
+      type: 'workspace:git-commit-files',
+      hash,
+    })
+  }
+
+  /**
+   * 读取并打开某次历史提交的只读单文件 Diff
+   */
+  const openCommitFileDiff = async (
+    hash: string,
+    relativePath: string,
+  ): Promise<GitFileDiffResult> => {
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
+      const res: GitFileDiffResult = {
+        relativePath,
+        scope: 'commit',
+        status: 'M',
+        beforeContent: PREVIEW_DIFF_RECORD.beforeContent,
+        afterContent: PREVIEW_DIFF_RECORD.afterContent,
+        additions: PREVIEW_DIFF_RECORD.additions,
+        deletions: PREVIEW_DIFF_RECORD.deletions,
+        isBinary: false,
+        tooLarge: false,
+        commitHash: hash,
+      }
+      activeCommitDiff.value = res
+      return res
+    }
+    const res = await runtimeBridge.invoke<GitFileDiffResult>({
+      type: 'workspace:git-commit-file-diff',
+      hash,
+      relativePath,
+    })
+    activeCommitDiff.value = res
+    return res
+  }
+
+  const clearActiveCommitDiff = () => {
+    activeCommitDiff.value = null
+  }
+
+  /**
+   * 远端 Fetch（更新引用并刷新 ahead/behind 遥测）
+   */
+  const fetchGitRemote = async (): Promise<GitSyncResult> => {
+    gitSyncAction.value = 'fetch'
+    try {
+      const authStore = useAuthStore()
+      if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
+        return { output: '预览模式已刷新远端引用', summary: gitSummary.value }
+      }
+      const res = await runtimeBridge.invoke<GitSyncResult>({
+        type: 'workspace:git-fetch',
+      })
+      gitSummary.value = res.summary
+      await Promise.all([refreshGitBranches(), refreshGitLog()])
+      return res
+    } finally {
+      gitSyncAction.value = ''
+    }
+  }
+
+  /**
+   * 严格 fast-forward Pull（禁止静默合入或冲突覆盖）
+   */
+  const pullGitRemote = async (): Promise<GitSyncResult> => {
+    gitSyncAction.value = 'pull'
+    try {
+      const authStore = useAuthStore()
+      if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
+        return { output: '预览模式已完成拉取', summary: gitSummary.value }
+      }
+      const res = await runtimeBridge.invoke<GitSyncResult>({
+        type: 'workspace:git-pull',
+      })
+      gitSummary.value = res.summary
+      await Promise.all([refreshTree(), refreshGitBranches(), refreshGitLog()])
+      for (const tab of openTabs.value) {
+        if (!tab.isDirty) {
+          await reloadOpenTabFromDisk(tab.relativePath)
+        }
+      }
+      return res
+    } finally {
+      gitSyncAction.value = ''
+    }
+  }
+
+  /**
+   * 安全 Push（首次推送自动 -u，严禁隐式 force）
+   */
+  const pushGitRemote = async (): Promise<GitSyncResult> => {
+    gitSyncAction.value = 'push'
+    try {
+      const authStore = useAuthStore()
+      if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
+        gitSummary.value = { ...gitSummary.value, ahead: 0 }
+        return { output: '预览模式已完成推送', summary: gitSummary.value }
+      }
+      const res = await runtimeBridge.invoke<GitSyncResult>({
+        type: 'workspace:git-push',
+      })
+      gitSummary.value = res.summary
+      await refreshGitLog()
+      return res
+    } finally {
+      gitSyncAction.value = ''
+    }
+  }
+
+  /**
+   * 刷新当前仓库的 Worktree 列表
+   */
+  const refreshWorktrees = async (): Promise<GitWorktreeInfo[]> => {
+    if (!workspaceRoot.value) {
+      gitWorktrees.value = []
+      return []
+    }
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
+      gitWorktrees.value = [
+        {
+          path: workspaceRoot.value,
+          head: 'a1b2c3d',
+          branch: gitSummary.value.branch || 'master',
+          isMain: true,
+          isCurrent: true,
+          isManaged: false,
+          isLocked: false,
+          prunable: false,
+        },
+      ]
+      return gitWorktrees.value
+    }
+    if (!gitSummary.value.isGitRepo) {
+      gitWorktrees.value = []
+      return []
+    }
+    gitWorktrees.value = await runtimeBridge
+      .invoke<GitWorktreeInfo[]>({
+        type: 'workspace:git-worktree-list',
+      })
+      .catch(() => [])
+    return gitWorktrees.value
+  }
+
+  /**
+   * 创建托管于应用数据隔离目录的新 Worktree 并立即切换进入
+   */
+  const createWorktreeDirectory = async (params: {
+    branch: string
+    baseBranch?: string
+    copyEnvFiles?: boolean
+  }): Promise<GitWorktreeCreateResult> => {
+    const cleanBranch = assertValidBranchInput(params.branch)
+    const res = await runtimeBridge.invoke<GitWorktreeCreateResult>({
+      type: 'workspace:git-worktree-create',
+      branch: cleanBranch,
+      baseBranch: params.baseBranch,
+      copyEnvFiles: params.copyEnvFiles,
+    })
+    await openWorkspace(res.worktreePath, {
+      recordRecent: false,
+      parentRepoRoot: res.parentRepoRoot,
+    })
+    return res
+  }
+
+  /**
+   * 将当前或指定 Worktree 安全合并回目标分支，并在清理后自动切回主仓
+   */
+  const mergeWorktreeBack = async (params: {
+    worktreePath: string
+    targetBranch: string
+    strategy: GitWorktreeMergeStrategy
+    commitMessage?: string
+    cleanupAfterMerge?: boolean
+  }): Promise<GitWorktreeMergeResult> => {
+    const res = await runtimeBridge.invoke<GitWorktreeMergeResult>({
+      type: 'workspace:git-worktree-merge',
+      worktreePath: params.worktreePath,
+      targetBranch: params.targetBranch,
+      strategy: params.strategy,
+      commitMessage: params.commitMessage,
+      cleanupAfterMerge: params.cleanupAfterMerge,
+    })
+    if (res.cleanedUp) {
+      await openWorkspace(res.parentRepoRoot, { recordRecent: true })
+    } else {
+      await Promise.all([refreshGitStatus(), refreshGitBranches(), refreshWorktrees()])
+    }
+    return res
+  }
+
+  /**
+   * 卸载并删除指定 Worktree（前置释放句柄，删除当前目录时自动切回主仓）
+   */
+  const removeWorktreeDirectory = async (params: {
+    worktreePath: string
+    deleteBranch?: boolean
+    forceRemove?: boolean
+  }): Promise<{ removedPath: string; deletedBranch?: string; parentRepoRoot: string }> => {
+    const res = await runtimeBridge.invoke<{
+      removedPath: string
+      deletedBranch?: string
+      parentRepoRoot: string
+    }>({
+      type: 'workspace:git-worktree-remove',
+      worktreePath: params.worktreePath,
+      deleteBranch: params.deleteBranch,
+      forceRemove: params.forceRemove,
+    })
+    if (normalizePathKey(workspaceRoot.value) === normalizePathKey(params.worktreePath)) {
+      await openWorkspace(res.parentRepoRoot, { recordRecent: true })
+    } else {
+      await Promise.all([refreshGitBranches(), refreshWorktrees()])
+    }
+    return res
   }
 
   const triggerReveal = (relativePath: string, location?: FileOpenLocation) => {
@@ -548,16 +1004,30 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   const resetWorkspaceState = () => {
     workspaceRoot.value = ''
+    activeWorktreeParentRoot.value = ''
     fileTree.value = []
     gitSummary.value = {
       isGitRepo: false,
       branch: '',
+      upstream: undefined,
+      ahead: 0,
+      behind: 0,
+      hasRemote: false,
+      isWorktree: false,
+      parentRepoRoot: undefined,
       dirtyCount: 0,
+      totalAdditions: 0,
+      totalDeletions: 0,
       fileStatuses: {},
+      fileStats: {},
       stagedPaths: [],
       unstagedPaths: [],
     }
     gitBranches.value = []
+    gitFileDiffs.value = {}
+    gitCommits.value = []
+    gitWorktrees.value = []
+    activeCommitDiff.value = null
     openTabs.value = []
     activeTabPath.value = ''
     pendingReveal.value = null
@@ -743,41 +1213,53 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       message: clean,
     })
     gitSummary.value = res.summary
+    gitFileDiffs.value = {}
+    await refreshGitLog()
     return res.output || clean
   }
 
   /**
-   * 根据当前变更文件与 Diff 统计生成 Conventional Commit 提交说明草稿
+   * 根据真实 Git 暂存区或工作树变更统计生成中文 Conventional Commit 提交说明草稿
    */
   const generateDraftCommitMessage = (): string => {
-    const diffStore = useDiffReviewStore()
-    const changed = diffStore.changedFiles
-    const gitPaths = Object.keys(gitSummary.value.fileStatuses)
-    const primaryPath = changed[0]?.relativePath || gitPaths[0] || ''
+    const staged = gitSummary.value.stagedPaths || []
+    const allChanged = Object.keys(gitSummary.value.fileStatuses)
+    const targetPaths = staged.length > 0 ? staged : allChanged
+    const primaryPath = targetPaths[0] || ''
     const segments = primaryPath.split('/').filter(Boolean)
     const scope =
       segments.length >= 2
         ? segments[segments.length - 2]
         : segments[0]?.replace(/\.[^.]+$/, '') || 'workspace'
-    const fileName = segments[segments.length - 1] || 'changes'
+    const fileName = segments[segments.length - 1] || '工作区变更'
 
-    if (changed.length > 0) {
-      const hasAddedOnly = changed.every((c) => !c.existedBefore)
-      const prefix = hasAddedOnly ? 'feat' : 'fix'
-      const tail =
-        changed.length > 1
-          ? `update ${fileName} and ${changed.length - 1} more files (+${diffStore.totalAdditions}/-${diffStore.totalDeletions})`
-          : `refine ${fileName} (+${changed[0].additions}/-${changed[0].deletions})`
-      return `${prefix}(${scope}): ${tail}`
+    if (targetPaths.length > 0) {
+      const statsMap = gitSummary.value.fileStats || {}
+      let adds = 0
+      let dels = 0
+      for (const p of targetPaths) {
+        adds += statsMap[p]?.additions ?? 0
+        dels += statsMap[p]?.deletions ?? 0
+      }
+      const allNew = targetPaths.every((p) => {
+        const code = gitSummary.value.fileStatuses[p]
+        return code === 'A' || code === 'U'
+      })
+      const prefix = allNew ? 'feat' : 'refactor'
+      const statSuffix = adds > 0 || dels > 0 ? ` (+${adds}/-${dels})` : ''
+      const summaryText =
+        targetPaths.length > 1
+          ? `更新 ${fileName} 等 ${targetPaths.length} 个文件${statSuffix}`
+          : `调整 ${fileName}${statSuffix}`
+      return `${prefix}(${scope}): ${summaryText}`
     }
-    if (gitPaths.length > 0) {
-      return `chore(${scope}): update ${gitPaths.length} modified workspace file${gitPaths.length > 1 ? 's' : ''}`
-    }
-    return 'chore(workspace): sync local changes'
+    return 'chore(workspace): 同步本地工作区变更'
   }
 
   return {
     workspaceRoot,
+    primaryProjectRoot,
+    activeWorktreeParentRoot,
     workspaceName,
     recentWorkspaces,
     knownWorkspaces,
@@ -785,6 +1267,12 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     treeLoading,
     gitSummary,
     gitBranches,
+    gitFileDiffs,
+    gitCommits,
+    gitCommitsLoading,
+    gitSyncAction,
+    gitWorktrees,
+    activeCommitDiff,
     openTabs,
     activeTabPath,
     activeTab,
@@ -798,6 +1286,20 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     refreshGitStatus,
     refreshGitBranches,
     checkoutGitBranch,
+    loadGitFileDiff,
+    openGitChangedFile,
+    discardFiles,
+    refreshGitLog,
+    loadCommitFiles,
+    openCommitFileDiff,
+    clearActiveCommitDiff,
+    fetchGitRemote,
+    pullGitRemote,
+    pushGitRemote,
+    refreshWorktrees,
+    createWorktreeDirectory,
+    mergeWorktreeBack,
+    removeWorktreeDirectory,
     openFile,
     openFileByReference,
     updateTabContent,

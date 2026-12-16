@@ -13,6 +13,23 @@ interface PendingRpc {
 }
 
 /**
+ * 将可能包含 Vue/Pinia 响应式 Proxy 的载荷递归转为可安全通过 MessagePort 结构化克隆的纯数据
+ */
+function toPlainCloneable<T>(value: T): T {
+  if (value === null || typeof value !== 'object') return value
+  if (Array.isArray(value)) {
+    return value.map((item) => toPlainCloneable(item)) as unknown as T
+  }
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (v !== undefined) {
+      out[k] = toPlainCloneable(v)
+    }
+  }
+  return out as T
+}
+
+/**
  * 渲染进程 <-> Local Agent Runtime (UtilityProcess) 强类型通信桥
  */
 class RuntimeBridgeService {
@@ -98,14 +115,19 @@ class RuntimeBridgeService {
   ): Promise<T> {
     await this.ensureConnected()
     const id = `rpc_${Date.now()}_${++this.reqCounter}`
-    const fullRequest = { ...payload, id } as RuntimeRequest
+    const fullRequest = toPlainCloneable({ ...payload, id }) as RuntimeRequest
 
     return new Promise<T>((resolve, reject) => {
       this.pending.set(id, {
         resolve: (data) => resolve(data as T),
         reject,
       })
-      this.port!.postMessage(fullRequest)
+      try {
+        this.port!.postMessage(fullRequest)
+      } catch (err) {
+        this.pending.delete(id)
+        reject(err instanceof Error ? err : new Error(String(err)))
+      }
     })
   }
 

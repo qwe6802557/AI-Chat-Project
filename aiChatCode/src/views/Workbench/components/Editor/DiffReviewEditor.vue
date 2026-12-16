@@ -5,16 +5,39 @@
         <span :class="['ft-tag', 'mono-num', fileType.cls]">{{ fileType.label }}</span>
         <span class="diff-file">{{ shortFileName }}</span>
         <span v-if="dirPath" class="diff-dir">{{ dirPath }}</span>
+        <span v-if="effectiveMode === 'git-commit' && commitShortHash" class="diff-commit-tag mono-num">
+          {{ commitShortHash }}
+        </span>
       </div>
       <div class="diff-actions">
         <span class="diff-stat-add mono-num">+{{ diff.additions }}</span>
         <span class="diff-stat-del mono-num">-{{ diff.deletions }}</span>
-        <button type="button" class="diff-ghost-btn accept" @click="emit('accept-file')">
-          采纳
-        </button>
-        <button type="button" class="diff-ghost-btn revert" @click="emit('revert-file')">
-          还原
-        </button>
+        <template v-if="effectiveMode === 'git-commit'">
+          <span class="diff-readonly-tag">只读</span>
+          <button type="button" class="diff-ghost-btn" @click="emit('close-preview')">
+            返回工作区
+          </button>
+        </template>
+        <template v-else-if="effectiveMode === 'git-working'">
+          <button
+            type="button"
+            class="diff-ghost-btn accept"
+            @click="isStaged ? emit('unstage-file') : emit('stage-file')"
+          >
+            {{ isStaged ? '取消暂存' : '暂存' }}
+          </button>
+          <button type="button" class="diff-ghost-btn revert" @click="emit('discard-file')">
+            丢弃
+          </button>
+        </template>
+        <template v-else>
+          <button type="button" class="diff-ghost-btn accept" @click="emit('accept-file')">
+            采纳
+          </button>
+          <button type="button" class="diff-ghost-btn revert" @click="emit('revert-file')">
+            还原
+          </button>
+        </template>
       </div>
     </div>
 
@@ -40,20 +63,41 @@ import {
   resolveLanguageExtension,
 } from './codemirror-theme'
 
+export interface DiffReviewContentInput {
+  relativePath: string
+  beforeContent: string
+  additions: number
+  deletions: number
+  updatedAt?: number
+}
+
 const props = defineProps<{
-  diff: FileDiffRecord
+  diff: FileDiffRecord | DiffReviewContentInput
   currentContent: string
   revealTarget?: CodeMirrorRevealRequest | null
+  diffMode?: 'checkpoint' | 'git-working' | 'git-commit'
+  readonly?: boolean
+  commitShortHash?: string
+  isStaged?: boolean
 }>()
 
 const emit = defineEmits<{
   'update:content': [value: string]
   'accept-file': []
   'revert-file': []
+  'stage-file': []
+  'unstage-file': []
+  'discard-file': []
+  'close-preview': []
   save: []
 }>()
 
 const appearanceStore = useAppearanceStore()
+
+const effectiveMode = computed(() => props.diffMode || 'checkpoint')
+const isReadonlyView = computed(
+  () => Boolean(props.readonly) || effectiveMode.value === 'git-commit',
+)
 
 const shortFileName = computed(
   () => props.diff.relativePath.split('/').pop() || props.diff.relativePath,
@@ -96,19 +140,23 @@ const mountMergeView = () => {
     extensions: [
       lineNumbers(),
       createJumpHighlightExtension(),
-      history(),
-      keymap.of([
-        {
-          key: 'Mod-s',
-          preventDefault: true,
-          run: () => {
-            emit('save')
-            return true
-          },
-        },
-        ...defaultKeymap,
-        ...historyKeymap,
-      ]),
+      ...(isReadonlyView.value
+        ? [EditorState.readOnly.of(true), EditorView.editable.of(false)]
+        : [
+            history(),
+            keymap.of([
+              {
+                key: 'Mod-s',
+                preventDefault: true,
+                run: () => {
+                  emit('save')
+                  return true
+                },
+              },
+              ...defaultKeymap,
+              ...historyKeymap,
+            ]),
+          ]),
       resolveLanguageExtension(props.diff.relativePath),
       themeCompartment.of(
         buildEditorThemeExtension(appearanceStore.isDark, appearanceStore.codeFontSize),
@@ -123,14 +171,18 @@ const mountMergeView = () => {
         original: props.diff.beforeContent,
         highlightChanges: true,
         gutter: true,
-        mergeControls: true,
+        mergeControls: !isReadonlyView.value,
         collapseUnchanged: { margin: 3, minSize: 4 },
       }),
-      EditorView.updateListener.of((update) => {
-        if (update.docChanged) {
-          emit('update:content', update.state.doc.toString())
-        }
-      }),
+      ...(isReadonlyView.value
+        ? []
+        : [
+            EditorView.updateListener.of((update) => {
+              if (update.docChanged) {
+                emit('update:content', update.state.doc.toString())
+              }
+            }),
+          ]),
     ],
   })
 
@@ -142,7 +194,14 @@ const mountMergeView = () => {
 }
 
 watch(
-  () => [props.diff.relativePath, props.diff.updatedAt],
+  () => [
+    props.diff.relativePath,
+    props.diff.beforeContent,
+    props.diff.updatedAt,
+    props.diffMode,
+    props.readonly,
+    props.commitShortHash,
+  ],
   () => {
     mountMergeView()
   },
@@ -196,6 +255,22 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 10px;
   flex-shrink: 0;
+}
+
+.diff-commit-tag {
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--erj-border);
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-secondary);
+  font-size: 10.5px;
+  flex-shrink: 0;
+}
+
+.diff-readonly-tag {
+  font-size: 10.5px;
+  color: var(--erj-ink-subtle);
+  padding: 0 4px;
 }
 
 .diff-meta {

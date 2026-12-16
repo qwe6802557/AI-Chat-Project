@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useAgentTaskStore } from '@/stores/agentTask'
 import { useAuthStore } from '@/stores/auth'
 import { useWorkspaceStore } from '@/stores/workspace'
 import NewSessionContextBar from '../NewSessionContextBar.vue'
@@ -53,5 +54,41 @@ describe('NewSessionContextBar', () => {
     await wrapper.vm.$nextTick()
     expect(wrapper.find('.ctx-pill.is-project').text()).toContain('erj-sandbox')
     expect(workspaceStore.knownWorkspaces.some((w) => w.name === 'erj-sandbox')).toBe(true)
+  })
+
+  it('在 Git 仓库下展示 Worktree 隔离入口并支持提交创建隔离会话', async () => {
+    const authStore = useAuthStore()
+    authStore.enterUiPreview()
+    const workspaceStore = useWorkspaceStore()
+    workspaceStore.hydratePreviewWorkspace()
+    const agentStore = useAgentTaskStore()
+
+    const createSpy = vi.spyOn(agentStore, 'createWorktreeSession').mockResolvedValue({
+      worktreePath: 'C:/AppData/worktrees/demo',
+      parentWorkspaceRoot: workspaceStore.workspaceRoot,
+      branch: 'wt/feat-isolation',
+      baseBranch: 'master',
+      createdAt: Date.now(),
+    })
+
+    const wrapper = mount(NewSessionContextBar, {
+      global: {
+        stubs: {
+          'a-dropdown': { template: '<div><slot /><slot name="overlay" /></div>' },
+        },
+      },
+    })
+
+    expect(wrapper.find('.is-worktree-pill').text()).toContain('Worktree 隔离')
+    const wtInput = wrapper.find('.is-worktree-panel .ctx-inline-input')
+    await wtInput.setValue('wt/feat-isolation')
+    await wrapper.find('.wt-env-check input').setValue(true)
+    await wrapper.find('.wt-create-submit').trigger('click')
+
+    expect(createSpy).toHaveBeenCalledWith({
+      branch: 'wt/feat-isolation',
+      baseBranch: 'master',
+      copyEnvFiles: true,
+    })
   })
 })

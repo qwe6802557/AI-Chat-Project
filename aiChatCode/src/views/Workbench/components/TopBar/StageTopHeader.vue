@@ -255,7 +255,10 @@
       >
         <Columns2 :size="14" :stroke-width="1.5" />
         <span
-          v-if="diffStore.changedFiles.length > 0 && layoutStore.viewMode !== 'split'"
+          v-if="
+            (diffStore.changedFiles.length > 0 || workspaceStore.gitSummary.dirtyCount > 0) &&
+            layoutStore.viewMode !== 'split'
+          "
           class="icon-dot"
           aria-hidden="true"
         />

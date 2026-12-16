@@ -42,13 +42,13 @@
       </div>
     </header>
 
-    <!-- 行 2：Antigravity 极简 Uncommitted + Commit 栏 -->
+    <!-- 行 2：真实 Git 事实源交付栏 + 远端同步与 Worktree 回流 -->
     <div class="git-delivery-bar">
       <div class="git-bar-left">
         <span class="git-summary-text mono-num">
           <span class="summary-label">未提交更改</span>
-          <span class="add">+{{ diffStore.totalAdditions }}</span>
-          <span class="del">-{{ diffStore.totalDeletions }}</span>
+          <span class="add">+{{ displayTotalAdditions }}</span>
+          <span class="del">-{{ displayTotalDeletions }}</span>
         </span>
 
         <button
@@ -61,8 +61,19 @@
           <RotateCcw :size="12.5" :stroke-width="1.55" />
         </button>
 
+        <GitSyncToolbar
+          :git-summary="workspaceStore.gitSummary"
+          :sync-action="workspaceStore.gitSyncAction"
+          :workspace-root="workspaceStore.workspaceRoot"
+          @fetch="handleGitFetch"
+          @pull="handleGitPull"
+          @push="handleGitPush"
+          @open-worktree-merge="openWorktreeMergeModal"
+          @exit-worktree="handleExitWorktree"
+        />
+
         <button
-          v-if="activeTab && activeDiff && layoutStore.splitCenterMode === 'editor'"
+          v-if="activeTab && hasActiveDiff && !activeCommitDiff && layoutStore.splitCenterMode === 'editor'"
           type="button"
           class="bar-text-btn"
           @click="toggleActiveTabMode"
@@ -71,7 +82,7 @@
         </button>
 
         <button
-          v-if="activeTab?.isDirty && layoutStore.splitCenterMode === 'editor'"
+          v-if="activeTab?.isDirty && !activeCommitDiff && layoutStore.splitCenterMode === 'editor'"
           type="button"
           class="bar-text-btn"
           @click="handleSave"
@@ -84,6 +95,7 @@
         <button
           type="button"
           class="commit-primary-btn"
+          :disabled="!workspaceStore.gitSummary.isGitRepo"
           @click="toggleCommitDrawer"
         >
           提交
@@ -174,15 +186,60 @@
           </div>
 
           <div class="code-viewport">
-            <template v-if="activeTab">
+            <template v-if="activeCommitDiff">
+              <div
+                v-if="activeCommitDiff.isBinary || activeCommitDiff.tooLarge"
+                class="code-empty"
+              >
+                <Code2 :size="22" :stroke-width="1.4" class="empty-icon" />
+                <div class="empty-title">{{ activeCommitDiff.relativePath }}</div>
+                <div class="empty-sub">{{ activeCommitDiff.reason || '该文件暂不支持内联 Diff 预览' }}</div>
+                <button
+                  type="button"
+                  class="bar-text-btn"
+                  @click="workspaceStore.clearActiveCommitDiff()"
+                >
+                  返回工作区
+                </button>
+              </div>
               <DiffReviewEditor
-                v-if="activeTab.viewMode === 'diff' && activeDiff"
-                :diff="activeDiff"
+                v-else
+                :diff="activeCommitDiff"
+                :current-content="activeCommitDiff.afterContent"
+                diff-mode="git-commit"
+                :readonly="true"
+                :commit-short-hash="activeCommitDiff.commitHash?.slice(0, 7)"
+                @close-preview="workspaceStore.clearActiveCommitDiff()"
+              />
+            </template>
+
+            <template v-else-if="activeTab">
+              <div
+                v-if="
+                  activeTab.viewMode === 'diff' &&
+                  activeGitDiff &&
+                  (activeGitDiff.isBinary || activeGitDiff.tooLarge)
+                "
+                class="code-empty"
+              >
+                <Code2 :size="22" :stroke-width="1.4" class="empty-icon" />
+                <div class="empty-title">{{ activeTab.relativePath }}</div>
+                <div class="empty-sub">{{ activeGitDiff.reason || '该文件暂不支持内联 Diff 预览' }}</div>
+              </div>
+              <DiffReviewEditor
+                v-else-if="activeTab.viewMode === 'diff' && activeResolvedDiff"
+                :diff="activeResolvedDiff"
                 :current-content="activeTab.content"
                 :reveal-target="activeRevealTarget"
+                :diff-mode="activeDiffMode"
+                :readonly="activeGitDiff?.status === 'D'"
+                :is-staged="isActiveTabStaged"
                 @update:content="(val) => workspaceStore.updateTabContent(activeTab!.relativePath, val)"
                 @accept-file="handleAcceptFile"
                 @revert-file="handleRevertFile"
+                @stage-file="handleStage([activeTab!.relativePath], true)"
+                @unstage-file="handleStage([activeTab!.relativePath], false)"
+                @discard-file="handleDiscard([activeTab!.relativePath])"
                 @save="handleSave"
               />
               <CodeMirrorEditor
@@ -198,7 +255,7 @@
             <div v-else class="code-empty">
               <Code2 :size="22" :stroke-width="1.4" class="empty-icon" />
               <div class="empty-title">分屏审查已就绪</div>
-              <div class="empty-sub">在右侧列表点选变更文件即可检视 Diff 并微调代码。</div>
+              <div class="empty-sub">在右侧「更改」或「历史」列表点选文件即可检视真实 Git Diff 并交付提交。</div>
             </div>
           </div>
 
@@ -226,148 +283,110 @@
         </template>
       </div>
 
-      <!-- 最右侧紧凑 Git 变更索引 / 目录树栏（对齐 Antigravity 文件类型前标 + 右侧纯色 M/A） -->
+      <!-- 最右侧紧凑 Git 变更 / 提交历史 / 目录树栏 -->
       <aside v-if="rightColumnOpen" class="git-side-column">
         <div class="side-mode-tabs">
           <button
             type="button"
             :class="['side-tab', { active: layoutStore.splitRightTab === 'changes' }]"
-            @click="layoutStore.splitRightTab = 'changes'"
+            @click="switchRightTab('changes')"
           >
             更改
           </button>
           <button
             type="button"
+            :class="['side-tab', { active: layoutStore.splitRightTab === 'history' }]"
+            @click="switchRightTab('history')"
+          >
+            历史
+          </button>
+          <button
+            type="button"
             :class="['side-tab', { active: layoutStore.splitRightTab === 'files' }]"
-            @click="layoutStore.splitRightTab = 'files'"
+            @click="switchRightTab('files')"
           >
             文件
           </button>
         </div>
 
-        <template v-if="layoutStore.splitRightTab === 'changes'">
-          <div v-if="filterOpen || fileFilter" class="side-filter-box">
-            <Search :size="11.5" :stroke-width="1.55" class="filter-icon" />
-            <input
-              v-model="fileFilter"
-              type="text"
-              class="side-filter-input"
-              placeholder="过滤文件..."
-            />
-          </div>
+        <GitChangesSidebar
+          v-if="layoutStore.splitRightTab === 'changes'"
+          v-model:file-filter="fileFilter"
+          :staged-paths="stagedPaths"
+          :unstaged-paths="unstagedPaths"
+          :file-statuses="workspaceStore.gitSummary.fileStatuses"
+          :file-stats="workspaceStore.gitSummary.fileStats"
+          :active-path="workspaceStore.activeTabPath"
+          :filter-open="filterOpen"
+          @open-file="openChangedPath"
+          @stage="handleStage"
+          @discard="handleDiscard"
+        />
 
-          <div class="changes-scroll">
-            <div v-if="filteredStaged.length > 0" class="change-group">
-              <div class="group-head">
-                <span>已暂存更改</span>
-                <span class="group-count mono-num">{{ filteredStaged.length }}</span>
-              </div>
-              <div
-                v-for="relPath in filteredStaged"
-                :key="`staged-${relPath}`"
-                :class="['git-file-row', { active: workspaceStore.activeTabPath === relPath }]"
-                :title="relPath"
-                @click="openChangedPath(relPath)"
-              >
-                <span :class="['ft-tag', 'mono-num', fileTypeBadge(relPath).cls]">
-                  {{ fileTypeBadge(relPath).label }}
-                </span>
-                <span class="file-label-wrap">
-                  <span class="file-short">{{ shortName(relPath) }}</span>
-                  <span v-if="parentDir(relPath)" class="file-dir">{{ parentDir(relPath) }}</span>
-                </span>
-                <button
-                  type="button"
-                  class="file-act-btn"
-                  title="取消暂存"
-                  @click.stop="handleStage([relPath], false)"
-                >
-                  <Minus :size="11" :stroke-width="1.7" />
-                </button>
-                <span :class="['git-letter', 'mono-num', `gl-${gitStatusOf(relPath)}`]">
-                  {{ gitStatusOf(relPath) }}
-                </span>
-              </div>
-            </div>
-
-            <div class="change-group">
-              <div class="group-head">
-                <span>更改</span>
-                <button
-                  v-if="filteredUnstaged.length > 0"
-                  type="button"
-                  class="stage-all-btn"
-                  title="全部暂存"
-                  @click="handleStage(filteredUnstaged, true)"
-                >
-                  全部暂存
-                </button>
-              </div>
-              <div
-                v-for="relPath in filteredUnstaged"
-                :key="`unstaged-${relPath}`"
-                :class="['git-file-row', { active: workspaceStore.activeTabPath === relPath }]"
-                :title="relPath"
-                @click="openChangedPath(relPath)"
-              >
-                <span :class="['ft-tag', 'mono-num', fileTypeBadge(relPath).cls]">
-                  {{ fileTypeBadge(relPath).label }}
-                </span>
-                <span class="file-label-wrap">
-                  <span class="file-short">{{ shortName(relPath) }}</span>
-                  <span v-if="parentDir(relPath)" class="file-dir">{{ parentDir(relPath) }}</span>
-                </span>
-                <button
-                  type="button"
-                  class="file-act-btn"
-                  title="暂存此文件"
-                  @click.stop="handleStage([relPath], true)"
-                >
-                  <Plus :size="11" :stroke-width="1.7" />
-                </button>
-                <span :class="['git-letter', 'mono-num', `gl-${gitStatusOf(relPath)}`]">
-                  {{ gitStatusOf(relPath) }}
-                </span>
-              </div>
-              <div v-if="filteredUnstaged.length === 0 && filteredStaged.length === 0" class="group-empty">
-                工作区干净
-              </div>
-            </div>
-          </div>
-        </template>
+        <GitHistorySidebar
+          v-else-if="layoutStore.splitRightTab === 'history'"
+          :commits="workspaceStore.gitCommits"
+          :loading="workspaceStore.gitCommitsLoading"
+          :active-commit-hash="activeCommitDiff?.commitHash"
+          :active-file-path="activeCommitDiff?.relativePath"
+          :load-files="workspaceStore.loadCommitFiles"
+          @refresh="handleRefreshHistory"
+          @select-file="handleSelectCommitFile"
+        />
 
         <div v-else class="side-tree-host">
           <FileTreePanel />
         </div>
       </aside>
     </div>
+
+    <WorktreeMergeModal
+      ref="mergeModalRef"
+      :open="worktreeMergeOpen"
+      :worktree-path="workspaceStore.workspaceRoot"
+      :source-branch="workspaceStore.gitSummary.branch"
+      :default-target-branch="agentStore.activeWorktree?.baseBranch"
+      :branches="workspaceStore.gitBranches"
+      @close="worktreeMergeOpen = false"
+      @merge="handleWorktreeMerge"
+      @remove-only="handleWorktreeRemoveOnly"
+    />
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import {
   Code2,
-  Minus,
   PanelRightClose,
   PanelRightOpen,
-  Plus,
   RotateCcw,
   Search,
   SquareTerminal,
   X,
 } from 'lucide-vue-next'
+import type {
+  GitDiffScope,
+  GitWorktreeMergeStrategy,
+} from '../../../../../electron/ipc/protocol'
 import { useAgentTaskStore } from '@/stores/agentTask'
 import { useDiffReviewStore } from '@/stores/diffReview'
 import { useTerminalStore } from '@/stores/terminal'
-import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
+import {
+  type SplitRightTab,
+  useWorkbenchLayoutStore,
+} from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
 import CodeMirrorEditor from '../Editor/CodeMirrorEditor.vue'
 import DiffReviewEditor from '../Editor/DiffReviewEditor.vue'
 import FileTreePanel from '../Explorer/FileTreePanel.vue'
 import BottomDockPanel from '../Terminal/BottomDockPanel.vue'
 import XtermTerminalPane from '../Terminal/XtermTerminalPane.vue'
+import GitChangesSidebar from './GitChangesSidebar.vue'
+import GitHistorySidebar from './GitHistorySidebar.vue'
+import GitSyncToolbar from './GitSyncToolbar.vue'
+import WorktreeMergeModal from './WorktreeMergeModal.vue'
 
 const workspaceStore = useWorkspaceStore()
 const diffStore = useDiffReviewStore()
@@ -381,11 +400,41 @@ const fileFilter = ref('')
 const commitDrawerOpen = ref(false)
 const commitMessageInput = ref('')
 const committing = ref(false)
+const worktreeMergeOpen = ref(false)
+const mergeModalRef = ref<InstanceType<typeof WorktreeMergeModal> | null>(null)
 
 const activeTab = computed(() => workspaceStore.activeTab)
-const activeDiff = computed(() =>
+const activeCommitDiff = computed(() => workspaceStore.activeCommitDiff)
+const activeCheckpointDiff = computed(() =>
   activeTab.value ? diffStore.getDiffByPath(activeTab.value.relativePath) : null,
 )
+const activeGitDiff = computed(() =>
+  activeTab.value ? workspaceStore.gitFileDiffs[activeTab.value.relativePath] || null : null,
+)
+const activeResolvedDiff = computed(() => activeGitDiff.value || activeCheckpointDiff.value)
+const hasActiveDiff = computed(() => Boolean(activeResolvedDiff.value))
+const activeDiffMode = computed<'checkpoint' | 'git-working'>(() =>
+  activeGitDiff.value ? 'git-working' : 'checkpoint',
+)
+const isActiveTabStaged = computed(() =>
+  Boolean(
+    activeTab.value &&
+      (workspaceStore.gitSummary.stagedPaths || []).includes(activeTab.value.relativePath),
+  ),
+)
+
+const displayTotalAdditions = computed(() =>
+  workspaceStore.gitSummary.isGitRepo
+    ? workspaceStore.gitSummary.totalAdditions ?? diffStore.totalAdditions
+    : diffStore.totalAdditions,
+)
+
+const displayTotalDeletions = computed(() =>
+  workspaceStore.gitSummary.isGitRepo
+    ? workspaceStore.gitSummary.totalDeletions ?? diffStore.totalDeletions
+    : diffStore.totalDeletions,
+)
+
 const activeRevealTarget = computed(() => {
   const reveal = workspaceStore.pendingReveal
   if (!reveal || !activeTab.value) return null
@@ -396,6 +445,9 @@ const stagedPaths = computed(() => workspaceStore.gitSummary.stagedPaths || [])
 
 const unstagedPaths = computed(() => {
   const fromGit = workspaceStore.gitSummary.unstagedPaths || []
+  if (workspaceStore.gitSummary.isGitRepo) {
+    return fromGit
+  }
   const stagedSet = new Set(stagedPaths.value)
   const merged = new Set<string>(fromGit)
   for (const item of diffStore.changedFiles) {
@@ -404,18 +456,6 @@ const unstagedPaths = computed(() => {
     }
   }
   return Array.from(merged)
-})
-
-const filteredStaged = computed(() => {
-  const q = fileFilter.value.trim().toLowerCase()
-  return q ? stagedPaths.value.filter((p) => p.toLowerCase().includes(q)) : stagedPaths.value
-})
-
-const filteredUnstaged = computed(() => {
-  const q = fileFilter.value.trim().toLowerCase()
-  return q
-    ? unstagedPaths.value.filter((p) => p.toLowerCase().includes(q))
-    : unstagedPaths.value
 })
 
 const verification = computed(() => agentStore.latestCommandVerification)
@@ -444,17 +484,6 @@ const verificationDetailText = computed(() => {
   return `${v.outputPreview || v.command}${dur}`
 })
 
-const gitStatusOf = (relPath: string) =>
-  workspaceStore.gitSummary.fileStatuses[relPath] || 'M'
-
-const shortName = (relPath: string) => relPath.split('/').pop() || relPath
-
-const parentDir = (relPath: string): string => {
-  const parts = relPath.split('/')
-  if (parts.length <= 1) return ''
-  return parts.slice(0, -1).slice(-2).join('/')
-}
-
 const fileTypeBadge = (relPath: string): { label: string; cls: string } => {
   const lower = relPath.toLowerCase()
   if (lower.endsWith('.ts') || lower.endsWith('.tsx')) return { label: 'TS', cls: 'ft-ts' }
@@ -468,6 +497,22 @@ const fileTypeBadge = (relPath: string): { label: string; cls: string } => {
   return { label: '·', cls: 'ft-other' }
 }
 
+const switchRightTab = (tab: SplitRightTab) => {
+  layoutStore.splitRightTab = tab
+  if (tab === 'history') {
+    void workspaceStore.refreshGitLog().catch(() => undefined)
+  }
+}
+
+watch(
+  () => workspaceStore.workspaceRoot,
+  () => {
+    if (layoutStore.splitRightTab === 'history') {
+      void workspaceStore.refreshGitLog().catch(() => undefined)
+    }
+  },
+)
+
 const toggleFilterBox = () => {
   if (!rightColumnOpen.value || layoutStore.splitRightTab !== 'changes') {
     rightColumnOpen.value = true
@@ -480,14 +525,19 @@ const toggleFilterBox = () => {
 }
 
 const selectEditorTab = (relPath: string) => {
+  workspaceStore.clearActiveCommitDiff()
   layoutStore.splitCenterMode = 'editor'
   workspaceStore.activeTabPath = relPath
 }
 
-const openChangedPath = async (relPath: string) => {
+const openChangedPath = async (relPath: string, scope: GitDiffScope = 'head') => {
   layoutStore.splitCenterMode = 'editor'
-  const hasDiff = Boolean(diffStore.getDiffByPath(relPath))
   try {
+    if (workspaceStore.gitSummary.isGitRepo) {
+      await workspaceStore.openGitChangedFile(relPath, scope)
+      return
+    }
+    const hasDiff = Boolean(diffStore.getDiffByPath(relPath))
     await workspaceStore.openFile(relPath, hasDiff ? 'diff' : 'code')
   } catch (err) {
     message.error(err instanceof Error ? err.message : '打开变更文件失败')
@@ -504,8 +554,12 @@ const toggleActiveTabMode = () => {
 
 const handleSave = async () => {
   if (!activeTab.value) return
+  const relPath = activeTab.value.relativePath
   try {
-    await workspaceStore.saveTab(activeTab.value.relativePath)
+    await workspaceStore.saveTab(relPath)
+    if (workspaceStore.gitSummary.isGitRepo && workspaceStore.gitSummary.fileStatuses[relPath]) {
+      await workspaceStore.loadGitFileDiff(relPath, 'head').catch(() => undefined)
+    }
     message.success(`已保存 ${activeTab.value.name}`)
   } catch (err) {
     message.error(err instanceof Error ? err.message : '保存文件失败')
@@ -547,10 +601,126 @@ const handleRevertTurn = async () => {
 const handleStage = async (paths: string[], stage: boolean): Promise<boolean> => {
   try {
     await workspaceStore.stageFiles(paths, stage)
+    if (activeTab.value && paths.includes(activeTab.value.relativePath)) {
+      await workspaceStore
+        .loadGitFileDiff(activeTab.value.relativePath, stage ? 'staged' : 'unstaged')
+        .catch(() => undefined)
+    }
     return true
   } catch (err) {
     message.error(err instanceof Error ? err.message : 'Git 暂存操作失败')
     return false
+  }
+}
+
+const handleDiscard = async (paths: string[]) => {
+  try {
+    await workspaceStore.discardFiles(paths)
+    message.success(`已丢弃 ${paths.length} 个文件的未提交修改`)
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '丢弃修改失败')
+  }
+}
+
+const handleRefreshHistory = async () => {
+  try {
+    await workspaceStore.refreshGitLog()
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '刷新提交历史失败')
+  }
+}
+
+const handleSelectCommitFile = async (hash: string, relativePath: string) => {
+  layoutStore.splitCenterMode = 'editor'
+  try {
+    await workspaceStore.openCommitFileDiff(hash, relativePath)
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '加载历史提交差异失败')
+  }
+}
+
+const handleGitFetch = async () => {
+  try {
+    const res = await workspaceStore.fetchGitRemote()
+    message.success(res.output || '远端引用已同步')
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '远端同步失败')
+  }
+}
+
+const handleGitPull = async () => {
+  try {
+    const res = await workspaceStore.pullGitRemote()
+    message.success(res.output || '拉取成功')
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '拉取失败')
+  }
+}
+
+const handleGitPush = async () => {
+  try {
+    const res = await workspaceStore.pushGitRemote()
+    message.success(res.output || '推送成功')
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '推送失败')
+  }
+}
+
+const openWorktreeMergeModal = async () => {
+  await workspaceStore.refreshGitBranches().catch(() => undefined)
+  worktreeMergeOpen.value = true
+}
+
+const handleWorktreeMerge = async (payload: {
+  worktreePath: string
+  targetBranch: string
+  strategy: GitWorktreeMergeStrategy
+  commitMessage: string
+  cleanupAfterMerge: boolean
+}) => {
+  mergeModalRef.value?.setSubmitting(true)
+  try {
+    const res = await workspaceStore.mergeWorktreeBack(payload)
+    if (res.cleanedUp) {
+      agentStore.activeWorktree = null
+      await agentStore.refreshSessions()
+    }
+    worktreeMergeOpen.value = false
+    message.success(
+      res.cleanedUp
+        ? `已将 ${res.sourceBranch} 合入 ${res.targetBranch} (${res.commitHash}) 并清理 Worktree`
+        : `已将 ${res.sourceBranch} 合入 ${res.targetBranch} (${res.commitHash})`,
+    )
+  } catch (err) {
+    const errMsg = err instanceof Error ? err.message : '回流合并失败'
+    mergeModalRef.value?.setSubmitting(false, errMsg)
+  }
+}
+
+const handleWorktreeRemoveOnly = async (payload: { worktreePath: string }) => {
+  mergeModalRef.value?.setSubmitting(true)
+  try {
+    await workspaceStore.removeWorktreeDirectory({
+      worktreePath: payload.worktreePath,
+      deleteBranch: false,
+      forceRemove: true,
+    })
+    agentStore.activeWorktree = null
+    await agentStore.refreshSessions()
+    worktreeMergeOpen.value = false
+    message.success('已卸载并清理 Worktree，已切回主仓库')
+  } catch (err) {
+    const errMsg = err instanceof Error ? err.message : '删除 Worktree 失败'
+    mergeModalRef.value?.setSubmitting(false, errMsg)
+  }
+}
+
+const handleExitWorktree = async () => {
+  try {
+    await agentStore.exitWorktreeToMainRepo()
+    message.success('已切换回主仓库工作区')
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '切回主仓库失败')
   }
 }
 
@@ -1013,7 +1183,7 @@ const handleCommitSubmit = async () => {
 }
 
 .git-side-column {
-  width: 196px;
+  width: 226px;
   flex-shrink: 0;
   border-left: 1px solid var(--erj-border-hairline);
   background: var(--erj-rail-bg);
@@ -1024,11 +1194,12 @@ const handleCommitSubmit = async () => {
 
 .side-mode-tabs {
   height: 30px;
-  padding: 0 8px;
+  padding: 0 10px;
   border-bottom: 1px solid var(--erj-border-hairline);
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
+  flex-shrink: 0;
 }
 
 .side-tab {
@@ -1044,172 +1215,6 @@ const handleCommitSubmit = async () => {
 
 .side-tab.active {
   color: var(--erj-ink-primary);
-}
-
-.side-filter-box {
-  margin: 6px 8px 2px;
-  height: 26px;
-  padding: 0 8px;
-  border-radius: 6px;
-  border: 1px solid var(--erj-border);
-  background: var(--erj-stage-bg);
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.filter-icon {
-  color: var(--erj-ink-subtle);
-  flex-shrink: 0;
-}
-
-.side-filter-input {
-  width: 100%;
-  border: none;
-  background: transparent;
-  outline: none;
-  font-size: 11.5px;
-  color: var(--erj-ink-primary);
-}
-
-.changes-scroll {
-  flex: 1;
-  min-height: 0;
-  width: 100%;
-  overflow-y: auto;
-  padding: 6px 6px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.change-group {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.group-head {
-  padding: 2px 6px 3px;
-  font-size: 10.5px;
-  font-weight: 500;
-  color: var(--erj-ink-subtle);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.group-count {
-  font-size: 10px;
-}
-
-.stage-all-btn {
-  border: none;
-  background: transparent;
-  color: var(--erj-ink-muted);
-  font-size: 10.5px;
-  cursor: pointer;
-  padding: 0;
-}
-
-.stage-all-btn:hover {
-  color: var(--erj-ink-primary);
-}
-
-.git-file-row {
-  min-height: 36px;
-  padding: 4px 6px;
-  border-radius: 6px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-}
-
-.git-file-row:hover {
-  background: var(--erj-surface-subtle);
-}
-
-.git-file-row.active {
-  background: var(--erj-pill-active);
-}
-
-.file-label-wrap {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  overflow: hidden;
-}
-
-.file-short {
-  font-size: 11.5px;
-  line-height: 1.3;
-  color: var(--erj-ink-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.file-dir {
-  font-size: 10px;
-  line-height: 1.25;
-  color: var(--erj-ink-subtle);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.file-act-btn {
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: none;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--erj-ink-muted);
-  display: none;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-
-.git-file-row:hover .file-act-btn {
-  display: inline-flex;
-}
-
-.file-act-btn:hover {
-  background: var(--erj-surface-subtle);
-  color: var(--erj-ink-primary);
-}
-
-.git-letter {
-  font-size: 10.5px;
-  font-weight: 600;
-  flex-shrink: 0;
-  width: 12px;
-  text-align: center;
-}
-
-.gl-M {
-  color: var(--erj-amber);
-}
-
-.gl-A,
-.gl-U {
-  color: var(--erj-mint);
-}
-
-.gl-D {
-  color: var(--erj-coral);
-}
-
-.group-empty {
-  padding: 6px;
-  font-size: 11px;
-  color: var(--erj-ink-subtle);
 }
 
 .side-tree-host {

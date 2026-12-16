@@ -22,6 +22,7 @@ import type {
   McpResourceContentResult,
   ProposedExecutionPlan,
   RuntimeEvent,
+  SessionWorktreeBinding,
 } from '../../ipc/protocol'
 import type { CheckpointService } from '../checkpoint/checkpoint.service'
 import type { ILlmProvider } from '../llm/provider.interface'
@@ -62,6 +63,8 @@ interface ActiveRunState {
 
 export interface AgentRunParams {
   sessionId: string
+  sessionWorkspaceRoot?: string
+  worktree?: SessionWorktreeBinding
   prompt: string
   modelId: string
   mode: AgentExecutionMode
@@ -180,9 +183,10 @@ export class AgentLoopEngine {
     }
     this.activeRuns.set(sessionId, runState)
 
-    const workspaceRoot = workspaceGuard.getRoot()
+    const executionRoot = workspaceGuard.getRoot()
+    const sessionStorageRoot = params.sessionWorkspaceRoot?.trim() || executionRoot
     const existingSession = await this.sessionStore.loadSession(
-      workspaceRoot,
+      sessionStorageRoot,
       sessionId,
     )
     const historyMessages: LocalAgentMessage[] = existingSession?.messages
@@ -248,7 +252,7 @@ export class AgentLoopEngine {
       : []
 
     const systemPrompt = await buildCodingSystemPrompt({
-      workspaceRoot,
+      workspaceRoot: executionRoot,
       mode,
       approvedPlan: params.approvedPlan,
       availableSkills,
@@ -430,7 +434,7 @@ export class AgentLoopEngine {
             this.upsertToolStep(assistantMsg, diagStep)
 
             const diagResult = await this.diagnosticsGate.runPostEditDiagnostics({
-              workspaceRoot,
+              workspaceRoot: executionRoot,
               editedRelativePaths: Array.from(editedRelativePaths),
               abortSignal: abortController.signal,
             })
@@ -751,10 +755,11 @@ export class AgentLoopEngine {
       const sessionDetail: LocalSessionDetail = {
         id: sessionId,
         title: sessionTitle,
-        workspaceRoot,
+        workspaceRoot: sessionStorageRoot,
         updatedAt: Date.now(),
         messageCount: historyMessages.length,
         pinned: existingSession?.pinned,
+        worktree: params.worktree ?? existingSession?.worktree,
         messages: historyMessages,
       }
       await this.sessionStore.saveSession(sessionDetail).catch(() => undefined)

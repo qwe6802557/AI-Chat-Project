@@ -79,6 +79,13 @@
               @click="handleSelectSession(item)"
             >
               <span class="session-title" :title="item.title">{{ item.title }}</span>
+              <span
+                v-if="item.worktree"
+                :class="['wt-session-tag', 'mono-num', { cleaned: Boolean(item.worktree.cleanedAt) }]"
+                :title="`隔离分支 ${item.worktree.branch} (${item.worktree.worktreePath})`"
+              >
+                {{ item.worktree.cleanedAt ? '已合并' : 'WT' }}
+              </span>
               <span class="session-time mono-num">{{ formatAge(item.updatedAt) }}</span>
               <div class="hover-acts">
                 <button
@@ -93,7 +100,7 @@
                   type="button"
                   class="hover-act danger"
                   title="删除会话记录"
-                  @click.stop="handleDeleteSession(item.id)"
+                  @click.stop="handleDeleteSession(item)"
                 >
                   <Trash2 :size="13.5" :stroke-width="1.65" />
                 </button>
@@ -145,6 +152,13 @@
                 @click="handleSelectSession(item)"
               >
                 <span class="session-title" :title="item.title">{{ item.title }}</span>
+                <span
+                  v-if="item.worktree"
+                  :class="['wt-session-tag', 'mono-num', { cleaned: Boolean(item.worktree.cleanedAt) }]"
+                  :title="`隔离分支 ${item.worktree.branch} (${item.worktree.worktreePath})`"
+                >
+                  {{ item.worktree.cleanedAt ? '已合并' : 'WT' }}
+                </span>
                 <span class="session-time mono-num">{{ formatAge(item.updatedAt) }}</span>
                 <div class="hover-acts">
                   <button
@@ -159,7 +173,7 @@
                     type="button"
                     class="hover-act danger"
                     title="删除会话记录"
-                    @click.stop="handleDeleteSession(item.id)"
+                    @click.stop="handleDeleteSession(item)"
                   >
                     <Trash2 :size="13.5" :stroke-width="1.65" />
                   </button>
@@ -332,9 +346,13 @@ const toggleGroup = (workspaceRoot: string) => {
 const normalizeWorkspaceKey = (raw: string): string =>
   raw.trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
 
-const isCurrentWorkspace = (workspaceRoot: string): boolean =>
-  Boolean(workspaceStore.workspaceRoot) &&
-  normalizeWorkspaceKey(workspaceRoot) === normalizeWorkspaceKey(workspaceStore.workspaceRoot)
+const isCurrentWorkspace = (workspaceRoot: string): boolean => {
+  const current = workspaceStore.primaryProjectRoot || workspaceStore.workspaceRoot
+  return (
+    Boolean(current) &&
+    normalizeWorkspaceKey(workspaceRoot) === normalizeWorkspaceKey(current)
+  )
+}
 
 const displayProjectGroups = computed(() => {
   const seen = new Set<string>()
@@ -379,9 +397,9 @@ const handleTogglePin = async (item: LocalSessionSummary) => {
   }
 }
 
-const handleDeleteSession = async (sessionId: string) => {
+const handleDeleteSession = async (item: LocalSessionSummary) => {
   try {
-    await agentStore.deleteSession(sessionId)
+    await agentStore.deleteSession(item.id, item.workspaceRoot)
   } catch (err) {
     message.error(err instanceof Error ? err.message : '删除会话失败')
   }
@@ -711,6 +729,23 @@ const handleExitPreview = () => {
   font-size: 12px;
   color: var(--erj-ink-subtle);
   flex-shrink: 0;
+}
+
+.wt-session-tag {
+  padding: 0 4px;
+  height: 15px;
+  line-height: 13px;
+  border-radius: 4px;
+  border: 1px solid var(--erj-accent);
+  color: var(--erj-accent);
+  font-size: 9.5px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.wt-session-tag.cleaned {
+  border-color: var(--erj-border);
+  color: var(--erj-ink-subtle);
 }
 
 .session-row:hover .session-time {

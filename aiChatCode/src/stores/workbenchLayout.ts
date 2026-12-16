@@ -4,7 +4,7 @@ import type { AgentExecutionMode, ByokProviderConfig } from '../../electron/ipc/
 
 export type WorkbenchViewMode = 'overview' | 'split'
 export type OverviewDrawerTab = 'none' | 'files' | 'terminal'
-export type SplitRightTab = 'changes' | 'files'
+export type SplitRightTab = 'changes' | 'history' | 'files'
 export type SplitCenterMode = 'editor' | 'terminal'
 
 export interface ByokSettingsState extends ByokProviderConfig {

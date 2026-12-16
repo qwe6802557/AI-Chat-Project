@@ -64,6 +64,7 @@ export class SessionStoreService {
             updatedAt: parsed.updatedAt,
             messageCount: parsed.messages.length,
             pinned: Boolean(parsed.pinned),
+            worktree: parsed.worktree,
           })
         } catch {
           // 忽略损坏单文件
@@ -105,5 +106,43 @@ export class SessionStoreService {
 
   async deleteSession(workspaceRoot: string, sessionId: string): Promise<void> {
     await fs.rm(this.getSessionPath(workspaceRoot, sessionId), { force: true })
+  }
+
+  /**
+   * 当隔离 Worktree 被合并清理或移除后，为归属父仓的关联会话打上 cleanedAt 标记，保留完整对话记录
+   */
+  async markWorktreeCleaned(workspaceRoot: string, worktreePath: string): Promise<number> {
+    const dir = this.getWorkspaceDir(workspaceRoot)
+    const targetKey = path.resolve(worktreePath).replace(/\\/g, '/').toLowerCase()
+    let updatedCount = 0
+    let files: string[]
+    try {
+      files = await fs.readdir(dir)
+    } catch {
+      return 0
+    }
+    for (const file of files) {
+      if (!file.endsWith('.json')) continue
+      try {
+        const fullPath = path.join(dir, file)
+        const parsed = JSON.parse(await fs.readFile(fullPath, 'utf8')) as LocalSessionDetail
+        if (!parsed.worktree?.worktreePath) continue
+        const itemKey = path
+          .resolve(parsed.worktree.worktreePath)
+          .replace(/\\/g, '/')
+          .toLowerCase()
+        if (itemKey === targetKey && !parsed.worktree.cleanedAt) {
+          parsed.worktree = {
+            ...parsed.worktree,
+            cleanedAt: Date.now(),
+          }
+          await this.saveSession(parsed)
+          updatedCount += 1
+        }
+      } catch {
+        // 忽略损坏单文件
+      }
+    }
+    return updatedCount
   }
 }

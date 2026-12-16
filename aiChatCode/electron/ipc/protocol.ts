@@ -16,15 +16,139 @@ export interface WorkspaceTreeNode {
 }
 
 /**
+ * 单文件 Git 增删行统计
+ */
+export interface GitFileLineStats {
+  additions: number
+  deletions: number
+}
+
+/**
  * Git 单文件状态与工作区摘要
  */
 export interface WorkspaceGitSummary {
   isGitRepo: boolean
   branch: string
+  upstream?: string
+  ahead?: number
+  behind?: number
+  hasRemote?: boolean
+  isWorktree?: boolean
+  parentRepoRoot?: string
   dirtyCount: number
+  totalAdditions?: number
+  totalDeletions?: number
   fileStatuses: Record<string, string>
+  fileStats?: Record<string, GitFileLineStats>
   stagedPaths?: string[]
   unstagedPaths?: string[]
+}
+
+/**
+ * Git 工作区单文件对比范围
+ */
+export type GitDiffScope = 'head' | 'staged' | 'unstaged'
+
+/**
+ * Git 单文件完整内容对比载荷（支持工作区与历史提交只读审查）
+ */
+export interface GitFileDiffResult {
+  relativePath: string
+  scope: GitDiffScope | 'commit'
+  status: string
+  beforeContent: string
+  afterContent: string
+  additions: number
+  deletions: number
+  isBinary: boolean
+  tooLarge: boolean
+  reason?: string
+  commitHash?: string
+}
+
+/**
+ * Git 提交历史摘要项
+ */
+export interface GitCommitSummary {
+  hash: string
+  shortHash: string
+  subject: string
+  author: string
+  timestamp: number
+  unpushed: boolean
+}
+
+/**
+ * 单次提交中的文件变更条目
+ */
+export interface GitCommitFileEntry {
+  relativePath: string
+  status: string
+  additions: number
+  deletions: number
+}
+
+/**
+ * Git 远端同步命令返回载荷
+ */
+export interface GitSyncResult {
+  output: string
+  summary: WorkspaceGitSummary
+}
+
+/**
+ * Git Worktree 列表条目
+ */
+export interface GitWorktreeInfo {
+  path: string
+  head: string
+  branch: string
+  isMain: boolean
+  isCurrent: boolean
+  isManaged: boolean
+  isLocked: boolean
+  prunable: boolean
+}
+
+/**
+ * 创建隔离 Worktree 返回结果
+ */
+export interface GitWorktreeCreateResult {
+  worktreePath: string
+  parentRepoRoot: string
+  branch: string
+  baseBranch: string
+  copiedEnvFiles: string[]
+}
+
+/**
+ * Worktree 合并回目标分支的策略
+ */
+export type GitWorktreeMergeStrategy = 'squash' | 'merge'
+
+/**
+ * Worktree 回流合并结果
+ */
+export interface GitWorktreeMergeResult {
+  merged: boolean
+  targetBranch: string
+  sourceBranch: string
+  strategy: GitWorktreeMergeStrategy
+  commitHash: string
+  cleanedUp: boolean
+  parentRepoRoot: string
+}
+
+/**
+ * 绑定至会话的 Worktree 隔离元数据（会话本体仍归属父仓库桶）
+ */
+export interface SessionWorktreeBinding {
+  worktreePath: string
+  parentWorkspaceRoot: string
+  branch: string
+  baseBranch: string
+  createdAt: number
+  cleanedAt?: number
 }
 
 /**
@@ -428,6 +552,7 @@ export interface LocalSessionSummary {
   updatedAt: number
   messageCount: number
   pinned?: boolean
+  worktree?: SessionWorktreeBinding
 }
 
 /**
@@ -462,11 +587,55 @@ export type RuntimeRequest =
   | { id: string; type: 'workspace:search-text'; query: string; maxResults?: number }
   | { id: string; type: 'workspace:search-symbols'; query: string; maxResults?: number }
   | { id: string; type: 'workspace:git-stage'; paths: string[]; stage: boolean }
+  | { id: string; type: 'workspace:git-discard'; paths: string[] }
   | { id: string; type: 'workspace:git-commit'; message: string }
+  | {
+      id: string
+      type: 'workspace:git-file-diff'
+      relativePath: string
+      scope?: GitDiffScope
+    }
+  | { id: string; type: 'workspace:git-log'; limit?: number }
+  | { id: string; type: 'workspace:git-commit-files'; hash: string }
+  | {
+      id: string
+      type: 'workspace:git-commit-file-diff'
+      hash: string
+      relativePath: string
+    }
+  | { id: string; type: 'workspace:git-fetch' }
+  | { id: string; type: 'workspace:git-pull' }
+  | { id: string; type: 'workspace:git-push' }
+  | { id: string; type: 'workspace:git-worktree-list' }
+  | {
+      id: string
+      type: 'workspace:git-worktree-create'
+      branch: string
+      baseBranch?: string
+      copyEnvFiles?: boolean
+    }
+  | {
+      id: string
+      type: 'workspace:git-worktree-merge'
+      worktreePath: string
+      targetBranch: string
+      strategy: GitWorktreeMergeStrategy
+      commitMessage?: string
+      cleanupAfterMerge?: boolean
+    }
+  | {
+      id: string
+      type: 'workspace:git-worktree-remove'
+      worktreePath: string
+      deleteBranch?: boolean
+      forceRemove?: boolean
+    }
   | {
       id: string
       type: 'agent:start-run'
       sessionId: string
+      sessionWorkspaceRoot?: string
+      worktree?: SessionWorktreeBinding
       prompt: string
       modelId: string
       mode: AgentExecutionMode
@@ -487,6 +656,7 @@ export type RuntimeRequest =
       id: string
       type: 'agent:compact-session'
       sessionId: string
+      sessionWorkspaceRoot?: string
       apiBaseUrl: string
       jwtToken: string
       modelId: string
@@ -510,8 +680,24 @@ export type RuntimeRequest =
       workspaceRoot: string
       sessionId: string
     }
-  | { id: string; type: 'agent:load-session'; sessionId: string }
-  | { id: string; type: 'agent:delete-session'; sessionId: string }
+  | {
+      id: string
+      type: 'agent:load-session'
+      sessionId: string
+      workspaceRoot?: string
+    }
+  | {
+      id: string
+      type: 'agent:delete-session'
+      sessionId: string
+      workspaceRoot?: string
+    }
+  | {
+      id: string
+      type: 'agent:mark-worktree-cleaned'
+      workspaceRoot: string
+      worktreePath: string
+    }
   | { id: string; type: 'checkpoint:revert-file'; turnId: string; relativePath: string }
   | { id: string; type: 'checkpoint:revert-turn'; turnId: string }
   | { id: string; type: 'terminal:create'; cols?: number; rows?: number }

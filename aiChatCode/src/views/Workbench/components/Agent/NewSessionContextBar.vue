@@ -236,6 +236,107 @@
         <GitBranch :size="12" :stroke-width="1.5" class="pill-icon" />
         <span class="pill-label">非 Git 仓库</span>
       </span>
+
+      <a-dropdown
+        v-if="workspaceStore.gitSummary.isGitRepo"
+        v-model:open="worktreeMenuOpen"
+        :trigger="['click']"
+        placement="topLeft"
+        @open-change="onWorktreeMenuOpenChange"
+      >
+        <button
+          type="button"
+          class="ctx-pill is-worktree-pill"
+          :class="{
+            'is-open': worktreeMenuOpen,
+            'is-active-wt': workspaceStore.gitSummary.isWorktree,
+          }"
+          :title="
+            workspaceStore.gitSummary.isWorktree
+              ? `当前位于隔离 Worktree：${workspaceStore.workspaceRoot}`
+              : '创建或切换至独立 Git Worktree 隔离目录'
+          "
+        >
+          <FolderGit2 :size="12.5" :stroke-width="1.6" class="pill-icon" />
+          <span class="pill-label mono-num">
+            {{
+              workspaceStore.gitSummary.isWorktree
+                ? `WT · ${workspaceStore.gitSummary.branch}`
+                : 'Worktree 隔离'
+            }}
+          </span>
+          <ChevronDown :size="11" :stroke-width="1.6" class="pill-caret" />
+        </button>
+
+        <template #overlay>
+          <div class="erj-ctx-panel is-worktree-panel" @click.stop>
+            <div class="ctx-panel-head">Git Worktree 隔离会话</div>
+
+            <template v-if="workspaceStore.gitSummary.isWorktree">
+              <div class="wt-current-info">
+                <span class="wt-info-branch mono-num">{{ workspaceStore.gitSummary.branch }}</span>
+                <span class="wt-info-path mono-num" :title="workspaceStore.workspaceRoot">
+                  {{ compactPath(workspaceStore.workspaceRoot) }}
+                </span>
+              </div>
+              <button
+                type="button"
+                class="ctx-menu-item is-action"
+                :disabled="worktreeBusy"
+                @click="handleExitWorktree"
+              >
+                <Folder :size="13" :stroke-width="1.6" class="item-icon" />
+                <span class="item-title">切换回主仓库工作区</span>
+              </button>
+            </template>
+
+            <template v-else>
+              <div class="wt-create-form">
+                <input
+                  ref="wtBranchInputRef"
+                  v-model="wtBranchInput"
+                  type="text"
+                  class="ctx-inline-input mono-num"
+                  placeholder="新隔离分支名，例如 wt/feat-git"
+                  @keydown.stop
+                  @keydown.enter.prevent="handleCreateWorktree"
+                />
+                <label class="wt-env-check">
+                  <input v-model="wtCopyEnv" type="checkbox" />
+                  <span>复制主仓根目录 .env* 配置</span>
+                </label>
+                <button
+                  type="button"
+                  class="wt-create-submit"
+                  :disabled="worktreeBusy || !wtBranchInput.trim()"
+                  @click="handleCreateWorktree"
+                >
+                  {{ worktreeBusy ? '创建中...' : '创建并进入隔离 Worktree' }}
+                </button>
+              </div>
+            </template>
+
+            <template v-if="linkedWorktrees.length > 0">
+              <div class="ctx-panel-head wt-subhead">已有隔离 Worktree</div>
+              <div class="ctx-scroll-list">
+                <button
+                  v-for="wt in linkedWorktrees"
+                  :key="wt.path"
+                  type="button"
+                  class="ctx-menu-item"
+                  :class="{ 'is-selected': wt.isCurrent }"
+                  :disabled="worktreeBusy"
+                  @click="handleSwitchExistingWorktree(wt)"
+                >
+                  <FolderGit2 :size="12.5" :stroke-width="1.55" class="item-icon" />
+                  <span class="item-title mono-num">{{ wt.branch }}</span>
+                  <Check v-if="wt.isCurrent" :size="13" :stroke-width="1.85" class="item-check" />
+                </button>
+              </div>
+            </template>
+          </div>
+        </template>
+      </a-dropdown>
     </template>
   </div>
 </template>
@@ -249,12 +350,14 @@ import {
   ChevronRight,
   Cloud,
   Folder,
+  FolderGit2,
   FolderPlus,
   GitBranch,
   Monitor,
   Plus,
   Terminal,
 } from 'lucide-vue-next'
+import type { GitWorktreeInfo } from '../../../../../electron/ipc/protocol'
 import { useAgentTaskStore } from '@/stores/agentTask'
 import { useWorkspaceStore } from '@/stores/workspace'
 
@@ -264,6 +367,12 @@ const agentStore = useAgentTaskStore()
 const envMenuOpen = ref(false)
 const projectMenuOpen = ref(false)
 const branchMenuOpen = ref(false)
+const worktreeMenuOpen = ref(false)
+
+const wtBranchInput = ref('')
+const wtCopyEnv = ref(false)
+const worktreeBusy = ref(false)
+const wtBranchInputRef = ref<HTMLInputElement | null>(null)
 
 const showManualPathInput = ref(false)
 const manualWorkspacePath = ref('')
@@ -413,6 +522,89 @@ const handleBranchEnter = () => {
     void handleCheckoutBranch(trimmedBranchQuery.value, true)
   }
 }
+
+const linkedWorktrees = computed(() =>
+  workspaceStore.gitWorktrees.filter((item) => !item.isMain),
+)
+
+const buildSuggestedWorktreeBranch = (): string => {
+  const now = new Date()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `wt/task-${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`
+}
+
+const onWorktreeMenuOpenChange = async (open: boolean) => {
+  if (!open) return
+  void workspaceStore.refreshWorktrees().catch(() => undefined)
+  if (!workspaceStore.gitSummary.isWorktree && !wtBranchInput.value.trim()) {
+    wtBranchInput.value = buildSuggestedWorktreeBranch()
+  }
+  await nextTick()
+  wtBranchInputRef.value?.focus()
+  wtBranchInputRef.value?.select()
+}
+
+const handleCreateWorktree = async () => {
+  const branch = wtBranchInput.value.trim()
+  if (!branch || worktreeBusy.value) return
+  worktreeBusy.value = true
+  try {
+    const binding = await agentStore.createWorktreeSession({
+      branch,
+      baseBranch: workspaceStore.gitSummary.branch || undefined,
+      copyEnvFiles: wtCopyEnv.value,
+    })
+    worktreeMenuOpen.value = false
+    wtBranchInput.value = ''
+    message.success(`已创建并进入隔离 Worktree：${binding.branch}`)
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '创建 Worktree 失败')
+  } finally {
+    worktreeBusy.value = false
+  }
+}
+
+const handleSwitchExistingWorktree = async (wt: GitWorktreeInfo) => {
+  if (wt.isCurrent || worktreeBusy.value) {
+    worktreeMenuOpen.value = false
+    return
+  }
+  worktreeBusy.value = true
+  try {
+    const parentRoot = workspaceStore.primaryProjectRoot || workspaceStore.workspaceRoot
+    await workspaceStore.openWorkspace(wt.path, {
+      recordRecent: false,
+      parentRepoRoot: parentRoot,
+    })
+    agentStore.activeWorktree = {
+      worktreePath: wt.path,
+      parentWorkspaceRoot: parentRoot,
+      branch: wt.branch,
+      baseBranch: workspaceStore.gitBranches[0] || 'master',
+      createdAt: Date.now(),
+    }
+    worktreeMenuOpen.value = false
+    message.success(`已切换至隔离 Worktree：${wt.branch}`)
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '切换 Worktree 失败')
+  } finally {
+    worktreeBusy.value = false
+  }
+}
+
+const handleExitWorktree = async () => {
+  if (worktreeBusy.value) return
+  worktreeBusy.value = true
+  try {
+    await agentStore.exitWorktreeToMainRepo()
+    worktreeMenuOpen.value = false
+    message.success('已切换回主仓库工作区')
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '切回主仓库失败')
+  } finally {
+    worktreeBusy.value = false
+  }
+}
 </script>
 
 <style scoped>
@@ -477,6 +669,12 @@ const handleBranchEnter = () => {
   color: var(--erj-ink-muted);
 }
 
+.ctx-pill.is-active-wt {
+  border-color: var(--erj-accent);
+  background: var(--erj-surface-subtle);
+  color: var(--erj-accent);
+}
+
 .pill-icon {
   flex-shrink: 0;
   opacity: 0.85;
@@ -516,6 +714,75 @@ const handleBranchEnter = () => {
 .erj-ctx-panel.is-branch-panel {
   min-width: 236px;
   max-width: 288px;
+}
+
+.erj-ctx-panel.is-worktree-panel {
+  min-width: 268px;
+  max-width: 316px;
+}
+
+.wt-create-form {
+  padding: 4px 6px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.wt-env-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--erj-ink-secondary);
+  cursor: pointer;
+}
+
+.wt-create-submit {
+  height: 28px;
+  border: none;
+  border-radius: 7px;
+  background: var(--erj-accent);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.wt-create-submit:hover:not(:disabled) {
+  background: var(--erj-accent-hover);
+}
+
+.wt-create-submit:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.wt-current-info {
+  margin: 2px 6px 4px;
+  padding: 7px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--erj-border-hairline);
+  background: var(--erj-stage-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wt-info-branch {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--erj-accent);
+}
+
+.wt-info-path {
+  font-size: 10.5px;
+  color: var(--erj-ink-subtle);
+}
+
+.wt-subhead {
+  margin-top: 4px;
+  border-top: 1px solid var(--erj-border-hairline);
+  padding-top: 6px;
 }
 
 .ctx-panel-head {
