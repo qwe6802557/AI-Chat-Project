@@ -436,6 +436,7 @@ import {
   ClipboardList,
   Code2,
   Compass,
+  Database,
   FileCode2,
   FileText,
   Folder,
@@ -541,8 +542,18 @@ const applyStarterPrompt = (prompt: string) => {
   textareaRef.value?.focus()
 }
 
+const attachContextMention = (mention: ContextMentionPayload) => {
+  const key = `${mention.kind}:${mention.value}`
+  const exists = contextMentions.value.some((item) => `${item.kind}:${item.value}` === key)
+  if (!exists) {
+    contextMentions.value.push({ ...mention })
+  }
+  textareaRef.value?.focus()
+}
+
 defineExpose({
   applyStarterPrompt,
+  attachContextMention,
 })
 
 const MODE_OPTIONS: Array<{
@@ -745,6 +756,8 @@ const resolveMentionIcon = (kind: ContextMentionKind) => {
       return Folder
     case 'symbol':
       return Braces
+    case 'mcp-resource':
+      return Database
     default:
       return FileCode2
   }
@@ -754,6 +767,7 @@ const formatMentionName = (item: MentionOptionItem): string => {
   if (item.kind === 'diff') return 'diff'
   if (item.kind === 'terminal') return 'terminal'
   if (item.kind === 'symbol') return item.label.replace(/^@symbol:/, '')
+  if (item.kind === 'mcp-resource') return item.label.replace(/^@mcp:/, '')
   if (item.kind === 'folder') {
     const clean = item.value.replace(/\\/g, '/').replace(/\/+$/, '')
     return clean.split('/').pop() || clean
@@ -843,6 +857,24 @@ const mentionOptions = computed<MentionOptionItem[]>(() => {
       hint: `${sym.kind} · ${sym.relativePath}:${sym.line}`,
       inlineContent: sym.preview,
     })
+  }
+
+  // 已连接 MCP 服务资源引用：@mcp:<resource>
+  if (!q.startsWith('folder:') && !q.startsWith('symbol:')) {
+    const mcpQuery = q.startsWith('mcp:') ? q.slice(4) : q
+    for (const res of ecosystemStore.allMcpResources) {
+      const val = `${res.serverId}::${res.uri}`
+      if (alreadyPicked.has(`mcp-resource:${val}`)) continue
+      const haystack = `${res.name} ${res.title || ''} ${res.uri} ${res.serverName} ${res.description || ''}`.toLowerCase()
+      if (!mcpQuery || 'mcp'.startsWith(q) || haystack.includes(mcpQuery)) {
+        list.push({
+          kind: 'mcp-resource',
+          label: `@mcp:${res.title || res.name}`,
+          value: val,
+          hint: `${res.serverName} · ${res.uri}`,
+        })
+      }
+    }
   }
 
   // 4. 文件路径引用

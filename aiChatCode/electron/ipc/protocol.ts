@@ -68,9 +68,15 @@ export interface ProposedExecutionPlan {
 }
 
 /**
- * 扩展上下文引用载荷（支持 @file / @folder / @symbol / @diff / @terminal）
+ * 扩展上下文引用载荷（支持 @file / @folder / @symbol / @diff / @terminal / @mcp-resource）
  */
-export type ContextMentionKind = 'file' | 'folder' | 'symbol' | 'diff' | 'terminal'
+export type ContextMentionKind =
+  | 'file'
+  | 'folder'
+  | 'symbol'
+  | 'diff'
+  | 'terminal'
+  | 'mcp-resource'
 
 export interface ContextMentionPayload {
   kind: ContextMentionKind
@@ -150,6 +156,121 @@ export interface McpToolDescriptor {
 }
 
 /**
+ * MCP 服务端声明能力摘要
+ */
+export interface McpServerCapabilitiesSummary {
+  tools: boolean
+  resources: boolean
+  prompts: boolean
+  logging: boolean
+}
+
+/**
+ * MCP 固定资源元数据描述符
+ */
+export interface McpResourceDescriptor {
+  serverId: string
+  serverName: string
+  uri: string
+  name: string
+  title?: string
+  description?: string
+  mimeType?: string
+  size?: number
+}
+
+/**
+ * MCP URI 模板资源元数据描述符
+ */
+export interface McpResourceTemplateDescriptor {
+  serverId: string
+  serverName: string
+  uriTemplate: string
+  name: string
+  title?: string
+  description?: string
+  mimeType?: string
+}
+
+/**
+ * MCP 单条资源读取结果块
+ */
+export interface McpResourceContentItem {
+  uri: string
+  mimeType?: string
+  text?: string
+  isBinary?: boolean
+  byteLength?: number
+  truncated?: boolean
+}
+
+/**
+ * MCP 资源按需读取返回结果
+ */
+export interface McpResourceContentResult {
+  serverId: string
+  serverName: string
+  uri: string
+  items: McpResourceContentItem[]
+}
+
+/**
+ * MCP 提示词模板参数定义
+ */
+export interface McpPromptArgumentDescriptor {
+  name: string
+  description?: string
+  required?: boolean
+}
+
+/**
+ * MCP 提示词模板元数据描述符
+ */
+export interface McpPromptDescriptor {
+  serverId: string
+  serverName: string
+  name: string
+  title?: string
+  description?: string
+  arguments: McpPromptArgumentDescriptor[]
+}
+
+/**
+ * MCP 提示词渲染消息项与聚合结果
+ */
+export interface McpPromptRenderedMessage {
+  role: 'user' | 'assistant'
+  text: string
+}
+
+export interface McpPromptRenderedResult {
+  serverId: string
+  serverName: string
+  name: string
+  description?: string
+  messages: McpPromptRenderedMessage[]
+  combinedText: string
+}
+
+/**
+ * MCP 结构化运行日志条目
+ */
+export type McpLogLevel = 'debug' | 'info' | 'warn' | 'error'
+export type McpLogSource = 'lifecycle' | 'rpc' | 'protocol' | 'stderr'
+
+export interface McpLogEntry {
+  id: string
+  timestamp: number
+  serverId: string
+  serverName: string
+  level: McpLogLevel
+  source: McpLogSource
+  message: string
+  detail?: string
+  durationMs?: number
+}
+
+/**
  * MCP 服务实时运行状态快照
  */
 export interface McpServerRuntimeState {
@@ -161,7 +282,11 @@ export interface McpServerRuntimeState {
     name?: string
     version?: string
   }
+  capabilities?: McpServerCapabilitiesSummary
   tools: McpToolDescriptor[]
+  resources: McpResourceDescriptor[]
+  resourceTemplates: McpResourceTemplateDescriptor[]
+  prompts: McpPromptDescriptor[]
   stderrTail: string[]
   connectedAt?: number
 }
@@ -405,6 +530,23 @@ export type RuntimeRequest =
   | { id: string; type: 'mcp:toggle-server'; serverId: string; enabled: boolean }
   | { id: string; type: 'mcp:reconnect-server'; serverId: string }
   | { id: string; type: 'mcp:import-json'; rawJson: string }
+  | { id: string; type: 'mcp:read-resource'; serverId: string; uri: string }
+  | {
+      id: string
+      type: 'mcp:get-prompt'
+      serverId: string
+      name: string
+      arguments?: Record<string, string>
+    }
+  | { id: string; type: 'mcp:refresh-capabilities'; serverId: string }
+  | { id: string; type: 'mcp:list-logs'; serverId?: string; limit?: number }
+  | { id: string; type: 'mcp:clear-logs'; serverId?: string }
+  | {
+      id: string
+      type: 'mcp:export-logs'
+      serverId?: string
+      format: 'text' | 'jsonl'
+    }
   | { id: string; type: 'skills:list' }
   | { id: string; type: 'skills:refresh' }
   | { id: string; type: 'skills:read'; name: string; resourcePath?: string }
@@ -515,6 +657,11 @@ export type RuntimeEvent =
       kind: 'event'
       type: 'mcp:state-changed'
       servers: McpServerRuntimeState[]
+    }
+  | {
+      kind: 'event'
+      type: 'mcp:logs-appended'
+      entries: McpLogEntry[]
     }
   | {
       kind: 'event'

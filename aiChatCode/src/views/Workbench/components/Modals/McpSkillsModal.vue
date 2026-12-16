@@ -22,6 +22,32 @@
             </button>
             <button
               type="button"
+              :class="['rail-item', { active: activeTab === 'resources' }]"
+              @click="activeTab = 'resources'"
+            >
+              <span>资源与提示词</span>
+              <span class="rail-count mono-num">
+                {{ ecosystemStore.connectedMcpResourceCount + ecosystemStore.connectedMcpPromptCount }}
+              </span>
+            </button>
+            <button
+              type="button"
+              :class="['rail-item', { active: activeTab === 'logs' }]"
+              @click="activeTab = 'logs'"
+            >
+              <span>运行日志</span>
+              <span
+                :class="[
+                  'rail-count',
+                  'mono-num',
+                  { 'has-error': ecosystemStore.mcpErrorLogCount > 0 },
+                ]"
+              >
+                {{ ecosystemStore.mcpLogs.length }}
+              </span>
+            </button>
+            <button
+              type="button"
               :class="['rail-item', { active: activeTab === 'skills' }]"
               @click="activeTab = 'skills'"
             >
@@ -53,7 +79,23 @@
 
           <div class="main-scroll">
             <div class="main-inner">
-              <McpServerPanel v-if="activeTab === 'mcp'" />
+              <McpServerPanel
+                v-if="activeTab === 'mcp'"
+                @open-logs="handleJumpToLogs"
+                @open-resources="handleJumpToResources"
+              />
+
+              <McpResourcesPromptsPanel
+                v-else-if="activeTab === 'resources'"
+                :initial-server-id="focusedServerId"
+                @attach-resource="handleAttachResource"
+                @apply-prompt="handleApplyMcpPrompt"
+              />
+
+              <McpLogsPanel
+                v-else-if="activeTab === 'logs'"
+                :initial-server-id="focusedServerId"
+              />
 
               <WorkspaceSkillsPanel
                 v-else-if="activeTab === 'skills'"
@@ -100,7 +142,10 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import { X } from 'lucide-vue-next'
-import type { DiscoveredSkillSummary } from '../../../../../electron/ipc/protocol'
+import type {
+  ContextMentionPayload,
+  DiscoveredSkillSummary,
+} from '../../../../../electron/ipc/protocol'
 import { useAgentTaskStore } from '@/stores/agentTask'
 import { useEcosystemStore } from '@/stores/ecosystem'
 import {
@@ -109,18 +154,22 @@ import {
   type SlashSkillItem,
   useWorkbenchLayoutStore,
 } from '@/stores/workbenchLayout'
+import McpLogsPanel from './McpLogsPanel.vue'
+import McpResourcesPromptsPanel from './McpResourcesPromptsPanel.vue'
 import McpServerPanel from './McpServerPanel.vue'
 import WorkspaceSkillsPanel from './WorkspaceSkillsPanel.vue'
 
 const emit = defineEmits<{
   'apply-skill': [prompt: string]
+  'attach-context': [mention: ContextMentionPayload]
 }>()
 
 const layoutStore = useWorkbenchLayoutStore()
 const agentStore = useAgentTaskStore()
 const ecosystemStore = useEcosystemStore()
 
-const activeTab = ref<'mcp' | 'skills' | 'tools'>('mcp')
+const activeTab = ref<'mcp' | 'resources' | 'logs' | 'skills' | 'tools'>('mcp')
+const focusedServerId = ref<string>('all')
 
 const categoryLabel = (cat: 'readonly' | 'write' | 'terminal') => {
   if (cat === 'readonly') return '只读安全'
@@ -144,6 +193,28 @@ const handleApplyDiscoveredSkill = (skill: DiscoveredSkillSummary) => {
   emit('apply-skill', `/${skill.name} `)
   layoutStore.closeMcpModal()
   message.success(`已载入工程技能 /${skill.name}`)
+}
+
+const handleAttachResource = (mention: ContextMentionPayload) => {
+  emit('attach-context', mention)
+  layoutStore.closeMcpModal()
+  message.success(`已将 MCP 资源 ${mention.label} 引用到当前对话`)
+}
+
+const handleApplyMcpPrompt = (promptText: string, promptName: string) => {
+  emit('apply-skill', promptText)
+  layoutStore.closeMcpModal()
+  message.success(`已载入 MCP 提示词 ${promptName}`)
+}
+
+const handleJumpToLogs = (serverId: string) => {
+  focusedServerId.value = serverId
+  activeTab.value = 'logs'
+}
+
+const handleJumpToResources = (serverId: string) => {
+  focusedServerId.value = serverId
+  activeTab.value = 'resources'
 }
 
 const handleKeydown = (e: KeyboardEvent) => {
@@ -255,6 +326,11 @@ onBeforeUnmount(() => {
 .rail-count {
   font-size: 11px;
   color: var(--erj-ink-subtle);
+}
+
+.rail-count.has-error {
+  color: var(--erj-coral);
+  font-weight: 600;
 }
 
 .eco-main {

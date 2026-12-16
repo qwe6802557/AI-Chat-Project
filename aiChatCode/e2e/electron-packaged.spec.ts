@@ -57,7 +57,7 @@ async function waitForCdpReady(cdpUrl: string, timeoutMs = 20_000): Promise<void
 /**
  * 启动零外网依赖的本地模拟 ERJ 网关（仅应答账户与模型目录，确保桌面端进入真实鉴权工作台而非离线 UI 沙盒）
  */
-async function startLocalMockGateway(): Promise<LocalMockServer> {
+async function startLocalMockGateway(appVersion: string): Promise<LocalMockServer> {
   const server: Server = http.createServer((req, res) => {
     const reqOrigin = req.headers.origin || '*'
     res.setHeader('Access-Control-Allow-Origin', reqOrigin)
@@ -128,6 +128,30 @@ async function startLocalMockGateway(): Promise<LocalMockServer> {
               },
             },
           ],
+        }),
+      )
+      return
+    }
+
+    if (reqUrl.startsWith('/app/version/check')) {
+      res.writeHead(200)
+      res.end(
+        JSON.stringify({
+          code: 0,
+          message: 'ok',
+          data: {
+            latestVersion: appVersion,
+            latestVersionCode: 200,
+            minSupportedVersion: '0.1.0',
+            fileName: `ERJ-Code-${appVersion}-Setup.exe`,
+            downloadUrl: `${req.headers.host ? `http://${req.headers.host}` : 'http://127.0.0.1'}/downloads/ERJ-Code-${appVersion}-Setup.exe`,
+            packageSize: '88.1 MB',
+            releaseNotes: ['E2E 版本检测校验通过'],
+            forceUpdate: false,
+            publishedAt: '2026-12-16T09:30:00.000Z',
+            hasUpdate: false,
+            currentVersion: appVersion,
+          },
         }),
       )
       return
@@ -266,6 +290,44 @@ async function startLocalMcpHttpServer(): Promise<LocalMockServer> {
           content: [{ type: 'text', text: `PONG:${note || 'ok'}` }],
         }),
       )
+      mcp.registerResource(
+        'e2e_arch_guide',
+        'e2e://guide/architecture',
+        {
+          title: 'E2E 架构说明',
+          description: '本地 E2E 测试只读资源',
+          mimeType: 'text/markdown',
+        },
+        async (uri) => ({
+          contents: [
+            {
+              uri: uri.href,
+              mimeType: 'text/markdown',
+              text: '# ERJ Architecture\n严格零兜底与双进程安全隔离。',
+            },
+          ],
+        }),
+      )
+      mcp.registerPrompt(
+        'e2e_review',
+        {
+          title: 'E2E 审查模板',
+          description: '针对指定模块生成审查提示词',
+          argsSchema: { module: z.string() },
+        },
+        async ({ module }) => ({
+          description: '审查模板',
+          messages: [
+            {
+              role: 'user',
+              content: {
+                type: 'text',
+                text: `请重点审计模块 ${module} 的边界与安全策略`,
+              },
+            },
+          ],
+        }),
+      )
       await mcp.connect(transport)
       await transport.handleRequest(req, res, body)
       return
@@ -389,13 +451,18 @@ test.describe('ERJ Code 真实打包桌面产物 E2E 闭环验证', () => {
     )
     await createRealGitRepository(repoDir)
 
-    mockGateway = await startLocalMockGateway()
+    const pkg = JSON.parse(
+      await fs.readFile(path.resolve(process.cwd(), 'package.json'), 'utf8'),
+    ) as { version?: string }
+    const appVersion = pkg.version || '0.2.0'
+
+    mockGateway = await startLocalMockGateway(appVersion)
     localMcpServer = await startLocalMcpHttpServer()
 
     const packagedExe = path.resolve(
       process.cwd(),
       'release',
-      '0.1.0',
+      appVersion,
       'win-unpacked',
       'ERJ Code.exe',
     )
@@ -513,10 +580,42 @@ test.describe('ERJ Code 真实打包桌面产物 E2E 闭环验证', () => {
     await win.locator('.eco-window input[type="url"]').fill(localMcpServer!.baseUrl)
     await win.locator('.eco-window button[type="submit"]').click()
 
-    await expect(win.locator('.eco-window .server-row')).toContainText('已连接 · 1 工具', {
-      timeout: 15_000,
-    })
+    await expect(win.locator('.eco-window .server-row')).toContainText(
+      '已连接 · 1 工具 · 1 资源 · 1 提示词',
+      { timeout: 15_000 },
+    )
     await expect(win.locator('.eco-window .mcp-tool-name')).toContainText('ping_workspace')
+
+    // 切换至「资源与提示词」预览 Resource 并一键引用到对话
+    await win.locator('.eco-window .rail-item', { hasText: '资源与提示词' }).click()
+    await expect(win.locator('.eco-window')).toContainText('E2E 架构说明')
+    await win.locator('.eco-window .row-btn', { hasText: '预览' }).first().click()
+    await expect(win.locator('.eco-window .preview-pre')).toContainText('严格零兜底与双进程安全隔离')
+    await win.locator('.eco-window .row-btn', { hasText: '引用到对话' }).first().click()
+    await expect(win.locator('.eco-window')).toBeHidden()
+    await expect(win.locator('.mentioned-strip')).toContainText('@mcp:E2E 架构说明')
+
+    // 重新打开插件验证 Prompts 填参渲染载入与运行日志观测
+    await win.locator('.project-hub .nav-row', { hasText: '插件' }).click()
+    await win.locator('.eco-window .rail-item', { hasText: '资源与提示词' }).click()
+    await win.locator('.eco-window [role="tab"]', { hasText: 'Prompts' }).click()
+    await expect(win.locator('.eco-window')).toContainText('E2E 审查模板')
+    await win.locator('.eco-window .row-btn', { hasText: '填写参数' }).first().click()
+    await win.locator('.eco-window .param-input').first().fill('mcp-runtime')
+    await win.locator('.eco-window .row-btn', { hasText: '渲染并载入' }).first().click()
+    await expect(win.locator('.eco-window')).toBeHidden()
+    await expect(win.locator('.composer-textarea')).toHaveValue(
+      '请重点审计模块 mcp-runtime 的边界与安全策略',
+    )
+    await win.locator('.composer-textarea').fill('')
+
+    // 打开「运行日志」核验连接生命周期与 readResource / getPrompt 实时埋点
+    await win.locator('.project-hub .nav-row', { hasText: '插件' }).click()
+    await win.locator('.eco-window .rail-item', { hasText: '运行日志' }).click()
+    await expect(win.locator('.eco-window .log-stream')).toContainText('连接成功')
+    await expect(win.locator('.eco-window .log-stream')).toContainText('readResource')
+    await expect(win.locator('.eco-window .log-stream')).toContainText('getPrompt e2e_review')
+    await win.locator('.eco-window .rail-item', { hasText: 'MCP 服务' }).click()
 
     const screenshotDir =
       process.env['ERJ_E2E_SCREENSHOT_DIR'] ||

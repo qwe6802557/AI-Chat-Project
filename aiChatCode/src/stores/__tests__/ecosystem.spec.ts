@@ -38,6 +38,24 @@ describe('useEcosystemStore', () => {
           annotations: { readOnlyHint: true },
         },
       ],
+      resources: [
+        {
+          serverId: 'srv-1',
+          serverName: 'context7',
+          uri: 'docs://vue/3.5',
+          name: 'Vue 3.5 Docs',
+          mimeType: 'text/markdown',
+        },
+      ],
+      resourceTemplates: [],
+      prompts: [
+        {
+          serverId: 'srv-1',
+          serverName: 'context7',
+          name: 'review_code',
+          arguments: [{ name: 'target', required: true }],
+        },
+      ],
       stderrTail: [],
     }
 
@@ -66,8 +84,30 @@ describe('useEcosystemStore', () => {
 
     expect(store.connectedServerCount).toBe(1)
     expect(store.connectedMcpToolCount).toBe(1)
+    expect(store.connectedMcpResourceCount).toBe(1)
+    expect(store.connectedMcpPromptCount).toBe(1)
+    expect(store.allMcpResources[0].uri).toBe('docs://vue/3.5')
+    expect(store.allMcpPrompts[0].name).toBe('review_code')
     expect(store.workspaceSkills).toHaveLength(1)
     expect(store.activeEcosystemCount).toBe(2)
+
+    store.handleRuntimeEvent({
+      kind: 'event',
+      type: 'mcp:logs-appended',
+      entries: [
+        {
+          id: 'log-1',
+          timestamp: Date.now(),
+          serverId: 'srv-1',
+          serverName: 'context7',
+          level: 'error',
+          source: 'rpc',
+          message: 'timeout',
+        },
+      ],
+    })
+    expect(store.mcpLogs).toHaveLength(1)
+    expect(store.mcpErrorLogCount).toBe(1)
   })
 
   it('首次同步时自动将旧版 localStorage MCP 登记迁移至 Runtime 并清理旧键', async () => {
@@ -106,6 +146,9 @@ describe('useEcosystemStore', () => {
             },
             status: 'connected',
             tools: [],
+            resources: [],
+            resourceTemplates: [],
+            prompts: [],
             stderrTail: [],
           },
         ]
@@ -116,8 +159,14 @@ describe('useEcosystemStore', () => {
           config: { id: 'migrated-1', ...req.config },
           status: 'connected',
           tools: [],
+          resources: [],
+          resourceTemplates: [],
+          prompts: [],
           stderrTail: [],
         }
+      }
+      if (req.type === 'mcp:list-logs') {
+        return []
       }
       if (req.type === 'skills:list') {
         return { workspaceRoot: '/repo', skills: [], diagnostics: [] }

@@ -30,7 +30,11 @@
     <div class="telemetry-strip mono-num">
       <span>已连接 {{ ecosystemStore.connectedServerCount }} / {{ ecosystemStore.mcpServers.length }}</span>
       <span class="strip-sep">·</span>
-      <span>已注册动态工具 {{ ecosystemStore.connectedMcpToolCount }} 项</span>
+      <span>工具 {{ ecosystemStore.connectedMcpToolCount }}</span>
+      <span class="strip-sep">·</span>
+      <span>资源 {{ ecosystemStore.connectedMcpResourceCount }}</span>
+      <span class="strip-sep">·</span>
+      <span>提示词 {{ ecosystemStore.connectedMcpPromptCount }}</span>
     </div>
 
     <!-- 新增 / 编辑 MCP 服务表单 -->
@@ -101,15 +105,49 @@
           />
         </label>
 
-        <label class="field-group">
-          <span class="field-label">子进程环境变量（每行 KEY=VALUE，仅存于本机应用数据目录）</span>
-          <textarea
-            v-model="form.envText"
-            rows="2"
-            class="field-textarea mono-num"
-            placeholder="API_KEY=your-secret"
-          />
-        </label>
+        <div class="field-group">
+          <div class="kv-header">
+            <span class="field-label">子进程环境变量（敏感键自动掩码，仅存于本机应用数据目录）</span>
+            <button type="button" class="text-btn" @click="addKvRow(form.envRows)">+ 添加变量</button>
+          </div>
+          <div v-if="form.envRows.length > 0" class="kv-list">
+            <div v-for="row in form.envRows" :key="row.id" class="kv-row">
+              <input
+                v-model="row.key"
+                type="text"
+                class="field-input kv-key mono-num"
+                placeholder="例如 API_KEY"
+                @input="autoDetectRowMask(row)"
+              />
+              <div class="kv-val-wrap">
+                <input
+                  v-model="row.value"
+                  :type="row.masked ? 'password' : 'text'"
+                  class="field-input kv-val mono-num"
+                  placeholder="变量值"
+                  autocomplete="off"
+                />
+                <button
+                  type="button"
+                  class="kv-icon-btn"
+                  :title="row.masked ? '显示明文' : '掩码隐藏'"
+                  @click="toggleRowMask(row)"
+                >
+                  <EyeOff v-if="row.masked" :size="12.5" :stroke-width="1.6" />
+                  <Eye v-else :size="12.5" :stroke-width="1.6" />
+                </button>
+              </div>
+              <button
+                type="button"
+                class="kv-icon-btn danger"
+                title="删除此项"
+                @click="removeKvRow(form.envRows, row.id)"
+              >
+                <Trash2 :size="12.5" :stroke-width="1.6" />
+              </button>
+            </div>
+          </div>
+        </div>
       </template>
 
       <template v-else>
@@ -128,15 +166,49 @@
           />
         </label>
 
-        <label class="field-group">
-          <span class="field-label">自定义请求头（每行 Header: Value，例如 Authorization）</span>
-          <textarea
-            v-model="form.headersText"
-            rows="2"
-            class="field-textarea mono-num"
-            placeholder="Authorization: Bearer sk-..."
-          />
-        </label>
+        <div class="field-group">
+          <div class="kv-header">
+            <span class="field-label">自定义请求头（例如 Authorization，敏感值自动掩码）</span>
+            <button type="button" class="text-btn" @click="addKvRow(form.headerRows)">+ 添加请求头</button>
+          </div>
+          <div v-if="form.headerRows.length > 0" class="kv-list">
+            <div v-for="row in form.headerRows" :key="row.id" class="kv-row">
+              <input
+                v-model="row.key"
+                type="text"
+                class="field-input kv-key mono-num"
+                placeholder="例如 Authorization"
+                @input="autoDetectRowMask(row)"
+              />
+              <div class="kv-val-wrap">
+                <input
+                  v-model="row.value"
+                  :type="row.masked ? 'password' : 'text'"
+                  class="field-input kv-val mono-num"
+                  placeholder="Bearer sk-..."
+                  autocomplete="off"
+                />
+                <button
+                  type="button"
+                  class="kv-icon-btn"
+                  :title="row.masked ? '显示明文' : '掩码隐藏'"
+                  @click="toggleRowMask(row)"
+                >
+                  <EyeOff v-if="row.masked" :size="12.5" :stroke-width="1.6" />
+                  <Eye v-else :size="12.5" :stroke-width="1.6" />
+                </button>
+              </div>
+              <button
+                type="button"
+                class="kv-icon-btn danger"
+                title="删除此项"
+                @click="removeKvRow(form.headerRows, row.id)"
+              >
+                <Trash2 :size="12.5" :stroke-width="1.6" />
+              </button>
+            </div>
+          </div>
+        </div>
       </template>
 
       <div class="form-footer-row">
@@ -211,7 +283,7 @@
                 <span class="meta-text mono-num">
                   {{ statusLabel(srv.status) }}
                   <template v-if="srv.status === 'connected'">
-                    · {{ srv.tools.length }} 工具
+                    · {{ formatCapabilityCounts(srv) }}
                   </template>
                 </span>
               </div>
@@ -269,6 +341,34 @@
         </div>
 
         <div v-if="expandedIds.has(srv.config.id)" class="server-detail">
+          <div class="detail-shortcut-bar">
+            <button
+              v-if="srv.status === 'connected'"
+              type="button"
+              class="row-btn"
+              :disabled="ecosystemStore.isServerBusy(srv.config.id)"
+              @click="handleRefreshCapabilities(srv.config.id)"
+            >
+              <RefreshCw :size="11.5" :stroke-width="1.6" />
+              <span>刷新能力</span>
+            </button>
+            <button
+              v-if="srv.status === 'connected'"
+              type="button"
+              class="row-btn"
+              @click="emit('open-resources', srv.config.id)"
+            >
+              <span>查看资源与提示词 ({{ countServerResPrompts(srv) }})</span>
+            </button>
+            <button
+              type="button"
+              class="row-btn"
+              @click="emit('open-logs', srv.config.id)"
+            >
+              <span>查看完整日志 →</span>
+            </button>
+          </div>
+
           <div v-if="srv.tools.length > 0" class="tool-sublist">
             <div
               v-for="tool in srv.tools"
@@ -319,13 +419,40 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
 import { message } from 'ant-design-vue'
-import { ChevronRight, FileJson, Plus, RefreshCw } from 'lucide-vue-next'
+import { ChevronRight, Eye, EyeOff, FileJson, Plus, RefreshCw, Trash2 } from 'lucide-vue-next'
 import type {
   McpServerRuntimeState,
   McpServerSaveInput,
   McpTransportType,
 } from '../../../../../electron/ipc/protocol'
 import { useEcosystemStore } from '@/stores/ecosystem'
+
+const emit = defineEmits<{
+  'open-logs': [serverId: string]
+  'open-resources': [serverId: string]
+}>()
+
+interface SecretKeyValueRow {
+  id: string
+  key: string
+  value: string
+  masked: boolean
+  touchedMask: boolean
+}
+
+const SENSITIVE_ENTRY_KEY_RE = /(api[-_]?key|token|secret|password|authorization|auth|^key$)/i
+let kvSeq = 0
+
+function createKvRow(key = '', value = ''): SecretKeyValueRow {
+  kvSeq += 1
+  return {
+    id: `kv-${kvSeq}`,
+    key,
+    value,
+    masked: SENSITIVE_ENTRY_KEY_RE.test(key.trim()),
+    touchedMask: false,
+  }
+}
 
 const TRANSPORT_OPTIONS: Array<{ value: McpTransportType; label: string }> = [
   { value: 'stdio', label: 'stdio' },
@@ -348,12 +475,32 @@ const form = reactive({
   command: '',
   argsText: '',
   cwd: '',
-  envText: '',
+  envRows: [] as SecretKeyValueRow[],
   url: '',
-  headersText: '',
+  headerRows: [] as SecretKeyValueRow[],
   autoApproveReadOnly: false,
   timeoutMs: 30_000,
 })
+
+const addKvRow = (rows: SecretKeyValueRow[]) => {
+  rows.push(createKvRow())
+}
+
+const removeKvRow = (rows: SecretKeyValueRow[], id: string) => {
+  const idx = rows.findIndex((item) => item.id === id)
+  if (idx !== -1) rows.splice(idx, 1)
+}
+
+const autoDetectRowMask = (row: SecretKeyValueRow) => {
+  if (!row.touchedMask) {
+    row.masked = SENSITIVE_ENTRY_KEY_RE.test(row.key.trim())
+  }
+}
+
+const toggleRowMask = (row: SecretKeyValueRow) => {
+  row.touchedMask = true
+  row.masked = !row.masked
+}
 
 const resetForm = () => {
   editingId.value = undefined
@@ -362,9 +509,9 @@ const resetForm = () => {
   form.command = ''
   form.argsText = ''
   form.cwd = ''
-  form.envText = ''
+  form.envRows = []
   form.url = ''
-  form.headersText = ''
+  form.headerRows = []
   form.autoApproveReadOnly = false
   form.timeoutMs = 30_000
   formError.value = ''
@@ -385,17 +532,13 @@ const openEditForm = (srv: McpServerRuntimeState) => {
     .map((arg) => (/\s/.test(arg) ? `"${arg.replace(/"/g, '\\"')}"` : arg))
     .join(' ')
   form.cwd = srv.config.cwd || ''
-  form.envText = srv.config.env
-    ? Object.entries(srv.config.env)
-        .map(([k, v]) => `${k}=${v}`)
-        .join('\n')
-    : ''
+  form.envRows = srv.config.env
+    ? Object.entries(srv.config.env).map(([k, v]) => createKvRow(k, v))
+    : []
   form.url = srv.config.url || ''
-  form.headersText = srv.config.headers
-    ? Object.entries(srv.config.headers)
-        .map(([k, v]) => `${k}: ${v}`)
-        .join('\n')
-    : ''
+  form.headerRows = srv.config.headers
+    ? Object.entries(srv.config.headers).map(([k, v]) => createKvRow(k, v))
+    : []
   form.autoApproveReadOnly = Boolean(srv.config.autoApproveReadOnly)
   form.timeoutMs = srv.config.timeoutMs || 30_000
   panelMode.value = 'form'
@@ -435,30 +578,21 @@ const parseArgsInput = (raw: string): string[] | undefined => {
   return tokens.length > 0 ? tokens : undefined
 }
 
-const parseKeyValueLines = (
-  raw: string,
-  separator: '=' | ':',
+const collectKvRows = (
+  rows: SecretKeyValueRow[],
   fieldLabel: string,
 ): Record<string, string> | undefined => {
-  const lines = raw
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean)
-  if (lines.length === 0) return undefined
   const out: Record<string, string> = {}
-  for (const line of lines) {
-    const idx = line.indexOf(separator)
-    if (idx <= 0) {
-      throw new Error(`${fieldLabel} 行格式无效，需使用 "${separator}" 分隔: ${line}`)
-    }
-    const key = line.slice(0, idx).trim()
-    const val = line.slice(idx + 1).trim()
+  for (const row of rows) {
+    const key = row.key.trim()
+    const val = row.value.trim()
+    if (!key && !val) continue
     if (!key) {
-      throw new Error(`${fieldLabel} 键名不能为空: ${line}`)
+      throw new Error(`${fieldLabel} 存在未填写键名的项`)
     }
     out[key] = val
   }
-  return out
+  return Object.keys(out).length > 0 ? out : undefined
 }
 
 const handleSubmitForm = async () => {
@@ -474,7 +608,7 @@ const handleSubmitForm = async () => {
             command: form.command.trim(),
             args: parseArgsInput(form.argsText),
             cwd: form.cwd.trim() || undefined,
-            env: parseKeyValueLines(form.envText, '=', '环境变量'),
+            env: collectKvRows(form.envRows, '环境变量'),
             enabled: true,
             autoApproveReadOnly: form.autoApproveReadOnly,
             timeoutMs: Number(form.timeoutMs) || 30_000,
@@ -484,7 +618,7 @@ const handleSubmitForm = async () => {
             name: form.name.trim(),
             transport: form.transport,
             url: form.url.trim(),
-            headers: parseKeyValueLines(form.headersText, ':', '请求头'),
+            headers: collectKvRows(form.headerRows, '请求头'),
             enabled: true,
             autoApproveReadOnly: form.autoApproveReadOnly,
             timeoutMs: Number(form.timeoutMs) || 30_000,
@@ -555,6 +689,32 @@ const handleRemove = async (serverId: string, name: string) => {
   } catch (err) {
     message.error(err instanceof Error ? err.message : '移除服务失败')
   }
+}
+
+const handleRefreshCapabilities = async (serverId: string) => {
+  try {
+    const state = await ecosystemStore.refreshMcpCapabilities(serverId)
+    message.success(`已刷新 ${state.config.name}（${formatCapabilityCounts(state)}）`)
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '刷新能力失败')
+  }
+}
+
+const countServerResPrompts = (srv: McpServerRuntimeState): number => {
+  return (
+    (srv.resources?.length || 0) +
+    (srv.resourceTemplates?.length || 0) +
+    (srv.prompts?.length || 0)
+  )
+}
+
+const formatCapabilityCounts = (srv: McpServerRuntimeState): string => {
+  const parts = [`${srv.tools.length} 工具`]
+  const resCount = (srv.resources?.length || 0) + (srv.resourceTemplates?.length || 0)
+  const promptCount = srv.prompts?.length || 0
+  if (resCount > 0) parts.push(`${resCount} 资源`)
+  if (promptCount > 0) parts.push(`${promptCount} 提示词`)
+  return parts.join(' · ')
 }
 
 const toggleExpand = (serverId: string) => {
@@ -1035,6 +1195,80 @@ const formatEndpointSummary = (srv: McpServerRuntimeState): string => {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.detail-shortcut-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.kv-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kv-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.kv-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.kv-key {
+  width: 38%;
+  flex-shrink: 0;
+}
+
+.kv-val-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.kv-val {
+  width: 100%;
+  padding-right: 30px;
+}
+
+.kv-val-wrap .kv-icon-btn {
+  position: absolute;
+  right: 4px;
+}
+
+.kv-icon-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--erj-ink-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.kv-icon-btn:hover {
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-primary);
+}
+
+.kv-icon-btn.danger:hover {
+  background: var(--erj-coral-soft);
+  color: var(--erj-coral);
 }
 
 .tool-sublist {

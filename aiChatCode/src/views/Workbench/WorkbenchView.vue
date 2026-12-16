@@ -53,15 +53,21 @@
     </div>
 
     <WorkspaceSearchModal />
-    <McpSkillsModal @apply-skill="handleApplySkill" />
+    <McpSkillsModal
+      @apply-skill="handleApplySkill"
+      @attach-context="handleAttachContext"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
+import type { ContextMentionPayload } from '../../../electron/ipc/protocol'
 import { runtimeBridge } from '@/services/runtime-bridge'
 import { useAgentTaskStore } from '@/stores/agentTask'
+import { useAppearanceStore } from '@/stores/appearance'
+import { useAppUpdateStore } from '@/stores/appUpdate'
 import { useAuthStore } from '@/stores/auth'
 import { useEcosystemStore } from '@/stores/ecosystem'
 import { useTerminalStore } from '@/stores/terminal'
@@ -79,6 +85,8 @@ import StageTopHeader from './components/TopBar/StageTopHeader.vue'
 type ResizeTarget = 'left' | 'bento' | 'splitAgent'
 
 const authStore = useAuthStore()
+const appearanceStore = useAppearanceStore()
+const appUpdateStore = useAppUpdateStore()
 const agentStore = useAgentTaskStore()
 const ecosystemStore = useEcosystemStore()
 const workspaceStore = useWorkspaceStore()
@@ -102,6 +110,8 @@ watch(
 let resizeStartX = 0
 let resizeInitialWidth = 0
 let unsubscribeRuntime: (() => void) | null = null
+let unsubscribeUpdateProgress: (() => void) | null = null
+let silentUpdateTimer: ReturnType<typeof setTimeout> | null = null
 
 const effectiveLeftWidth = computed(() =>
   layoutStore.viewMode === 'split'
@@ -145,6 +155,10 @@ const startHorizontalResize = (side: ResizeTarget, e: PointerEvent) => {
 
 const handleApplySkill = (prompt: string) => {
   agentPanelRef.value?.applyStarterPrompt(prompt)
+}
+
+const handleAttachContext = (mention: ContextMentionPayload) => {
+  agentPanelRef.value?.attachContextMention(mention)
 }
 
 const handleGlobalKeydown = (e: KeyboardEvent) => {
@@ -238,6 +252,15 @@ onMounted(async () => {
       await workspaceStore.openWorkspace(lastDir).catch(() => undefined)
       await agentStore.refreshSessions().catch(() => undefined)
     }
+
+    unsubscribeUpdateProgress = appUpdateStore.bindProgressListener()
+    silentUpdateTimer = setTimeout(() => {
+      void appUpdateStore.checkForUpdates({ silent: true }).then((info) => {
+        if (info?.hasUpdate && info.forceUpdate) {
+          appearanceStore.openSettings('general')
+        }
+      })
+    }, 5000)
   }
 })
 
@@ -245,6 +268,11 @@ onBeforeUnmount(() => {
   stopResize()
   window.removeEventListener('keydown', handleGlobalKeydown)
   unsubscribeRuntime?.()
+  unsubscribeUpdateProgress?.()
+  if (silentUpdateTimer) {
+    clearTimeout(silentUpdateTimer)
+    silentUpdateTimer = null
+  }
 })
 </script>
 

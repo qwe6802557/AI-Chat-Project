@@ -19,6 +19,7 @@ import type {
   LocalAgentMessage,
   LocalSessionDetail,
   LocalToolStep,
+  McpResourceContentResult,
   ProposedExecutionPlan,
   RuntimeEvent,
 } from '../../ipc/protocol'
@@ -99,6 +100,10 @@ export class AgentLoopEngine {
       name: string
       toolCount: number
     }>,
+    private readonly readMcpResource?: (
+      serverId: string,
+      uri: string,
+    ) => Promise<McpResourceContentResult>,
   ) {
     this.diagnosticsGate = diagnosticsGate ?? new DiagnosticsGateService()
   }
@@ -899,6 +904,37 @@ export class AgentLoopEngine {
         blocks.push(
           `[引用最近终端输出 (@terminal)]\n${item.inlineContent.trim().slice(-6000)}`,
         )
+      } else if (item.kind === 'mcp-resource') {
+        if (item.inlineContent?.trim()) {
+          blocks.push(
+            `[引用 MCP 资源 ${item.label}]\n${item.inlineContent.trim().slice(0, 16000)}`,
+          )
+        } else if (this.readMcpResource) {
+          const sepIdx = item.value.indexOf('::')
+          if (sepIdx > 0) {
+            const serverId = item.value.slice(0, sepIdx)
+            const uri = item.value.slice(sepIdx + 2)
+            try {
+              const res = await this.readMcpResource(serverId, uri)
+              const body = res.items
+                .map((chunk) =>
+                  typeof chunk.text === 'string'
+                    ? chunk.text
+                    : `[二进制资源 ${chunk.mimeType || 'binary'}, ${chunk.byteLength || 0} bytes]`,
+                )
+                .join('\n\n')
+                .trim()
+              if (body) {
+                blocks.push(
+                  `[引用 MCP 资源 ${item.label} (${res.serverName} · ${res.uri})]\n${body.slice(0, 16000)}`,
+                )
+              }
+            } catch (err) {
+              const msg = err instanceof Error ? err.message : String(err)
+              blocks.push(`[引用 MCP 资源失败 ${item.label}]: ${msg}`)
+            }
+          }
+        }
       } else if (item.kind === 'file') {
         blocks.push(`[引用工作区文件]: ${path.posix.normalize(item.value.replace(/\\/g, '/'))}`)
       }

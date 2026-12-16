@@ -69,6 +69,14 @@ const mcpManager = new McpClientManager(
       servers,
     })
   },
+  process.cwd(),
+  (entries) => {
+    emitEvent({
+      kind: 'event',
+      type: 'mcp:logs-appended',
+      entries,
+    })
+  },
 )
 
 function ensureMcpInitialized(): Promise<void> {
@@ -90,6 +98,7 @@ const agentEngine = new AgentLoopEngine(
   undefined,
   skillRegistry,
   () => mcpManager.getConnectedServerSummaries(),
+  (serverId, uri) => mcpManager.readResource(serverId, uri),
 )
 
 function requireGuard(): WorkspaceGuard {
@@ -806,6 +815,30 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
     case 'mcp:import-json': {
       await ensureMcpInitialized()
       return mcpManager.importFromJson(req.rawJson)
+    }
+    case 'mcp:read-resource': {
+      await ensureMcpInitialized()
+      return mcpManager.readResource(req.serverId, req.uri)
+    }
+    case 'mcp:get-prompt': {
+      await ensureMcpInitialized()
+      return mcpManager.getPrompt(req.serverId, req.name, req.arguments)
+    }
+    case 'mcp:refresh-capabilities': {
+      await ensureMcpInitialized()
+      return mcpManager.refreshServerCapabilities(req.serverId)
+    }
+    case 'mcp:list-logs': {
+      await ensureMcpInitialized()
+      return mcpManager.listLogs(req.serverId, req.limit)
+    }
+    case 'mcp:clear-logs': {
+      await ensureMcpInitialized()
+      return { cleared: mcpManager.clearLogs(req.serverId) }
+    }
+    case 'mcp:export-logs': {
+      await ensureMcpInitialized()
+      return { content: mcpManager.exportLogs(req.format, req.serverId) }
     }
     case 'skills:list': {
       const root = activeGuard?.getRoot() || ''

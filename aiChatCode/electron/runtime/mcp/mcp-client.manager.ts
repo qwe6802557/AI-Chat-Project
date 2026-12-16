@@ -7,7 +7,19 @@ import {
 } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
+import { LoggingMessageNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
 import type {
+  McpLogEntry,
+  McpLogLevel,
+  McpPromptArgumentDescriptor,
+  McpPromptDescriptor,
+  McpPromptRenderedMessage,
+  McpPromptRenderedResult,
+  McpResourceContentItem,
+  McpResourceContentResult,
+  McpResourceDescriptor,
+  McpResourceTemplateDescriptor,
+  McpServerCapabilitiesSummary,
   McpServerConfig,
   McpServerRuntimeState,
   McpServerSaveInput,
@@ -21,11 +33,13 @@ import {
   parseStandardMcpJson,
   validateMcpServerConfig,
 } from './mcp-config.store'
+import { McpLogBuffer, redactSensitiveText } from './mcp-log.buffer'
 
 const CONNECT_TIMEOUT_MS = 45_000
 const DEFAULT_CALL_TIMEOUT_MS = 30_000
 const MAX_STDERR_LINES = 20
 const MAX_TOOL_OUTPUT_CHARS = 24_000
+const MAX_RESOURCE_TEXT_CHARS = 65_536
 const MAX_TOOL_NAME_LEN = 64
 
 /**
@@ -78,18 +92,82 @@ interface RawMcpTool {
   annotations?: McpToolAnnotations
 }
 
+interface RawMcpResource {
+  uri: string
+  name: string
+  title?: string
+  description?: string
+  mimeType?: string
+  size?: number
+}
+
+interface RawMcpResourceTemplate {
+  uriTemplate: string
+  name: string
+  title?: string
+  description?: string
+  mimeType?: string
+}
+
+interface RawMcpPrompt {
+  name: string
+  title?: string
+  description?: string
+  arguments?: Array<{
+    name: string
+    description?: string
+    required?: boolean
+  }>
+}
+
 interface ManagedServerEntry {
   config: McpServerConfig
   status: McpServerRuntimeState['status']
   error?: string
   protocolVersion?: string
   serverInfo?: { name?: string; version?: string }
+  capabilities?: McpServerCapabilitiesSummary
   tools: McpToolDescriptor[]
+  resources: McpResourceDescriptor[]
+  resourceTemplates: McpResourceTemplateDescriptor[]
+  prompts: McpPromptDescriptor[]
   stderrTail: string[]
   connectedAt?: number
   client: Client | null
   transport: Transport | null
   epoch: number
+}
+
+function mapProtocolLogLevel(raw?: string): McpLogLevel {
+  const normalized = (raw || 'info').toLowerCase()
+  if (normalized === 'debug') return 'debug'
+  if (normalized === 'warning' || normalized === 'warn') return 'warn'
+  if (
+    normalized === 'error' ||
+    normalized === 'critical' ||
+    normalized === 'alert' ||
+    normalized === 'emergency'
+  ) {
+    return 'error'
+  }
+  return 'info'
+}
+
+function isMethodNotFoundError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  const code = (err as { code?: unknown }).code
+  if (code === -32601) return true
+  const msg = err instanceof Error ? err.message : String(err)
+  return /method not found|-32601/i.test(msg)
+}
+
+function summarizeArgsForLog(args?: Record<string, unknown>): string | undefined {
+  if (!args || Object.keys(args).length === 0) return undefined
+  try {
+    return redactSensitiveText(JSON.stringify(args)).slice(0, 400)
+  } catch {
+    return undefined
+  }
 }
 
 function slugifySegment(raw: string): string {
@@ -230,6 +308,7 @@ function formatMcpCallResult(raw: unknown): LocalToolResult {
 export class McpClientManager {
   private readonly entries = new Map<string, ManagedServerEntry>()
   private readonly configStore: McpConfigStore
+  private readonly logBuffer: McpLogBuffer
   private defaultCwd: string
 
   constructor(
@@ -237,9 +316,23 @@ export class McpClientManager {
     private readonly toolRegistry: ToolRegistryService,
     private readonly onStateChanged?: (servers: McpServerRuntimeState[]) => void,
     defaultCwd = process.cwd(),
+    onLogsAppended?: (entries: McpLogEntry[]) => void,
   ) {
     this.configStore = new McpConfigStore(storageBaseDir)
+    this.logBuffer = new McpLogBuffer(onLogsAppended)
     this.defaultCwd = defaultCwd
+  }
+
+  listLogs(serverId?: string, limit?: number): McpLogEntry[] {
+    return this.logBuffer.list(serverId, limit)
+  }
+
+  clearLogs(serverId?: string): number {
+    return this.logBuffer.clear(serverId)
+  }
+
+  exportLogs(format: 'text' | 'jsonl', serverId?: string): string {
+    return this.logBuffer.export(format, serverId)
   }
 
   setDefaultCwd(cwd: string): void {
@@ -393,11 +486,233 @@ export class McpClientManager {
   }
 
   /**
+   * 按需读取指定 MCP 服务的单个资源或已展开的模板 URI 内容（支持 64KB 文本截断与二进制标注）
+   */
+  async readResource(serverId: string, uri: string): Promise<McpResourceContentResult> {
+    const entry = this.requireEntry(serverId)
+    const activeClient = entry.client
+    const cleanUri = uri.trim()
+    if (!cleanUri) {
+      throw new Error('资源 URI 不能为空')
+    }
+    if (!activeClient || entry.status !== 'connected') {
+      throw new Error(`MCP 服务 ${entry.config.name} 当前未连接，无法读取资源`)
+    }
+
+    const startedAt = Date.now()
+    const timeoutMs = entry.config.timeoutMs || DEFAULT_CALL_TIMEOUT_MS
+    try {
+      const raw = await activeClient.readResource({ uri: cleanUri }, { timeout: timeoutMs })
+      const contents = Array.isArray(raw?.contents) ? raw.contents : []
+      const items: McpResourceContentItem[] = contents.map((item) => {
+        const record = item as {
+          uri?: string
+          mimeType?: string
+          text?: string
+          blob?: string
+        }
+        if (typeof record.text === 'string') {
+          const byteLength = Buffer.byteLength(record.text, 'utf8')
+          const truncated = record.text.length > MAX_RESOURCE_TEXT_CHARS
+          return {
+            uri: record.uri || cleanUri,
+            mimeType: record.mimeType,
+            text: truncated
+              ? `${record.text.slice(0, MAX_RESOURCE_TEXT_CHARS)}\n... [资源正文已截断至 ${MAX_RESOURCE_TEXT_CHARS} 字符]`
+              : record.text,
+            isBinary: false,
+            byteLength,
+            truncated,
+          }
+        }
+        const blobStr = typeof record.blob === 'string' ? record.blob : ''
+        const byteLength = blobStr ? Buffer.from(blobStr, 'base64').byteLength : 0
+        return {
+          uri: record.uri || cleanUri,
+          mimeType: record.mimeType || 'application/octet-stream',
+          isBinary: true,
+          byteLength,
+          truncated: false,
+        }
+      })
+
+      this.logBuffer.append({
+        serverId: entry.config.id,
+        serverName: entry.config.name,
+        level: 'info',
+        source: 'rpc',
+        message: `readResource ${cleanUri}（${items.length} 段）`,
+        durationMs: Date.now() - startedAt,
+      })
+
+      return {
+        serverId: entry.config.id,
+        serverName: entry.config.name,
+        uri: cleanUri,
+        items,
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      this.logBuffer.append({
+        serverId: entry.config.id,
+        serverName: entry.config.name,
+        level: 'error',
+        source: 'rpc',
+        message: `readResource 失败: ${cleanUri}`,
+        detail: msg,
+        durationMs: Date.now() - startedAt,
+      })
+      throw err instanceof Error ? err : new Error(msg)
+    }
+  }
+
+  /**
+   * 按需渲染指定 MCP 服务的提示词模板，校验必填参数并输出规范化对话文本
+   */
+  async getPrompt(
+    serverId: string,
+    name: string,
+    args?: Record<string, string>,
+  ): Promise<McpPromptRenderedResult> {
+    const entry = this.requireEntry(serverId)
+    const activeClient = entry.client
+    const cleanName = name.trim()
+    if (!cleanName) {
+      throw new Error('提示词名称不能为空')
+    }
+    if (!activeClient || entry.status !== 'connected') {
+      throw new Error(`MCP 服务 ${entry.config.name} 当前未连接，无法获取提示词`)
+    }
+
+    const cleanArgs: Record<string, string> = {}
+    if (args) {
+      for (const [key, value] of Object.entries(args)) {
+        if (typeof value === 'string' && value.length > 0) {
+          cleanArgs[key] = value
+        }
+      }
+    }
+
+    const descriptor = entry.prompts.find((p) => p.name === cleanName)
+    if (descriptor) {
+      const missingRequired = descriptor.arguments
+        .filter((arg) => arg.required && !cleanArgs[arg.name]?.trim())
+        .map((arg) => arg.name)
+      if (missingRequired.length > 0) {
+        throw new Error(`提示词 ${cleanName} 缺少必填参数: ${missingRequired.join(', ')}`)
+      }
+    }
+
+    const startedAt = Date.now()
+    const timeoutMs = entry.config.timeoutMs || DEFAULT_CALL_TIMEOUT_MS
+    try {
+      const raw = await activeClient.getPrompt(
+        {
+          name: cleanName,
+          arguments: Object.keys(cleanArgs).length > 0 ? cleanArgs : undefined,
+        },
+        { timeout: timeoutMs },
+      )
+      const messages: McpPromptRenderedMessage[] = []
+      for (const msg of raw.messages || []) {
+        const content = msg.content as Record<string, unknown>
+        const type = String(content?.type || '')
+        let text = ''
+        if (type === 'text' && typeof content.text === 'string') {
+          text = content.text
+        } else if (type === 'resource' && content.resource && typeof content.resource === 'object') {
+          const res = content.resource as { uri?: string; text?: string; mimeType?: string }
+          text =
+            typeof res.text === 'string'
+              ? `[Resource ${res.uri || ''}]\n${res.text}`
+              : `[Resource ${res.uri || ''} (${res.mimeType || 'binary'})]`
+        } else if (type === 'resource_link') {
+          text = `[ResourceLink ${String(content.name || content.uri || '')}: ${String(content.uri || '')}]`
+        } else if (type === 'image' || type === 'audio') {
+          text = `[${type} content (${String(content.mimeType || 'unknown')})]`
+        } else {
+          text = JSON.stringify(content)
+        }
+        messages.push({
+          role: msg.role === 'assistant' ? 'assistant' : 'user',
+          text,
+        })
+      }
+
+      const combinedText =
+        messages.length <= 1
+          ? messages[0]?.text || ''
+          : messages
+              .map((m) => (m.role === 'assistant' ? `[Assistant]\n${m.text}` : m.text))
+              .join('\n\n')
+
+      this.logBuffer.append({
+        serverId: entry.config.id,
+        serverName: entry.config.name,
+        level: 'info',
+        source: 'rpc',
+        message: `getPrompt ${cleanName}（${messages.length} 条消息）`,
+        detail: summarizeArgsForLog(cleanArgs),
+        durationMs: Date.now() - startedAt,
+      })
+
+      return {
+        serverId: entry.config.id,
+        serverName: entry.config.name,
+        name: cleanName,
+        description: raw.description || descriptor?.description,
+        messages,
+        combinedText,
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      this.logBuffer.append({
+        serverId: entry.config.id,
+        serverName: entry.config.name,
+        level: 'error',
+        source: 'rpc',
+        message: `getPrompt 失败: ${cleanName}`,
+        detail: msg,
+        durationMs: Date.now() - startedAt,
+      })
+      throw err instanceof Error ? err : new Error(msg)
+    }
+  }
+
+  /**
+   * 仅刷新已连接 MCP 服务的 Tools / Resources / Templates / Prompts 清单，无需断开重建连接
+   */
+  async refreshServerCapabilities(serverId: string): Promise<McpServerRuntimeState> {
+    const entry = this.requireEntry(serverId)
+    if (!entry.client || entry.status !== 'connected') {
+      throw new Error(`MCP 服务 ${entry.config.name} 当前未连接`)
+    }
+    const startedAt = Date.now()
+    const abort = new AbortController()
+    const timer = setTimeout(() => abort.abort(), CONNECT_TIMEOUT_MS)
+    try {
+      await this.discoverAllCapabilities(entry, entry.client, entry.epoch, abort.signal)
+      this.logBuffer.append({
+        serverId: entry.config.id,
+        serverName: entry.config.name,
+        level: 'info',
+        source: 'lifecycle',
+        message: `刷新能力完成（${entry.tools.length} 工具 / ${entry.resources.length} 资源 / ${entry.prompts.length} 提示词）`,
+        durationMs: Date.now() - startedAt,
+      })
+      return this.toPublicState(entry)
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  /**
    * 应用退出时优雅关闭所有 MCP 客户端与 stdio 子进程，防止僵尸进程残留
    */
   async disposeAll(): Promise<void> {
     const all = Array.from(this.entries.values())
     await Promise.allSettled(all.map((entry) => this.disconnectEntry(entry)))
+    this.logBuffer.dispose()
   }
 
   private async connectServer(serverId: string): Promise<McpServerRuntimeState> {
@@ -405,10 +720,18 @@ export class McpClientManager {
     await this.disconnectEntry(entry)
 
     const epoch = entry.epoch + 1
+    const connectStartedAt = Date.now()
     entry.epoch = epoch
     entry.status = 'connecting'
     entry.error = undefined
     entry.stderrTail = []
+    this.logBuffer.append({
+      serverId: entry.config.id,
+      serverName: entry.config.name,
+      level: 'info',
+      source: 'lifecycle',
+      message: `正在连接 (${entry.config.transport})`,
+    })
     this.notifyStateChanged()
 
     let transport: Transport | null = null
@@ -417,7 +740,7 @@ export class McpClientManager {
     try {
       transport = this.createTransport(entry)
       client = new Client(
-        { name: 'erj-code', version: '0.1.0' },
+        { name: 'erj-code', version: '0.2.1' },
         {
           capabilities: {},
           listChanged: {
@@ -426,17 +749,109 @@ export class McpClientManager {
                 if (entry.epoch !== epoch) return
                 if (err) {
                   entry.error = `刷新工具列表失败: ${err.message}`
+                  this.logBuffer.append({
+                    serverId: entry.config.id,
+                    serverName: entry.config.name,
+                    level: 'error',
+                    source: 'lifecycle',
+                    message: '收到 tools/list_changed 但刷新失败',
+                    detail: err.message,
+                  })
                   this.notifyStateChanged()
                   return
                 }
                 if (Array.isArray(nextTools)) {
                   this.syncDiscoveredTools(entry, nextTools as RawMcpTool[])
+                  this.logBuffer.append({
+                    serverId: entry.config.id,
+                    serverName: entry.config.name,
+                    level: 'info',
+                    source: 'lifecycle',
+                    message: `工具清单已热更新（${entry.tools.length} 项）`,
+                  })
+                }
+              },
+            },
+            resources: {
+              onChanged: (err, nextResources) => {
+                if (entry.epoch !== epoch) return
+                if (err) {
+                  this.logBuffer.append({
+                    serverId: entry.config.id,
+                    serverName: entry.config.name,
+                    level: 'warn',
+                    source: 'lifecycle',
+                    message: '收到 resources/list_changed 但刷新失败',
+                    detail: err.message,
+                  })
+                  return
+                }
+                if (Array.isArray(nextResources)) {
+                  entry.resources = this.mapDiscoveredResources(
+                    entry,
+                    nextResources as RawMcpResource[],
+                  )
+                  this.logBuffer.append({
+                    serverId: entry.config.id,
+                    serverName: entry.config.name,
+                    level: 'info',
+                    source: 'lifecycle',
+                    message: `资源清单已热更新（${entry.resources.length} 项）`,
+                  })
+                  this.notifyStateChanged()
+                }
+              },
+            },
+            prompts: {
+              onChanged: (err, nextPrompts) => {
+                if (entry.epoch !== epoch) return
+                if (err) {
+                  this.logBuffer.append({
+                    serverId: entry.config.id,
+                    serverName: entry.config.name,
+                    level: 'warn',
+                    source: 'lifecycle',
+                    message: '收到 prompts/list_changed 但刷新失败',
+                    detail: err.message,
+                  })
+                  return
+                }
+                if (Array.isArray(nextPrompts)) {
+                  entry.prompts = this.mapDiscoveredPrompts(
+                    entry,
+                    nextPrompts as RawMcpPrompt[],
+                  )
+                  this.logBuffer.append({
+                    serverId: entry.config.id,
+                    serverName: entry.config.name,
+                    level: 'info',
+                    source: 'lifecycle',
+                    message: `提示词清单已热更新（${entry.prompts.length} 项）`,
+                  })
+                  this.notifyStateChanged()
                 }
               },
             },
           },
         },
       )
+
+      client.setNotificationHandler(LoggingMessageNotificationSchema, (notification) => {
+        if (entry.epoch !== epoch) return
+        const params = notification.params
+        const loggerPrefix = params.logger ? `[${params.logger}] ` : ''
+        const text =
+          typeof params.data === 'string'
+            ? params.data
+            : JSON.stringify(params.data ?? '')
+        this.logBuffer.append({
+          serverId: entry.config.id,
+          serverName: entry.config.name,
+          level: mapProtocolLogLevel(params.level),
+          source: 'protocol',
+          message: `${loggerPrefix}${text}`,
+        })
+      })
 
       const connectAbort = new AbortController()
       const timer = setTimeout(() => connectAbort.abort(), CONNECT_TIMEOUT_MS)
@@ -446,15 +861,18 @@ export class McpClientManager {
           signal: connectAbort.signal,
           timeout: CONNECT_TIMEOUT_MS,
         })
-        const listed = await client.listTools(undefined, {
-          signal: connectAbort.signal,
-          timeout: CONNECT_TIMEOUT_MS,
-        })
         if (entry.epoch !== epoch) {
           await client.close().catch(() => undefined)
           return this.toPublicState(entry)
         }
 
+        const rawCaps = client.getServerCapabilities()
+        entry.capabilities = {
+          tools: Boolean(rawCaps?.tools),
+          resources: Boolean(rawCaps?.resources),
+          prompts: Boolean(rawCaps?.prompts),
+          logging: Boolean(rawCaps?.logging),
+        }
         entry.client = client
         entry.transport = transport
         entry.status = 'connected'
@@ -465,7 +883,16 @@ export class McpClientManager {
           : undefined
 
         this.bindLifecycleHandlers(entry, transport, epoch)
-        this.syncDiscoveredTools(entry, (listed.tools || []) as RawMcpTool[])
+        await this.discoverAllCapabilities(entry, client, epoch, connectAbort.signal)
+
+        this.logBuffer.append({
+          serverId: entry.config.id,
+          serverName: entry.config.name,
+          level: 'info',
+          source: 'lifecycle',
+          message: `连接成功（${entry.tools.length} 工具 · ${entry.resources.length} 资源 · ${entry.resourceTemplates.length} 模板 · ${entry.prompts.length} 提示词）`,
+          durationMs: Date.now() - connectStartedAt,
+        })
         return this.toPublicState(entry)
       } finally {
         clearTimeout(timer)
@@ -482,12 +909,138 @@ export class McpClientManager {
         entry.client = null
         entry.transport = null
         entry.tools = []
+        entry.resources = []
+        entry.resourceTemplates = []
+        entry.prompts = []
+        entry.capabilities = undefined
         entry.status = 'error'
         entry.error = this.formatConnectError(entry.config, err)
+        this.logBuffer.append({
+          serverId: entry.config.id,
+          serverName: entry.config.name,
+          level: 'error',
+          source: 'lifecycle',
+          message: '连接失败',
+          detail: entry.error,
+          durationMs: Date.now() - connectStartedAt,
+        })
         this.notifyStateChanged()
       }
       return this.toPublicState(entry)
     }
+  }
+
+  /**
+   * 依据服务端握手声明的能力按需发现 Tools / Resources / ResourceTemplates / Prompts
+   */
+  private async discoverAllCapabilities(
+    entry: ManagedServerEntry,
+    client: Client,
+    epoch: number,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const caps = entry.capabilities
+    const opts = { signal, timeout: CONNECT_TIMEOUT_MS }
+
+    const rawTools = caps?.tools
+      ? ((await client.listTools(undefined, opts)).tools || [])
+      : []
+
+    let rawResources: RawMcpResource[] = []
+    let rawTemplates: RawMcpResourceTemplate[] = []
+    if (caps?.resources) {
+      const listedRes = await client.listResources(undefined, opts)
+      rawResources = (listedRes.resources || []) as RawMcpResource[]
+      try {
+        const listedTpl = await client.listResourceTemplates(undefined, opts)
+        rawTemplates = (listedTpl.resourceTemplates || []) as RawMcpResourceTemplate[]
+      } catch (err) {
+        if (isMethodNotFoundError(err)) {
+          this.logBuffer.append({
+            serverId: entry.config.id,
+            serverName: entry.config.name,
+            level: 'debug',
+            source: 'lifecycle',
+            message: '服务端未实现 resources/templates/list，已跳过模板枚举',
+          })
+        } else {
+          this.logBuffer.append({
+            serverId: entry.config.id,
+            serverName: entry.config.name,
+            level: 'warn',
+            source: 'lifecycle',
+            message: '枚举资源模板失败',
+            detail: err instanceof Error ? err.message : String(err),
+          })
+        }
+      }
+    }
+
+    let rawPrompts: RawMcpPrompt[] = []
+    if (caps?.prompts) {
+      const listedPrompts = await client.listPrompts(undefined, opts)
+      rawPrompts = (listedPrompts.prompts || []) as RawMcpPrompt[]
+    }
+
+    if (entry.epoch !== epoch) return
+
+    entry.resources = this.mapDiscoveredResources(entry, rawResources)
+    entry.resourceTemplates = this.mapDiscoveredResourceTemplates(entry, rawTemplates)
+    entry.prompts = this.mapDiscoveredPrompts(entry, rawPrompts)
+    this.syncDiscoveredTools(entry, rawTools as RawMcpTool[])
+  }
+
+  private mapDiscoveredResources(
+    entry: ManagedServerEntry,
+    rawList: RawMcpResource[],
+  ): McpResourceDescriptor[] {
+    return rawList.map((item) => ({
+      serverId: entry.config.id,
+      serverName: entry.config.name,
+      uri: item.uri,
+      name: item.name,
+      title: item.title,
+      description: item.description,
+      mimeType: item.mimeType,
+      size: typeof item.size === 'number' ? item.size : undefined,
+    }))
+  }
+
+  private mapDiscoveredResourceTemplates(
+    entry: ManagedServerEntry,
+    rawList: RawMcpResourceTemplate[],
+  ): McpResourceTemplateDescriptor[] {
+    return rawList.map((item) => ({
+      serverId: entry.config.id,
+      serverName: entry.config.name,
+      uriTemplate: item.uriTemplate,
+      name: item.name,
+      title: item.title,
+      description: item.description,
+      mimeType: item.mimeType,
+    }))
+  }
+
+  private mapDiscoveredPrompts(
+    entry: ManagedServerEntry,
+    rawList: RawMcpPrompt[],
+  ): McpPromptDescriptor[] {
+    return rawList.map((item) => ({
+      serverId: entry.config.id,
+      serverName: entry.config.name,
+      name: item.name,
+      title: item.title,
+      description: item.description,
+      arguments: Array.isArray(item.arguments)
+        ? item.arguments.map(
+            (arg): McpPromptArgumentDescriptor => ({
+              name: arg.name,
+              description: arg.description,
+              required: Boolean(arg.required),
+            }),
+          )
+        : [],
+    }))
   }
 
   private createTransport(entry: ManagedServerEntry): Transport {
@@ -510,6 +1063,15 @@ export class McpClientManager {
           .filter(Boolean)
         if (lines.length === 0) return
         entry.stderrTail = [...entry.stderrTail, ...lines].slice(-MAX_STDERR_LINES)
+        for (const line of lines) {
+          this.logBuffer.append({
+            serverId: entry.config.id,
+            serverName: entry.config.name,
+            level: 'warn',
+            source: 'stderr',
+            message: line,
+          })
+        }
       })
       return stdioTransport
     }
@@ -545,9 +1107,20 @@ export class McpClientManager {
       entry.client = null
       entry.transport = null
       entry.tools = []
+      entry.resources = []
+      entry.resourceTemplates = []
+      entry.prompts = []
+      entry.capabilities = undefined
       if (entry.status !== 'error') {
         entry.status = 'disconnected'
       }
+      this.logBuffer.append({
+        serverId: entry.config.id,
+        serverName: entry.config.name,
+        level: 'warn',
+        source: 'lifecycle',
+        message: '传输连接已关闭',
+      })
       this.notifyStateChanged()
     }
 
@@ -555,6 +1128,14 @@ export class McpClientManager {
       prevOnError?.(error)
       if (entry.epoch !== epoch) return
       entry.error = error.message
+      this.logBuffer.append({
+        serverId: entry.config.id,
+        serverName: entry.config.name,
+        level: 'error',
+        source: 'lifecycle',
+        message: '传输层异常',
+        detail: error.message,
+      })
       this.notifyStateChanged()
     }
   }
@@ -639,16 +1220,40 @@ export class McpClientManager {
             }
           }
 
+          const startedAt = Date.now()
           const timeoutMs = entry.config.timeoutMs || DEFAULT_CALL_TIMEOUT_MS
-          const callResult = await activeClient.callTool(
-            { name: raw.name, arguments: args },
-            undefined,
-            {
-              signal: ctx.abortSignal,
-              timeout: timeoutMs,
-            },
-          )
-          return formatMcpCallResult(callResult)
+          try {
+            const callResult = await activeClient.callTool(
+              { name: raw.name, arguments: args },
+              undefined,
+              {
+                signal: ctx.abortSignal,
+                timeout: timeoutMs,
+              },
+            )
+            const formatted = formatMcpCallResult(callResult)
+            this.logBuffer.append({
+              serverId: entry.config.id,
+              serverName: entry.config.name,
+              level: formatted.ok ? 'info' : 'warn',
+              source: 'rpc',
+              message: `callTool ${raw.name}${formatted.ok ? '' : '（返回错误）'}`,
+              detail: summarizeArgsForLog(args),
+              durationMs: Date.now() - startedAt,
+            })
+            return formatted
+          } catch (err) {
+            this.logBuffer.append({
+              serverId: entry.config.id,
+              serverName: entry.config.name,
+              level: 'error',
+              source: 'rpc',
+              message: `callTool ${raw.name} 异常`,
+              detail: err instanceof Error ? err.message : String(err),
+              durationMs: Date.now() - startedAt,
+            })
+            throw err
+          }
         },
       })
     }
@@ -666,6 +1271,10 @@ export class McpClientManager {
     entry.client = null
     entry.transport = null
     entry.tools = []
+    entry.resources = []
+    entry.resourceTemplates = []
+    entry.prompts = []
+    entry.capabilities = undefined
     entry.status = 'disconnected'
     entry.connectedAt = undefined
 
@@ -692,6 +1301,9 @@ export class McpClientManager {
       config,
       status: 'disconnected',
       tools: [],
+      resources: [],
+      resourceTemplates: [],
+      prompts: [],
       stderrTail: [],
       client: null,
       transport: null,
@@ -719,7 +1331,14 @@ export class McpClientManager {
       error: entry.error,
       protocolVersion: entry.protocolVersion,
       serverInfo: entry.serverInfo ? { ...entry.serverInfo } : undefined,
+      capabilities: entry.capabilities ? { ...entry.capabilities } : undefined,
       tools: entry.tools.map((t) => ({ ...t })),
+      resources: entry.resources.map((r) => ({ ...r })),
+      resourceTemplates: entry.resourceTemplates.map((rt) => ({ ...rt })),
+      prompts: entry.prompts.map((p) => ({
+        ...p,
+        arguments: p.arguments.map((a) => ({ ...a })),
+      })),
       stderrTail: [...entry.stderrTail],
       connectedAt: entry.connectedAt,
     }

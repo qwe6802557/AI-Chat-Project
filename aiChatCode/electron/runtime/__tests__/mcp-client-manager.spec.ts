@@ -343,4 +343,160 @@ describe('McpClientManager 真实多协议客户端集成测试', () => {
       ),
     ).toThrow('请显式声明')
   })
+
+  it('发现 MCP Resources / ResourceTemplates / Prompts，支持按需读取、必填校验与四源日志观测', async () => {
+    const fixtureScript = path.join(tmpStorage, 'stdio-full-fixture.mjs')
+    await fs.writeFile(
+      fixtureScript,
+      [
+        "import readline from 'node:readline'",
+        "console.error('booting with --api-key=secret_boot_999')",
+        'const rl = readline.createInterface({ input: process.stdin })',
+        'const send = (msg) => process.stdout.write(JSON.stringify(msg) + "\\n")',
+        "rl.on('line', (line) => {",
+        '  if (!line.trim()) return',
+        '  const req = JSON.parse(line)',
+        "  if (req.method === 'initialize') {",
+        '    send({',
+        "      jsonrpc: '2.0',",
+        '      id: req.id,',
+        '      result: {',
+        "        protocolVersion: '2025-03-26',",
+        '        capabilities: { tools: {}, resources: {}, prompts: {}, logging: {} },',
+        "        serverInfo: { name: 'full-fixture', version: '2.0.0' },",
+        '      },',
+        '    })',
+        "  } else if (req.method === 'tools/list') {",
+        "    send({ jsonrpc: '2.0', id: req.id, result: { tools: [] } })",
+        "  } else if (req.method === 'resources/list') {",
+        '    send({',
+        "      jsonrpc: '2.0',",
+        '      id: req.id,',
+        '      result: {',
+        '        resources: [',
+        "          { uri: 'memo://schema/users', name: 'users_schema', description: '用户表结构定义', mimeType: 'text/sql' },",
+        '        ],',
+        '      },',
+        '    })',
+        "  } else if (req.method === 'resources/templates/list') {",
+        '    send({',
+        "      jsonrpc: '2.0',",
+        '      id: req.id,',
+        '      result: {',
+        '        resourceTemplates: [',
+        "          { uriTemplate: 'memo://table/{name}', name: 'table_template', description: '按表名读取结构', mimeType: 'text/sql' },",
+        '        ],',
+        '      },',
+        '    })',
+        "  } else if (req.method === 'resources/read') {",
+        '    send({',
+        "      jsonrpc: '2.0',",
+        "      method: 'notifications/message',",
+        "      params: { level: 'warning', logger: 'db', data: 'reading schema for ' + req.params.uri },",
+        '    })',
+        '    send({',
+        "      jsonrpc: '2.0',",
+        '      id: req.id,',
+        '      result: {',
+        '        contents: [',
+        "          { uri: req.params.uri, mimeType: 'text/sql', text: 'CREATE TABLE users (id UUID PRIMARY KEY);' },",
+        '        ],',
+        '      },',
+        '    })',
+        "  } else if (req.method === 'prompts/list') {",
+        '    send({',
+        "      jsonrpc: '2.0',",
+        '      id: req.id,',
+        '      result: {',
+        '        prompts: [',
+        '          {',
+        "            name: 'review_pr',",
+        "            description: '按指定重点执行代码审查',",
+        "            arguments: [{ name: 'focus', description: '审查重点', required: true }],",
+        '          },',
+        '        ],',
+        '      },',
+        '    })',
+        "  } else if (req.method === 'prompts/get') {",
+        "    const focus = req.params?.arguments?.focus || ''",
+        '    send({',
+        "      jsonrpc: '2.0',",
+        '      id: req.id,',
+        '      result: {',
+        "        description: '代码审查提示词',",
+        '        messages: [',
+        "          { role: 'user', content: { type: 'text', text: '请围绕以下重点审查代码：' + focus } },",
+        '        ],',
+        '      },',
+        '    })',
+        '  }',
+        '})',
+      ].join('\n'),
+      'utf8',
+    )
+
+    const registry = new ToolRegistryService()
+    const pushedLogCount: number[] = []
+    manager = new McpClientManager(
+      tmpStorage,
+      registry,
+      undefined,
+      tmpWorkspace,
+      (batch) => pushedLogCount.push(batch.length),
+    )
+
+    const state = await manager.saveServer({
+      name: 'SchemaHub',
+      transport: 'stdio',
+      command: process.execPath,
+      args: [fixtureScript],
+      enabled: true,
+    })
+
+    expect(state.status).toBe('connected')
+    expect(state.capabilities).toEqual({
+      tools: true,
+      resources: true,
+      prompts: true,
+      logging: true,
+    })
+    expect(state.resources).toHaveLength(1)
+    expect(state.resources[0].uri).toBe('memo://schema/users')
+    expect(state.resourceTemplates).toHaveLength(1)
+    expect(state.resourceTemplates[0].uriTemplate).toBe('memo://table/{name}')
+    expect(state.prompts).toHaveLength(1)
+    expect(state.prompts[0].arguments[0].required).toBe(true)
+
+    // 按需读取固定资源并验证协议日志与 RPC 日志
+    const resContent = await manager.readResource(state.config.id, 'memo://schema/users')
+    expect(resContent.items).toHaveLength(1)
+    expect(resContent.items[0].text).toContain('CREATE TABLE users')
+
+    // 必填参数缺失直接报错，传入参数后正确渲染
+    await expect(manager.getPrompt(state.config.id, 'review_pr', {})).rejects.toThrow(
+      '缺少必填参数: focus',
+    )
+    const rendered = await manager.getPrompt(state.config.id, 'review_pr', {
+      focus: '零兜底与类型安全',
+    })
+    expect(rendered.combinedText).toBe('请围绕以下重点审查代码：零兜底与类型安全')
+
+    const logs = manager.listLogs(state.config.id)
+    expect(logs.some((l) => l.source === 'lifecycle' && l.message.includes('连接成功'))).toBe(true)
+    expect(logs.some((l) => l.source === 'stderr' && l.message.includes('--api-key=••••••••'))).toBe(
+      true,
+    )
+    expect(logs.some((l) => l.source === 'protocol' && l.level === 'warn' && l.message.includes('[db]'))).toBe(
+      true,
+    )
+    expect(logs.some((l) => l.source === 'rpc' && l.message.includes('getPrompt review_pr'))).toBe(
+      true,
+    )
+
+    const exported = manager.exportLogs('text', state.config.id)
+    expect(exported).not.toContain('secret_boot_999')
+    expect(exported).toContain('[SchemaHub]')
+    expect(manager.clearLogs(state.config.id)).toBeGreaterThan(0)
+    expect(manager.listLogs(state.config.id)).toHaveLength(0)
+  })
 })

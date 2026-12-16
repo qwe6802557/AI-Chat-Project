@@ -52,7 +52,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { message } from 'ant-design-vue'
-import type { ProposedExecutionPlan } from '../../../../../electron/ipc/protocol'
+import type {
+  ContextMentionPayload,
+  ProposedExecutionPlan,
+} from '../../../../../electron/ipc/protocol'
 import { useAgentTaskStore } from '@/stores/agentTask'
 import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -93,6 +96,10 @@ const handlePickStarterPrompt = (prompt: string) => {
   composerRef.value?.applyStarterPrompt(prompt)
 }
 
+const handleAttachContextMention = (mention: ContextMentionPayload) => {
+  composerRef.value?.attachContextMention(mention)
+}
+
 const handleOpenFile = async (relativePath: string, options?: MessageFileOpenOptions) => {
   try {
     await workspaceStore.openFileByReference(relativePath, {
@@ -121,6 +128,7 @@ const handleRevisePlan = (plan: ProposedExecutionPlan) => {
 
 defineExpose({
   applyStarterPrompt: handlePickStarterPrompt,
+  attachContextMention: handleAttachContextMention,
 })
 
 const handleOpenDiff = async (relativePath: string) => {
