@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import type { ILocalTool } from './tool.interface'
+import { requireWorkspaceGuard, type ILocalTool } from './tool.interface'
 
 export const writeFileTool: ILocalTool = {
   name: 'write_file',
@@ -31,7 +31,7 @@ export const writeFileTool: ILocalTool = {
   async execute(args, ctx) {
     const rawPath = String(args.path || '').trim()
     const content = String(args.content ?? '')
-    const { absolutePath, relativePath } = ctx.workspaceGuard.resolveSafePath(rawPath)
+    const { absolutePath, relativePath } = requireWorkspaceGuard(ctx).resolveSafePath(rawPath)
 
     const baseline = await ctx.checkpointService.captureBaseline(
       ctx.turnId,

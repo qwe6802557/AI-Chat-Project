@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import type { ILocalTool } from './tool.interface'
+import { requireWorkspaceGuard, type ILocalTool } from './tool.interface'
 
 const MAX_GIT_OUTPUT = 20 * 1024
 
@@ -49,12 +49,13 @@ export const gitInspectTool: ILocalTool = {
   },
   async execute(args, ctx) {
     const action = String(args.action || 'status')
-    const root = ctx.workspaceGuard.getRoot()
+    const guard = requireWorkspaceGuard(ctx)
+    const root = guard.getRoot()
 
     let gitArgs: string[]
     if (action === 'diff') {
       if (typeof args.path === 'string' && args.path.trim()) {
-        const { relativePath } = ctx.workspaceGuard.resolveSafePath(args.path.trim(), {
+        const { relativePath } = guard.resolveSafePath(args.path.trim(), {
           allowSensitive: true,
         })
         gitArgs = ['diff', '--', relativePath]

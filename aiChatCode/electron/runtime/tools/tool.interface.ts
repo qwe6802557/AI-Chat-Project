@@ -37,7 +37,7 @@ export interface SubagentDelegateResult {
 export interface LocalToolContext {
   turnId: string
   parentMode?: AgentExecutionMode
-  workspaceGuard: WorkspaceGuard
+  workspaceGuard?: WorkspaceGuard
   checkpointService: CheckpointService
   terminalManager: TerminalManagerService
   skillRegistry?: SkillRegistryService
@@ -45,6 +45,16 @@ export interface LocalToolContext {
   onFileChanged?: (diff: FileDiffRecord) => void
   onCommandOutput?: (chunk: string) => void
   delegateSubagent?: (input: SubagentDelegateInput) => Promise<SubagentDelegateResult>
+}
+
+/**
+ * 断言工具执行上下文已绑定授权工作区，供工作区专属内置工具收窄类型并防止空指针越界
+ */
+export function requireWorkspaceGuard(ctx: LocalToolContext): WorkspaceGuard {
+  if (!ctx.workspaceGuard) {
+    throw new Error('当前会话未关联本地项目工作区，无法执行该工作区工具')
+  }
+  return ctx.workspaceGuard
 }
 
 /**

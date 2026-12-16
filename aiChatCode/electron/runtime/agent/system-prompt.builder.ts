@@ -13,13 +13,14 @@ const MAX_PROJECT_GUIDE_CHARS = 8000
  * 自动注入工作区根目录、OS/Shell 环境、顶层目录结构、项目规范、渐进式技能索引与已批准蓝图
  */
 export async function buildCodingSystemPrompt(params: {
-  workspaceRoot: string
+  workspaceRoot?: string
   mode: AgentExecutionMode
   approvedPlan?: ProposedExecutionPlan
   availableSkills?: DiscoveredSkillSummary[]
   connectedMcpServers?: Array<{ name: string; toolCount: number }>
 }): Promise<string> {
   const { workspaceRoot, mode, approvedPlan, availableSkills, connectedMcpServers } = params
+  const normalizedRoot = workspaceRoot?.trim() || ''
   const osLabel =
     process.platform === 'win32'
       ? 'Windows (PowerShell)'
@@ -27,9 +28,53 @@ export async function buildCodingSystemPrompt(params: {
         ? 'macOS (zsh/bash)'
         : 'Linux (bash)'
 
+  const skillsIndexBlock =
+    availableSkills && availableSkills.length > 0
+      ? [
+          '\n## 可用工程技能（两阶段渐进式按需加载）',
+          '当用户任务与下列技能职责高度匹配时，先调用 `load_skill` 工具加载完整指南与附属参考后再执行：',
+          ...availableSkills.map((skill) => {
+            const modeHint = skill.mode ? ` [推荐模式:${skill.mode}]` : ''
+            return `- ${skill.name} (${skill.scope})${modeHint}: ${skill.description}`
+          }),
+        ].join('\n')
+      : ''
+
+  const mcpSummaryBlock =
+    connectedMcpServers && connectedMcpServers.length > 0
+      ? `\n## 已挂载外部 MCP 能力\n${connectedMcpServers
+          .map((srv) => `- ${srv.name}: 已注册 ${srv.toolCount} 项工具（以 mcp__ 前缀暴露）`)
+          .join('\n')}`
+      : ''
+
+  // 未关联本地项目工作区时，切换为纯净的自由对话 / 视觉分析 / 全局能力提示词
+  if (!normalizedRoot) {
+    const standaloneModeRule =
+      mode === 'plan'
+        ? [
+            '当前处于【不关联项目 · 架构规划 Plan 模式】：基于用户提供的需求、截图与上下文输出清晰的分步方案，不读写本地项目目录。',
+            '完成文字说明后，如需生成结构化实施蓝图，可在回复末尾附带 ```erj-plan JSON 代码块。',
+          ].join('\n')
+        : '当前处于【不关联项目 · 自由对话模式】：当前会话未挂载本地项目工作区，可直接解答技术与架构问题、分析用户上传的图片/截图、编写示例代码，并按需调用全局技能或已连接的外部 MCP 工具。'
+
+    return [
+      '你是 ERJ Code 桌面端专业全栈智能体，始终使用简洁、专业、准确的中文回复。',
+      standaloneModeRule,
+      '核心工作纪律：',
+      '- 当前未关联本地项目目录，不要臆造本地仓库文件结构；若任务确实需要读写本地代码库，可友好提示用户在新建会话顶部关联项目目录。',
+      '- 回答紧扣用户目标，提供清晰可落地的技术结论或示例代码。',
+      '- 若工具执行被用户拒绝或权限策略拦截，立即尊重决策并向用户说明后续可选方案。',
+      `当前运行环境：${osLabel}`,
+      skillsIndexBlock,
+      mcpSummaryBlock,
+    ]
+      .filter(Boolean)
+      .join('\n')
+  }
+
   let topLevelSummary = '(无法读取目录)'
   try {
-    const entries = await fs.readdir(workspaceRoot, { withFileTypes: true })
+    const entries = await fs.readdir(normalizedRoot, { withFileTypes: true })
     const filtered = entries
       .filter((e) => !['.git', 'node_modules', 'dist', 'dist-electron', 'release'].includes(e.name))
       .slice(0, 40)
@@ -42,7 +87,7 @@ export async function buildCodingSystemPrompt(params: {
   let projectGuide = ''
   for (const guideFile of ['AGENTS.md', 'CLAUDE.md']) {
     try {
-      const content = await fs.readFile(path.join(workspaceRoot, guideFile), 'utf8')
+      const content = await fs.readFile(path.join(normalizedRoot, guideFile), 'utf8')
       if (content.trim()) {
         const trimmed =
           content.length > MAX_PROJECT_GUIDE_CHARS
@@ -83,25 +128,6 @@ export async function buildCodingSystemPrompt(params: {
           .join('\n')
       : ''
 
-  const skillsIndexBlock =
-    availableSkills && availableSkills.length > 0
-      ? [
-          '\n## 可用工程技能（两阶段渐进式按需加载）',
-          '当用户任务与下列技能职责高度匹配时，先调用 `load_skill` 工具加载完整指南与附属参考后再执行：',
-          ...availableSkills.map((skill) => {
-            const modeHint = skill.mode ? ` [推荐模式:${skill.mode}]` : ''
-            return `- ${skill.name} (${skill.scope})${modeHint}: ${skill.description}`
-          }),
-        ].join('\n')
-      : ''
-
-  const mcpSummaryBlock =
-    connectedMcpServers && connectedMcpServers.length > 0
-      ? `\n## 已挂载外部 MCP 能力\n${connectedMcpServers
-          .map((srv) => `- ${srv.name}: 已注册 ${srv.toolCount} 项工具（以 mcp__ 前缀暴露）`)
-          .join('\n')}`
-      : ''
-
   return [
     '你是 ERJ Code 桌面端专业全栈编程智能体，始终使用简洁、专业、准确的中文回复。',
     modeRule,
@@ -112,7 +138,7 @@ export async function buildCodingSystemPrompt(params: {
     '- 保留必要的简洁注释并清理修改引入的未使用导入变量；代码改动紧扣用户目标。',
     '- 若工具执行被用户拒绝或权限策略拦截，立即尊重决策并向用户说明后续可选方案。',
     `当前运行环境：${osLabel}`,
-    `当前授权工作区根目录：${workspaceRoot}`,
+    `当前授权工作区根目录：${normalizedRoot}`,
     `工作区顶层结构：${topLevelSummary}`,
     projectGuide,
     skillsIndexBlock,

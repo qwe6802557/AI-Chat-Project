@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import fg from 'fast-glob'
-import type { ILocalTool } from './tool.interface'
+import { requireWorkspaceGuard, type ILocalTool } from './tool.interface'
 
 const MAX_GREP_MATCHES = 80
 const MAX_GREP_BYTES = 24 * 1024
@@ -136,7 +136,8 @@ export const grepSearchTool: ILocalTool = {
     }
 
     const relTarget = typeof args.path === 'string' && args.path.trim() ? args.path.trim() : '.'
-    const { absolutePath } = ctx.workspaceGuard.resolveSafeDir(relTarget)
+    const guard = requireWorkspaceGuard(ctx)
+    const { absolutePath } = guard.resolveSafeDir(relTarget)
     const isRegex = Boolean(args.regex)
     const caseSensitive = Boolean(args.caseSensitive)
     const fileGlob = typeof args.glob === 'string' && args.glob.trim() ? args.glob.trim() : undefined
@@ -169,7 +170,7 @@ export const grepSearchTool: ILocalTool = {
       } catch {
         lines = await fallbackNodeGrep(
           absolutePath,
-          ctx.workspaceGuard.getRoot(),
+          guard.getRoot(),
           pattern,
           isRegex,
           caseSensitive,
@@ -179,7 +180,7 @@ export const grepSearchTool: ILocalTool = {
     } else {
       lines = await fallbackNodeGrep(
         absolutePath,
-        ctx.workspaceGuard.getRoot(),
+        guard.getRoot(),
         pattern,
         isRegex,
         caseSensitive,

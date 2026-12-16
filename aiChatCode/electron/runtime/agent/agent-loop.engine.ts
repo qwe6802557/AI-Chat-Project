@@ -5,6 +5,7 @@ import path from 'node:path'
 import type {
   CodeCompletionMessage,
   CodeCompletionUsage,
+  CodeMessageContentPart,
 } from '@erj/shared'
 import {
   appendAnswerToSegments,
@@ -18,6 +19,8 @@ import type {
   ExecutionPermissionMode,
   FileDiffRecord,
   LocalAgentMessage,
+  LocalImageAttachmentInput,
+  LocalImageAttachmentMeta,
   LocalSessionDetail,
   LocalToolStep,
   McpResourceContentResult,
@@ -47,6 +50,10 @@ const DEFAULT_MAX_STEPS = 20
 const MAX_IDENTICAL_ERROR_RETRIES = 3
 const MAX_SELF_HEAL_ATTEMPTS = 2
 const MAX_PARALLEL_SUBAGENTS = 3
+/** 多轮对话最多保留真实图像块的含图用户轮数（当前轮 + 最近 1 个历史轮） */
+const MAX_RETAINED_VISION_TURNS = 2
+/** 多轮汇总携带给 LLM 的图像 Data URI 字符总预算，避免触发网关 5MB 请求体限制 */
+const MAX_VISION_PAYLOAD_CHARS = 3.6 * 1024 * 1024
 
 interface PendingApprovalEntry {
   resolve: (decision: {
@@ -79,9 +86,10 @@ export interface AgentRunParams {
   modelId: string
   mode: AgentExecutionMode
   provider: ILlmProvider
-  workspaceGuard: WorkspaceGuard
+  workspaceGuard?: WorkspaceGuard
   mentionedFiles?: string[]
   contextMentions?: ContextMentionPayload[]
+  images?: LocalImageAttachmentInput[]
   activatedSkills?: string[]
   approvedPlan?: ProposedExecutionPlan
   enablePostEditDiagnostics?: boolean
@@ -138,7 +146,7 @@ export class AgentLoopEngine {
     if (this.activeRuns.has(sessionId)) {
       throw new Error('该任务会话已有运行中的 Agent，请等待完成或先停止')
     }
-    if (mode === 'agent') {
+    if (mode === 'agent' && executionWorkspaceRoot.trim()) {
       const rootKey = normalizePathKey(executionWorkspaceRoot)
       const ownerSessionId = this.activeWriteRoots.get(rootKey)
       if (ownerSessionId && ownerSessionId !== sessionId) {
@@ -212,9 +220,12 @@ export class AgentLoopEngine {
    */
   async executeRun(params: AgentRunParams): Promise<void> {
     const { sessionId, workspaceGuard, mode } = params
-    const executionRoot = workspaceGuard.getRoot()
-    const sessionStorageRoot = params.sessionWorkspaceRoot?.trim() || executionRoot
-    const writeRootKey = normalizePathKey(executionRoot)
+    const hasWorkspace = Boolean(workspaceGuard)
+    const executionRoot = workspaceGuard?.getRoot() || ''
+    const sessionStorageRoot = hasWorkspace
+      ? params.sessionWorkspaceRoot?.trim() || executionRoot
+      : ''
+    const writeRootKey = executionRoot ? normalizePathKey(executionRoot) : ''
 
     this.assertCanStartRun(sessionId, executionRoot, mode)
 
@@ -240,7 +251,7 @@ export class AgentLoopEngine {
       },
     }
     this.activeRuns.set(sessionId, runState)
-    if (mode === 'agent') {
+    if (mode === 'agent' && writeRootKey) {
       this.activeWriteRoots.set(writeRootKey, sessionId)
     }
 
@@ -253,7 +264,7 @@ export class AgentLoopEngine {
       : []
 
     const mentionedBlock =
-      params.mentionedFiles && params.mentionedFiles.length > 0
+      hasWorkspace && params.mentionedFiles && params.mentionedFiles.length > 0
         ? `\n\n[用户引用的工作区文件]: ${params.mentionedFiles.join(', ')}`
         : ''
     const richContextBlock = await this.buildContextMentionsBlock(
@@ -263,16 +274,41 @@ export class AgentLoopEngine {
     const activatedSkillBlock = await this.buildActivatedSkillsBlock(
       params.prompt,
       params.activatedSkills,
+      !hasWorkspace,
     )
     const combinedExtraContext = [richContextBlock, activatedSkillBlock]
       .filter(Boolean)
       .join('\n\n')
+
+    const currentTurnDataUrls = new Map<string, string>()
+    let persistedImages: LocalImageAttachmentMeta[] = []
+    if (params.images && params.images.length > 0) {
+      const savedMetas = await this.sessionStore.saveImageAttachments(
+        sessionStorageRoot,
+        sessionId,
+        params.images,
+      )
+      const inputById = new Map(params.images.map((item) => [item.id, item]))
+      persistedImages = savedMetas.map((meta) => {
+        const matchedInput = inputById.get(meta.id)
+        const rawB64 = matchedInput?.dataBase64
+          .replace(/^data:[^;]+;base64,/i, '')
+          .trim()
+        if (rawB64) {
+          const dataUrl = `data:${meta.mimeType};base64,${rawB64}`
+          currentTurnDataUrls.set(meta.attachmentFileName, dataUrl)
+          return { ...meta, previewDataUrl: dataUrl }
+        }
+        return meta
+      })
+    }
 
     const userMsg: LocalAgentMessage = {
       id: `msg_${crypto.randomUUID().slice(0, 12)}`,
       turnId,
       role: 'user',
       content: `${params.prompt.trim()}${mentionedBlock}`,
+      ...(persistedImages.length > 0 ? { images: persistedImages } : {}),
       mode,
       modelId: params.modelId,
       timestamp: Date.now(),
@@ -303,30 +339,35 @@ export class AgentLoopEngine {
       assistantMessageId: assistantMsg.id,
     })
 
-    const availableSkills = this.skillRegistry
+    const allDiscoveredSkills = this.skillRegistry
       ? this.skillRegistry.getCatalogSnapshot().skills
       : []
+    // 未关联项目时仅暴露全局技能，避免泄露其他本地仓库私有 .agents/skills
+    const availableSkills = hasWorkspace
+      ? allDiscoveredSkills
+      : allDiscoveredSkills.filter((skill) => skill.scope === 'global')
     const connectedMcpServers = this.getConnectedMcpServers
       ? this.getConnectedMcpServers()
       : []
 
     const systemPrompt = await buildCodingSystemPrompt({
-      workspaceRoot: executionRoot,
+      workspaceRoot: executionRoot || undefined,
       mode,
       approvedPlan: params.approvedPlan,
       availableSkills,
       connectedMcpServers,
     })
 
+    const llmHistoryMessages = await this.buildLlmConversationMessages({
+      sessionStorageRoot,
+      sessionId,
+      historyMessages: historyMessages.slice(0, -1),
+      combinedExtraContext,
+      currentTurnDataUrls,
+    })
     const llmMessages: CodeCompletionMessage[] = [
       { role: 'system', content: systemPrompt },
-      ...historyMessages.slice(0, -1).map((m, idx, arr) => ({
-        role: m.role,
-        content:
-          idx === arr.length - 1 && combinedExtraContext
-            ? `${m.content}\n\n${combinedExtraContext}`
-            : m.content,
-      })),
+      ...llmHistoryMessages,
     ]
 
     const maxSteps = Math.max(1, params.maxSteps ?? DEFAULT_MAX_STEPS)
@@ -367,9 +408,10 @@ export class AgentLoopEngine {
         })
 
         const compacted = compactConversationMessages(llmMessages)
-        // 每轮动态导出最新工具清单（兼容运行中 MCP 热更新）
+        // 每轮动态导出最新工具清单（兼容运行中 MCP 热更新及无工作区独立会话过滤）
         const tools = this.toolRegistry.getToolDefinitions(mode, {
           hasSkills: availableSkills.length > 0,
+          hasWorkspace,
         })
         // 严格遵守 chat_credit_charges.clientRequestId <= 64 字符约束
         const clientRequestId = `cg_${runUuidCompact}_s${step}`
@@ -476,6 +518,7 @@ export class AgentLoopEngine {
         // 无工具调用时：若本回合存在未校验的磁盘写操作，自动触发写后静态诊断门禁与受控自愈
         if (stepResult.toolCalls.length === 0) {
           const shouldRunDiagnostics =
+            hasWorkspace &&
             mode === 'agent' &&
             params.enablePostEditDiagnostics !== false &&
             editRevision > verifiedRevision &&
@@ -606,6 +649,19 @@ export class AgentLoopEngine {
             }
           }
 
+          if (!workspaceGuard && this.toolRegistry.requiresWorkspace(tool)) {
+            stepItem.status = 'rejected'
+            stepItem.error =
+              '当前会话未关联本地项目工作区，暂不支持调用本地文件或工作区命令工具'
+            this.upsertToolStep(assistantMsg, stepItem)
+            return {
+              role: 'tool',
+              tool_call_id: call.id,
+              name: call.name,
+              content: stepItem.error,
+            }
+          }
+
           const policy = this.permissionPolicy.evaluate(
             tool.name,
             parsedArgs,
@@ -699,29 +755,30 @@ export class AgentLoopEngine {
                   workspaceRoot: executionRoot,
                 })
               },
-              delegateSubagent: this.subagentRunner
-                ? async (input) =>
-                    this.subagentRunner!.runSubagent({
-                      input,
-                      parentGuard: workspaceGuard,
-                      provider: params.provider,
-                      modelId: params.modelId,
-                      abortSignal: abortController.signal,
-                      onSnapshot: (subSnapshot) => {
-                        stepItem.subagent = subSnapshot
-                        stepItem.summary = `${subSnapshot.role} · 第 ${subSnapshot.currentStep}/${subSnapshot.maxSteps} 步`
-                        this.upsertToolStep(assistantMsg, stepItem)
-                        this.emitEvent({
-                          kind: 'event',
-                          type: 'agent:subagent-updated',
-                          sessionId,
-                          messageId: assistantMsg.id,
-                          stepId: stepItem.id,
-                          subagent: subSnapshot,
-                        })
-                      },
-                    })
-                : undefined,
+              delegateSubagent:
+                this.subagentRunner && workspaceGuard
+                  ? async (input) =>
+                      this.subagentRunner!.runSubagent({
+                        input,
+                        parentGuard: workspaceGuard,
+                        provider: params.provider,
+                        modelId: params.modelId,
+                        abortSignal: abortController.signal,
+                        onSnapshot: (subSnapshot) => {
+                          stepItem.subagent = subSnapshot
+                          stepItem.summary = `${subSnapshot.role} · 第 ${subSnapshot.currentStep}/${subSnapshot.maxSteps} 步`
+                          this.upsertToolStep(assistantMsg, stepItem)
+                          this.emitEvent({
+                            kind: 'event',
+                            type: 'agent:subagent-updated',
+                            sessionId,
+                            messageId: assistantMsg.id,
+                            stepId: stepItem.id,
+                            subagent: subSnapshot,
+                          })
+                        },
+                      })
+                  : undefined,
             })
 
             stepItem.durationMs = Date.now() - startedAt
@@ -830,7 +887,7 @@ export class AgentLoopEngine {
       }
     } finally {
       this.activeRuns.delete(sessionId)
-      if (this.activeWriteRoots.get(writeRootKey) === sessionId) {
+      if (writeRootKey && this.activeWriteRoots.get(writeRootKey) === sessionId) {
         this.activeWriteRoots.delete(writeRootKey)
       }
 
@@ -872,12 +929,17 @@ export class AgentLoopEngine {
       }
 
       const normalizedPrompt = params.prompt.replace(/\s+/g, ' ').trim()
+      const firstImageTitle =
+        persistedImages.length > 0
+          ? `图片分析 · ${persistedImages[0]?.name || '截图'}`
+          : ''
       const sessionTitle =
         existingSession?.title ||
         (normalizedPrompt.length > 36
           ? `${normalizedPrompt.slice(0, 36).trimEnd()}…`
           : normalizedPrompt) ||
-        '新建编码任务'
+        firstImageTitle ||
+        (hasWorkspace ? '新建编码任务' : '自由对话')
 
       const sessionDetail: LocalSessionDetail = {
         id: sessionId,
@@ -904,6 +966,131 @@ export class AgentLoopEngine {
         segments: assistantMsg.segments,
       })
     }
+  }
+
+  /**
+   * 构造发送给 LLM 的多轮历史消息并执行多轮视觉衰减策略：
+   * 仅当前轮及最近 1 个含图历史轮附带真实图像块，更早轮次自动降级为轻量文本占位
+   */
+  private async buildLlmConversationMessages(params: {
+    sessionStorageRoot: string
+    sessionId: string
+    historyMessages: LocalAgentMessage[]
+    combinedExtraContext: string
+    currentTurnDataUrls: Map<string, string>
+  }): Promise<CodeCompletionMessage[]> {
+    const {
+      sessionStorageRoot,
+      sessionId,
+      historyMessages,
+      combinedExtraContext,
+      currentTurnDataUrls,
+    } = params
+
+    const imageMsgIndices: number[] = []
+    for (let i = 0; i < historyMessages.length; i += 1) {
+      const msg = historyMessages[i]
+      if (msg?.role === 'user' && msg.images && msg.images.length > 0) {
+        imageMsgIndices.push(i)
+      }
+    }
+
+    const retainedIndices = new Set(
+      imageMsgIndices.slice(-MAX_RETAINED_VISION_TURNS),
+    )
+
+    // 先倒序按预算加载需要保留真实图像块的轮次，优先确保当前轮不因历史图超预算被裁掉
+    const resolvedImagePartsByIndex = new Map<number, CodeMessageContentPart[]>()
+    const downgradedNoticesByIndex = new Map<number, string[]>()
+    let accumulatedVisionChars = 0
+
+    for (let i = historyMessages.length - 1; i >= 0; i -= 1) {
+      const msg = historyMessages[i]
+      if (!msg || msg.role !== 'user' || !msg.images?.length) continue
+
+      const isCurrentTurn = i === historyMessages.length - 1
+      if (!retainedIndices.has(i)) {
+        downgradedNoticesByIndex.set(
+          i,
+          msg.images.map(
+            (img) =>
+              `[历史截图占位: ${img.name}${img.width && img.height ? ` (${img.width}×${img.height})` : ''}]`,
+          ),
+        )
+        continue
+      }
+
+      const loadedParts: CodeMessageContentPart[] = []
+      const fallbackNotices: string[] = []
+      for (const img of msg.images) {
+        const dataUrl =
+          (isCurrentTurn ? currentTurnDataUrls.get(img.attachmentFileName) : null) ||
+          (await this.sessionStore.readImageAttachmentDataUrl(
+            sessionStorageRoot,
+            sessionId,
+            img.attachmentFileName,
+            img.mimeType,
+          ))
+
+        if (!dataUrl) {
+          fallbackNotices.push(
+            `[历史截图占位(文件已不可用): ${img.name}${img.width && img.height ? ` (${img.width}×${img.height})` : ''}]`,
+          )
+          continue
+        }
+
+        if (
+          !isCurrentTurn &&
+          accumulatedVisionChars + dataUrl.length > MAX_VISION_PAYLOAD_CHARS
+        ) {
+          fallbackNotices.push(
+            `[历史截图占位(因载荷预算折叠): ${img.name}${img.width && img.height ? ` (${img.width}×${img.height})` : ''}]`,
+          )
+          continue
+        }
+
+        accumulatedVisionChars += dataUrl.length
+        loadedParts.push({
+          type: 'image_url',
+          image_url: { url: dataUrl, detail: 'auto' },
+        })
+      }
+
+      if (loadedParts.length > 0) {
+        resolvedImagePartsByIndex.set(i, loadedParts)
+      }
+      if (fallbackNotices.length > 0) {
+        downgradedNoticesByIndex.set(i, fallbackNotices)
+      }
+    }
+
+    return historyMessages.map((m, idx) => {
+      const isLast = idx === historyMessages.length - 1
+      let textContent =
+        isLast && combinedExtraContext
+          ? `${m.content}\n\n${combinedExtraContext}`.trim()
+          : m.content
+
+      const notices = downgradedNoticesByIndex.get(idx)
+      if (notices && notices.length > 0) {
+        textContent = [textContent, notices.join('\n')].filter(Boolean).join('\n\n')
+      }
+
+      const imageParts = resolvedImagePartsByIndex.get(idx)
+      if (!imageParts || imageParts.length === 0) {
+        return {
+          role: m.role,
+          content: textContent,
+        }
+      }
+
+      const effectiveText =
+        textContent.trim() || '请结合用户附带的图片进行分析与处理。'
+      return {
+        role: m.role,
+        content: [{ type: 'text', text: effectiveText }, ...imageParts],
+      }
+    })
   }
 
   private upsertToolStep(
@@ -975,7 +1162,7 @@ export class AgentLoopEngine {
    * 组装 @folder / @symbol / @diff / @terminal 多维引用上下文块
    */
   private async buildContextMentionsBlock(
-    workspaceGuard: WorkspaceGuard,
+    workspaceGuard: WorkspaceGuard | undefined,
     mentions?: ContextMentionPayload[],
   ): Promise<string> {
     if (!mentions || mentions.length === 0) return ''
@@ -983,6 +1170,7 @@ export class AgentLoopEngine {
 
     for (const item of mentions.slice(0, 8)) {
       if (item.kind === 'folder') {
+        if (!workspaceGuard) continue
         try {
           const { absolutePath, relativePath } = workspaceGuard.resolveSafePath(item.value)
           const entries = await fsp.readdir(absolutePath, { withFileTypes: true })
@@ -996,6 +1184,12 @@ export class AgentLoopEngine {
           // 跳过非法或不存在的目录
         }
       } else if (item.kind === 'symbol') {
+        if (!workspaceGuard) {
+          if (item.inlineContent) {
+            blocks.push(`[引用符号 ${item.label}]\n${item.inlineContent.slice(0, 1200)}`)
+          }
+          continue
+        }
         const [relFile, lineRaw] = item.value.split(':')
         const lineNum = Number.parseInt(lineRaw || '1', 10) || 1
         try {
@@ -1015,6 +1209,7 @@ export class AgentLoopEngine {
           }
         }
       } else if (item.kind === 'diff') {
+        if (!workspaceGuard) continue
         const diffText = await new Promise<string>((resolve) => {
           execFile(
             'git',
@@ -1067,7 +1262,7 @@ export class AgentLoopEngine {
             }
           }
         }
-      } else if (item.kind === 'file') {
+      } else if (item.kind === 'file' && workspaceGuard) {
         blocks.push(`[引用工作区文件]: ${path.posix.normalize(item.value.replace(/\\/g, '/'))}`)
       }
     }
@@ -1081,11 +1276,15 @@ export class AgentLoopEngine {
   private async buildActivatedSkillsBlock(
     prompt: string,
     explicitNames?: string[],
+    onlyGlobalSkills = false,
   ): Promise<string> {
     if (!this.skillRegistry || !this.skillRegistry.hasSkills()) return ''
 
     const catalogNames = new Set(
-      this.skillRegistry.getCatalogSnapshot().skills.map((s) => s.name),
+      this.skillRegistry
+        .getCatalogSnapshot()
+        .skills.filter((s) => (!onlyGlobalSkills ? true : s.scope === 'global'))
+        .map((s) => s.name),
     )
     const requested = new Set<string>(
       (explicitNames || []).map((name) => name.trim().toLowerCase()).filter(Boolean),

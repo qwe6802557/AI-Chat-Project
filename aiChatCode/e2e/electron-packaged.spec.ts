@@ -110,6 +110,7 @@ async function startLocalMockGateway(appVersion: string): Promise<LocalMockServe
               category: 'chat',
               contextLength: 128000,
               supportsReasoning: true,
+              supportsVision: false,
               plazaMeta: {
                 shortName: 'DeepSeek-R1',
                 supportsToolCalling: true,
@@ -122,6 +123,7 @@ async function startLocalMockGateway(appVersion: string): Promise<LocalMockServe
               category: 'chat',
               contextLength: 128000,
               supportsReasoning: true,
+              supportsVision: true,
               plazaMeta: {
                 shortName: 'GLM 5.4',
                 supportsToolCalling: true,
@@ -163,7 +165,11 @@ async function startLocalMockGateway(appVersion: string): Promise<LocalMockServe
       req.on('end', () => {
         const rawBody = Buffer.concat(chunks).toString('utf8')
         let parsedBody: {
-          messages?: Array<{ role?: string; content?: string }>
+          model?: string
+          messages?: Array<{
+            role?: string
+            content?: string | Array<{ type?: string; text?: string; image_url?: { url?: string } }>
+          }>
         } = {}
         try {
           parsedBody = JSON.parse(rawBody) as typeof parsedBody
@@ -173,10 +179,29 @@ async function startLocalMockGateway(appVersion: string): Promise<LocalMockServe
         const msgs = parsedBody.messages || []
         const sysText = String(msgs[0]?.content || '')
         const hasToolReply = msgs.some((m) => m.role === 'tool')
+        const extractText = (
+          c?: string | Array<{ type?: string; text?: string; image_url?: { url?: string } }>,
+        ): string => {
+          if (typeof c === 'string') return c
+          if (!Array.isArray(c)) return ''
+          return c
+            .filter((p) => p?.type === 'text' && typeof p.text === 'string')
+            .map((p) => p.text || '')
+            .join('\n')
+        }
         const userText = msgs
           .filter((m) => m.role === 'user')
-          .map((m) => String(m.content || ''))
+          .map((m) => extractText(m.content))
           .join('\n')
+        const userImageUrls = msgs
+          .filter((m) => m.role === 'user' && Array.isArray(m.content))
+          .flatMap((m) =>
+            (
+              m.content as Array<{ type?: string; image_url?: { url?: string } }>
+            )
+              .filter((p) => p?.type === 'image_url' && typeof p.image_url?.url === 'string')
+              .map((p) => p.image_url!.url!),
+          )
 
         res.writeHead(200, {
           'Content-Type': 'text/event-stream; charset=utf-8',
@@ -254,6 +279,15 @@ async function startLocalMockGateway(appVersion: string): Promise<LocalMockServe
 
         if (userText.includes('SECOND_CONCURRENT_E2E')) {
           finishWithAnswer('并发只读会话2响应完成。', 350)
+          return
+        }
+
+        if (userText.includes('VISION_MULTIMODAL_E2E') && userImageUrls.length > 0) {
+          const validDataUris = userImageUrls.filter((u) => u.startsWith('data:image/'))
+          finishWithAnswer(
+            `多模态视觉识别完成：已通过模型 ${parsedBody.model || ''} 接收 ${validDataUris.length} 张截图 Data URI。`,
+            250,
+          )
           return
         }
 
@@ -807,6 +841,65 @@ test.describe('ERJ Code 真实打包桌面产物 E2E 闭环验证', () => {
     await expect(win.locator('.subagent-detail')).toContainText('只读探索')
     await expect(win.locator('.subagent-detail')).toContainText('读取源码文件')
     await expect(win.locator('.subagent-detail')).toContainText('src/index.ts')
+
+    // 2.7 验证多模态视觉输入：贴图/选图 -> 非视觉模型告警门控 -> 一键切换视觉模型 -> 真实 image_url 透传 -> 气泡图集与 1:1 灯箱预览
+    await win.locator('.project-hub .new-session-btn').click()
+    await expect(win.locator('.empty-greeting')).toBeVisible()
+
+    const visionSamplePath = path.join(tmpRoot, 'e2e-vision-sample.png')
+    const samplePngBytes = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAALUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64',
+    )
+    await fs.writeFile(visionSamplePath, samplePngBytes)
+    await win.locator('.hidden-file-input').setInputFiles(visionSamplePath)
+
+    // 确认胶片轨出现、配额 1/4、非视觉模型（DeepSeek-R1）触发内联柔琥珀告警条且发送被禁
+    await expect(win.locator('.image-strip')).toBeVisible({ timeout: 10_000 })
+    await expect(win.locator('.image-strip .quota-pill')).toHaveText('1/4')
+    await expect(win.locator('.vision-gate-banner')).toBeVisible()
+    await expect(win.locator('.vision-gate-banner')).toContainText('DeepSeek-R1')
+    await expect(win.locator('.circle-send-btn')).toBeDisabled()
+
+    // 一键切换至视觉模型 GLM 5.4，告警条消失且解锁发送
+    await win.locator('.vision-switch-btn').click()
+    await expect(win.locator('.vision-gate-banner')).toBeHidden()
+    await expect(win.locator('.circle-send-btn')).toBeEnabled()
+
+    await win.locator('.composer-textarea').fill('VISION_MULTIMODAL_E2E 请检查这张截图')
+    await win.locator('.composer-textarea').press('Enter')
+
+    await expect(win.locator('.message-list')).toContainText(
+      '多模态视觉识别完成：已通过模型 z-ai/glm-5.4 接收 1 张截图 Data URI',
+      { timeout: 15_000 },
+    )
+    await expect(win.locator('.msg-image-gallery .gallery-card')).toBeVisible()
+
+    // 点击消息内图片打开沉浸式无级缩放灯箱并验证 1:1 像素模式 + Esc 关闭
+    await win.locator('.msg-image-gallery .gallery-card').first().click()
+    await expect(win.locator('.lightbox-overlay')).toBeVisible()
+    await expect(win.locator('.lightbox-overlay .meta-name')).toContainText('e2e-vision-sample.png')
+    await win.locator('.lightbox-toolbar .mode-pill', { hasText: '1:1' }).click()
+    await expect(win.locator('.lightbox-img')).toHaveClass(/pixel-mode/)
+
+    const visionShotDir =
+      process.env['ERJ_E2E_SCREENSHOT_DIR'] ||
+      path.join(process.cwd(), 'node_modules', '.cache', 'playwright-screenshots')
+    await fs.mkdir(visionShotDir, { recursive: true })
+    await win.screenshot({ path: path.join(visionShotDir, 'erj_code_vision_lightbox_dark.png') })
+
+    await win.keyboard.press('Escape')
+    await expect(win.locator('.lightbox-overlay')).toBeHidden()
+
+    // 切去其它会话再切回，验证图片独立落盘后可通过 session:read-attachment 懒加载完整恢复
+    await session1Row.click()
+    await expect(win.locator('.message-list')).toContainText('并发主任务汇总')
+    const visionSessionRow = win.locator('.project-hub .session-row', {
+      hasText: 'VISION_MULTIMODAL_E2E',
+    })
+    await expect(visionSessionRow).toBeVisible({ timeout: 10_000 })
+    await visionSessionRow.click()
+    await expect(win.locator('.msg-image-gallery .gallery-img')).toBeVisible({ timeout: 10_000 })
 
     // 打开「插件」弹窗验证真实 Streamable HTTP MCP 握手、工具发现与 .agents/skills 渐进式加载
     await win.locator('.project-hub .nav-row', { hasText: '插件' }).click()

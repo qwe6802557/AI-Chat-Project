@@ -11,6 +11,8 @@ import type {
   ContextMentionPayload,
   ExecutionPermissionMode,
   LocalAgentMessage,
+  LocalImageAttachmentInput,
+  LocalImageAttachmentMeta,
   LocalSessionDetail,
   LocalSessionSummary,
   LocalToolStep,
@@ -59,6 +61,8 @@ export interface SessionRuntimeBucket {
   unreadCompleted: boolean
   worktree: SessionWorktreeBinding | null
   workspaceRoot: string
+  /** 是否显式处于「不关联项目」独立自由会话模式 */
+  standalone: boolean
   titleHint: string
   startedAt: number
 }
@@ -116,7 +120,10 @@ function normalizeWorkspacePathKey(raw: string): string {
   return raw.trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
 }
 
-function createEmptyBucket(sessionId: string): SessionRuntimeBucket {
+function createEmptyBucket(
+  sessionId: string,
+  options?: { standalone?: boolean },
+): SessionRuntimeBucket {
   return {
     sessionId,
     messages: [],
@@ -127,6 +134,7 @@ function createEmptyBucket(sessionId: string): SessionRuntimeBucket {
     unreadCompleted: false,
     worktree: null,
     workspaceRoot: '',
+    standalone: Boolean(options?.standalone),
     titleHint: '',
     startedAt: 0,
   }
@@ -266,6 +274,33 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     },
   })
 
+  /**
+   * 当前活跃会话是否处于「不关联项目」独立模式
+   * - 显式切换为不关联项目、打开独立历史会话、或尚未打开任何本地工作区时均为 true
+   */
+  const isActiveSessionStandalone = computed<boolean>(() => {
+    const workspaceStore = useWorkspaceStore()
+    const bucket = ensureBucket(activeSessionId.value)
+    if (bucket.worktree) return false
+    if (bucket.standalone) return true
+    if (bucket.workspaceRoot.trim()) return false
+    const meta = sessions.value.find((s) => s.id === activeSessionId.value)
+    if (meta) return !meta.workspaceRoot.trim()
+    return !workspaceStore.workspaceRoot.trim()
+  })
+
+  /**
+   * 切换当前会话的项目关联模式（仅在发送前或空会话时切换；切为不关联项目时保留已知项目列表不销毁）
+   */
+  const setActiveSessionStandalone = (standalone: boolean) => {
+    const bucket = ensureBucket(activeSessionId.value)
+    bucket.standalone = standalone
+    if (standalone) {
+      bucket.workspaceRoot = ''
+      bucket.worktree = null
+    }
+  }
+
   const messages = computed<LocalAgentMessage[]>({
     get: () => ensureBucket(activeSessionId.value).messages,
     set: (val) => {
@@ -399,12 +434,125 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
       null,
   )
 
+  /** 当前有效模型是否支持视觉图像输入（BYOK 透传模式默认放行交由上游决定） */
+  const activeModelSupportsVision = computed(() => {
+    const layoutStore = useWorkbenchLayoutStore()
+    if (layoutStore.isByokActive) return true
+    return Boolean(selectedModel.value?.supportsVision)
+  })
+
+  /** 从云端已激活模型列表中自动挑选一款推荐视觉模型，用于一键切换 */
+  const recommendedVisionModel = computed<SharedAiModel | null>(() => {
+    const visionCandidates = models.value.filter(
+      (m) => m.isActive !== false && Boolean(m.supportsVision),
+    )
+    if (visionCandidates.length === 0) return null
+    const preferredPattern =
+      /claude|gpt-4o|gpt-5|gemini|glm-4(\.\d+)?v|qwen.*vl|vision/i
+    return (
+      visionCandidates.find((m) => preferredPattern.test(m.modelId)) ||
+      visionCandidates[0] ||
+      null
+    )
+  })
+
+  /** 一键切换至推荐视觉模型（兼容单模型与双模型编排） */
+  const switchToRecommendedVisionModel = (): SharedAiModel | null => {
+    const target = recommendedVisionModel.value
+    if (!target) return null
+    const layoutStore = useWorkbenchLayoutStore()
+    if (layoutStore.dualModelConfig.enabled && !layoutStore.isByokActive) {
+      if (mode.value === 'plan') {
+        layoutStore.updateDualModelConfig({ plannerModelId: target.modelId })
+      } else {
+        layoutStore.updateDualModelConfig({ executorModelId: target.modelId })
+      }
+    } else {
+      selectedModelId.value = target.modelId
+    }
+    return target
+  }
+
+  /** 会话图片附件预览 Data URI 内存缓存，避免重复跨进程读盘 */
+  const attachmentPreviewCache = new Map<string, string | null>()
+
+  const buildAttachmentCacheKey = (
+    workspaceRoot: string,
+    sessionId: string,
+    attachmentFileName: string,
+  ): string =>
+    `${workspaceRoot.trim() ? normalizeWorkspacePathKey(workspaceRoot) : '__standalone__'}::${sessionId}::${attachmentFileName}`
+
+  /**
+   * 按需解析历史或当前会话中图片的预览 Data URI（支持冷重启后懒加载水合，兼容项目会话与独立会话）
+   */
+  const resolveAttachmentPreview = async (
+    meta: LocalImageAttachmentMeta,
+    options?: { sessionId?: string; workspaceRoot?: string },
+  ): Promise<string | null> => {
+    if (meta.previewDataUrl) return meta.previewDataUrl
+    if (!meta.attachmentFileName) return null
+
+    const workspaceStore = useWorkspaceStore()
+    const sid = options?.sessionId || activeSessionId.value
+    const bucket = sessionStates.value[sid]
+    const sessionMeta = sessions.value.find((s) => s.id === sid)
+    const isStandaloneTarget =
+      options?.workspaceRoot !== undefined
+        ? !options.workspaceRoot.trim()
+        : Boolean(bucket?.standalone) ||
+          (sessionMeta
+            ? !sessionMeta.workspaceRoot.trim()
+            : !bucket?.workspaceRoot?.trim() && !workspaceStore.workspaceRoot.trim())
+    const storageRoot = isStandaloneTarget
+      ? ''
+      : options?.workspaceRoot ||
+        bucket?.workspaceRoot ||
+        bucket?.worktree?.parentWorkspaceRoot ||
+        sessionMeta?.workspaceRoot ||
+        workspaceStore.primaryProjectRoot ||
+        workspaceStore.workspaceRoot
+
+    const cacheKey = buildAttachmentCacheKey(
+      storageRoot,
+      sid,
+      meta.attachmentFileName,
+    )
+    if (attachmentPreviewCache.has(cacheKey)) {
+      return attachmentPreviewCache.get(cacheKey) ?? null
+    }
+
+    if (!runtimeBridge.isElectronRuntimeAvailable()) {
+      return null
+    }
+
+    try {
+      const res = await runtimeBridge.invoke<{ dataUrl: string | null }>({
+        type: 'session:read-attachment',
+        workspaceRoot: storageRoot,
+        sessionId: sid,
+        attachmentFileName: meta.attachmentFileName,
+        mimeType: meta.mimeType,
+      })
+      const dataUrl = res?.dataUrl || null
+      attachmentPreviewCache.set(cacheKey, dataUrl)
+      return dataUrl
+    } catch {
+      attachmentPreviewCache.set(cacheKey, null)
+      return null
+    }
+  }
+
   const maxContextWindow = computed(() => selectedModel.value?.contextLength || 128_000)
 
   const instructionsContextTokens = computed(() => {
     const ecosystemStore = useEcosystemStore()
-    const builtinToolCount = mode.value === 'agent' ? 8 : 4
-    let total = 480 + builtinToolCount * 165
+    const builtinToolCount = isActiveSessionStandalone.value
+      ? 0
+      : mode.value === 'agent'
+        ? 8
+        : 4
+    let total = (isActiveSessionStandalone.value ? 320 : 480) + builtinToolCount * 165
 
     for (const srv of ecosystemStore.mcpServers) {
       if (srv.status !== 'connected') continue
@@ -438,7 +586,8 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
           0,
         )
         const rawChars = msg.content.length + (msg.reasoning?.length || 0) + stepsLen
-        total += Math.ceil(rawChars / 3.5)
+        const imageTokens = (msg.images?.length || 0) * 1200
+        total += Math.ceil(rawChars / 3.5) + imageTokens
       }
     }
     return total
@@ -525,9 +674,15 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
 
   const pinnedSessions = computed(() => sessions.value.filter((s) => Boolean(s.pinned)))
 
+  /** 未关联任何本地项目的独立会话列表（自动排除已置顶会话，避免左侧边栏跨区重复） */
+  const standaloneSessions = computed<LocalSessionSummary[]>(() =>
+    sessions.value.filter((s) => !s.workspaceRoot?.trim() && !s.pinned),
+  )
+
   const groupedSessionsByProject = computed<ProjectSessionGroup[]>(() => {
     const map = new Map<string, ProjectSessionGroup>()
     for (const item of sessions.value) {
+      if (!item.workspaceRoot?.trim()) continue
       const key = item.workspaceRoot.toLowerCase()
       let group = map.get(key)
       if (!group) {
@@ -597,22 +752,9 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
         ].filter(Boolean),
       ),
     )
-    if (roots.length > 1) {
-      sessions.value = await runtimeBridge.invoke<LocalSessionSummary[]>({
-        type: 'agent:list-all-sessions',
-        workspaceRoots: roots,
-      })
-      return
-    }
-    if (roots.length === 1) {
-      sessions.value = await runtimeBridge.invoke<LocalSessionSummary[]>({
-        type: 'agent:list-all-sessions',
-        workspaceRoots: roots,
-      })
-      return
-    }
     sessions.value = await runtimeBridge.invoke<LocalSessionSummary[]>({
-      type: 'agent:list-sessions',
+      type: 'agent:list-all-sessions',
+      workspaceRoots: roots,
     })
   }
 
@@ -634,10 +776,20 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     )
   }
 
-  const createNewSession = () => {
+  /**
+   * 新建对话会话（传 standalone=true 显式创建「不关联项目」自由会话；未传时延续当前关联状态）
+   */
+  const createNewSession = (options?: { standalone?: boolean }) => {
+    const workspaceStore = useWorkspaceStore()
+    const shouldBeStandalone =
+      options?.standalone !== undefined
+        ? options.standalone
+        : !workspaceStore.workspaceRoot.trim() || isActiveSessionStandalone.value
     const nextId = createUuid()
     activeSessionId.value = nextId
-    sessionStates.value[nextId] = createEmptyBucket(nextId)
+    sessionStates.value[nextId] = createEmptyBucket(nextId, {
+      standalone: shouldBeStandalone,
+    })
   }
 
   /**
@@ -720,11 +872,18 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
       bucket.messages.length > 0
 
     const sessionMeta = sessions.value.find((s) => s.id === sessionId)
-    const storageRoot =
-      workspaceRoot ||
-      bucket.workspaceRoot ||
-      sessionMeta?.workspaceRoot ||
-      workspaceStore.primaryProjectRoot
+    const hasExplicitRoot = workspaceRoot !== undefined
+    const isStandaloneTarget = hasExplicitRoot
+      ? !workspaceRoot.trim()
+      : sessionMeta
+        ? !sessionMeta.workspaceRoot.trim()
+        : Boolean(bucket.standalone)
+    const storageRoot = isStandaloneTarget
+      ? ''
+      : workspaceRoot ||
+        bucket.workspaceRoot ||
+        sessionMeta?.workspaceRoot ||
+        workspaceStore.primaryProjectRoot
 
     let detail: LocalSessionDetail | null = null
     if (!isBucketHot) {
@@ -735,48 +894,55 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
       })
     }
 
-    const wt = bucket.worktree ?? detail?.worktree ?? sessionMeta?.worktree
-    if (wt && !wt.cleanedAt) {
-      try {
-        if (
-          normalizeWorkspacePathKey(wt.worktreePath) !==
-          normalizeWorkspacePathKey(workspaceStore.workspaceRoot)
-        ) {
-          await workspaceStore.openWorkspace(wt.worktreePath, {
-            recordRecent: false,
-            parentRepoRoot: wt.parentWorkspaceRoot,
-          })
-        }
-        bucket.worktree = wt
-      } catch {
-        bucket.worktree = null
-        await runtimeBridge
-          .invoke({
-            type: 'agent:mark-worktree-cleaned',
-            workspaceRoot: wt.parentWorkspaceRoot,
-            worktreePath: wt.worktreePath,
-          })
-          .catch(() => undefined)
-        if (
-          normalizeWorkspacePathKey(wt.parentWorkspaceRoot) !==
-          normalizeWorkspacePathKey(workspaceStore.workspaceRoot)
-        ) {
-          await workspaceStore.openWorkspace(wt.parentWorkspaceRoot, { recordRecent: true })
-        }
-      }
-    } else {
+    if (isStandaloneTarget) {
+      bucket.standalone = true
+      bucket.workspaceRoot = ''
       bucket.worktree = null
-      if (
-        storageRoot &&
-        normalizeWorkspacePathKey(storageRoot) !==
-          normalizeWorkspacePathKey(workspaceStore.workspaceRoot)
-      ) {
-        await workspaceStore.openWorkspace(storageRoot, { recordRecent: true })
+    } else {
+      bucket.standalone = false
+      const wt = bucket.worktree ?? detail?.worktree ?? sessionMeta?.worktree
+      if (wt && !wt.cleanedAt) {
+        try {
+          if (
+            normalizeWorkspacePathKey(wt.worktreePath) !==
+            normalizeWorkspacePathKey(workspaceStore.workspaceRoot)
+          ) {
+            await workspaceStore.openWorkspace(wt.worktreePath, {
+              recordRecent: false,
+              parentRepoRoot: wt.parentWorkspaceRoot,
+            })
+          }
+          bucket.worktree = wt
+        } catch {
+          bucket.worktree = null
+          await runtimeBridge
+            .invoke({
+              type: 'agent:mark-worktree-cleaned',
+              workspaceRoot: wt.parentWorkspaceRoot,
+              worktreePath: wt.worktreePath,
+            })
+            .catch(() => undefined)
+          if (
+            normalizeWorkspacePathKey(wt.parentWorkspaceRoot) !==
+            normalizeWorkspacePathKey(workspaceStore.workspaceRoot)
+          ) {
+            await workspaceStore.openWorkspace(wt.parentWorkspaceRoot, { recordRecent: true })
+          }
+        }
+      } else {
+        bucket.worktree = null
+        if (
+          storageRoot &&
+          normalizeWorkspacePathKey(storageRoot) !==
+            normalizeWorkspacePathKey(workspaceStore.workspaceRoot)
+        ) {
+          await workspaceStore.openWorkspace(storageRoot, { recordRecent: true })
+        }
       }
-    }
 
-    if (storageRoot) {
-      bucket.workspaceRoot = storageRoot
+      if (storageRoot) {
+        bucket.workspaceRoot = storageRoot
+      }
     }
     if (!isBucketHot) {
       bucket.messages = detail?.messages || []
@@ -809,13 +975,25 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     }
     const workspaceStore = useWorkspaceStore()
     const targetSession = sessions.value.find((s) => s.id === sessionId)
+    const resolvedWorkspaceRoot =
+      workspaceRoot !== undefined
+        ? workspaceRoot
+        : targetSession !== undefined
+          ? targetSession.workspaceRoot
+          : existingBucket?.standalone
+            ? ''
+            : existingBucket?.workspaceRoot || workspaceStore.primaryProjectRoot
     await runtimeBridge.invoke({
       type: 'agent:delete-session',
       sessionId,
-      workspaceRoot:
-        workspaceRoot || targetSession?.workspaceRoot || workspaceStore.primaryProjectRoot,
+      workspaceRoot: resolvedWorkspaceRoot,
     })
     delete sessionStates.value[sessionId]
+    for (const key of attachmentPreviewCache.keys()) {
+      if (key.includes(`::${sessionId}::`)) {
+        attachmentPreviewCache.delete(key)
+      }
+    }
     if (activeSessionId.value === sessionId) {
       createNewSession()
     }
@@ -835,6 +1013,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     for (const item of activeList) {
       const bucket = ensureBucket(item.sessionId)
       bucket.workspaceRoot = item.workspaceRoot
+      bucket.standalone = !item.workspaceRoot?.trim()
       bucket.runStatus = item.status
       bucket.currentStepIndex = item.currentStep
       bucket.startedAt = item.startedAt
@@ -878,6 +1057,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     mentionedFiles: string[] = [],
     options?: {
       contextMentions?: ContextMentionPayload[]
+      images?: LocalImageAttachmentInput[]
       activatedSkills?: string[]
       approvedPlan?: ProposedExecutionPlan
     },
@@ -886,12 +1066,9 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     const workspaceStore = useWorkspaceStore()
     const layoutStore = useWorkbenchLayoutStore()
 
-    if (!workspaceStore.workspaceRoot) {
-      throw new Error('请先在顶栏选择一个本地项目工作区目录')
-    }
-
     const useByok = layoutStore.byokConfig.enabled
     const resolvedModelId = effectiveModelId.value
+    const attachedImages = options?.images || []
     if (useByok) {
       if (!layoutStore.isByokActive) {
         throw new Error('已启用自有 Key (BYOK)，请先在「模型与自有 Key」完善 Base URL、API Key 与模型 ID')
@@ -903,36 +1080,55 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
       if (!resolvedModelId) {
         throw new Error('请先选择一个可用对话模型')
       }
+      if (attachedImages.length > 0 && !activeModelSupportsVision.value) {
+        throw new Error(
+          `当前模型「${selectedModel.value?.modelName || resolvedModelId}」不支持图像视觉输入，请先切换支持视觉的模型`,
+        )
+      }
     }
 
     const sid = activeSessionId.value
     const bucket = ensureBucket(sid)
-    const storageRoot =
-      bucket.worktree?.parentWorkspaceRoot || workspaceStore.primaryProjectRoot
-    const executionRoot = bucket.worktree?.worktreePath || workspaceStore.workspaceRoot
+    const standaloneRun =
+      isActiveSessionStandalone.value || !workspaceStore.workspaceRoot.trim()
+    const storageRoot = standaloneRun
+      ? ''
+      : bucket.worktree?.parentWorkspaceRoot || workspaceStore.primaryProjectRoot
+    const executionRoot = standaloneRun
+      ? ''
+      : bucket.worktree?.worktreePath || workspaceStore.workspaceRoot
 
     bucket.lastError = ''
     bucket.runStatus = 'running'
     bucket.currentStepIndex = 1
     bucket.unreadCompleted = false
+    bucket.standalone = standaloneRun
     bucket.workspaceRoot = storageRoot
+    if (standaloneRun) {
+      bucket.worktree = null
+    }
     bucket.startedAt = Date.now()
     if (!bucket.titleHint) {
       const compactPrompt = prompt.replace(/\s+/g, ' ').trim()
+      const imageFallbackTitle =
+        attachedImages.length > 0
+          ? `图片分析 · ${attachedImages[0]?.name || '截图'}`
+          : ''
       bucket.titleHint =
-        compactPrompt.length > 36 ? `${compactPrompt.slice(0, 36)}…` : compactPrompt
+        (compactPrompt.length > 36 ? `${compactPrompt.slice(0, 36)}…` : compactPrompt) ||
+        imageFallbackTitle
     }
 
-    // 若新会话尚未落盘，先乐观登记至侧栏会话列表，便于切走后随时查看并发进度
-    if (storageRoot && !sessions.value.some((s) => s.id === sid)) {
+    // 若新会话尚未落盘，先乐观登记至侧栏对应分区（项目下或「会话」分区），便于切走后随时查看并发进度
+    if (!sessions.value.some((s) => s.id === sid)) {
       sessions.value = [
         {
           id: sid,
-          title: bucket.titleHint || '运行中的任务',
+          title: bucket.titleHint || (standaloneRun ? '自由对话' : '运行中的任务'),
           workspaceRoot: storageRoot,
           updatedAt: Date.now(),
           messageCount: bucket.messages.length + 1,
-          worktree: bucket.worktree || undefined,
+          worktree: standaloneRun ? undefined : bucket.worktree || undefined,
         },
         ...sessions.value,
       ]
@@ -942,9 +1138,10 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
       await runtimeBridge.invoke({
         type: 'agent:start-run',
         sessionId: sid,
-        sessionWorkspaceRoot: storageRoot || undefined,
+        standalone: standaloneRun,
+        sessionWorkspaceRoot: storageRoot,
         executionWorkspaceRoot: executionRoot || undefined,
-        worktree: bucket.worktree || undefined,
+        worktree: standaloneRun ? undefined : bucket.worktree || undefined,
         prompt,
         modelId: resolvedModelId,
         mode: mode.value,
@@ -958,11 +1155,14 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
               modelId: layoutStore.byokConfig.modelId.trim(),
             }
           : undefined,
-        mentionedFiles,
+        mentionedFiles: standaloneRun ? undefined : mentionedFiles,
         contextMentions: options?.contextMentions,
+        images: attachedImages.length > 0 ? attachedImages : undefined,
         activatedSkills: options?.activatedSkills,
         approvedPlan: options?.approvedPlan,
-        enablePostEditDiagnostics: layoutStore.postEditDiagnosticsEnabled,
+        enablePostEditDiagnostics: standaloneRun
+          ? false
+          : layoutStore.postEditDiagnosticsEnabled,
         permissionMode: permissionMode.value,
         requireEditApproval: requireEditApproval.value,
         trustReadonlyCommands: trustReadonlyCommands.value,
@@ -1124,8 +1324,9 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     }
 
     const workspaceStore = useWorkspaceStore()
-    const storageRoot =
-      activeWorktree.value?.parentWorkspaceRoot || workspaceStore.primaryProjectRoot
+    const storageRoot = isActiveSessionStandalone.value
+      ? ''
+      : activeWorktree.value?.parentWorkspaceRoot || workspaceStore.primaryProjectRoot
 
     const res = await runtimeBridge.invoke<{
       compacted: boolean
@@ -1133,7 +1334,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     }>({
       type: 'agent:compact-session',
       sessionId: activeSessionId.value,
-      sessionWorkspaceRoot: storageRoot || undefined,
+      sessionWorkspaceRoot: storageRoot,
       apiBaseUrl: authStore.apiBaseUrl,
       jwtToken: authStore.token || '',
       modelId: effectiveModelId.value,
@@ -1395,6 +1596,10 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     selectedModelId,
     effectiveModelId,
     selectedModel,
+    activeModelSupportsVision,
+    recommendedVisionModel,
+    switchToRecommendedVisionModel,
+    resolveAttachmentPreview,
     maxContextWindow,
     contextBreakdown,
     estimatedContextTokens,
@@ -1412,9 +1617,12 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     sessions,
     sessionStates,
     pinnedSessions,
+    standaloneSessions,
     groupedSessionsByProject,
     activeSessionId,
     activeWorktree,
+    isActiveSessionStandalone,
+    setActiveSessionStandalone,
     messages,
     runStatus,
     currentStepIndex,

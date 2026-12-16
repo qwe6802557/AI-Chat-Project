@@ -208,8 +208,8 @@
         </button>
       </div>
 
-      <div class="breadcrumb-line" :title="`${workspaceStore.workspaceName} / ${activeContextLabel}`">
-        <span class="crumb-root">{{ workspaceStore.workspaceName }}</span>
+      <div class="breadcrumb-line" :title="breadcrumbTitle">
+        <span class="crumb-root">{{ breadcrumbRootLabel }}</span>
         <span v-if="activeContextLabel" class="crumb-sep">/</span>
         <span v-if="activeContextLabel" class="crumb-leaf">{{ activeContextLabel }}</span>
       </div>
@@ -439,12 +439,28 @@ const activeSession = computed(
   () => agentStore.sessions.find((s) => s.id === agentStore.activeSessionId) || null,
 )
 
+const breadcrumbRootLabel = computed(() => {
+  if (agentStore.isActiveSessionStandalone) {
+    return activeSession.value ? '会话' : '不关联项目'
+  }
+  return workspaceStore.workspaceName
+})
+
 const activeContextLabel = computed(() => {
   if (activeSession.value?.title) {
     return activeSession.value.title
   }
+  if (agentStore.isActiveSessionStandalone) {
+    return ''
+  }
   return workspaceStore.activeTab?.name || ''
 })
+
+const breadcrumbTitle = computed(() =>
+  activeContextLabel.value
+    ? `${breadcrumbRootLabel.value} / ${activeContextLabel.value}`
+    : breadcrumbRootLabel.value,
+)
 
 const handleToggleActivePin = async () => {
   if (!activeSession.value) return

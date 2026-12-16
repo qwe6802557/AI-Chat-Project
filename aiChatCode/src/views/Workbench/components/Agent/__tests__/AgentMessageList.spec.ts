@@ -133,4 +133,40 @@ describe('AgentMessageList', () => {
       },
     ])
   })
+
+  it('用户消息附带图片时渲染自适应图集，点击图片可打开灯箱预览', async () => {
+    const userMsg: LocalAgentMessage = {
+      id: 'user-img-1',
+      turnId: 't-img',
+      role: 'user',
+      content: '请帮我还原这张卡片间距',
+      timestamp: Date.now(),
+      status: 'done',
+      images: [
+        {
+          id: 'img_u1',
+          name: 'card-spec.png',
+          mimeType: 'image/png',
+          sizeBytes: 42_000,
+          width: 1200,
+          height: 800,
+          attachmentFileName: 'img_u1.png',
+          source: 'paste',
+          previewDataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+        },
+      ],
+    }
+
+    const wrapper = mount(AgentMessageList, {
+      props: { messages: [userMsg], sessionId: 'sess-img-1' },
+      global: { stubs: { teleport: true } },
+    })
+
+    expect(wrapper.find('.msg-image-gallery').exists()).toBe(true)
+    expect(wrapper.find('.user-prompt-text').text()).toBe('请帮我还原这张卡片间距')
+
+    await wrapper.find('.gallery-card').trigger('click')
+    expect(wrapper.find('.lightbox-overlay').exists()).toBe(true)
+    expect(wrapper.find('.lightbox-overlay .meta-name').text()).toBe('card-spec.png')
+  })
 })

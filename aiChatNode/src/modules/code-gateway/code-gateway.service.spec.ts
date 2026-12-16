@@ -284,4 +284,177 @@ describe('CodeGatewayService', () => {
     expect(transformed.messages[0]?.content).toBeNull();
     expect(transformed.toolChoice).toBe('auto');
   });
+
+  it('含图片消息请求纯文本模型时应在积分预占前直接拦截拒绝', async () => {
+    const { service, aiModelService, aiClientService, creditsService } =
+      createMocks();
+    aiModelService.findByModelIdOrNull.mockResolvedValue({
+      ...activeModel,
+      modelId: 'deepseek/deepseek-v3',
+      modelName: 'DeepSeek V3',
+      supportsVision: false,
+      provider: { isActive: true, name: 'siliconflow', adapterType: 'siliconflow' },
+    });
+
+    await expect(
+      service.streamCompletion({
+        userId: 'user-1',
+        dto: {
+          model: 'deepseek/deepseek-v3',
+          clientRequestId: 'cg_vision_reject_1',
+          messages: [
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: '看看这个报错截图' },
+                {
+                  type: 'image_url',
+                  image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' },
+                },
+              ],
+            },
+          ],
+        },
+        abortSignal: new AbortController().signal,
+        onEvent: () => undefined,
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    expect(creditsService.reserveChatCharge).not.toHaveBeenCalled();
+    expect(aiClientService.createStreamChatCompletion).not.toHaveBeenCalled();
+  });
+
+  it('视觉模型接收 Base64 图片时应按视觉固定预算估算 Token 而不被 Base64 字符长度撑爆', async () => {
+    const { service, aiModelService, aiClientService, creditsService } =
+      createMocks();
+    aiModelService.findByModelIdOrNull.mockResolvedValue({
+      ...activeModel,
+      modelId: 'openai/gpt-4o',
+      modelName: 'GPT-4o',
+      supportsVision: true,
+      provider: {
+        isActive: true,
+        name: 'custom-gateway',
+        adapterType: 'openai_compatible',
+      },
+    });
+    aiClientService.createStreamChatCompletion.mockResolvedValue(
+      createAsyncChunks([
+        { type: 'answer_delta', delta: { content: '截图中显示第 42 行缺少类型守卫。' } },
+      ]),
+    );
+
+    const largeBase64 = 'A'.repeat(400_000);
+    const events: CodeGatewayStreamPayload[] = [];
+    await service.streamCompletion({
+      userId: 'user-1',
+      dto: {
+        model: 'openai/gpt-4o',
+        clientRequestId: 'cg_vision_ok_1',
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: '分析截图报错' },
+              {
+                type: 'image_url',
+                image_url: { url: `data:image/png;base64,${largeBase64}` },
+              },
+            ],
+          },
+        ],
+      },
+      abortSignal: new AbortController().signal,
+      onEvent: (evt) => events.push(evt),
+    });
+
+    const doneEvt = events.find((e) => e.type === 'done');
+    expect(doneEvt).toBeDefined();
+    // 400KB base64 若按字符 / 3.5 会超 110,000 tokens；按视觉预算应在 1200 + 极少量文本范围内
+    expect(doneEvt?.usage?.promptTokens).toBeLessThan(2000);
+    expect(doneEvt?.usage?.promptTokens).toBeGreaterThanOrEqual(1200);
+    expect(creditsService.captureChatCharge).toHaveBeenCalledTimes(1);
+  });
+
+  it('单次请求携带非法 MIME 或超过图片张数上限时应直接拒绝', async () => {
+    const { service, aiModelService, creditsService } = createMocks();
+    aiModelService.findByModelIdOrNull.mockResolvedValue({
+      ...activeModel,
+      supportsVision: true,
+      provider: { isActive: true, name: 'openai', adapterType: 'openai_compatible' },
+    });
+
+    await expect(
+      service.streamCompletion({
+        userId: 'user-1',
+        dto: {
+          model: activeModel.modelId,
+          clientRequestId: 'cg_vision_mime_1',
+          messages: [
+            {
+              role: 'user',
+              content: [
+                {
+                  type: 'image_url',
+                  image_url: { url: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=' },
+                },
+              ],
+            },
+          ],
+        },
+        abortSignal: new AbortController().signal,
+        onEvent: () => undefined,
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    const nineImages = Array.from({ length: 9 }, () => ({
+      type: 'image_url',
+      image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' },
+    }));
+    await expect(
+      service.streamCompletion({
+        userId: 'user-1',
+        dto: {
+          model: activeModel.modelId,
+          clientRequestId: 'cg_vision_limit_1',
+          messages: [{ role: 'user', content: nineImages }],
+        },
+        abortSignal: new AbortController().signal,
+        onEvent: () => undefined,
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    expect(creditsService.reserveChatCharge).not.toHaveBeenCalled();
+  });
+
+  it('ValidationPipe 在开启隐式转换时应原样保留多模态 content 数组', async () => {
+    const pipe = new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: false,
+      transform: true,
+      transformOptions: { enableImplicitConversion: true },
+    });
+
+    const transformed = (await pipe.transform(
+      {
+        model: 'openai/gpt-4o',
+        clientRequestId: 'cg_vision_pipe_1',
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: '看图' },
+              { type: 'image_url', image_url: { url: 'data:image/webp;base64,UklGRg==' } },
+            ],
+          },
+        ],
+      },
+      { type: 'body', metatype: CreateCodeCompletionDto },
+    )) as CreateCodeCompletionDto;
+
+    expect(Array.isArray(transformed.messages[0]?.content)).toBe(true);
+    const parts = transformed.messages[0]?.content as Array<Record<string, unknown>>;
+    expect(parts).toHaveLength(2);
+    expect(parts[1]?.type).toBe('image_url');
+  });
 });

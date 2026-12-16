@@ -1,5 +1,5 @@
 import fs from 'node:fs/promises'
-import type { ILocalTool } from './tool.interface'
+import { requireWorkspaceGuard, type ILocalTool } from './tool.interface'
 
 const MAX_READ_LINES = 400
 const DEFAULT_READ_LINES = 250
@@ -45,7 +45,7 @@ export const readFileTool: ILocalTool = {
   },
   async execute(args, ctx) {
     const rawPath = String(args.path || '').trim()
-    const { absolutePath, relativePath } = ctx.workspaceGuard.resolveSafePath(rawPath)
+    const { absolutePath, relativePath } = requireWorkspaceGuard(ctx).resolveSafePath(rawPath)
 
     const buf = await fs.readFile(absolutePath)
     if (looksLikeBinary(buf)) {

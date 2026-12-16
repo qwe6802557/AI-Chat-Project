@@ -1,4 +1,4 @@
-import type { ILocalTool } from './tool.interface'
+import { requireWorkspaceGuard, type ILocalTool } from './tool.interface'
 
 export const runCommandTool: ILocalTool = {
   name: 'run_command',
@@ -37,7 +37,7 @@ export const runCommandTool: ILocalTool = {
     }
 
     const relCwd = typeof args.cwd === 'string' && args.cwd.trim() ? args.cwd.trim() : '.'
-    const { absolutePath: cwd } = ctx.workspaceGuard.resolveSafeDir(relCwd)
+    const { absolutePath: cwd } = requireWorkspaceGuard(ctx).resolveSafeDir(relCwd)
     const timeoutSec = Math.min(180, Math.max(5, Number(args.timeoutSec ?? 60)))
 
     const result = await ctx.terminalManager.execCommandOnce({

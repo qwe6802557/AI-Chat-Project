@@ -69,7 +69,7 @@
       </template>
     </a-dropdown>
 
-    <!-- 2. 当前项目工作区切换 / 新增工作区目录 -->
+    <!-- 2. 当前项目工作区切换 / 不关联项目 / 新增工作区目录 -->
     <a-dropdown
       v-model:open="projectMenuOpen"
       :trigger="['click']"
@@ -79,18 +79,51 @@
       <button
         type="button"
         class="ctx-pill is-project"
-        :class="{ 'is-open': projectMenuOpen, 'is-empty': !workspaceStore.workspaceRoot }"
-        :title="workspaceStore.workspaceRoot || '选择或新增本地工作区目录'"
+        :class="{
+          'is-open': projectMenuOpen,
+          'is-standalone': isStandalone,
+        }"
+        :title="
+          isStandalone
+            ? '当前不关联本地项目，可直接发起对话或切换关联本地项目'
+            : workspaceStore.workspaceRoot || '选择或新增本地工作区目录'
+        "
       >
-        <Folder :size="12.5" :stroke-width="1.55" class="pill-icon" />
+        <Folder
+          v-if="!isStandalone"
+          :size="12.5"
+          :stroke-width="1.55"
+          class="pill-icon"
+        />
         <span class="pill-label">
-          {{ workspaceStore.workspaceRoot ? workspaceStore.workspaceName : '打开项目' }}
+          {{ isStandalone ? '不关联项目' : workspaceStore.workspaceName }}
         </span>
         <ChevronDown :size="11" :stroke-width="1.6" class="pill-caret" />
       </button>
 
       <template #overlay>
         <div class="erj-ctx-panel is-project-panel" @click.stop>
+          <button
+            type="button"
+            class="ctx-menu-item is-tall is-standalone-opt"
+            :class="{ 'is-selected': isStandalone }"
+            @click="handleSelectStandalone"
+          >
+            <MessageSquare :size="13.5" :stroke-width="1.55" class="item-icon" />
+            <div class="item-body">
+              <span class="item-title">不关联项目</span>
+              <span class="item-sub">直接对话、视觉看图、调用全局技能与 MCP</span>
+            </div>
+            <Check
+              v-if="isStandalone"
+              :size="13"
+              :stroke-width="1.85"
+              class="item-check"
+            />
+          </button>
+
+          <div class="ctx-menu-divider" />
+
           <div class="ctx-panel-head">工作区项目</div>
 
           <div v-if="workspaceStore.knownWorkspaces.length > 0" class="ctx-scroll-list">
@@ -99,7 +132,7 @@
               :key="proj.rootPath"
               type="button"
               class="ctx-menu-item is-tall"
-              :class="{ 'is-selected': isCurrentProject(proj.rootPath) }"
+              :class="{ 'is-selected': !isStandalone && isCurrentProject(proj.rootPath) }"
               @click="handleSelectProject(proj.rootPath)"
             >
               <Folder :size="13.5" :stroke-width="1.55" class="item-icon" />
@@ -108,14 +141,14 @@
                 <span class="item-sub">{{ compactPath(proj.rootPath) }}</span>
               </div>
               <Check
-                v-if="isCurrentProject(proj.rootPath)"
+                v-if="!isStandalone && isCurrentProject(proj.rootPath)"
                 :size="13"
                 :stroke-width="1.85"
                 class="item-check"
               />
             </button>
           </div>
-          <div v-else class="ctx-empty-hint">尚未打开工作区目录</div>
+          <div v-else class="ctx-empty-hint">尚未打开本地项目目录</div>
 
           <div class="ctx-menu-divider" />
 
@@ -152,8 +185,8 @@
       </template>
     </a-dropdown>
 
-    <!-- 3. 当前项目 Git 分支切换 / 新建分支 -->
-    <template v-if="workspaceStore.workspaceRoot">
+    <!-- 3. 当前项目 Git 分支切换 / 新建分支（不关联项目时自动隐藏，对齐 Antigravity） -->
+    <template v-if="!isStandalone && workspaceStore.workspaceRoot">
       <a-dropdown
         v-if="workspaceStore.gitSummary.isGitRepo"
         v-model:open="branchMenuOpen"
@@ -353,6 +386,7 @@ import {
   FolderGit2,
   FolderPlus,
   GitBranch,
+  MessageSquare,
   Monitor,
   Plus,
   Terminal,
@@ -384,6 +418,8 @@ const branchInputRef = ref<HTMLInputElement | null>(null)
 
 const normalizeKey = (raw: string): string =>
   raw.trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+
+const isStandalone = computed(() => agentStore.isActiveSessionStandalone)
 
 const isCurrentProject = (rootPath: string): boolean =>
   normalizeKey(rootPath) === normalizeKey(workspaceStore.workspaceRoot)
@@ -436,6 +472,7 @@ const handleAddWorkspace = async () => {
     try {
       const ok = await workspaceStore.pickAndOpenWorkspace()
       if (ok) {
+        agentStore.setActiveSessionStandalone(false)
         await agentStore.refreshSessions()
         message.success(`已打开工作区：${workspaceStore.workspaceName}`)
       }
@@ -459,9 +496,20 @@ const onProjectMenuOpenChange = (open: boolean) => {
   }
 }
 
+const handleSelectStandalone = () => {
+  projectMenuOpen.value = false
+  agentStore.setActiveSessionStandalone(true)
+}
+
 const handleSelectProject = async (rootPath: string) => {
   projectMenuOpen.value = false
-  if (isCurrentProject(rootPath)) return
+  const wasStandalone = isStandalone.value
+  agentStore.setActiveSessionStandalone(false)
+  if (!wasStandalone && isCurrentProject(rootPath)) return
+  if (isCurrentProject(rootPath)) {
+    message.success(`已关联项目：${workspaceStore.workspaceName}`)
+    return
+  }
   try {
     await workspaceStore.switchWorkspaceProject(rootPath)
     await agentStore.refreshSessions()
@@ -476,6 +524,7 @@ const submitManualWorkspace = async () => {
   if (!target) return
   try {
     await workspaceStore.switchWorkspaceProject(target)
+    agentStore.setActiveSessionStandalone(false)
     await agentStore.refreshSessions()
     showManualPathInput.value = false
     manualWorkspacePath.value = ''
@@ -655,8 +704,8 @@ const handleExitWorktree = async () => {
   border-color: var(--erj-border-strong);
 }
 
-.ctx-pill.is-empty {
-  color: var(--erj-ink-primary);
+.ctx-pill.is-standalone {
+  color: var(--erj-ink-secondary);
 }
 
 .ctx-pill.is-disabled {

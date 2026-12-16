@@ -1,8 +1,10 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { runtimeBridge } from '@/services/runtime-bridge'
 import { useAgentTaskStore } from '../agentTask'
 import { useAuthStore } from '../auth'
 import { useWorkbenchLayoutStore } from '../workbenchLayout'
+import { useWorkspaceStore } from '../workspace'
 
 describe('useAgentTaskStore', () => {
   beforeEach(() => {
@@ -333,5 +335,109 @@ describe('useAgentTaskStore', () => {
     agentStore.activeSessionId = sessA
     expect(agentStore.messages[1]?.content).toBe('后台任务 A 已产出结果')
     expect(agentStore.messages[1]?.toolSteps?.[0]?.subagent?.currentStep).toBe(2)
+  })
+
+  it('支持视觉能力门控推导、一键切换推荐视觉模型（含双模型模式）以及 BYOK 放行', () => {
+    const layoutStore = useWorkbenchLayoutStore()
+    const agentStore = useAgentTaskStore()
+
+    agentStore.models = [
+      {
+        id: 'm1',
+        modelId: 'deepseek/deepseek-r1',
+        modelName: 'DeepSeek R1',
+        supportsVision: false,
+        isActive: true,
+      },
+      {
+        id: 'm2',
+        modelId: 'anthropic/claude-sonnet-4',
+        modelName: 'Claude Sonnet 4',
+        supportsVision: true,
+        isActive: true,
+      },
+    ]
+    agentStore.selectedModelId = 'deepseek/deepseek-r1'
+
+    expect(agentStore.activeModelSupportsVision).toBe(false)
+    expect(agentStore.recommendedVisionModel?.modelId).toBe('anthropic/claude-sonnet-4')
+
+    const switched = agentStore.switchToRecommendedVisionModel()
+    expect(switched?.modelId).toBe('anthropic/claude-sonnet-4')
+    expect(agentStore.activeModelSupportsVision).toBe(true)
+
+    // 双模型开启时按当前模式路由切换规划模型
+    layoutStore.updateDualModelConfig({
+      enabled: true,
+      plannerModelId: 'deepseek/deepseek-r1',
+      executorModelId: 'anthropic/claude-sonnet-4',
+    })
+    agentStore.mode = 'plan'
+    expect(agentStore.activeModelSupportsVision).toBe(false)
+    agentStore.switchToRecommendedVisionModel()
+    expect(layoutStore.dualModelConfig.plannerModelId).toBe('anthropic/claude-sonnet-4')
+    expect(agentStore.activeModelSupportsVision).toBe(true)
+
+    // BYOK 启用时放行透传
+    layoutStore.updateByokConfig({
+      enabled: true,
+      baseUrl: 'https://api.example.com/v1',
+      apiKey: 'sk-test',
+      modelId: 'my-custom-vlm',
+    })
+    expect(agentStore.activeModelSupportsVision).toBe(true)
+  })
+
+  it('未打开任何项目或切换为不关联项目时，应直接放行发送消息并按 standalone 桶管理会话', async () => {
+    const authStore = useAuthStore()
+    const workspaceStore = useWorkspaceStore()
+    const agentStore = useAgentTaskStore()
+
+    authStore.token = 'jwt-demo-token'
+    agentStore.models = [
+      {
+        id: 'm1',
+        modelId: 'glm-4v-flash',
+        modelName: 'GLM-4V-Flash',
+        supportsVision: true,
+        isActive: true,
+      },
+    ]
+    agentStore.selectedModelId = 'glm-4v-flash'
+
+    const invokeSpy = vi
+      .spyOn(runtimeBridge, 'invoke')
+      .mockResolvedValue({ started: true })
+
+    // 1) 未打开任何工作区时直接发送消息
+    expect(workspaceStore.workspaceRoot).toBe('')
+    expect(agentStore.isActiveSessionStandalone).toBe(true)
+    await agentStore.startTask('不打开项目也能直接聊天吗？')
+
+    expect(invokeSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'agent:start-run',
+        standalone: true,
+        sessionWorkspaceRoot: '',
+        executionWorkspaceRoot: undefined,
+        prompt: '不打开项目也能直接聊天吗？',
+      }),
+    )
+    expect(agentStore.standaloneSessions).toHaveLength(1)
+    expect(agentStore.groupedSessionsByProject).toHaveLength(0)
+
+    // 2) 即使后台打开了其他项目，删除该独立会话时仍向 Runtime 准确传入空 workspaceRoot
+    const freeSessionId = agentStore.standaloneSessions[0]!.id
+    workspaceStore.workspaceRoot = 'D:/demo/existing-repo'
+    invokeSpy.mockClear()
+    vi.spyOn(runtimeBridge, 'isElectronRuntimeAvailable').mockReturnValue(false)
+    await agentStore.deleteSession(freeSessionId, '')
+    expect(invokeSpy).toHaveBeenCalledWith({
+      type: 'agent:delete-session',
+      sessionId: freeSessionId,
+      workspaceRoot: '',
+    })
+
+    invokeSpy.mockRestore()
   })
 })

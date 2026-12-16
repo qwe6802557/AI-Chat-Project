@@ -33,16 +33,25 @@
         </p>
 
         <div class="empty-shortcuts mono-num">
-          <span><kbd>Ctrl+K</kbd> 检索文件</span>
-          <span class="dot">·</span>
-          <span><kbd>@</kbd> 引用代码</span>
-          <span class="dot">·</span>
-          <span><kbd>/</kbd> 技能指令</span>
+          <template v-if="standalone">
+            <span><kbd>Ctrl+V</kbd> 粘贴截图</span>
+            <span class="dot">·</span>
+            <span><kbd>/</kbd> 全局技能</span>
+            <span class="dot">·</span>
+            <span>随时可顶部关联项目</span>
+          </template>
+          <template v-else>
+            <span><kbd>Ctrl+K</kbd> 检索文件</span>
+            <span class="dot">·</span>
+            <span><kbd>@</kbd> 引用代码</span>
+            <span class="dot">·</span>
+            <span><kbd>/</kbd> 技能指令</span>
+          </template>
         </div>
 
         <div class="starter-list">
           <button
-            v-for="item in STARTER_PROMPTS"
+            v-for="item in activeStarterPrompts"
             :key="item"
             type="button"
             class="starter-row"
@@ -60,7 +69,13 @@
         :class="['msg-row', `role-${msg.role}`]"
       >
         <div v-if="msg.role === 'user'" class="user-prompt-block">
-          {{ msg.content }}
+          <MessageImageGallery
+            v-if="msg.images && msg.images.length > 0"
+            :images="msg.images"
+            :session-id="sessionId"
+            @open-lightbox="openLightbox"
+          />
+          <div v-if="msg.content" class="user-prompt-text">{{ msg.content }}</div>
         </div>
 
         <div v-else class="assistant-block">
@@ -174,6 +189,13 @@
         </div>
       </div>
     </div>
+
+    <ImageLightboxModal
+      :open="lightboxOpen"
+      :items="lightboxItems"
+      :initial-index="lightboxIndex"
+      @close="lightboxOpen = false"
+    />
   </div>
 </template>
 
@@ -192,6 +214,8 @@ import { useAuthStore } from '@/stores/auth'
 import { useDiffReviewStore } from '@/stores/diffReview'
 import { renderSafeMarkdown } from '@/utils/markdown'
 import InlineDiffPreviewCard from './InlineDiffPreviewCard.vue'
+import ImageLightboxModal from './ImageLightboxModal.vue'
+import MessageImageGallery, { type LightboxImageItem } from './MessageImageGallery.vue'
 import PlanApprovalCard, { type PlanModelOption } from './PlanApprovalCard.vue'
 import ReasoningCollapseCard from './ReasoningCollapseCard.vue'
 import ToolStepCard from './ToolStepCard.vue'
@@ -202,9 +226,17 @@ const STARTER_PROMPTS = [
   '定位失败的单元测试并生成最小改动 Diff',
 ]
 
+const STANDALONE_STARTER_PROMPTS = [
+  '粘贴界面截图或报错图，帮我分析原因并给出修复方案',
+  '对比两种技术架构方案的取舍并输出分步落地建议',
+  '编写可复用的 TypeScript / Python 工具函数并附边界说明',
+]
+
 const props = withDefaults(
   defineProps<{
     messages: LocalAgentMessage[]
+    sessionId?: string
+    standalone?: boolean
     centered?: boolean
     showInlineDiff?: boolean
     defaultExecutorModelId?: string
@@ -214,6 +246,8 @@ const props = withDefaults(
     currentStepIndex?: number
   }>(),
   {
+    sessionId: '',
+    standalone: false,
     centered: false,
     showInlineDiff: true,
     defaultExecutorModelId: '',
@@ -222,6 +256,10 @@ const props = withDefaults(
     isAwaitingApproval: false,
     currentStepIndex: 0,
   },
+)
+
+const activeStarterPrompts = computed(() =>
+  props.standalone ? STANDALONE_STARTER_PROMPTS : STARTER_PROMPTS,
 )
 
 export interface MessageFileOpenOptions {
@@ -246,7 +284,16 @@ const scrollRef = ref<HTMLElement | null>(null)
 const runStartedAt = ref<number>(0)
 const elapsedMs = ref<number>(0)
 const expandedToolGroups = ref<Record<string, boolean>>({})
+const lightboxOpen = ref(false)
+const lightboxItems = ref<LightboxImageItem[]>([])
+const lightboxIndex = ref(0)
 let elapsedTimer: ReturnType<typeof setInterval> | null = null
+
+const openLightbox = (items: LightboxImageItem[], activeIndex: number) => {
+  lightboxItems.value = items
+  lightboxIndex.value = activeIndex
+  lightboxOpen.value = true
+}
 
 const TOOL_COLLAPSE_THRESHOLD = 3
 
@@ -689,6 +736,10 @@ watch(
   color: var(--erj-ink-primary);
   font-size: var(--erj-font-size, 14px);
   line-height: 1.6;
+  word-break: break-word;
+}
+
+.user-prompt-text {
   white-space: pre-wrap;
   word-break: break-word;
 }

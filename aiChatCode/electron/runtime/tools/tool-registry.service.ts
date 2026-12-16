@@ -66,16 +66,29 @@ export class ToolRegistryService {
   }
 
   /**
-   * 按运行模式导出工具 Schema（Plan / Ask 仅暴露只读工具；无技能工作区不注入 load_skill）
+   * 判断工具是否依赖本地项目工作区（load_skill 与外部 MCP 工具可在不关联项目的独立会话中使用）
+   */
+  requiresWorkspace(tool: ILocalTool): boolean {
+    if (tool.source === 'mcp') return false
+    if (tool.name === 'load_skill') return false
+    return true
+  }
+
+  /**
+   * 按运行模式与工作区绑定状态导出工具 Schema
+   * - Plan / Ask 仅暴露只读工具；无技能不注入 load_skill；无工作区时隐藏所有本地项目文件/终端/Git/子代理工具
    */
   getToolDefinitions(
     mode: AgentExecutionMode,
-    options?: { hasSkills?: boolean },
+    options?: { hasSkills?: boolean; hasWorkspace?: boolean },
   ): CodeToolDefinition[] {
     const includeLoadSkill = options?.hasSkills === true
-    const builtins = Array.from(this.builtinTools.values()).filter((tool) =>
-      tool.name === 'load_skill' ? includeLoadSkill : true,
-    )
+    const hasWorkspace = options?.hasWorkspace !== false
+    const builtins = Array.from(this.builtinTools.values()).filter((tool) => {
+      if (tool.name === 'load_skill') return includeLoadSkill
+      if (!hasWorkspace && this.requiresWorkspace(tool)) return false
+      return true
+    })
     const mcpTools = Array.from(this.mcpToolsByServer.values()).flat()
     const combined = [...builtins, ...mcpTools]
     return combined

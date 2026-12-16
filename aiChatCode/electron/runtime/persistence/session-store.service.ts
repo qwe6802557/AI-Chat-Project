@@ -1,34 +1,180 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import type { LocalSessionDetail, LocalSessionSummary } from '../../ipc/protocol'
+import type {
+  LocalImageAttachmentInput,
+  LocalImageAttachmentMeta,
+  LocalImageMimeType,
+  LocalSessionDetail,
+  LocalSessionSummary,
+} from '../../ipc/protocol'
+
+const MIME_TO_EXT: Record<LocalImageMimeType, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+}
+
+const EXT_TO_MIME: Record<string, LocalImageMimeType> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+}
+
+const MAX_ATTACHMENT_COUNT_PER_TURN = 4
+const MAX_SINGLE_ATTACHMENT_BYTES = 2 * 1024 * 1024
+const STANDALONE_BUCKET_DIR = 'standalone'
 
 /**
- * 本地会话持久化存储（按工作区路径哈希隔离，原子写 JSON 防半写损坏）
+ * 本地会话持久化存储（按工作区路径哈希隔离，空路径归入 standalone 独立会话桶，原子写 JSON 防半写损坏）
  */
 export class SessionStoreService {
   constructor(private readonly storageBaseDir: string) {}
 
-  private getWorkspaceDir(workspaceRoot: string): string {
+  private getWorkspaceRootBucketDir(workspaceRoot: string): string {
+    const normalized = workspaceRoot.trim()
+    if (!normalized) {
+      return path.join(this.storageBaseDir, STANDALONE_BUCKET_DIR)
+    }
     const hash = crypto
       .createHash('sha1')
-      .update(workspaceRoot.toLowerCase())
+      .update(normalized.toLowerCase())
       .digest('hex')
       .slice(0, 16)
-    return path.join(this.storageBaseDir, 'workspaces', hash, 'sessions')
+    return path.join(this.storageBaseDir, 'workspaces', hash)
+  }
+
+  private getWorkspaceDir(workspaceRoot: string): string {
+    return path.join(this.getWorkspaceRootBucketDir(workspaceRoot), 'sessions')
+  }
+
+  private sanitizeSafeId(raw: string): string {
+    return raw.replace(/[^a-zA-Z0-9_-]/g, '')
   }
 
   private getSessionPath(workspaceRoot: string, sessionId: string): string {
-    const safeId = sessionId.replace(/[^a-zA-Z0-9_-]/g, '')
+    const safeId = this.sanitizeSafeId(sessionId)
     return path.join(this.getWorkspaceDir(workspaceRoot), `${safeId}.json`)
+  }
+
+  private getSessionAttachmentsDir(
+    workspaceRoot: string,
+    sessionId: string,
+  ): string {
+    const safeId = this.sanitizeSafeId(sessionId)
+    return path.join(
+      this.getWorkspaceRootBucketDir(workspaceRoot),
+      'attachments',
+      safeId,
+    )
+  }
+
+  private sanitizeAttachmentFileName(fileName: string): string | null {
+    const trimmed = fileName.trim()
+    if (!trimmed || trimmed.includes('..') || trimmed.includes('/') || trimmed.includes('\\')) {
+      return null
+    }
+    if (!/^[a-zA-Z0-9._-]+$/.test(trimmed)) {
+      return null
+    }
+    return trimmed
+  }
+
+  /**
+   * 将单轮用户图片独立落盘至会话附件目录，返回不含 Base64 的轻量元数据
+   */
+  async saveImageAttachments(
+    workspaceRoot: string,
+    sessionId: string,
+    inputs: LocalImageAttachmentInput[],
+  ): Promise<LocalImageAttachmentMeta[]> {
+    if (!inputs.length) return []
+    const capped = inputs.slice(0, MAX_ATTACHMENT_COUNT_PER_TURN)
+    const dir = this.getSessionAttachmentsDir(workspaceRoot, sessionId)
+    await fs.mkdir(dir, { recursive: true })
+
+    const saved: LocalImageAttachmentMeta[] = []
+    for (const item of capped) {
+      const ext = MIME_TO_EXT[item.mimeType] || 'png'
+      const safeImgId =
+        this.sanitizeSafeId(item.id) || `img_${crypto.randomUUID().slice(0, 10)}`
+      const fileName = `${safeImgId}.${ext}`
+      const rawBase64 = item.dataBase64.replace(/^data:[^;]+;base64,/i, '').trim()
+      const buf = Buffer.from(rawBase64, 'base64')
+      if (buf.byteLength === 0 || buf.byteLength > MAX_SINGLE_ATTACHMENT_BYTES) {
+        continue
+      }
+      const targetPath = path.join(dir, fileName)
+      const tmpPath = `${targetPath}.${process.pid}.tmp`
+      await fs.writeFile(tmpPath, buf)
+      await fs.rename(tmpPath, targetPath)
+
+      saved.push({
+        id: safeImgId,
+        name: item.name || fileName,
+        mimeType: item.mimeType,
+        sizeBytes: buf.byteLength,
+        width: Math.max(0, Math.round(item.width || 0)),
+        height: Math.max(0, Math.round(item.height || 0)),
+        attachmentFileName: fileName,
+        source: item.source,
+        ...(item.workspaceRelativePath
+          ? { workspaceRelativePath: item.workspaceRelativePath }
+          : {}),
+      })
+    }
+    return saved
+  }
+
+  /**
+   * 按需读取已落盘的图片附件并转换为 Data URI（防路径穿越，文件缺失返回 null）
+   */
+  async readImageAttachmentDataUrl(
+    workspaceRoot: string,
+    sessionId: string,
+    attachmentFileName: string,
+    mimeType?: LocalImageMimeType,
+  ): Promise<string | null> {
+    const safeName = this.sanitizeAttachmentFileName(attachmentFileName)
+    if (!safeName) return null
+    const dir = this.getSessionAttachmentsDir(workspaceRoot, sessionId)
+    const targetPath = path.join(dir, safeName)
+    const resolvedDir = path.resolve(dir)
+    const resolvedTarget = path.resolve(targetPath)
+    if (!resolvedTarget.startsWith(`${resolvedDir}${path.sep}`)) {
+      return null
+    }
+
+    try {
+      const buf = await fs.readFile(resolvedTarget)
+      const ext = path.extname(safeName).toLowerCase()
+      const resolvedMime = mimeType || EXT_TO_MIME[ext] || 'image/png'
+      return `data:${resolvedMime};base64,${buf.toString('base64')}`
+    } catch {
+      return null
+    }
   }
 
   async saveSession(detail: LocalSessionDetail): Promise<void> {
     const dir = this.getWorkspaceDir(detail.workspaceRoot)
     await fs.mkdir(dir, { recursive: true })
+    // 落盘前剥离仅用于运行态渲染的 previewDataUrl，避免会话 JSON 体积膨胀
+    const sanitizedDetail: LocalSessionDetail = {
+      ...detail,
+      messages: detail.messages.map((msg) => {
+        if (!msg.images?.length) return msg
+        return {
+          ...msg,
+          images: msg.images.map(({ previewDataUrl: _omit, ...meta }) => meta),
+        }
+      }),
+    }
     const filePath = this.getSessionPath(detail.workspaceRoot, detail.id)
     const tmpPath = `${filePath}.${process.pid}.tmp`
-    await fs.writeFile(tmpPath, JSON.stringify(detail, null, 2), 'utf8')
+    await fs.writeFile(tmpPath, JSON.stringify(sanitizedDetail, null, 2), 'utf8')
     await fs.rename(tmpPath, filePath)
   }
 
@@ -60,7 +206,7 @@ export class SessionStoreService {
           summaries.push({
             id: parsed.id,
             title: parsed.title,
-            workspaceRoot: parsed.workspaceRoot,
+            workspaceRoot: parsed.workspaceRoot || '',
             updatedAt: parsed.updatedAt,
             messageCount: parsed.messages.length,
             pinned: Boolean(parsed.pinned),
@@ -82,11 +228,20 @@ export class SessionStoreService {
     const uniqueRoots = Array.from(
       new Set(workspaceRoots.map((r) => r.trim()).filter(Boolean)),
     )
+    const seenIds = new Set<string>()
     const all: LocalSessionSummary[] = []
-    for (const root of uniqueRoots) {
-      const items = await this.listSessions(root)
-      all.push(...items)
+    const appendUnique = (items: LocalSessionSummary[]) => {
+      for (const item of items) {
+        if (seenIds.has(item.id)) continue
+        seenIds.add(item.id)
+        all.push(item)
+      }
     }
+    for (const root of uniqueRoots) {
+      appendUnique(await this.listSessions(root))
+    }
+    // 始终合并「不关联项目」独立会话桶，确保跨项目视图与冷启动都能完整展示历史自由对话
+    appendUnique(await this.listSessions(''))
     return all.sort((a, b) => b.updatedAt - a.updatedAt)
   }
 
@@ -106,6 +261,10 @@ export class SessionStoreService {
 
   async deleteSession(workspaceRoot: string, sessionId: string): Promise<void> {
     await fs.rm(this.getSessionPath(workspaceRoot, sessionId), { force: true })
+    await fs.rm(this.getSessionAttachmentsDir(workspaceRoot, sessionId), {
+      recursive: true,
+      force: true,
+    })
   }
 
   /**

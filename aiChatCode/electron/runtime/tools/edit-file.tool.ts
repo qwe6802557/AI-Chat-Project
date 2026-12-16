@@ -1,5 +1,5 @@
 import fs from 'node:fs/promises'
-import type { ILocalTool } from './tool.interface'
+import { requireWorkspaceGuard, type ILocalTool } from './tool.interface'
 
 export const editFileTool: ILocalTool = {
   name: 'edit_file',
@@ -49,7 +49,7 @@ export const editFileTool: ILocalTool = {
       }
     }
 
-    const { absolutePath, relativePath } = ctx.workspaceGuard.resolveSafePath(rawPath)
+    const { absolutePath, relativePath } = requireWorkspaceGuard(ctx).resolveSafePath(rawPath)
     let currentContent: string
     try {
       currentContent = await fs.readFile(absolutePath, 'utf8')

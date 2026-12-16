@@ -6,6 +6,8 @@
   >
     <AgentMessageList
       :messages="agentStore.messages"
+      :session-id="agentStore.activeSessionId"
+      :standalone="agentStore.isActiveSessionStandalone"
       :centered="variant === 'overview'"
       :show-inline-diff="variant === 'overview'"
       :default-executor-model-id="defaultExecutorModelId"

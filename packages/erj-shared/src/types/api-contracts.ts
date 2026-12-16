@@ -70,9 +70,27 @@ export interface CodeToolCallFragment {
   }
 }
 
+export interface CodeTextContentPart {
+  type: 'text'
+  text: string
+}
+
+export interface CodeImageUrlContentPart {
+  type: 'image_url'
+  image_url: {
+    url: string
+    detail?: 'auto' | 'low' | 'high'
+  }
+}
+
+export type CodeMessageContentPart =
+  | CodeTextContentPart
+  | CodeImageUrlContentPart
+  | Record<string, unknown>
+
 export interface CodeCompletionMessage {
   role: 'system' | 'user' | 'assistant' | 'tool'
-  content?: string | Array<Record<string, unknown>> | null
+  content?: string | CodeMessageContentPart[] | null
   name?: string
   tool_call_id?: string
   tool_calls?: Array<{

@@ -53,6 +53,7 @@ describe('AgentComposerBar', () => {
   it('键入 / 触发技能匹配弹层时展示无斜杠指令名+紧贴说明、默认高亮首项并支持方向键/Enter/Esc 导航', async () => {
     const agentStore = useAgentTaskStore()
     const workspaceStore = useWorkspaceStore()
+    workspaceStore.workspaceRoot = '/repo'
     workspaceStore.fileTree = [
       {
         name: 'src',
@@ -110,6 +111,8 @@ describe('AgentComposerBar', () => {
 
   it('点击 + 号按钮在输入舱上方展开全宽横向单行快捷浮层，支持选技能与切换 @ 引用', async () => {
     const agentStore = useAgentTaskStore()
+    const workspaceStore = useWorkspaceStore()
+    workspaceStore.workspaceRoot = '/repo'
     const wrapper = mount(AgentComposerBar, {
       global: {
         stubs: {
@@ -185,5 +188,68 @@ describe('AgentComposerBar', () => {
     expect((textarea.element as HTMLTextAreaElement).value).toBe(
       '深度分析项目并阅读 /read-aichat ',
     )
+  })
+
+  it('粘贴图片后在非视觉模型下展示内联告警条与禁用发送，一键切换视觉模型后立即解锁发送', async () => {
+    const agentStore = useAgentTaskStore()
+    agentStore.models = [
+      {
+        id: 'm-text',
+        modelId: 'deepseek/deepseek-v3',
+        modelName: 'DeepSeek V3',
+        supportsVision: false,
+        isActive: true,
+      },
+      {
+        id: 'm-vision',
+        modelId: 'anthropic/claude-sonnet-4',
+        modelName: 'Claude Sonnet 4',
+        supportsVision: true,
+        isActive: true,
+      },
+    ]
+    agentStore.selectedModelId = 'deepseek/deepseek-v3'
+
+    const wrapper = mount(AgentComposerBar, {
+      global: {
+        stubs: {
+          'a-dropdown': { template: '<div><slot /><slot name="overlay" /></div>' },
+          'a-menu': { template: '<div><slot /></div>' },
+          'a-menu-item': { template: '<div><slot /></div>' },
+          'a-menu-divider': { template: '<hr />' },
+          NewSessionContextBar: { template: '<div />' },
+          ContextRingMeter: { template: '<div />' },
+          ImageLightboxModal: { template: '<div />' },
+        },
+      },
+    })
+
+    // 模型菜单中应为支持视觉的模型标注视觉微标
+    expect(wrapper.findAll('.erj-pop-vision')).toHaveLength(1)
+
+    // 通过隐藏文件选择器模拟添加合法 1×1 PNG 截图
+    const pngBase64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+    const pngBytes = Uint8Array.from(atob(pngBase64), (c) => c.charCodeAt(0))
+    const fakeFile = new File([pngBytes], 'console-err.png', { type: 'image/png' })
+    const fileInput = wrapper.find('.hidden-file-input')
+    Object.defineProperty(fileInput.element, 'files', {
+      value: [fakeFile],
+      configurable: true,
+    })
+    await fileInput.trigger('change')
+    await new Promise((r) => setTimeout(r, 30))
+
+    // 缩略图胶片轨与非视觉模型告警条同时显现，发送按钮被阻断
+    expect(wrapper.find('.image-strip').exists()).toBe(true)
+    expect(wrapper.find('.vision-gate-banner').exists()).toBe(true)
+    expect(wrapper.find('.vision-gate-banner').text()).toContain('DeepSeek V3')
+    expect((wrapper.find('.circle-send-btn').element as HTMLButtonElement).disabled).toBe(true)
+
+    // 点击「切换至 Claude Sonnet 4」一键解锁（即使未输入文字也允许纯图发送）
+    await wrapper.find('.vision-switch-btn').trigger('click')
+    expect(agentStore.effectiveModelId).toBe('anthropic/claude-sonnet-4')
+    expect(wrapper.find('.vision-gate-banner').exists()).toBe(false)
+    expect((wrapper.find('.circle-send-btn').element as HTMLButtonElement).disabled).toBe(false)
   })
 })

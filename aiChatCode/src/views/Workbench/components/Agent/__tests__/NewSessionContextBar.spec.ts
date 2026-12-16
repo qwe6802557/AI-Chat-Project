@@ -91,4 +91,40 @@ describe('NewSessionContextBar', () => {
       copyEnvFiles: true,
     })
   })
+
+  it('未打开项目时默认展示「不关联项目」并隐藏分支与 Worktree，且支持随时在项目与不关联项目间切换', async () => {
+    const authStore = useAuthStore()
+    authStore.enterUiPreview()
+    const workspaceStore = useWorkspaceStore()
+    const agentStore = useAgentTaskStore()
+
+    const wrapper = mount(NewSessionContextBar, {
+      global: {
+        stubs: {
+          'a-dropdown': { template: '<div><slot /><slot name="overlay" /></div>' },
+        },
+      },
+    })
+
+    // 尚未打开任何项目时，默认显示「不关联项目」并隐藏分支与 Worktree 胶囊
+    expect(wrapper.find('.ctx-pill.is-project').text()).toContain('不关联项目')
+    expect(wrapper.find('.ctx-pill.is-branch').exists()).toBe(false)
+    expect(wrapper.find('.is-worktree-pill').exists()).toBe(false)
+
+    // 打开项目后恢复项目名、分支与 Worktree
+    workspaceStore.hydratePreviewWorkspace()
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.ctx-pill.is-project').text()).toContain('aiChatProjects')
+    expect(wrapper.find('.ctx-pill.is-branch').exists()).toBe(true)
+    expect(wrapper.find('.is-worktree-pill').exists()).toBe(true)
+
+    // 下拉菜单一键切换为「不关联项目」：保留已有项目目录但解绑当前新会话并隐藏分支/Worktree
+    await wrapper.find('.is-standalone-opt').trigger('click')
+    await wrapper.vm.$nextTick()
+    expect(agentStore.isActiveSessionStandalone).toBe(true)
+    expect(wrapper.find('.ctx-pill.is-project').text()).toContain('不关联项目')
+    expect(wrapper.find('.ctx-pill.is-branch').exists()).toBe(false)
+    expect(wrapper.find('.is-worktree-pill').exists()).toBe(false)
+    expect(workspaceStore.workspaceRoot).toBeTruthy()
+  })
 })

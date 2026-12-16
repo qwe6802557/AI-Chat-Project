@@ -250,8 +250,10 @@ onMounted(async () => {
     const lastDir = workspaceStore.recentWorkspaces[0]
     if (lastDir && !workspaceStore.workspaceRoot) {
       await workspaceStore.openWorkspace(lastDir).catch(() => undefined)
-      await agentStore.refreshSessions().catch(() => undefined)
     }
+    // 无论是否打开本地项目，都加载历史会话（含「不关联项目」独立自由对话）与活跃运行快照
+    await agentStore.refreshSessions().catch(() => undefined)
+    await agentStore.syncActiveRunsFromRuntime().catch(() => undefined)
 
     unsubscribeUpdateProgress = appUpdateStore.bindProgressListener()
     silentUpdateTimer = setTimeout(() => {

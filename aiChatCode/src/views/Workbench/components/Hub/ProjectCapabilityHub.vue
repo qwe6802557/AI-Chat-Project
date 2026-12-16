@@ -205,7 +205,80 @@
           </div>
 
           <div
-            v-if="displayProjectGroups.length === 0 && agentStore.sessions.length === 0"
+            v-if="displayProjectGroups.length === 0"
+            class="empty-sessions"
+          >
+            点击右侧 + 打开项目
+          </div>
+        </section>
+
+        <!-- 独立自由会话分区（不关联本地项目的对话，对齐 Antigravity 左侧「会话 +」） -->
+        <section class="rail-section standalone-section">
+          <div class="section-head">
+            <span class="section-title">会话</span>
+            <button
+              type="button"
+              class="section-plus is-standalone-plus"
+              title="新建不关联项目会话"
+              @click="handleNewStandaloneTask"
+            >
+              <Plus :size="14" :stroke-width="1.75" />
+            </button>
+          </div>
+
+          <div v-if="agentStore.standaloneSessions.length > 0" class="session-list">
+            <div
+              v-for="item in visibleStandaloneSessions"
+              :key="`free-${item.id}`"
+              :class="[
+                'session-row',
+                { active: agentStore.messages.length > 0 && item.id === agentStore.activeSessionId },
+              ]"
+              @click="handleSelectSession(item)"
+            >
+              <span
+                v-if="agentStore.getSessionBadgeStatus(item.id) !== 'idle'"
+                :class="['session-live-dot', `st-${agentStore.getSessionBadgeStatus(item.id)}`]"
+                :title="sessionBadgeTitle(item.id)"
+              />
+              <span class="session-title" :title="item.title">{{ item.title }}</span>
+              <span class="session-time mono-num">{{ formatAge(item.updatedAt) }}</span>
+              <div class="hover-acts">
+                <button
+                  type="button"
+                  class="hover-act"
+                  title="置顶此会话"
+                  @click.stop="handleTogglePin(item)"
+                >
+                  <Pin :size="13.5" :stroke-width="1.65" />
+                </button>
+                <button
+                  type="button"
+                  class="hover-act danger"
+                  title="删除会话记录"
+                  @click.stop="handleDeleteSession(item)"
+                >
+                  <Trash2 :size="13.5" :stroke-width="1.65" />
+                </button>
+              </div>
+            </div>
+
+            <button
+              v-if="agentStore.standaloneSessions.length > DEFAULT_PROJECT_SESSION_LIMIT"
+              type="button"
+              class="expand-more-btn"
+              @click="standaloneExpanded = !standaloneExpanded"
+            >
+              {{
+                standaloneExpanded
+                  ? '收起历史会话'
+                  : `显示全部 (${agentStore.standaloneSessions.length})`
+              }}
+            </button>
+          </div>
+
+          <div
+            v-else-if="displayProjectGroups.length === 0 && agentStore.sessions.length === 0"
             class="empty-sessions"
           >
             暂无历史会话
@@ -281,7 +354,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { message } from 'ant-design-vue'
 import {
   Blocks,
@@ -319,6 +392,7 @@ const layoutStore = useWorkbenchLayoutStore()
 const DEFAULT_PROJECT_SESSION_LIMIT = 8
 const collapsedGroups = reactive<Record<string, boolean>>({})
 const expandedGroups = reactive<Record<string, boolean>>({})
+const standaloneExpanded = ref(false)
 
 const panelStyle = computed(() => {
   if (layoutStore.leftHubCollapsed) return { width: '50px' }
@@ -386,6 +460,11 @@ const displayProjectGroups = computed(() => {
   return groups
 })
 
+const visibleStandaloneSessions = computed<LocalSessionSummary[]>(() => {
+  if (standaloneExpanded.value) return agentStore.standaloneSessions
+  return agentStore.standaloneSessions.slice(0, DEFAULT_PROJECT_SESSION_LIMIT)
+})
+
 const getVisibleProjectSessions = (group: {
   workspaceRoot: string
   sessions: LocalSessionSummary[]
@@ -418,6 +497,9 @@ const handleProjectHeadClick = async (workspaceRoot: string, hasSessions: boolea
   if (hasSessions) {
     toggleGroup(workspaceRoot)
   }
+  if (agentStore.messages.length === 0) {
+    agentStore.setActiveSessionStandalone(false)
+  }
   if (!isCurrentWorkspace(workspaceRoot)) {
     try {
       await workspaceStore.switchWorkspaceProject(workspaceRoot)
@@ -430,6 +512,11 @@ const handleProjectHeadClick = async (workspaceRoot: string, hasSessions: boolea
 
 const handleNewTask = () => {
   agentStore.createNewSession()
+  layoutStore.switchToOverview()
+}
+
+const handleNewStandaloneTask = () => {
+  agentStore.createNewSession({ standalone: true })
   layoutStore.switchToOverview()
 }
 

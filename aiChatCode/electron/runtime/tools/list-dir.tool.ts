@@ -2,7 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import fg from 'fast-glob'
 import ignore from 'ignore'
-import type { ILocalTool } from './tool.interface'
+import { requireWorkspaceGuard, type ILocalTool } from './tool.interface'
 
 const MAX_LIST_ENTRIES = 200
 const DEFAULT_IGNORES = [
@@ -45,7 +45,8 @@ export const listDirTool: ILocalTool = {
   },
   async execute(args, ctx) {
     const relTarget = typeof args.path === 'string' && args.path.trim() ? args.path.trim() : '.'
-    const { absolutePath, relativePath } = ctx.workspaceGuard.resolveSafeDir(relTarget)
+    const guard = requireWorkspaceGuard(ctx)
+    const { absolutePath, relativePath } = guard.resolveSafeDir(relTarget)
     const pattern =
       typeof args.pattern === 'string' && args.pattern.trim()
         ? args.pattern.trim()
@@ -55,7 +56,7 @@ export const listDirTool: ILocalTool = {
     const ig = ignore()
     try {
       const gitignoreContent = await fs.readFile(
-        path.join(ctx.workspaceGuard.getRoot(), '.gitignore'),
+        path.join(guard.getRoot(), '.gitignore'),
         'utf8',
       )
       ig.add(gitignoreContent)

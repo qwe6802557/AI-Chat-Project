@@ -572,6 +572,58 @@ export type LocalAgentSegment =
     }
 
 /**
+ * 本地图片附件来源与允许的 MIME 类型
+ */
+export type LocalImageAttachmentSource = 'paste' | 'drop' | 'picker' | 'workspace'
+export type LocalImageMimeType =
+  | 'image/png'
+  | 'image/jpeg'
+  | 'image/webp'
+  | 'image/gif'
+
+/**
+ * 会话持久化与消息渲染用的轻量图片元数据（previewDataUrl 仅在内存运行态存在，落盘会话 JSON 自动剥离）
+ */
+export interface LocalImageAttachmentMeta {
+  id: string
+  name: string
+  mimeType: LocalImageMimeType
+  sizeBytes: number
+  width: number
+  height: number
+  attachmentFileName: string
+  source: LocalImageAttachmentSource
+  workspaceRelativePath?: string
+  previewDataUrl?: string
+}
+
+/**
+ * Renderer -> Runtime 发送图片附件时的输入载荷（已由渲染端完成高保真压缩）
+ */
+export interface LocalImageAttachmentInput {
+  id: string
+  name: string
+  mimeType: LocalImageMimeType
+  dataBase64: string
+  sizeBytes: number
+  width: number
+  height: number
+  source: LocalImageAttachmentSource
+  workspaceRelativePath?: string
+}
+
+/**
+ * 读取工作区图片文件返回的原始数据载荷
+ */
+export interface WorkspaceImageFilePayload {
+  relativePath: string
+  name: string
+  mimeType: LocalImageMimeType
+  dataBase64: string
+  sizeBytes: number
+}
+
+/**
  * 会话轮次消息（用于本地持久化与 UI 渲染）
  */
 export interface LocalAgentMessage {
@@ -579,6 +631,7 @@ export interface LocalAgentMessage {
   turnId: string
   role: 'user' | 'assistant'
   content: string
+  images?: LocalImageAttachmentMeta[]
   reasoning?: string
   reasoningStatus?: 'thinking' | 'done' | 'stopped'
   toolSteps?: LocalToolStep[]
@@ -627,6 +680,7 @@ export type RuntimeRequest =
       hintPaths?: string[]
     }
   | { id: string; type: 'workspace:read-file'; relativePath: string }
+  | { id: string; type: 'workspace:read-image-file'; relativePath: string }
   | {
       id: string
       type: 'workspace:write-file'
@@ -686,6 +740,7 @@ export type RuntimeRequest =
       id: string
       type: 'agent:start-run'
       sessionId: string
+      standalone?: boolean
       sessionWorkspaceRoot?: string
       executionWorkspaceRoot?: string
       worktree?: SessionWorktreeBinding
@@ -697,6 +752,7 @@ export type RuntimeRequest =
       byokConfig?: ByokProviderConfig
       mentionedFiles?: string[]
       contextMentions?: ContextMentionPayload[]
+      images?: LocalImageAttachmentInput[]
       activatedSkills?: string[]
       approvedPlan?: ProposedExecutionPlan
       enablePostEditDiagnostics?: boolean
@@ -745,6 +801,14 @@ export type RuntimeRequest =
       type: 'agent:delete-session'
       sessionId: string
       workspaceRoot?: string
+    }
+  | {
+      id: string
+      type: 'session:read-attachment'
+      workspaceRoot?: string
+      sessionId: string
+      attachmentFileName: string
+      mimeType?: LocalImageMimeType
     }
   | {
       id: string

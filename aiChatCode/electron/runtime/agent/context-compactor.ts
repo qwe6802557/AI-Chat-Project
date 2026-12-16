@@ -5,6 +5,57 @@ import type { ILlmProvider } from '../llm/provider.interface'
 
 const DEFAULT_MAX_HISTORY_CHARS = 120_000
 const MAX_SINGLE_TOOL_MESSAGE_CHARS = 16_000
+/** 单张图片在上下文窗口字符估算中的等效权重，防止 Base64 字符串触发历史误裁剪 */
+const IMAGE_PART_EQUIVALENT_CHARS = 4_000
+
+/**
+ * 提取纯文本或多模态消息中的纯文本内容（并附带图片张数说明）
+ */
+function extractMessageTextSummary(content: CodeCompletionMessage['content']): string {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return ''
+  const texts: string[] = []
+  let imageCount = 0
+  for (const part of content) {
+    if (!part || typeof part !== 'object') continue
+    if (part.type === 'text' && typeof part.text === 'string') {
+      texts.push(part.text)
+    } else if (part.type === 'image_url') {
+      imageCount += 1
+    }
+  }
+  if (imageCount > 0) {
+    texts.push(`[附图 ${imageCount} 张]`)
+  }
+  return texts.join(' ').trim()
+}
+
+/**
+ * 计算单条消息的等效上下文字符量（对 image_url 采用固定等效权重而非 Base64 原长度）
+ */
+function estimateMessageEquivalentChars(msg: CodeCompletionMessage): number {
+  let chars = 32
+  if (msg.tool_calls) {
+    chars += JSON.stringify(msg.tool_calls).length
+  }
+  if (typeof msg.content === 'string') {
+    return chars + msg.content.length
+  }
+  if (!Array.isArray(msg.content)) {
+    return chars
+  }
+  for (const part of msg.content) {
+    if (!part || typeof part !== 'object') continue
+    if (part.type === 'image_url') {
+      chars += IMAGE_PART_EQUIVALENT_CHARS
+    } else if (part.type === 'text' && typeof part.text === 'string') {
+      chars += part.text.length
+    } else {
+      chars += JSON.stringify(part).length
+    }
+  }
+  return chars
+}
 
 /**
  * 从即将裁剪的早期消息中提炼结构化工作记忆锚点，防止多轮编码后丢失早期约束与改动清单
@@ -14,8 +65,8 @@ function buildCompactionAnchor(droppedMessages: CodeCompletionMessage[]): string
   const toolActions: string[] = []
 
   for (const msg of droppedMessages) {
-    if (msg.role === 'user' && typeof msg.content === 'string') {
-      const clean = msg.content.replace(/\s+/g, ' ').trim()
+    if (msg.role === 'user') {
+      const clean = extractMessageTextSummary(msg.content).replace(/\s+/g, ' ').trim()
       if (clean && userGoals.length < 3) {
         userGoals.push(clean.slice(0, 140))
       }
@@ -63,7 +114,7 @@ export function compactConversationMessages(
   })
 
   const measure = (list: CodeCompletionMessage[]) =>
-    list.reduce((sum, item) => sum + JSON.stringify(item).length, 0)
+    list.reduce((sum, item) => sum + estimateMessageEquivalentChars(item), 0)
 
   if (measure(normalized) <= maxTotalChars || normalized.length <= 6) {
     return normalized
@@ -119,8 +170,15 @@ export function buildDeterministicSessionDigest(
   const verifications: string[] = []
 
   for (const msg of messages) {
-    if (msg.role === 'user' && msg.content.trim()) {
-      userPrompts.push(msg.content.replace(/\s+/g, ' ').trim().slice(0, 140))
+    if (msg.role === 'user') {
+      const imgSuffix =
+        msg.images && msg.images.length > 0
+          ? ` [附图 ${msg.images.length} 张: ${msg.images.map((i) => i.name).join(', ')}]`
+          : ''
+      const combined = `${msg.content.replace(/\s+/g, ' ').trim()}${imgSuffix}`.trim()
+      if (combined) {
+        userPrompts.push(combined.slice(0, 140))
+      }
     }
     for (const step of msg.toolSteps || []) {
       if (step.changedFilePath) modifiedFiles.add(step.changedFilePath)
@@ -179,7 +237,11 @@ export async function compactSessionHistory(params: {
           const steps = (m.toolSteps || [])
             .map((s) => `[${s.name}:${s.status} ${s.changedFilePath || s.summary || ''}]`)
             .join(' ')
-          return `${m.role.toUpperCase()}: ${m.content.slice(0, 800)} ${steps}`.trim()
+          const imgInfo =
+            m.images && m.images.length > 0
+              ? `[附图 ${m.images.length} 张: ${m.images.map((i) => i.name).join(', ')}]`
+              : ''
+          return `${m.role.toUpperCase()}: ${m.content.slice(0, 800)} ${imgInfo} ${steps}`.trim()
         })
         .join('\n\n')
         .slice(0, 18_000)

@@ -55,6 +55,19 @@
 
         <button
           type="button"
+          :class="['match-row', 'plus-item', { active: plusActiveKey === 'action:image' }]"
+          role="menuitem"
+          title="选择本地截图、UI 原型或报错图片（单轮最多 4 张）"
+          @mouseenter="plusActiveKey = 'action:image'"
+          @mousedown.prevent="selectPlusImage()"
+        >
+          <ImagePlus :size="15" :stroke-width="1.6" class="match-icon" />
+          <span class="match-name">添加图片</span>
+          <span class="match-desc">上传截图或设计稿（支持 Ctrl+V 粘贴与拖放，最多 4 张）</span>
+        </button>
+
+        <button
+          type="button"
           :class="['match-row', 'plus-item', { active: plusActiveKey === 'action:mention' }]"
           role="menuitem"
           title="插入 @ 引用文件、目录、符号、Diff 或终端"
@@ -115,7 +128,7 @@
           @mousedown.prevent="selectMentionOption(item)"
         >
           <component
-            :is="resolveMentionIcon(item.kind)"
+            :is="resolveMentionIcon(item)"
             :size="15"
             :stroke-width="1.6"
             class="match-icon"
@@ -144,22 +157,84 @@
         </span>
       </div>
 
-      <div :class="['composer-shell', { 'is-new-session': isNewSession }]">
+      <input
+        ref="fileInputRef"
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        multiple
+        class="hidden-file-input"
+        tabindex="-1"
+        aria-hidden="true"
+        @change="handleFileInputChange"
+      />
+
+      <div
+        :class="[
+          'composer-shell',
+          { 'is-new-session': isNewSession, 'is-drag-over': isDragOver },
+        ]"
+        @dragenter="handleDragEnter"
+        @dragover="handleDragOver"
+        @dragleave="handleDragLeave"
+        @drop="handleDrop"
+      >
         <NewSessionContextBar v-if="isNewSession" />
 
+        <div
+          v-if="isVisionBlocked"
+          class="vision-gate-banner"
+          role="alert"
+        >
+          <AlertTriangle :size="14" :stroke-width="1.8" class="vision-gate-icon" />
+          <span class="vision-gate-text">
+            当前模型「{{ activeModelLabel }}」不支持视觉输入，需切换视觉模型后发送图片
+          </span>
+          <button
+            v-if="recommendedVisionLabel"
+            type="button"
+            class="vision-switch-btn"
+            @click="handleSwitchToVisionModel"
+          >
+            切换至 {{ recommendedVisionLabel }}
+          </button>
+          <button
+            v-else
+            type="button"
+            class="vision-switch-btn"
+            @click="appearanceStore.openSettings('models')"
+          >
+            配置视觉模型
+          </button>
+        </div>
+
+        <div v-if="isDragOver" class="drop-overlay" aria-hidden="true">
+          <ImagePlus :size="18" :stroke-width="1.7" />
+          <span>松开即可添加图片（单轮最多 4 张，高保真压缩）</span>
+        </div>
+
         <div class="composer-box">
-        <textarea
-          ref="textareaRef"
-          v-model="draft"
-          class="composer-textarea"
-          :placeholder="
-            agentStore.isRunning
-              ? '输入即时干预指令，将在下一步骤生效...'
-              : '输入消息，@ 引用文件，/ 选择技能指令'
-          "
-          :rows="1"
-          @keydown="handleKeydown"
-        />
+          <ImageAttachmentStrip
+            v-if="draftImages.length > 0"
+            :images="draftImages"
+            @remove="removeDraftImage"
+            @preview="openComposerLightbox"
+          />
+
+          <textarea
+            ref="textareaRef"
+            v-model="draft"
+            class="composer-textarea"
+            :placeholder="
+              agentStore.isRunning
+                ? '输入即时干预指令，将在下一步骤生效...'
+                : agentStore.isActiveSessionStandalone
+                  ? '输入消息，/ 选择技能，Ctrl+V 粘贴截图'
+                  : '输入消息，@ 引用文件，/ 选择技能，Ctrl+V 粘贴截图'
+            "
+            :rows="1"
+            @keydown="handleKeydown"
+            @paste="handlePaste"
+          />
 
         <!-- 单行极简幽灵控制条（零嵌套边框，对齐 Antigravity 底部输入栏） -->
         <div class="composer-bar">
@@ -268,6 +343,13 @@
                   >
                     <div class="erj-pop-row">
                       <span class="erj-pop-title">{{ m.label }}</span>
+                      <Eye
+                        v-if="m.supportsVision"
+                        :size="12.5"
+                        :stroke-width="1.7"
+                        class="erj-pop-vision"
+                        title="支持图像视觉输入"
+                      />
                       <span
                         v-if="dualRoleHint(m.value)"
                         class="erj-pop-desc mono-num"
@@ -408,8 +490,14 @@
               v-else
               type="button"
               class="circle-send-btn"
-              :disabled="!draft.trim()"
-              title="发送编码任务 (Enter)"
+              :disabled="!canSend"
+              :title="
+                isVisionBlocked
+                  ? '当前模型不支持视觉输入，请先切换视觉模型'
+                  : agentStore.isActiveSessionStandalone
+                    ? '发送消息 (Enter)'
+                    : '发送编码任务 (Enter)'
+              "
               @click="handleSend"
             >
               <ArrowRight :size="14" :stroke-width="2" />
@@ -419,6 +507,13 @@
         </div>
       </div>
     </div>
+
+    <ImageLightboxModal
+      :open="composerLightboxOpen"
+      :items="composerLightboxItems"
+      :initial-index="composerLightboxIndex"
+      @close="composerLightboxOpen = false"
+    />
   </div>
 </template>
 
@@ -426,6 +521,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import {
+  AlertTriangle,
   ArrowRight,
   AtSign,
   BookOpen,
@@ -437,11 +533,14 @@ import {
   Code2,
   Compass,
   Database,
+  Eye,
   FileCode2,
   FileText,
   Folder,
   GitCompare,
   Globe,
+  Image as ImageIcon,
+  ImagePlus,
   Lock,
   MessageSquare,
   Palette,
@@ -461,8 +560,10 @@ import type {
   ContextMentionKind,
   ContextMentionPayload,
   ExecutionPermissionMode,
+  WorkspaceImageFilePayload,
   WorkspaceSymbolMatch,
 } from '../../../../../electron/ipc/protocol'
+import { runtimeBridge } from '@/services/runtime-bridge'
 import { useAgentTaskStore } from '@/stores/agentTask'
 import { useAppearanceStore } from '@/stores/appearance'
 import { useAuthStore } from '@/stores/auth'
@@ -475,7 +576,18 @@ import {
   useWorkbenchLayoutStore,
 } from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
+import {
+  isWorkspaceImagePath,
+  processImageBlobToAttachment,
+  processWorkspaceImagePayload,
+  toRuntimeImageInput,
+  validateDraftImageQuota,
+  type DraftImageAttachment,
+} from '@/utils/image-attachment'
 import ContextRingMeter from './ContextRingMeter.vue'
+import ImageAttachmentStrip from './ImageAttachmentStrip.vue'
+import ImageLightboxModal from './ImageLightboxModal.vue'
+import type { LightboxImageItem } from './MessageImageGallery.vue'
 import NewSessionContextBar from './NewSessionContextBar.vue'
 
 interface MentionOptionItem extends ContextMentionPayload {
@@ -506,10 +618,16 @@ const terminalStore = useTerminalStore()
 const layoutStore = useWorkbenchLayoutStore()
 
 const textareaRef = ref<HTMLTextAreaElement | null>(null)
+const fileInputRef = ref<HTMLInputElement | null>(null)
 const popoverRef = ref<HTMLElement | null>(null)
 const plusPopoverRef = ref<HTMLElement | null>(null)
 const plusBtnRef = ref<HTMLButtonElement | null>(null)
 const draft = ref('')
+const draftImages = ref<DraftImageAttachment[]>([])
+const isDragOver = ref(false)
+let dragDepth = 0
+const composerLightboxOpen = ref(false)
+const composerLightboxIndex = ref(0)
 const plusMenuOpen = ref(false)
 const plusActiveKey = ref('')
 const modeMenuOpen = ref(false)
@@ -522,10 +640,44 @@ let symbolSearchTimer: ReturnType<typeof setTimeout> | null = null
 
 const isNewSession = computed(() => agentStore.messages.length === 0)
 
+/** 是否被非视觉模型硬门控拦截（仅在含图且走云端非视觉模型时生效） */
+const isVisionBlocked = computed(
+  () =>
+    draftImages.value.length > 0 &&
+    !layoutStore.isByokActive &&
+    !agentStore.activeModelSupportsVision,
+)
+
+const recommendedVisionLabel = computed(() => {
+  const rec = agentStore.recommendedVisionModel
+  if (!rec) return ''
+  return rec.plazaMeta?.shortName || rec.modelName || rec.modelId
+})
+
+const canSend = computed(
+  () => (Boolean(draft.value.trim()) || draftImages.value.length > 0) && !isVisionBlocked.value,
+)
+
+const composerLightboxItems = computed<LightboxImageItem[]>(() =>
+  draftImages.value.map((img) => ({
+    id: img.id,
+    name: img.name,
+    src: img.previewDataUrl,
+    width: img.width,
+    height: img.height,
+    sizeBytes: img.sizeBytes,
+    workspaceRelativePath: img.workspaceRelativePath,
+  })),
+)
+
 watch(
   () => agentStore.activeSessionId,
   () => {
     draft.value = ''
+    draftImages.value = []
+    composerLightboxOpen.value = false
+    isDragOver.value = false
+    dragDepth = 0
     plusMenuOpen.value = false
     contextMentions.value = []
     symbolMatches.value = []
@@ -580,6 +732,7 @@ const modelOptions = computed(() =>
   agentStore.models.map((m) => ({
     label: m.plazaMeta?.shortName || m.modelName || m.modelId,
     value: m.modelId,
+    supportsVision: Boolean(m.supportsVision),
   })),
 )
 
@@ -664,15 +817,19 @@ const builtinSlashOptions = computed<UnifiedSlashOption[]>(() =>
 )
 
 const discoveredSlashOptions = computed<UnifiedSlashOption[]>(() =>
-  ecosystemStore.workspaceSkills.map((skill) => ({
-    command: `/${skill.name}`,
-    title: skill.scope === 'workspace' ? '工作区技能' : '全局技能',
-    description: skill.description,
-    template: `/${skill.name} `,
-    recommendedMode: skill.mode,
-    source: 'skill',
-    skillName: skill.name,
-  })),
+  ecosystemStore.workspaceSkills
+    .filter((skill) =>
+      agentStore.isActiveSessionStandalone ? skill.scope === 'global' : true,
+    )
+    .map((skill) => ({
+      command: `/${skill.name}`,
+      title: skill.scope === 'workspace' ? '工作区技能' : '全局技能',
+      description: skill.description,
+      template: `/${skill.name} `,
+      recommendedMode: skill.mode,
+      source: 'skill',
+      skillName: skill.name,
+    })),
 )
 
 const slashMatches = computed<UnifiedSlashOption[]>(() => {
@@ -703,7 +860,7 @@ watch(activeMentionQuery, (query) => {
     clearTimeout(symbolSearchTimer)
     symbolSearchTimer = null
   }
-  if (query === null) {
+  if (query === null || agentStore.isActiveSessionStandalone || !workspaceStore.workspaceRoot) {
     symbolMatches.value = []
     return
   }
@@ -746,8 +903,8 @@ const resolveSlashIcon = (skill: UnifiedSlashOption) => {
 
 const formatSlashName = (command: string): string => command.replace(/^\//, '')
 
-const resolveMentionIcon = (kind: ContextMentionKind) => {
-  switch (kind) {
+const resolveMentionIcon = (item: MentionOptionItem) => {
+  switch (item.kind) {
     case 'diff':
       return GitCompare
     case 'terminal':
@@ -759,7 +916,7 @@ const resolveMentionIcon = (kind: ContextMentionKind) => {
     case 'mcp-resource':
       return Database
     default:
-      return FileCode2
+      return isWorkspaceImagePath(item.value) ? ImageIcon : FileCode2
   }
 }
 
@@ -796,9 +953,11 @@ const mentionOptions = computed<MentionOptionItem[]>(() => {
     contextMentions.value.map((item) => `${item.kind}:${item.value}`),
   )
   const list: MentionOptionItem[] = []
+  const hasProjectContext =
+    !agentStore.isActiveSessionStandalone && Boolean(workspaceStore.workspaceRoot)
 
-  // 1. 置顶上下文动作：@diff 与 @terminal
-  if ((!q || 'diff'.includes(q)) && !alreadyPicked.has('diff:working-tree')) {
+  // 1. 置顶上下文动作：@diff（仅关联项目时可用）与 @terminal
+  if (hasProjectContext && (!q || 'diff'.includes(q)) && !alreadyPicked.has('diff:working-tree')) {
     const diffSummary = diffStore.changedFiles
       .map((f) => `${f.relativePath} (+${f.additions}/-${f.deletions})`)
       .join('\n')
@@ -826,9 +985,9 @@ const mentionOptions = computed<MentionOptionItem[]>(() => {
     })
   }
 
-  // 2. 目录引用：@folder:<dir>
+  // 2. 目录引用：@folder:<dir>（仅关联项目时可用）
   const folderQuery = q.startsWith('folder:') ? q.slice(7) : q
-  if (!q.startsWith('symbol:')) {
+  if (hasProjectContext && !q.startsWith('symbol:')) {
     for (const dir of workspaceStore.flattenedFolders) {
       if (alreadyPicked.has(`folder:${dir}`)) continue
       if (
@@ -846,17 +1005,19 @@ const mentionOptions = computed<MentionOptionItem[]>(() => {
     }
   }
 
-  // 3. 符号定义引用：@symbol:<name>
-  for (const sym of symbolMatches.value) {
-    const val = `${sym.relativePath}:${sym.line}`
-    if (alreadyPicked.has(`symbol:${val}`)) continue
-    list.push({
-      kind: 'symbol',
-      label: `@symbol:${sym.name}`,
-      value: val,
-      hint: `${sym.kind} · ${sym.relativePath}:${sym.line}`,
-      inlineContent: sym.preview,
-    })
+  // 3. 符号定义引用：@symbol:<name>（仅关联项目时可用）
+  if (hasProjectContext) {
+    for (const sym of symbolMatches.value) {
+      const val = `${sym.relativePath}:${sym.line}`
+      if (alreadyPicked.has(`symbol:${val}`)) continue
+      list.push({
+        kind: 'symbol',
+        label: `@symbol:${sym.name}`,
+        value: val,
+        hint: `${sym.kind} · ${sym.relativePath}:${sym.line}`,
+        inlineContent: sym.preview,
+      })
+    }
   }
 
   // 已连接 MCP 服务资源引用：@mcp:<resource>
@@ -877,8 +1038,8 @@ const mentionOptions = computed<MentionOptionItem[]>(() => {
     }
   }
 
-  // 4. 文件路径引用
-  if (!q.startsWith('folder:') && !q.startsWith('symbol:')) {
+  // 4. 文件路径引用（仅关联项目时可用）
+  if (hasProjectContext && !q.startsWith('folder:') && !q.startsWith('symbol:')) {
     for (const file of workspaceStore.flattenedFiles) {
       if (alreadyPicked.has(`file:${file}`)) continue
       if (!q || file.toLowerCase().includes(q)) {
@@ -886,6 +1047,7 @@ const mentionOptions = computed<MentionOptionItem[]>(() => {
           kind: 'file',
           label: `@${file}`,
           value: file,
+          hint: isWorkspaceImagePath(file) ? `视觉图片 · ${file}` : undefined,
         })
         if (list.length >= 10) break
       }
@@ -914,7 +1076,7 @@ watch(
 interface PlusMenuActionItem {
   key: string
   skill?: UnifiedSlashOption
-  action?: 'mention'
+  action?: 'image' | 'mention'
 }
 
 const plusMenuItems = computed<PlusMenuActionItem[]>(() => [
@@ -926,6 +1088,7 @@ const plusMenuItems = computed<PlusMenuActionItem[]>(() => [
     key: `builtin:${skill.command}`,
     skill,
   })),
+  { key: 'action:image', action: 'image' },
   { key: 'action:mention', action: 'mention' },
 ])
 
@@ -975,6 +1138,8 @@ const handlePlusKeydown = (event: KeyboardEvent) => {
     const activeItem = items.find((item) => item.key === plusActiveKey.value) || items[0]
     if (activeItem.skill) {
       selectPlusSkill(activeItem.skill)
+    } else if (activeItem.action === 'image') {
+      selectPlusImage()
     } else if (activeItem.action === 'mention') {
       selectPlusMention()
     }
@@ -1014,9 +1179,167 @@ const selectPlusSkill = (skill: UnifiedSlashOption) => {
   selectSlashSkill(skill)
 }
 
+const selectPlusImage = () => {
+  plusMenuOpen.value = false
+  fileInputRef.value?.click()
+}
+
 const selectPlusMention = () => {
   plusMenuOpen.value = false
   insertAtMentionTrigger()
+}
+
+const appendImageBlobs = async (
+  blobs: Array<{ blob: Blob; name?: string }>,
+  source: 'paste' | 'drop' | 'picker',
+) => {
+  for (const entry of blobs) {
+    try {
+      const processed = await processImageBlobToAttachment(entry.blob, {
+        name: entry.name,
+        source,
+      })
+      const quota = validateDraftImageQuota(draftImages.value, processed)
+      if (!quota.ok) {
+        message.warning(quota.reason)
+        break
+      }
+      draftImages.value = [...draftImages.value, processed]
+    } catch (err) {
+      message.warning(err instanceof Error ? err.message : '添加图片失败')
+    }
+  }
+}
+
+const handleFileInputChange = async (event: Event) => {
+  const input = event.target as HTMLInputElement | null
+  const files = input?.files ? Array.from(input.files) : []
+  if (input) input.value = ''
+  if (files.length === 0) return
+  await appendImageBlobs(
+    files.map((file) => ({ blob: file, name: file.name })),
+    'picker',
+  )
+  textareaRef.value?.focus()
+}
+
+const handlePaste = async (event: ClipboardEvent) => {
+  const items = event.clipboardData?.items
+  if (!items || items.length === 0) return
+  const imageFiles: Array<{ blob: Blob; name?: string }> = []
+  for (const item of Array.from(items)) {
+    if (item.kind === 'file' && item.type.startsWith('image/')) {
+      const file = item.getAsFile()
+      if (file) {
+        imageFiles.push({
+          blob: file,
+          name: file.name || `clipboard-${Date.now().toString(36)}.png`,
+        })
+      }
+    }
+  }
+  if (imageFiles.length === 0) return
+  const plainText = event.clipboardData?.getData('text/plain') || ''
+  if (!plainText.trim()) {
+    event.preventDefault()
+  }
+  await appendImageBlobs(imageFiles, 'paste')
+}
+
+const hasFileTransfer = (event: DragEvent): boolean => {
+  const types = event.dataTransfer?.types
+  return Boolean(types && Array.from(types).includes('Files'))
+}
+
+const handleDragEnter = (event: DragEvent) => {
+  if (!hasFileTransfer(event)) return
+  event.preventDefault()
+  dragDepth += 1
+  isDragOver.value = true
+}
+
+const handleDragOver = (event: DragEvent) => {
+  if (!hasFileTransfer(event)) return
+  event.preventDefault()
+  if (event.dataTransfer) {
+    event.dataTransfer.dropEffect = 'copy'
+  }
+}
+
+const handleDragLeave = (event: DragEvent) => {
+  if (!isDragOver.value) return
+  event.preventDefault()
+  dragDepth = Math.max(0, dragDepth - 1)
+  if (dragDepth === 0) {
+    isDragOver.value = false
+  }
+}
+
+const handleDrop = async (event: DragEvent) => {
+  if (!isDragOver.value && !hasFileTransfer(event)) return
+  event.preventDefault()
+  dragDepth = 0
+  isDragOver.value = false
+
+  const files = event.dataTransfer?.files ? Array.from(event.dataTransfer.files) : []
+  const imageFiles = files.filter(
+    (file) => file.type.startsWith('image/') || isWorkspaceImagePath(file.name),
+  )
+  if (imageFiles.length === 0) {
+    if (files.length > 0) {
+      message.info('当前仅支持拖放 PNG、JPEG、WebP 或 GIF 图片文件')
+    }
+    return
+  }
+  await appendImageBlobs(
+    imageFiles.map((file) => ({ blob: file, name: file.name })),
+    'drop',
+  )
+  textareaRef.value?.focus()
+}
+
+const attachWorkspaceImageFromMention = async (relativePath: string) => {
+  if (
+    draftImages.value.some(
+      (img) => img.source === 'workspace' && img.workspaceRelativePath === relativePath,
+    )
+  ) {
+    return
+  }
+  if (!runtimeBridge.isElectronRuntimeAvailable()) return
+  try {
+    const raw = await runtimeBridge.invoke<WorkspaceImageFilePayload>({
+      type: 'workspace:read-image-file',
+      relativePath,
+    })
+    const processed = await processWorkspaceImagePayload(raw)
+    const quota = validateDraftImageQuota(draftImages.value, processed)
+    if (!quota.ok) {
+      message.warning(quota.reason)
+      return
+    }
+    draftImages.value = [...draftImages.value, processed]
+  } catch (err) {
+    message.warning(err instanceof Error ? err.message : '加载工作区图片失败')
+  }
+}
+
+const removeDraftImage = (id: string) => {
+  draftImages.value = draftImages.value.filter((item) => item.id !== id)
+}
+
+const openComposerLightbox = (index: number) => {
+  composerLightboxIndex.value = index
+  composerLightboxOpen.value = true
+}
+
+const handleSwitchToVisionModel = () => {
+  const switched = agentStore.switchToRecommendedVisionModel()
+  if (switched) {
+    message.success(
+      `已切换至视觉模型「${switched.plazaMeta?.shortName || switched.modelName || switched.modelId}」`,
+    )
+  }
 }
 
 const scrollActivePopoverItem = async () => {
@@ -1096,6 +1419,9 @@ const selectMentionOption = (item: MentionOptionItem) => {
     inlineContent: item.inlineContent,
   })
   draft.value = draft.value.replace(/@[^\s@]*$/, '')
+  if (item.kind === 'file' && isWorkspaceImagePath(item.value)) {
+    void attachWorkspaceImageFromMention(item.value)
+  }
   textareaRef.value?.focus()
 }
 
@@ -1113,15 +1439,23 @@ const removeMention = (kind: ContextMentionKind, value: string) => {
 
 const handleSend = async () => {
   let text = draft.value.trim()
-  if (!text) return
-  if (text === '/compact') {
+  const attachedDrafts = [...draftImages.value]
+  if (!text && attachedDrafts.length === 0) return
+  if (isVisionBlocked.value) {
+    message.warning('当前模型不支持图像视觉输入，请先点击切换视觉模型或移除图片')
+    return
+  }
+  if (text === '/compact' && attachedDrafts.length === 0) {
     draft.value = ''
     await handleCompactSession()
     return
   }
-  const exactBuiltin = builtinSlashOptions.value.find(
-    (s) => s.command.toLowerCase() === text.toLowerCase(),
-  )
+  const exactBuiltin =
+    attachedDrafts.length === 0
+      ? builtinSlashOptions.value.find(
+          (s) => s.command.toLowerCase() === text.toLowerCase(),
+        )
+      : undefined
   if (exactBuiltin) {
     if (exactBuiltin.recommendedMode && !agentStore.isRunning) {
       agentStore.mode = exactBuiltin.recommendedMode
@@ -1146,17 +1480,22 @@ const handleSend = async () => {
     }
   }
   const activatedSkills = activatedSet.size > 0 ? Array.from(activatedSet).slice(0, 3) : undefined
+  const runtimeImages =
+    attachedDrafts.length > 0 ? attachedDrafts.map(toRuntimeImageInput) : undefined
 
   draft.value = ''
   contextMentions.value = []
+  draftImages.value = []
   try {
     await agentStore.startTask(text, files, {
       contextMentions: mentions,
+      images: runtimeImages,
       activatedSkills,
     })
   } catch (err) {
     draft.value = text
     contextMentions.value = mentions
+    draftImages.value = attachedDrafts
     message.error(err instanceof Error ? err.message : '启动编码任务失败')
   }
 }
@@ -1629,6 +1968,87 @@ const handleKeydown = (e: KeyboardEvent) => {
   background: var(--erj-coral-soft);
   color: var(--erj-coral);
 }
+
+.hidden-file-input {
+  display: none;
+}
+
+.composer-shell {
+  position: relative;
+}
+
+.composer-shell.is-drag-over {
+  border-color: var(--erj-accent) !important;
+  box-shadow: 0 0 0 1.5px var(--erj-accent-border);
+}
+
+.drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  border-radius: inherit;
+  background: var(--erj-surface-elevated);
+  border: 1.5px dashed var(--erj-accent);
+  color: var(--erj-accent);
+  font-size: 12.5px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: none;
+  backdrop-filter: blur(6px);
+}
+
+.vision-gate-banner {
+  margin: 0;
+  padding: 7px 11px;
+  border-bottom: 1px solid var(--erj-amber-border);
+  border-left: 3px solid var(--erj-amber);
+  background: var(--erj-amber-soft);
+  color: var(--erj-amber-ink);
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.vision-gate-icon {
+  color: var(--erj-amber);
+  flex-shrink: 0;
+}
+
+.vision-gate-text {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.vision-switch-btn {
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--erj-amber-border);
+  border-radius: 6px;
+  background: var(--erj-surface);
+  color: var(--erj-ink-primary);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    transform 150ms var(--erj-ease-spring),
+    border-color 150ms ease,
+    background 150ms ease;
+}
+
+.vision-switch-btn:hover {
+  border-color: var(--erj-amber);
+  background: var(--erj-surface-elevated);
+}
+
+.vision-switch-btn:active {
+  transform: translateY(1px);
+}
 </style>
 
 <style>
@@ -1785,6 +2205,11 @@ const handleKeydown = (e: KeyboardEvent) => {
 }
 
 .erj-sm-foot-icon {
+  flex-shrink: 0;
+}
+
+.erj-pop-vision {
+  color: var(--erj-ink-muted);
   flex-shrink: 0;
 }
 </style>

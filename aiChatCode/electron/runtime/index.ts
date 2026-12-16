@@ -2,9 +2,11 @@ import fs, { type FSWatcher } from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import type {
+  LocalImageMimeType,
   RuntimeEvent,
   RuntimeOutgoingMessage,
   RuntimeRequest,
+  WorkspaceImageFilePayload,
   WorkspaceSearchMatch,
   WorkspaceSymbolMatch,
   WorkspaceTreeNode,
@@ -117,6 +119,16 @@ function requireGuard(): WorkspaceGuard {
     throw new Error('尚未选择授权工作区目录')
   }
   return activeGuard
+}
+
+/**
+ * 解析会话存储桶路径：显式传入空字符串表示「不关联项目」独立会话桶；未传入时自动回退至当前工作区或独立桶
+ */
+function resolveSessionStorageRoot(explicitRoot?: string): string {
+  if (explicitRoot !== undefined) {
+    return explicitRoot.trim()
+  }
+  return activeGuard?.getRoot() || ''
 }
 
 async function isRegularFile(absPath: string): Promise<boolean> {
@@ -498,6 +510,41 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       const content = await fsp.readFile(absolutePath, 'utf8')
       return { relativePath, content }
     }
+    case 'workspace:read-image-file': {
+      const guard = requireGuard()
+      const { absolutePath, relativePath } = guard.resolveSafePath(
+        req.relativePath,
+        { allowSensitive: true },
+      )
+      const ext = path.extname(relativePath).toLowerCase()
+      const mimeMap: Record<string, LocalImageMimeType> = {
+        '.png': 'image/png',
+        '.jpg': 'image/jpeg',
+        '.jpeg': 'image/jpeg',
+        '.webp': 'image/webp',
+        '.gif': 'image/gif',
+      }
+      const mimeType = mimeMap[ext]
+      if (!mimeType) {
+        throw new Error('仅支持读取 PNG、JPEG、WebP 或 GIF 图片文件')
+      }
+      const stat = await fsp.stat(absolutePath)
+      if (!stat.isFile()) {
+        throw new Error('目标路径不是有效图片文件')
+      }
+      if (stat.size > 12 * 1024 * 1024) {
+        throw new Error('工作区图片文件超过 12MB 读取上限，请先压缩')
+      }
+      const buf = await fsp.readFile(absolutePath)
+      const payload: WorkspaceImageFilePayload = {
+        relativePath,
+        name: path.basename(relativePath),
+        mimeType,
+        dataBase64: buf.toString('base64'),
+        sizeBytes: buf.byteLength,
+      }
+      return payload
+    }
     case 'workspace:write-file': {
       const guard = requireGuard()
       const { absolutePath, relativePath } = guard.resolveSafePath(
@@ -639,12 +686,20 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       return result
     }
     case 'agent:start-run': {
-      const targetRoot =
-        req.executionWorkspaceRoot?.trim() ||
-        req.worktree?.worktreePath?.trim() ||
-        requireGuard().getRoot()
-      const runGuard = new WorkspaceGuard(targetRoot)
-      agentEngine.assertCanStartRun(req.sessionId, runGuard.getRoot(), req.mode)
+      const explicitExecRoot =
+        req.executionWorkspaceRoot?.trim() || req.worktree?.worktreePath?.trim() || ''
+      const isStandalone = Boolean(req.standalone) || (!explicitExecRoot && !activeGuard)
+      let runGuard: WorkspaceGuard | undefined
+      if (isStandalone) {
+        await ensureMcpInitialized()
+        if (!skillRegistry.hasSkills() && !skillRegistry.getCatalogSnapshot().workspaceRoot) {
+          await skillRegistry.scan('').catch(() => undefined)
+        }
+      } else {
+        const targetRoot = explicitExecRoot || requireGuard().getRoot()
+        runGuard = new WorkspaceGuard(targetRoot)
+      }
+      agentEngine.assertCanStartRun(req.sessionId, runGuard?.getRoot() || '', req.mode)
       const useByok = Boolean(req.byokConfig?.enabled)
       const provider = useByok
         ? new OpenAiByokProvider(
@@ -658,18 +713,19 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
           : req.modelId
       void agentEngine.executeRun({
         sessionId: req.sessionId,
-        sessionWorkspaceRoot: req.sessionWorkspaceRoot,
-        worktree: req.worktree,
+        sessionWorkspaceRoot: isStandalone ? '' : req.sessionWorkspaceRoot,
+        worktree: isStandalone ? undefined : req.worktree,
         prompt: req.prompt,
         modelId: effectiveModelId,
         mode: req.mode,
         provider,
         workspaceGuard: runGuard,
-        mentionedFiles: req.mentionedFiles,
+        mentionedFiles: isStandalone ? undefined : req.mentionedFiles,
         contextMentions: req.contextMentions,
+        images: req.images,
         activatedSkills: req.activatedSkills,
         approvedPlan: req.approvedPlan,
-        enablePostEditDiagnostics: req.enablePostEditDiagnostics,
+        enablePostEditDiagnostics: isStandalone ? false : req.enablePostEditDiagnostics,
         permissionMode: req.permissionMode,
         requireEditApproval: req.requireEditApproval,
         trustReadonlyCommands: req.trustReadonlyCommands,
@@ -680,8 +736,7 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       return agentEngine.listActiveRuns()
     }
     case 'agent:compact-session': {
-      const guard = requireGuard()
-      const storageRoot = req.sessionWorkspaceRoot?.trim() || guard.getRoot()
+      const storageRoot = resolveSessionStorageRoot(req.sessionWorkspaceRoot)
       const existing = await sessionStore.loadSession(storageRoot, req.sessionId)
       if (!existing || existing.messages.length <= 2) {
         return { compacted: false, messages: existing?.messages || [] }
@@ -730,8 +785,7 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       }
     }
     case 'agent:list-sessions': {
-      const guard = requireGuard()
-      return sessionStore.listSessions(guard.getRoot())
+      return sessionStore.listSessions(activeGuard?.getRoot() || '')
     }
     case 'agent:list-all-sessions': {
       const roots = [...req.workspaceRoots]
@@ -746,15 +800,23 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       return { pinned }
     }
     case 'agent:load-session': {
-      const guard = requireGuard()
-      const storageRoot = req.workspaceRoot?.trim() || guard.getRoot()
+      const storageRoot = resolveSessionStorageRoot(req.workspaceRoot)
       return sessionStore.loadSession(storageRoot, req.sessionId)
     }
     case 'agent:delete-session': {
-      const guard = requireGuard()
-      const storageRoot = req.workspaceRoot?.trim() || guard.getRoot()
+      const storageRoot = resolveSessionStorageRoot(req.workspaceRoot)
       await sessionStore.deleteSession(storageRoot, req.sessionId)
       return { deleted: true }
+    }
+    case 'session:read-attachment': {
+      const storageRoot = resolveSessionStorageRoot(req.workspaceRoot)
+      const dataUrl = await sessionStore.readImageAttachmentDataUrl(
+        storageRoot,
+        req.sessionId,
+        req.attachmentFileName,
+        req.mimeType,
+      )
+      return { dataUrl }
     }
     case 'agent:mark-worktree-cleaned': {
       const updated = await sessionStore.markWorktreeCleaned(
