@@ -30,8 +30,14 @@ import type {
 } from '../../ipc/protocol'
 import type { CheckpointService } from '../checkpoint/checkpoint.service'
 import { normalizePathKey } from '../git/git-exec'
+import type {
+  HookRunnerService,
+  HookSingleExecutionOutcome,
+} from '../hooks/hook-runner.service'
 import type { ILlmProvider } from '../llm/provider.interface'
 import type { SessionStoreService } from '../persistence/session-store.service'
+import { normalizePosixPath } from '../rules/glob-matcher'
+import type { RuleRegistryService } from '../rules/rule-registry.service'
 import {
   PermissionPolicyEngine,
   type PolicyOptions,
@@ -91,6 +97,8 @@ export interface AgentRunParams {
   contextMentions?: ContextMentionPayload[]
   images?: LocalImageAttachmentInput[]
   activatedSkills?: string[]
+  manualRuleIds?: string[]
+  activeEditorPath?: string
   approvedPlan?: ProposedExecutionPlan
   enablePostEditDiagnostics?: boolean
   permissionMode?: ExecutionPermissionMode
@@ -127,6 +135,8 @@ export class AgentLoopEngine {
       uri: string,
     ) => Promise<McpResourceContentResult>,
     private readonly subagentRunner?: SubagentRunnerService,
+    private readonly ruleRegistry?: RuleRegistryService,
+    private readonly hookRunner?: HookRunnerService,
   ) {
     this.diagnosticsGate = diagnosticsGate ?? new DiagnosticsGateService()
   }
@@ -276,7 +286,26 @@ export class AgentLoopEngine {
       params.activatedSkills,
       !hasWorkspace,
     )
-    const combinedExtraContext = [richContextBlock, activatedSkillBlock]
+
+    // 触发 SessionStart 生命周期 Hook，采集动态环境上下文
+    const sessionStartHookResult = this.hookRunner
+      ? await this.hookRunner.runLifecycleEvent({
+          event: 'SessionStart',
+          sessionId,
+          workspaceRoot: executionRoot || undefined,
+          hasWorkspace,
+          abortSignal: abortController.signal,
+        })
+      : null
+    const sessionHookContext = sessionStartHookResult?.additionalContexts.length
+      ? `[SessionStart Hook 上下文]\n${sessionStartHookResult.additionalContexts.join('\n\n')}`
+      : ''
+
+    const combinedExtraContext = [
+      richContextBlock,
+      activatedSkillBlock,
+      sessionHookContext,
+    ]
       .filter(Boolean)
       .join('\n\n')
 
@@ -350,13 +379,47 @@ export class AgentLoopEngine {
       ? this.getConnectedMcpServers()
       : []
 
+    // 首轮静态解析作用域规则（常驻 + 手动启用 + 首轮引用与当前打开文件命中的 Glob 规则）
+    const injectedRuleIds = new Set<string>()
+    const initialTargetPaths: string[] = []
+    if (hasWorkspace) {
+      if (params.activeEditorPath) initialTargetPaths.push(params.activeEditorPath)
+      for (const f of params.mentionedFiles || []) initialTargetPaths.push(f)
+      for (const m of params.contextMentions || []) {
+        if (m.kind === 'file' || m.kind === 'folder') {
+          initialTargetPaths.push(m.value)
+        } else if (m.kind === 'symbol') {
+          const [relFile] = m.value.split(':')
+          if (relFile) initialTargetPaths.push(relFile)
+        }
+      }
+    }
+    const activeRules = this.ruleRegistry
+      ? this.ruleRegistry.resolveRulesForContext({
+          hasWorkspace,
+          targetPaths: initialTargetPaths,
+          manualRuleIds: params.manualRuleIds,
+          includeAlwaysOn: true,
+        })
+      : undefined
+    for (const r of activeRules || []) {
+      injectedRuleIds.add(r.id)
+    }
+
     const systemPrompt = await buildCodingSystemPrompt({
       workspaceRoot: executionRoot || undefined,
       mode,
       approvedPlan: params.approvedPlan,
       availableSkills,
+      activeRules,
       connectedMcpServers,
     })
+
+    if (sessionStartHookResult) {
+      for (const outcome of sessionStartHookResult.outcomes) {
+        this.emitHookStepIfNeeded(assistantMsg, outcome)
+      }
+    }
 
     const llmHistoryMessages = await this.buildLlmConversationMessages({
       sessionStorageRoot,
@@ -686,6 +749,46 @@ export class AgentLoopEngine {
             }
           }
 
+          // 提取工具目标相对路径（供 PreToolUse/PostToolUse 路径过滤与运行中动态 Glob 规则注入复用）
+          const rawTargetPath =
+            typeof parsedArgs.path === 'string'
+              ? parsedArgs.path
+              : typeof parsedArgs.filePath === 'string'
+                ? parsedArgs.filePath
+                : ''
+          const normalizedTargetPath = rawTargetPath ? normalizePosixPath(rawTargetPath) : undefined
+
+          // PreToolUse 生命周期 Hook：位于不可绕过黑名单之后、HITL 审批与工具执行之前
+          if (this.hookRunner) {
+            const preOutcome = await this.hookRunner.runLifecycleEvent({
+              event: 'PreToolUse',
+              sessionId,
+              workspaceRoot: executionRoot || undefined,
+              hasWorkspace,
+              toolName: tool.name,
+              targetPath: normalizedTargetPath,
+              toolArgs: parsedArgs,
+              abortSignal: abortController.signal,
+            })
+            for (const single of preOutcome.outcomes) {
+              this.emitHookStepIfNeeded(assistantMsg, single)
+            }
+            if (preOutcome.blocked) {
+              const blockReason =
+                preOutcome.blockedBy?.reason ||
+                `生命周期 Hook (${preOutcome.blockedBy?.hook.name || 'PreToolUse'}) 已阻断本次工具调用`
+              stepItem.status = 'rejected'
+              stepItem.error = blockReason
+              this.upsertToolStep(assistantMsg, stepItem)
+              return {
+                role: 'tool',
+                tool_call_id: call.id,
+                name: call.name,
+                content: `生命周期 Hook 已阻断该工具执行：${blockReason}`,
+              }
+            }
+          }
+
           if (policy.decision === 'ask') {
             const approvalId = `apr_${crypto.randomUUID().slice(0, 10)}`
             stepItem.status = 'pending_approval'
@@ -818,11 +921,66 @@ export class AgentLoopEngine {
               identicalErrorCount = 0
             }
 
+            let enrichedToolContent = toolResult.content
+
+            // 多步运行中动态按触及路径增量激活新命中的 Glob 作用域规则（同会话去重，不重复消耗上下文）
+            if (this.ruleRegistry) {
+              const touchedPaths = [
+                normalizedTargetPath,
+                toolResult.changedFilePath,
+              ].filter((p): p is string => Boolean(p))
+              if (touchedPaths.length > 0) {
+                const newlyMatchedRules = this.ruleRegistry.resolveRulesForContext({
+                  hasWorkspace,
+                  targetPaths: touchedPaths,
+                  alreadyInjectedIds: injectedRuleIds,
+                  includeAlwaysOn: false,
+                })
+                if (newlyMatchedRules.length > 0) {
+                  for (const rule of newlyMatchedRules) {
+                    injectedRuleIds.add(rule.id)
+                  }
+                  const dynamicRulesBlock = newlyMatchedRules
+                    .map(
+                      (rule) =>
+                        `[动态激活作用域规则 · ${rule.title} (${rule.relativePath})]\n${rule.body}`,
+                    )
+                    .join('\n\n')
+                  enrichedToolContent = `${enrichedToolContent}\n\n${dynamicRulesBlock}`
+                }
+              }
+            }
+
+            // PostToolUse 生命周期 Hook（写后格式化、审计检查或自定义反馈）
+            if (this.hookRunner) {
+              const postOutcome = await this.hookRunner.runLifecycleEvent({
+                event: 'PostToolUse',
+                sessionId,
+                workspaceRoot: executionRoot || undefined,
+                hasWorkspace,
+                toolName: tool.name,
+                targetPath: toolResult.changedFilePath || normalizedTargetPath,
+                toolArgs: parsedArgs,
+                toolResult: {
+                  ok: toolResult.ok,
+                  summary: toolResult.summary,
+                  changedFilePath: toolResult.changedFilePath,
+                },
+                abortSignal: abortController.signal,
+              })
+              for (const single of postOutcome.outcomes) {
+                this.emitHookStepIfNeeded(assistantMsg, single)
+              }
+              if (postOutcome.feedbackMessages.length > 0) {
+                enrichedToolContent = `${enrichedToolContent}\n\n[PostToolUse Hook 反馈]\n${postOutcome.feedbackMessages.join('\n')}`
+              }
+            }
+
             return {
               role: 'tool',
               tool_call_id: call.id,
               name: call.name,
-              content: toolResult.content,
+              content: enrichedToolContent,
             }
           } catch (toolErr) {
             const errMsg =
@@ -952,6 +1110,18 @@ export class AgentLoopEngine {
         messages: historyMessages,
       }
       await this.sessionStore.saveSession(sessionDetail).catch(() => undefined)
+
+      // 回合结束触发 Stop 生命周期 Hook（异常静默隔离，不影响会话收口事件）
+      if (this.hookRunner) {
+        await this.hookRunner
+          .runLifecycleEvent({
+            event: 'Stop',
+            sessionId,
+            workspaceRoot: executionRoot || undefined,
+            hasWorkspace,
+          })
+          .catch(() => undefined)
+      }
 
       this.emitEvent({
         kind: 'event',
@@ -1091,6 +1261,51 @@ export class AgentLoopEngine {
         content: [{ type: 'text', text: effectiveText }, ...imageParts],
       }
     })
+  }
+
+  /**
+   * Hook 时间线降噪策略：仅在阻断、异常/超时或产生明确反馈时向对话流输出 Hook 步骤卡片
+   */
+  private emitHookStepIfNeeded(
+    assistantMsg: LocalAgentMessage,
+    outcome: HookSingleExecutionOutcome,
+  ): void {
+    const shouldRender =
+      outcome.blocked ||
+      outcome.log.status === 'error' ||
+      outcome.log.status === 'timeout' ||
+      Boolean(outcome.feedback)
+    if (!shouldRender) return
+
+    const step: LocalToolStep = {
+      id: `hook_${outcome.log.id}`,
+      name: 'lifecycle_hook',
+      title: `${outcome.hook.event} · ${outcome.hook.name}`,
+      status: outcome.blocked
+        ? 'rejected'
+        : outcome.log.status === 'passed'
+          ? 'success'
+          : 'error',
+      source: 'hook',
+      args: {
+        event: outcome.hook.event,
+        scope: outcome.hook.scope,
+        command: outcome.hook.command,
+        ...(outcome.log.toolName ? { tool: outcome.log.toolName } : {}),
+        ...(outcome.log.targetPath ? { targetPath: outcome.log.targetPath } : {}),
+      },
+      summary:
+        outcome.reason ||
+        outcome.feedback?.slice(0, 120) ||
+        `退出码 ${outcome.log.exitCode ?? 0}`,
+      outputPreview: [outcome.log.stdout, outcome.log.stderr]
+        .filter(Boolean)
+        .join('\n')
+        .slice(0, 1200) || undefined,
+      error: outcome.blocked || outcome.log.status !== 'passed' ? outcome.reason : undefined,
+      durationMs: outcome.log.durationMs,
+    }
+    this.upsertToolStep(assistantMsg, step)
   }
 
   private upsertToolStep(

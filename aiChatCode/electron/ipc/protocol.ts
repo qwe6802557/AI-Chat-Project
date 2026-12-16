@@ -449,6 +449,133 @@ export interface SkillDetailResult {
 }
 
 /**
+ * 分层作用域规则引擎（Rules）元数据与持久化契约
+ */
+export type RuleScope = 'workspace' | 'global'
+export type RuleTriggerMode = 'always_on' | 'glob' | 'manual'
+
+export interface DiscoveredRuleSummary {
+  /** 全局唯一稳定标识（scope:relativePath 归一化） */
+  id: string
+  name: string
+  title: string
+  description: string
+  scope: RuleScope
+  trigger: RuleTriggerMode
+  globs: string[]
+  relativePath: string
+  enabled: boolean
+  /** 兼容根目录 AGENTS.md/CLAUDE.md 或只读外部规则目录时为 true */
+  readonly: boolean
+  legacy?: boolean
+  charCount: number
+}
+
+export interface RuleDiagnostic {
+  relativePath: string
+  scope: RuleScope
+  reason: string
+}
+
+export interface RuleCatalogSnapshot {
+  workspaceRoot: string
+  rules: DiscoveredRuleSummary[]
+  diagnostics: RuleDiagnostic[]
+  totalEnabledAlwaysChars: number
+}
+
+export interface RuleDetailResult {
+  summary: DiscoveredRuleSummary
+  body: string
+  rawContent: string
+}
+
+export interface RuleSaveInput {
+  /** 更新已有可写规则时传入原 id */
+  id?: string
+  scope: RuleScope
+  fileName: string
+  title: string
+  description: string
+  trigger: RuleTriggerMode
+  globs?: string[]
+  body: string
+}
+
+/**
+ * 工具生命周期 Hooks 引擎元数据、工作区信任指纹与执行轨迹契约
+ */
+export type HookEventType = 'SessionStart' | 'PreToolUse' | 'PostToolUse' | 'Stop'
+export type HookScope = 'global' | 'workspace'
+export type HookExecutionStatus = 'passed' | 'blocked' | 'error' | 'timeout'
+
+export interface HookDefinition {
+  id: string
+  name: string
+  event: HookEventType
+  scope: HookScope
+  enabled: boolean
+  /** 仅 PreToolUse / PostToolUse 生效：正则或竖线分隔工具名（如 edit_file|write_file，空或 * 匹配全部） */
+  toolMatcher?: string
+  /** 可选路径 Glob 过滤（仅针对含路径参数的工具生效） */
+  pathGlob?: string
+  command: string
+  timeoutMs?: number
+  /** 超时或非阻断异常时是否放行（默认 true，false 表示安全闭合阻断） */
+  failOpen?: boolean
+  description?: string
+}
+
+export type HookSaveInput = Omit<HookDefinition, 'id'> & { id?: string }
+
+export interface WorkspaceHookTrustState {
+  workspaceRoot: string
+  hasWorkspaceHooks: boolean
+  trusted: boolean
+  configHash: string
+  pendingHooks: HookDefinition[]
+}
+
+export interface HookDiagnostic {
+  scope: HookScope
+  sourcePath: string
+  reason: string
+}
+
+export interface HookCatalogSnapshot {
+  workspaceRoot: string
+  globalHooks: HookDefinition[]
+  workspaceHooks: HookDefinition[]
+  trustState: WorkspaceHookTrustState
+  diagnostics: HookDiagnostic[]
+}
+
+export interface HookExecutionLogEntry {
+  id: string
+  timestamp: number
+  event: HookEventType
+  hookId: string
+  hookName: string
+  scope: HookScope
+  sessionId?: string
+  toolName?: string
+  targetPath?: string
+  status: HookExecutionStatus
+  exitCode?: number
+  durationMs: number
+  stdout?: string
+  stderr?: string
+  reason?: string
+}
+
+export interface HookDryRunInput {
+  hookId: string
+  toolName?: string
+  targetPath?: string
+  sampleArgs?: Record<string, unknown>
+}
+
+/**
  * 工具调用风险级别与权限决策
  */
 export type ToolRiskLevel = 'low' | 'medium' | 'high' | 'critical'
@@ -530,7 +657,7 @@ export interface LocalToolStep {
   changedFilePath?: string
   additions?: number
   deletions?: number
-  source?: 'builtin' | 'mcp' | 'skill' | 'subagent'
+  source?: 'builtin' | 'mcp' | 'skill' | 'subagent' | 'hook'
   serverId?: string
   serverName?: string
   originalToolName?: string
@@ -754,6 +881,8 @@ export type RuntimeRequest =
       contextMentions?: ContextMentionPayload[]
       images?: LocalImageAttachmentInput[]
       activatedSkills?: string[]
+      manualRuleIds?: string[]
+      activeEditorPath?: string
       approvedPlan?: ProposedExecutionPlan
       enablePostEditDiagnostics?: boolean
       customDiagnosticsCommand?: string
@@ -854,6 +983,22 @@ export type RuntimeRequest =
   | { id: string; type: 'skills:list' }
   | { id: string; type: 'skills:refresh' }
   | { id: string; type: 'skills:read'; name: string; resourcePath?: string }
+  | { id: string; type: 'rules:list' }
+  | { id: string; type: 'rules:refresh' }
+  | { id: string; type: 'rules:read'; ruleId: string }
+  | { id: string; type: 'rules:save'; input: RuleSaveInput }
+  | { id: string; type: 'rules:delete'; ruleId: string }
+  | { id: string; type: 'rules:toggle'; ruleId: string; enabled: boolean }
+  | { id: string; type: 'rules:test-glob'; patterns: string[]; samplePath: string }
+  | { id: string; type: 'hooks:list' }
+  | { id: string; type: 'hooks:refresh' }
+  | { id: string; type: 'hooks:save'; input: HookSaveInput }
+  | { id: string; type: 'hooks:delete'; hookId: string; scope: HookScope }
+  | { id: string; type: 'hooks:toggle'; hookId: string; scope: HookScope; enabled: boolean }
+  | { id: string; type: 'hooks:trust-workspace' }
+  | { id: string; type: 'hooks:dry-run'; input: HookDryRunInput }
+  | { id: string; type: 'hooks:list-logs'; limit?: number }
+  | { id: string; type: 'hooks:clear-logs' }
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
   ? Omit<T, K>
@@ -981,6 +1126,21 @@ export type RuntimeEvent =
       kind: 'event'
       type: 'skills:catalog-changed'
       catalog: SkillCatalogSnapshot
+    }
+  | {
+      kind: 'event'
+      type: 'rules:catalog-changed'
+      catalog: RuleCatalogSnapshot
+    }
+  | {
+      kind: 'event'
+      type: 'hooks:catalog-changed'
+      catalog: HookCatalogSnapshot
+    }
+  | {
+      kind: 'event'
+      type: 'hooks:logs-appended'
+      entries: HookExecutionLogEntry[]
     }
 
 export type RuntimeOutgoingMessage = RuntimeResponse | RuntimeEvent

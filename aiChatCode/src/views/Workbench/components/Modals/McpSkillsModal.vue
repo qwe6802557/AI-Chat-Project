@@ -10,8 +10,9 @@
     >
       <div class="eco-window">
         <aside class="eco-rail">
-          <div class="rail-header">插件与技能</div>
-          <nav class="rail-scroll" aria-label="插件分类">
+          <div class="rail-header">插件与工程治理</div>
+          <nav class="rail-scroll" aria-label="插件与治理分类">
+            <div class="rail-group-label">生态连接</div>
             <button
               type="button"
               :class="['rail-item', { active: activeTab === 'mcp' }]"
@@ -46,6 +47,8 @@
                 {{ ecosystemStore.mcpLogs.length }}
               </span>
             </button>
+
+            <div class="rail-group-label">工程治理</div>
             <button
               type="button"
               :class="['rail-item', { active: activeTab === 'skills' }]"
@@ -56,6 +59,32 @@
                 {{ ecosystemStore.workspaceSkills.length + BUILTIN_SLASH_SKILLS.length }}
               </span>
             </button>
+            <button
+              type="button"
+              :class="['rail-item', { active: activeTab === 'rules' }]"
+              @click="activeTab = 'rules'"
+            >
+              <span>作用域规则</span>
+              <span class="rail-count mono-num">{{ ecosystemStore.enabledRuleCount }}</span>
+            </button>
+            <button
+              type="button"
+              :class="['rail-item', { active: activeTab === 'hooks' }]"
+              @click="activeTab = 'hooks'"
+            >
+              <span>生命周期 Hooks</span>
+              <span
+                :class="[
+                  'rail-count',
+                  'mono-num',
+                  { 'has-warn': ecosystemStore.hasUntrustedWorkspaceHooks },
+                ]"
+              >
+                {{ ecosystemStore.allHooks.length }}
+              </span>
+            </button>
+
+            <div class="rail-group-label">运行底座</div>
             <button
               type="button"
               :class="['rail-item', { active: activeTab === 'tools' }]"
@@ -102,6 +131,10 @@
                 @apply-builtin-skill="handleApplyBuiltinSkill"
                 @apply-discovered-skill="handleApplyDiscoveredSkill"
               />
+
+              <WorkspaceRulesPanel v-else-if="activeTab === 'rules'" />
+
+              <HooksManagerPanel v-else-if="activeTab === 'hooks'" />
 
               <section v-else class="builtin-panel">
                 <header class="section-header">
@@ -154,9 +187,11 @@ import {
   type SlashSkillItem,
   useWorkbenchLayoutStore,
 } from '@/stores/workbenchLayout'
+import HooksManagerPanel from './HooksManagerPanel.vue'
 import McpLogsPanel from './McpLogsPanel.vue'
 import McpResourcesPromptsPanel from './McpResourcesPromptsPanel.vue'
 import McpServerPanel from './McpServerPanel.vue'
+import WorkspaceRulesPanel from './WorkspaceRulesPanel.vue'
 import WorkspaceSkillsPanel from './WorkspaceSkillsPanel.vue'
 
 const emit = defineEmits<{
@@ -168,7 +203,7 @@ const layoutStore = useWorkbenchLayoutStore()
 const agentStore = useAgentTaskStore()
 const ecosystemStore = useEcosystemStore()
 
-const activeTab = ref<'mcp' | 'resources' | 'logs' | 'skills' | 'tools'>('mcp')
+const activeTab = ref<'mcp' | 'resources' | 'logs' | 'skills' | 'rules' | 'hooks' | 'tools'>('mcp')
 const focusedServerId = ref<string>('all')
 
 const categoryLabel = (cat: 'readonly' | 'write' | 'terminal') => {
@@ -318,9 +353,13 @@ onBeforeUnmount(() => {
 }
 
 .rail-item.active {
-  background: var(--erj-pill-active);
-  color: var(--erj-ink-primary);
-  font-weight: 500;
+  background: var(--erj-accent-soft);
+  color: var(--erj-accent);
+  font-weight: 600;
+}
+
+.rail-item.active .rail-count {
+  color: var(--erj-accent);
 }
 
 .rail-count {
@@ -328,8 +367,25 @@ onBeforeUnmount(() => {
   color: var(--erj-ink-subtle);
 }
 
+.rail-group-label {
+  padding: 10px 10px 3px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--erj-ink-subtle);
+}
+
+.rail-group-label:first-child {
+  padding-top: 2px;
+}
+
 .rail-count.has-error {
   color: var(--erj-coral);
+  font-weight: 600;
+}
+
+.rail-count.has-warn {
+  color: var(--erj-amber-ink);
   font-weight: 600;
 }
 

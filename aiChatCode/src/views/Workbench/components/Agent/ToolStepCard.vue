@@ -6,6 +6,12 @@
         {{ step.serverName }}
       </span>
       <span
+        v-else-if="step.source === 'hook'"
+        :class="['mcp-origin', 'mono-num', { 'is-hook-blocked': step.status === 'rejected' }]"
+      >
+        Hook
+      </span>
+      <span
         v-else-if="step.subagent"
         :class="['mcp-origin', 'mono-num', { 'is-worker': step.subagent.mode === 'worker' }]"
       >
@@ -60,9 +66,11 @@ import {
   FolderSearch,
   GitBranch,
   Plug,
+  ShieldAlert,
   ShieldCheck,
   Terminal,
   Wrench,
+  Zap,
 } from 'lucide-vue-next'
 import type { LocalToolStep } from '../../../../../electron/ipc/protocol'
 import { useAgentTaskStore } from '@/stores/agentTask'
@@ -123,6 +131,9 @@ watch(
 )
 
 const stepIcon = computed(() => {
+  if (props.step.source === 'hook' || props.step.name === 'lifecycle_hook') {
+    return props.step.status === 'rejected' ? ShieldAlert : Zap
+  }
   if (props.step.source === 'subagent' || props.step.name === 'delegate_subagent') {
     return Bot
   }
@@ -247,6 +258,12 @@ const formattedArgs = computed(() => {
 
 .mcp-origin.is-worker {
   color: var(--erj-accent);
+}
+
+.mcp-origin.is-hook-blocked {
+  background: var(--erj-coral-soft, rgba(244, 63, 94, 0.12));
+  color: var(--erj-coral);
+  font-weight: 600;
 }
 
 .trace-summary {

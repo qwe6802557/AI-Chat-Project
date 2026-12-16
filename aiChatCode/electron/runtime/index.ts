@@ -18,10 +18,14 @@ import { CheckpointService } from './checkpoint/checkpoint.service'
 import { normalizePathKey } from './git/git-exec'
 import { GitWorkspaceService } from './git/git-workspace.service'
 import { GitWorktreeService } from './git/git-worktree.service'
+import { HookRunnerService } from './hooks/hook-runner.service'
+import { HookStoreService } from './hooks/hook-store.service'
 import { ErjCloudGatewayProvider } from './llm/cloud-gateway.provider'
 import { OpenAiByokProvider } from './llm/openai-byok.provider'
 import { McpClientManager } from './mcp/mcp-client.manager'
 import { SessionStoreService } from './persistence/session-store.service'
+import { matchAnyGlob } from './rules/glob-matcher'
+import { RuleRegistryService } from './rules/rule-registry.service'
 import { WorkspaceGuard } from './security/workspace-guard'
 import { SkillRegistryService } from './skills/skill-registry.service'
 import { TerminalManagerService } from './terminal/terminal-manager.service'
@@ -47,13 +51,19 @@ let activeWatcher: FSWatcher | null = null
 let activeWatcherRoot: string | null = null
 let watchDebounceTimer: ReturnType<typeof setTimeout> | null = null
 let skillsWatchDebounceTimer: ReturnType<typeof setTimeout> | null = null
+let rulesWatchDebounceTimer: ReturnType<typeof setTimeout> | null = null
+let hooksWatchDebounceTimer: ReturnType<typeof setTimeout> | null = null
 let mcpInitPromise: Promise<void> | null = null
+let rulesInitialized = false
+let hooksInitialized = false
 
 const checkpointService = new CheckpointService()
 const terminalManager = new TerminalManagerService()
 const toolRegistry = new ToolRegistryService()
 const sessionStore = new SessionStoreService(storageBaseDir)
 const skillRegistry = new SkillRegistryService()
+const ruleRegistry = new RuleRegistryService(storageBaseDir)
+const hookStore = new HookStoreService(storageBaseDir)
 const gitWorkspaceService = new GitWorkspaceService()
 const gitWorktreeService = new GitWorktreeService(storageBaseDir)
 const subagentRunner = new SubagentRunnerService(
@@ -70,6 +80,14 @@ const sendToRenderer = (msg: RuntimeOutgoingMessage): void => {
 const emitEvent = (evt: RuntimeEvent): void => {
   sendToRenderer(evt)
 }
+
+const hookRunner = new HookRunnerService(hookStore, (entries) => {
+  emitEvent({
+    kind: 'event',
+    type: 'hooks:logs-appended',
+    entries,
+  })
+})
 
 const mcpManager = new McpClientManager(
   storageBaseDir,
@@ -112,6 +130,8 @@ const agentEngine = new AgentLoopEngine(
   () => mcpManager.getConnectedServerSummaries(),
   (serverId, uri) => mcpManager.readResource(serverId, uri),
   subagentRunner,
+  ruleRegistry,
+  hookRunner,
 )
 
 function requireGuard(): WorkspaceGuard {
@@ -415,6 +435,14 @@ function stopWorkspaceWatcher(): void {
     clearTimeout(skillsWatchDebounceTimer)
     skillsWatchDebounceTimer = null
   }
+  if (rulesWatchDebounceTimer) {
+    clearTimeout(rulesWatchDebounceTimer)
+    rulesWatchDebounceTimer = null
+  }
+  if (hooksWatchDebounceTimer) {
+    clearTimeout(hooksWatchDebounceTimer)
+    hooksWatchDebounceTimer = null
+  }
 }
 
 /**
@@ -456,6 +484,38 @@ function startWorkspaceWatcher(rootPath: string): void {
               })
             }, 300)
           }
+          if (
+            normalized.startsWith('.agents/rules') ||
+            normalized.startsWith('.erj-code/rules') ||
+            normalized === 'AGENTS.md' ||
+            normalized === 'CLAUDE.md' ||
+            normalized === '.agents'
+          ) {
+            if (rulesWatchDebounceTimer) clearTimeout(rulesWatchDebounceTimer)
+            rulesWatchDebounceTimer = setTimeout(() => {
+              void ruleRegistry.scan(rootPath).then((catalog) => {
+                rulesInitialized = true
+                emitEvent({
+                  kind: 'event',
+                  type: 'rules:catalog-changed',
+                  catalog,
+                })
+              })
+            }, 300)
+          }
+          if (normalized === '.agents/hooks.json' || normalized === '.agents') {
+            if (hooksWatchDebounceTimer) clearTimeout(hooksWatchDebounceTimer)
+            hooksWatchDebounceTimer = setTimeout(() => {
+              void hookStore.reload(rootPath).then((catalog) => {
+                hooksInitialized = true
+                emitEvent({
+                  kind: 'event',
+                  type: 'hooks:catalog-changed',
+                  catalog,
+                })
+              })
+            }, 300)
+          }
         }
         if (watchDebounceTimer) clearTimeout(watchDebounceTimer)
         watchDebounceTimer = setTimeout(() => {
@@ -479,11 +539,27 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       activeGuard = guard
       mcpManager.setDefaultCwd(guard.getRoot())
       startWorkspaceWatcher(guard.getRoot())
-      const catalog = await skillRegistry.scan(guard.getRoot())
+      const [catalog, rulesCatalog, hooksCatalog] = await Promise.all([
+        skillRegistry.scan(guard.getRoot()),
+        ruleRegistry.scan(guard.getRoot()),
+        hookStore.reload(guard.getRoot()),
+      ])
+      rulesInitialized = true
+      hooksInitialized = true
       emitEvent({
         kind: 'event',
         type: 'skills:catalog-changed',
         catalog,
+      })
+      emitEvent({
+        kind: 'event',
+        type: 'rules:catalog-changed',
+        catalog: rulesCatalog,
+      })
+      emitEvent({
+        kind: 'event',
+        type: 'hooks:catalog-changed',
+        catalog: hooksCatalog,
       })
       void ensureMcpInitialized()
       return { workspaceRoot: guard.getRoot() }
@@ -695,9 +771,25 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
         if (!skillRegistry.hasSkills() && !skillRegistry.getCatalogSnapshot().workspaceRoot) {
           await skillRegistry.scan('').catch(() => undefined)
         }
+        if (!rulesInitialized) {
+          await ruleRegistry.scan('').catch(() => undefined)
+          rulesInitialized = true
+        }
+        if (!hooksInitialized) {
+          await hookStore.reload('').catch(() => undefined)
+          hooksInitialized = true
+        }
       } else {
         const targetRoot = explicitExecRoot || requireGuard().getRoot()
         runGuard = new WorkspaceGuard(targetRoot)
+        if (!rulesInitialized || ruleRegistry.getCatalogSnapshot().workspaceRoot !== targetRoot) {
+          await ruleRegistry.scan(targetRoot).catch(() => undefined)
+          rulesInitialized = true
+        }
+        if (!hooksInitialized || hookStore.getSnapshot().workspaceRoot !== targetRoot) {
+          await hookStore.reload(targetRoot).catch(() => undefined)
+          hooksInitialized = true
+        }
       }
       agentEngine.assertCanStartRun(req.sessionId, runGuard?.getRoot() || '', req.mode)
       const useByok = Boolean(req.byokConfig?.enabled)
@@ -724,6 +816,8 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
         contextMentions: req.contextMentions,
         images: req.images,
         activatedSkills: req.activatedSkills,
+        manualRuleIds: req.manualRuleIds,
+        activeEditorPath: isStandalone ? undefined : req.activeEditorPath,
         approvedPlan: req.approvedPlan,
         enablePostEditDiagnostics: isStandalone ? false : req.enablePostEditDiagnostics,
         permissionMode: req.permissionMode,
@@ -937,6 +1031,125 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       }
       return skillRegistry.loadSkillDetail(req.name)
     }
+    case 'rules:list': {
+      const root = activeGuard?.getRoot() || ''
+      if (!rulesInitialized || ruleRegistry.getCatalogSnapshot().workspaceRoot !== root) {
+        rulesInitialized = true
+        return ruleRegistry.scan(root)
+      }
+      return ruleRegistry.getCatalogSnapshot()
+    }
+    case 'rules:refresh': {
+      const root = activeGuard?.getRoot() || ''
+      const catalog = await ruleRegistry.scan(root)
+      rulesInitialized = true
+      emitEvent({
+        kind: 'event',
+        type: 'rules:catalog-changed',
+        catalog,
+      })
+      return catalog
+    }
+    case 'rules:read': {
+      return ruleRegistry.readRuleDetail(req.ruleId)
+    }
+    case 'rules:save': {
+      const { catalog, savedRule } = await ruleRegistry.saveRule(req.input)
+      rulesInitialized = true
+      emitEvent({
+        kind: 'event',
+        type: 'rules:catalog-changed',
+        catalog,
+      })
+      return { catalog, savedRule }
+    }
+    case 'rules:delete': {
+      const catalog = await ruleRegistry.deleteRule(req.ruleId)
+      emitEvent({
+        kind: 'event',
+        type: 'rules:catalog-changed',
+        catalog,
+      })
+      return catalog
+    }
+    case 'rules:toggle': {
+      const catalog = await ruleRegistry.toggleRule(req.ruleId, req.enabled)
+      emitEvent({
+        kind: 'event',
+        type: 'rules:catalog-changed',
+        catalog,
+      })
+      return catalog
+    }
+    case 'rules:test-glob': {
+      return { matched: matchAnyGlob(req.samplePath, req.patterns) }
+    }
+    case 'hooks:list': {
+      const root = activeGuard?.getRoot() || ''
+      if (!hooksInitialized || hookStore.getSnapshot().workspaceRoot !== root) {
+        hooksInitialized = true
+        return hookStore.reload(root)
+      }
+      return hookStore.getSnapshot()
+    }
+    case 'hooks:refresh': {
+      const root = activeGuard?.getRoot() || ''
+      const catalog = await hookStore.reload(root)
+      hooksInitialized = true
+      emitEvent({
+        kind: 'event',
+        type: 'hooks:catalog-changed',
+        catalog,
+      })
+      return catalog
+    }
+    case 'hooks:save': {
+      const { catalog, savedHook } = await hookStore.saveHook(req.input)
+      hooksInitialized = true
+      emitEvent({
+        kind: 'event',
+        type: 'hooks:catalog-changed',
+        catalog,
+      })
+      return { catalog, savedHook }
+    }
+    case 'hooks:delete': {
+      const catalog = await hookStore.deleteHook(req.hookId, req.scope)
+      emitEvent({
+        kind: 'event',
+        type: 'hooks:catalog-changed',
+        catalog,
+      })
+      return catalog
+    }
+    case 'hooks:toggle': {
+      const catalog = await hookStore.toggleHook(req.hookId, req.scope, req.enabled)
+      emitEvent({
+        kind: 'event',
+        type: 'hooks:catalog-changed',
+        catalog,
+      })
+      return catalog
+    }
+    case 'hooks:trust-workspace': {
+      const catalog = await hookStore.trustCurrentWorkspace()
+      emitEvent({
+        kind: 'event',
+        type: 'hooks:catalog-changed',
+        catalog,
+      })
+      return catalog
+    }
+    case 'hooks:dry-run': {
+      return hookRunner.dryRunHook(req.input, activeGuard?.getRoot() || '')
+    }
+    case 'hooks:list-logs': {
+      return hookRunner.listLogs(req.limit)
+    }
+    case 'hooks:clear-logs': {
+      hookRunner.clearLogs()
+      return { cleared: true }
+    }
     default:
       throw new Error('不支持的 Runtime 请求类型')
   }
@@ -974,6 +1187,8 @@ if (process.parentPort) {
       activeWatcher?.close()
       if (watchDebounceTimer) clearTimeout(watchDebounceTimer)
       if (skillsWatchDebounceTimer) clearTimeout(skillsWatchDebounceTimer)
+      if (rulesWatchDebounceTimer) clearTimeout(rulesWatchDebounceTimer)
+      if (hooksWatchDebounceTimer) clearTimeout(hooksWatchDebounceTimer)
       void mcpManager
         .disposeAll()
         .catch(() => undefined)

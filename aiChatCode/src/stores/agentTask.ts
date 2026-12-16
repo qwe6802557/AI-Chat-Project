@@ -571,6 +571,10 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
       }
     }
 
+    if (ecosystemStore.totalEnabledAlwaysRuleChars > 0) {
+      total += Math.ceil(ecosystemStore.totalEnabledAlwaysRuleChars / 3.5)
+    }
+
     return total
   })
 
@@ -1065,6 +1069,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     const authStore = useAuthStore()
     const workspaceStore = useWorkspaceStore()
     const layoutStore = useWorkbenchLayoutStore()
+    const ecosystemStore = useEcosystemStore()
 
     const useByok = layoutStore.byokConfig.enabled
     const resolvedModelId = effectiveModelId.value
@@ -1159,6 +1164,14 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
         contextMentions: options?.contextMentions,
         images: attachedImages.length > 0 ? attachedImages : undefined,
         activatedSkills: options?.activatedSkills,
+        manualRuleIds:
+          ecosystemStore.manualActiveRuleIds.length > 0
+            ? [...ecosystemStore.manualActiveRuleIds]
+            : undefined,
+        activeEditorPath:
+          !standaloneRun && workspaceStore.activeTabPath
+            ? workspaceStore.activeTabPath
+            : undefined,
         approvedPlan: options?.approvedPlan,
         enablePostEditDiagnostics: standaloneRun
           ? false

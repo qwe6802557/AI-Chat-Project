@@ -1,7 +1,15 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import type {
+  DiscoveredRuleSummary,
   DiscoveredSkillSummary,
+  HookCatalogSnapshot,
+  HookDefinition,
+  HookDiagnostic,
+  HookDryRunInput,
+  HookExecutionLogEntry,
+  HookSaveInput,
+  HookScope,
   McpLogEntry,
   McpPromptDescriptor,
   McpPromptRenderedResult,
@@ -10,12 +18,18 @@ import type {
   McpResourceTemplateDescriptor,
   McpServerRuntimeState,
   McpServerSaveInput,
+  RuleCatalogSnapshot,
+  RuleDetailResult,
+  RuleDiagnostic,
+  RuleSaveInput,
   RuntimeEvent,
   SkillCatalogSnapshot,
   SkillDetailResult,
   SkillDiagnostic,
+  WorkspaceHookTrustState,
 } from '../../electron/ipc/protocol'
 import { runtimeBridge } from '@/services/runtime-bridge'
+import { matchAnyGlob } from '../../electron/runtime/rules/glob-matcher'
 import { useAuthStore } from './auth'
 
 const LEGACY_MCP_STORAGE_KEY = 'erj_code_mcp_v1'
@@ -171,8 +185,128 @@ const PREVIEW_SKILLS: DiscoveredSkillSummary[] = [
   },
 ]
 
+const PREVIEW_RULES: DiscoveredRuleSummary[] = [
+  {
+    id: 'workspace:AGENTS.md',
+    name: 'AGENTS',
+    title: '项目全局工程守则 (AGENTS.md)',
+    description: '保留必要简洁注释，清理修改引入的未使用导入变量，遵循最小精准改动原则',
+    scope: 'workspace',
+    trigger: 'always_on',
+    globs: [],
+    relativePath: 'AGENTS.md',
+    enabled: true,
+    readonly: true,
+    legacy: true,
+    charCount: 420,
+  },
+  {
+    id: 'workspace:.agents/rules/vue-ui-standards.md',
+    name: 'vue-ui-standards',
+    title: 'Vue 3 视觉与双主题 Token 规范',
+    description: '编辑前端 Vue 组件时按需激活，强制使用 CSS 变量双主题与 JetBrains Mono 数值排版',
+    scope: 'workspace',
+    trigger: 'glob',
+    globs: ['src/**/*.vue', 'aiChatCode/src/**/*.vue'],
+    relativePath: '.agents/rules/vue-ui-standards.md',
+    enabled: true,
+    readonly: false,
+    charCount: 680,
+  },
+  {
+    id: 'global:~/.erj-code/rules/security-checklist.md',
+    name: 'security-checklist',
+    title: '发布前安全自查清单',
+    description: '手动勾选后注入，排查 SQL 注入、越权路径访问与敏感凭证泄露',
+    scope: 'global',
+    trigger: 'manual',
+    globs: [],
+    relativePath: '~/.erj-code/rules/security-checklist.md',
+    enabled: true,
+    readonly: false,
+    charCount: 510,
+  },
+]
+
+const PREVIEW_HOOKS_GLOBAL: HookDefinition[] = [
+  {
+    id: 'preview-hook-secret-guard',
+    name: '敏感文件写入防线',
+    event: 'PreToolUse',
+    scope: 'global',
+    enabled: true,
+    toolMatcher: 'edit_file|write_file',
+    pathGlob: '**/.env*,**/*.pem,**/id_rsa*',
+    command: 'node -e "console.error(\'禁止直接修改敏感凭证文件\'); process.exit(2)"',
+    timeoutMs: 10_000,
+    failOpen: false,
+    description: '在写入敏感环境变量或私钥前确定性阻断',
+  },
+]
+
+const PREVIEW_HOOKS_WORKSPACE: HookDefinition[] = [
+  {
+    id: 'preview-hook-prettier',
+    name: '写后静态校验提示',
+    event: 'PostToolUse',
+    scope: 'workspace',
+    enabled: true,
+    toolMatcher: 'edit_file|write_file',
+    pathGlob: '**/*.{ts,tsx,vue}',
+    command: 'echo "PostToolUse 校验完成: %ERJ_TARGET_PATH%"',
+    timeoutMs: 15_000,
+    failOpen: true,
+    description: '修改 TypeScript 或 Vue 文件后运行轻量检查',
+  },
+]
+
+const PREVIEW_HOOK_LOGS: HookExecutionLogEntry[] = [
+  {
+    id: 'preview-hklog-1',
+    timestamp: Date.now() - 80_000,
+    event: 'PreToolUse',
+    hookId: 'preview-hook-secret-guard',
+    hookName: '敏感文件写入防线',
+    scope: 'global',
+    toolName: 'write_file',
+    targetPath: '.env.production',
+    status: 'blocked',
+    exitCode: 2,
+    durationMs: 38,
+    stderr: '禁止直接修改敏感凭证文件',
+    reason: '禁止直接修改敏感凭证文件',
+  },
+  {
+    id: 'preview-hklog-2',
+    timestamp: Date.now() - 32_000,
+    event: 'PostToolUse',
+    hookId: 'preview-hook-prettier',
+    hookName: '写后静态校验提示',
+    scope: 'workspace',
+    toolName: 'edit_file',
+    targetPath: 'src/stores/agentTask.ts',
+    status: 'passed',
+    exitCode: 0,
+    durationMs: 92,
+    stdout: 'PostToolUse 校验完成: src/stores/agentTask.ts',
+  },
+]
+
+function createEmptyTrustState(): WorkspaceHookTrustState {
+  return {
+    workspaceRoot: '',
+    hasWorkspaceHooks: false,
+    trusted: true,
+    configHash: '',
+    pendingHooks: [],
+  }
+}
+
 /**
- * 开放工具生态状态（真实 Runtime 驱动的 MCP 服务生命周期与 .agents/skills 渐进式技能目录）
+ * 开放工具生态与工程治理状态
+ * - MCP 服务生命周期、Resources/Prompts、运行日志
+ * - .agents/skills 渐进式技能目录
+ * - 分层作用域规则引擎（Rules）与工具生命周期 Hooks 引擎
  */
 export const useEcosystemStore = defineStore('ecosystem', () => {
   const mcpServers = ref<McpServerRuntimeState[]>([])
@@ -180,6 +314,16 @@ export const useEcosystemStore = defineStore('ecosystem', () => {
   const workspaceSkills = ref<DiscoveredSkillSummary[]>([])
   const skillDiagnostics = ref<SkillDiagnostic[]>([])
   const inspectedSkill = ref<SkillDetailResult | null>(null)
+  const rules = ref<DiscoveredRuleSummary[]>([])
+  const ruleDiagnostics = ref<RuleDiagnostic[]>([])
+  const totalEnabledAlwaysRuleChars = ref(0)
+  const manualActiveRuleIds = ref<string[]>([])
+  const inspectedRule = ref<RuleDetailResult | null>(null)
+  const globalHooks = ref<HookDefinition[]>([])
+  const workspaceHooks = ref<HookDefinition[]>([])
+  const workspaceHookTrust = ref<WorkspaceHookTrustState>(createEmptyTrustState())
+  const hookDiagnostics = ref<HookDiagnostic[]>([])
+  const hookLogs = ref<HookExecutionLogEntry[]>([])
   const loading = ref(false)
   const busyServerIds = ref<string[]>([])
 
@@ -221,8 +365,31 @@ export const useEcosystemStore = defineStore('ecosystem', () => {
     () => mcpLogs.value.filter((entry) => entry.level === 'error').length,
   )
 
+  const enabledRuleCount = computed(() => rules.value.filter((r) => r.enabled).length)
+
+  const allHooks = computed<HookDefinition[]>(() => [
+    ...globalHooks.value,
+    ...workspaceHooks.value,
+  ])
+
+  const enabledHookCount = computed(() => {
+    const activeGlobal = globalHooks.value.filter((h) => h.enabled).length
+    const activeWorkspace = workspaceHookTrust.value.trusted
+      ? workspaceHooks.value.filter((h) => h.enabled).length
+      : 0
+    return activeGlobal + activeWorkspace
+  })
+
+  const hasUntrustedWorkspaceHooks = computed(
+    () => workspaceHookTrust.value.hasWorkspaceHooks && !workspaceHookTrust.value.trusted,
+  )
+
   const activeEcosystemCount = computed(
-    () => connectedMcpToolCount.value + workspaceSkills.value.length,
+    () =>
+      connectedMcpToolCount.value +
+      workspaceSkills.value.length +
+      enabledRuleCount.value +
+      enabledHookCount.value,
   )
 
   const isServerBusy = (serverId: string): boolean =>
@@ -336,6 +503,24 @@ export const useEcosystemStore = defineStore('ecosystem', () => {
       })
       workspaceSkills.value = catalog.skills
       skillDiagnostics.value = catalog.diagnostics
+
+      const [ruleCatalog, hookCatalog, recentHookLogs] = await Promise.all([
+        runtimeBridge
+          .invoke<RuleCatalogSnapshot>({ type: 'rules:list' })
+          .catch(() => null),
+        runtimeBridge
+          .invoke<HookCatalogSnapshot>({ type: 'hooks:list' })
+          .catch(() => null),
+        runtimeBridge
+          .invoke<HookExecutionLogEntry[]>({
+            type: 'hooks:list-logs',
+            limit: 300,
+          })
+          .catch(() => null),
+      ])
+      if (ruleCatalog) applyRuleCatalog(ruleCatalog)
+      if (hookCatalog) applyHookCatalog(hookCatalog)
+      if (Array.isArray(recentHookLogs)) hookLogs.value = recentHookLogs
     } finally {
       loading.value = false
     }
@@ -603,6 +788,315 @@ export const useEcosystemStore = defineStore('ecosystem', () => {
     inspectedSkill.value = null
   }
 
+  const applyRuleCatalog = (catalog: RuleCatalogSnapshot) => {
+    rules.value = catalog.rules
+    ruleDiagnostics.value = catalog.diagnostics
+    totalEnabledAlwaysRuleChars.value = catalog.totalEnabledAlwaysChars
+    const validIds = new Set(catalog.rules.map((r) => r.id))
+    manualActiveRuleIds.value = manualActiveRuleIds.value.filter((id) => validIds.has(id))
+    if (inspectedRule.value && !validIds.has(inspectedRule.value.summary.id)) {
+      inspectedRule.value = null
+    }
+  }
+
+  const applyHookCatalog = (catalog: HookCatalogSnapshot) => {
+    globalHooks.value = catalog.globalHooks
+    workspaceHooks.value = catalog.workspaceHooks
+    workspaceHookTrust.value = catalog.trustState
+    hookDiagnostics.value = catalog.diagnostics
+  }
+
+  const refreshRules = async (): Promise<RuleCatalogSnapshot | null> => {
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
+      return null
+    }
+    loading.value = true
+    try {
+      const catalog = await runtimeBridge.invoke<RuleCatalogSnapshot>({
+        type: 'rules:refresh',
+      })
+      applyRuleCatalog(catalog)
+      return catalog
+    } finally {
+      loading.value = false
+    }
+  }
+
+  const readRuleDetail = async (ruleId: string): Promise<RuleDetailResult> => {
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
+      const hit = rules.value.find((r) => r.id === ruleId) || PREVIEW_RULES[0]
+      const body = `# ${hit.title}\n\n- ${hit.description}\n- 所有改动须保持最小变更面并清理未使用导入`
+      const detail: RuleDetailResult = {
+        summary: { ...hit },
+        body,
+        rawContent: body,
+      }
+      inspectedRule.value = detail
+      return detail
+    }
+    const detail = await runtimeBridge.invoke<RuleDetailResult>({
+      type: 'rules:read',
+      ruleId,
+    })
+    inspectedRule.value = detail
+    return detail
+  }
+
+  const clearInspectedRule = () => {
+    inspectedRule.value = null
+  }
+
+  const toggleRule = async (ruleId: string, enabled: boolean): Promise<void> => {
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
+      rules.value = rules.value.map((r) => (r.id === ruleId ? { ...r, enabled } : r))
+      totalEnabledAlwaysRuleChars.value = rules.value
+        .filter((r) => r.enabled && r.trigger === 'always_on')
+        .reduce((sum, r) => sum + r.charCount, 0)
+      return
+    }
+    const catalog = await runtimeBridge.invoke<RuleCatalogSnapshot>({
+      type: 'rules:toggle',
+      ruleId,
+      enabled,
+    })
+    applyRuleCatalog(catalog)
+  }
+
+  const toggleManualRuleForSession = (ruleId: string) => {
+    if (manualActiveRuleIds.value.includes(ruleId)) {
+      manualActiveRuleIds.value = manualActiveRuleIds.value.filter((id) => id !== ruleId)
+    } else {
+      manualActiveRuleIds.value = [...manualActiveRuleIds.value, ruleId]
+    }
+  }
+
+  const saveRule = async (input: RuleSaveInput): Promise<DiscoveredRuleSummary> => {
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
+      const cleanName = input.fileName.trim().replace(/\.md$/i, '') || 'custom-rule'
+      const relPath =
+        input.scope === 'workspace'
+          ? `.agents/rules/${cleanName}.md`
+          : `~/.erj-code/rules/${cleanName}.md`
+      const created: DiscoveredRuleSummary = {
+        id: `${input.scope}:${relPath}`,
+        name: cleanName,
+        title: input.title.trim(),
+        description: input.description.trim() || input.title.trim(),
+        scope: input.scope,
+        trigger: input.trigger,
+        globs: input.trigger === 'glob' ? (input.globs || []).filter(Boolean) : [],
+        relativePath: relPath,
+        enabled: true,
+        readonly: false,
+        charCount: input.body.trim().length,
+      }
+      const next = rules.value.filter((r) => r.id !== (input.id || created.id))
+      rules.value = [created, ...next]
+      return created
+    }
+    const res = await runtimeBridge.invoke<{
+      catalog: RuleCatalogSnapshot
+      savedRule: DiscoveredRuleSummary
+    }>({
+      type: 'rules:save',
+      input,
+    })
+    applyRuleCatalog(res.catalog)
+    return res.savedRule
+  }
+
+  const deleteRule = async (ruleId: string): Promise<void> => {
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
+      rules.value = rules.value.filter((r) => r.id !== ruleId)
+      return
+    }
+    const catalog = await runtimeBridge.invoke<RuleCatalogSnapshot>({
+      type: 'rules:delete',
+      ruleId,
+    })
+    applyRuleCatalog(catalog)
+  }
+
+  const testRuleGlob = async (patterns: string[], samplePath: string): Promise<boolean> => {
+    const cleanPath = samplePath.trim().replace(/\\/g, '/').replace(/^\.\/+/, '')
+    const cleanPatterns = patterns.map((p) => p.trim()).filter(Boolean)
+    if (!cleanPath || cleanPatterns.length === 0) return false
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
+      return matchAnyGlob(cleanPath, cleanPatterns)
+    }
+    const res = await runtimeBridge.invoke<{ matched: boolean }>({
+      type: 'rules:test-glob',
+      patterns: cleanPatterns,
+      samplePath: cleanPath,
+    })
+    return Boolean(res?.matched)
+  }
+
+  const refreshHooks = async (): Promise<HookCatalogSnapshot | null> => {
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
+      return null
+    }
+    loading.value = true
+    try {
+      const catalog = await runtimeBridge.invoke<HookCatalogSnapshot>({
+        type: 'hooks:refresh',
+      })
+      applyHookCatalog(catalog)
+      return catalog
+    } finally {
+      loading.value = false
+    }
+  }
+
+  const saveHook = async (input: HookSaveInput): Promise<HookDefinition> => {
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
+      const created: HookDefinition = {
+        ...input,
+        id: input.id || `preview_hk_${Date.now().toString(36)}`,
+        enabled: input.enabled !== false,
+      }
+      if (created.scope === 'workspace') {
+        const idx = workspaceHooks.value.findIndex((h) => h.id === created.id)
+        if (idx >= 0) {
+          const cloned = [...workspaceHooks.value]
+          cloned[idx] = created
+          workspaceHooks.value = cloned
+        } else {
+          workspaceHooks.value = [...workspaceHooks.value, created]
+        }
+        workspaceHookTrust.value = {
+          ...workspaceHookTrust.value,
+          hasWorkspaceHooks: workspaceHooks.value.length > 0,
+          trusted: true,
+          pendingHooks: [],
+        }
+      } else {
+        const idx = globalHooks.value.findIndex((h) => h.id === created.id)
+        if (idx >= 0) {
+          const cloned = [...globalHooks.value]
+          cloned[idx] = created
+          globalHooks.value = cloned
+        } else {
+          globalHooks.value = [...globalHooks.value, created]
+        }
+      }
+      return created
+    }
+    const res = await runtimeBridge.invoke<{
+      catalog: HookCatalogSnapshot
+      savedHook: HookDefinition
+    }>({
+      type: 'hooks:save',
+      input,
+    })
+    applyHookCatalog(res.catalog)
+    return res.savedHook
+  }
+
+  const toggleHook = async (
+    hookId: string,
+    scope: HookScope,
+    enabled: boolean,
+  ): Promise<void> => {
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
+      if (scope === 'workspace') {
+        workspaceHooks.value = workspaceHooks.value.map((h) =>
+          h.id === hookId ? { ...h, enabled } : h,
+        )
+      } else {
+        globalHooks.value = globalHooks.value.map((h) =>
+          h.id === hookId ? { ...h, enabled } : h,
+        )
+      }
+      return
+    }
+    const catalog = await runtimeBridge.invoke<HookCatalogSnapshot>({
+      type: 'hooks:toggle',
+      hookId,
+      scope,
+      enabled,
+    })
+    applyHookCatalog(catalog)
+  }
+
+  const deleteHook = async (hookId: string, scope: HookScope): Promise<void> => {
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
+      if (scope === 'workspace') {
+        workspaceHooks.value = workspaceHooks.value.filter((h) => h.id !== hookId)
+      } else {
+        globalHooks.value = globalHooks.value.filter((h) => h.id !== hookId)
+      }
+      return
+    }
+    const catalog = await runtimeBridge.invoke<HookCatalogSnapshot>({
+      type: 'hooks:delete',
+      hookId,
+      scope,
+    })
+    applyHookCatalog(catalog)
+  }
+
+  const trustWorkspaceHooks = async (): Promise<void> => {
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
+      workspaceHookTrust.value = {
+        ...workspaceHookTrust.value,
+        trusted: true,
+        pendingHooks: [],
+      }
+      return
+    }
+    const catalog = await runtimeBridge.invoke<HookCatalogSnapshot>({
+      type: 'hooks:trust-workspace',
+    })
+    applyHookCatalog(catalog)
+  }
+
+  const dryRunHook = async (input: HookDryRunInput): Promise<HookExecutionLogEntry> => {
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
+      const target = allHooks.value.find((h) => h.id === input.hookId)
+      const entry: HookExecutionLogEntry = {
+        id: `preview-dry-${Date.now()}`,
+        timestamp: Date.now(),
+        event: target?.event || 'PreToolUse',
+        hookId: input.hookId,
+        hookName: target?.name || '预览 Hook',
+        scope: target?.scope || 'global',
+        toolName: input.toolName || 'edit_file',
+        targetPath: input.targetPath || 'src/App.vue',
+        status: 'passed',
+        exitCode: 0,
+        durationMs: 24,
+        stdout: '离线预览模拟试运行通过',
+      }
+      hookLogs.value = [...hookLogs.value, entry]
+      return entry
+    }
+    return runtimeBridge.invoke<HookExecutionLogEntry>({
+      type: 'hooks:dry-run',
+      input,
+    })
+  }
+
+  const clearHookLogs = async (): Promise<void> => {
+    const authStore = useAuthStore()
+    if (!authStore.isUiPreviewMode && runtimeBridge.isElectronRuntimeAvailable()) {
+      await runtimeBridge.invoke({ type: 'hooks:clear-logs' })
+    }
+    hookLogs.value = []
+  }
+
   const hydratePreviewEcosystem = () => {
     mcpServers.value = PREVIEW_MCP_SERVERS.map((srv) => ({
       ...srv,
@@ -620,6 +1114,24 @@ export const useEcosystemStore = defineStore('ecosystem', () => {
     workspaceSkills.value = PREVIEW_SKILLS.map((s) => ({ ...s }))
     skillDiagnostics.value = []
     inspectedSkill.value = null
+    rules.value = PREVIEW_RULES.map((r) => ({ ...r, globs: [...r.globs] }))
+    ruleDiagnostics.value = []
+    totalEnabledAlwaysRuleChars.value = PREVIEW_RULES.filter(
+      (r) => r.enabled && r.trigger === 'always_on',
+    ).reduce((sum, r) => sum + r.charCount, 0)
+    manualActiveRuleIds.value = []
+    inspectedRule.value = null
+    globalHooks.value = PREVIEW_HOOKS_GLOBAL.map((h) => ({ ...h }))
+    workspaceHooks.value = PREVIEW_HOOKS_WORKSPACE.map((h) => ({ ...h }))
+    workspaceHookTrust.value = {
+      workspaceRoot: 'D:/webstormProjects/aiChatProjects',
+      hasWorkspaceHooks: true,
+      trusted: true,
+      configHash: 'preview-hash',
+      pendingHooks: [],
+    }
+    hookDiagnostics.value = []
+    hookLogs.value = PREVIEW_HOOK_LOGS.map((l) => ({ ...l }))
   }
 
   const resetPreviewEcosystem = () => {
@@ -628,6 +1140,16 @@ export const useEcosystemStore = defineStore('ecosystem', () => {
     workspaceSkills.value = []
     skillDiagnostics.value = []
     inspectedSkill.value = null
+    rules.value = []
+    ruleDiagnostics.value = []
+    totalEnabledAlwaysRuleChars.value = 0
+    manualActiveRuleIds.value = []
+    inspectedRule.value = null
+    globalHooks.value = []
+    workspaceHooks.value = []
+    workspaceHookTrust.value = createEmptyTrustState()
+    hookDiagnostics.value = []
+    hookLogs.value = []
   }
 
   const handleRuntimeEvent = (event: RuntimeEvent) => {
@@ -653,6 +1175,20 @@ export const useEcosystemStore = defineStore('ecosystem', () => {
       ) {
         inspectedSkill.value = null
       }
+      return
+    }
+    if (event.type === 'rules:catalog-changed') {
+      applyRuleCatalog(event.catalog)
+      return
+    }
+    if (event.type === 'hooks:catalog-changed') {
+      applyHookCatalog(event.catalog)
+      return
+    }
+    if (event.type === 'hooks:logs-appended') {
+      if (event.entries.length === 0) return
+      const merged = [...hookLogs.value, ...event.entries]
+      hookLogs.value = merged.length > 300 ? merged.slice(-300) : merged
     }
   }
 
@@ -662,6 +1198,17 @@ export const useEcosystemStore = defineStore('ecosystem', () => {
     workspaceSkills,
     skillDiagnostics,
     inspectedSkill,
+    rules,
+    ruleDiagnostics,
+    totalEnabledAlwaysRuleChars,
+    manualActiveRuleIds,
+    inspectedRule,
+    globalHooks,
+    workspaceHooks,
+    allHooks,
+    workspaceHookTrust,
+    hookDiagnostics,
+    hookLogs,
     loading,
     connectedServerCount,
     connectedMcpToolCount,
@@ -671,6 +1218,9 @@ export const useEcosystemStore = defineStore('ecosystem', () => {
     allMcpResourceTemplates,
     allMcpPrompts,
     mcpErrorLogCount,
+    enabledRuleCount,
+    enabledHookCount,
+    hasUntrustedWorkspaceHooks,
     activeEcosystemCount,
     isServerBusy,
     syncAll,
@@ -688,6 +1238,21 @@ export const useEcosystemStore = defineStore('ecosystem', () => {
     refreshSkills,
     inspectSkill,
     clearInspectedSkill,
+    refreshRules,
+    readRuleDetail,
+    clearInspectedRule,
+    toggleRule,
+    toggleManualRuleForSession,
+    saveRule,
+    deleteRule,
+    testRuleGlob,
+    refreshHooks,
+    saveHook,
+    toggleHook,
+    deleteHook,
+    trustWorkspaceHooks,
+    dryRunHook,
+    clearHookLogs,
     hydratePreviewEcosystem,
     resetPreviewEcosystem,
     handleRuntimeEvent,

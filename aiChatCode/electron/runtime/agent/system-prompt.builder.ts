@@ -5,21 +5,40 @@ import type {
   DiscoveredSkillSummary,
   ProposedExecutionPlan,
 } from '../../ipc/protocol'
+import type { ResolvedActiveRule } from '../rules/rule-registry.service'
 
 const MAX_PROJECT_GUIDE_CHARS = 8000
 
+function formatActiveRulesBlock(activeRules?: ResolvedActiveRule[]): string {
+  if (!activeRules || activeRules.length === 0) return ''
+  const sections = activeRules.map((rule) => {
+    const scopeLabel = rule.scope === 'workspace' ? '工作区' : '全局'
+    const reasonHint = rule.matchedReason ? ` · ${rule.matchedReason}` : ''
+    return `### ${rule.title} (${scopeLabel} · ${rule.relativePath}${reasonHint})\n${rule.body}`
+  })
+  return `\n## 已激活工程规则（请严格遵循）\n${sections.join('\n\n')}`
+}
+
 /**
  * 构造本地编码 Agent 的系统提示词
- * 自动注入工作区根目录、OS/Shell 环境、顶层目录结构、项目规范、渐进式技能索引与已批准蓝图
+ * 自动注入工作区根目录、OS/Shell 环境、顶层目录结构、分层作用域规则、渐进式技能索引与已批准蓝图
  */
 export async function buildCodingSystemPrompt(params: {
   workspaceRoot?: string
   mode: AgentExecutionMode
   approvedPlan?: ProposedExecutionPlan
   availableSkills?: DiscoveredSkillSummary[]
+  activeRules?: ResolvedActiveRule[]
   connectedMcpServers?: Array<{ name: string; toolCount: number }>
 }): Promise<string> {
-  const { workspaceRoot, mode, approvedPlan, availableSkills, connectedMcpServers } = params
+  const {
+    workspaceRoot,
+    mode,
+    approvedPlan,
+    availableSkills,
+    activeRules,
+    connectedMcpServers,
+  } = params
   const normalizedRoot = workspaceRoot?.trim() || ''
   const osLabel =
     process.platform === 'win32'
@@ -47,6 +66,8 @@ export async function buildCodingSystemPrompt(params: {
           .join('\n')}`
       : ''
 
+  const rulesBlock = formatActiveRulesBlock(activeRules)
+
   // 未关联本地项目工作区时，切换为纯净的自由对话 / 视觉分析 / 全局能力提示词
   if (!normalizedRoot) {
     const standaloneModeRule =
@@ -65,6 +86,7 @@ export async function buildCodingSystemPrompt(params: {
       '- 回答紧扣用户目标，提供清晰可落地的技术结论或示例代码。',
       '- 若工具执行被用户拒绝或权限策略拦截，立即尊重决策并向用户说明后续可选方案。',
       `当前运行环境：${osLabel}`,
+      rulesBlock,
       skillsIndexBlock,
       mcpSummaryBlock,
     ]
@@ -84,20 +106,23 @@ export async function buildCodingSystemPrompt(params: {
     // 忽略读取异常
   }
 
-  let projectGuide = ''
-  for (const guideFile of ['AGENTS.md', 'CLAUDE.md']) {
-    try {
-      const content = await fs.readFile(path.join(normalizedRoot, guideFile), 'utf8')
-      if (content.trim()) {
-        const trimmed =
-          content.length > MAX_PROJECT_GUIDE_CHARS
-            ? `${content.slice(0, MAX_PROJECT_GUIDE_CHARS)}\n... [项目规范文件已截断至 8000 字符]`
-            : content
-        projectGuide = `\n## 项目内规范 (${guideFile})\n${trimmed}`
-        break
+  // 当未接入 RuleRegistryService（如独立单测）时，保留读取根目录 AGENTS.md / CLAUDE.md 向下兼容
+  let projectGuide = rulesBlock
+  if (activeRules === undefined) {
+    for (const guideFile of ['AGENTS.md', 'CLAUDE.md']) {
+      try {
+        const content = await fs.readFile(path.join(normalizedRoot, guideFile), 'utf8')
+        if (content.trim()) {
+          const trimmed =
+            content.length > MAX_PROJECT_GUIDE_CHARS
+              ? `${content.slice(0, MAX_PROJECT_GUIDE_CHARS)}\n... [项目规范文件已截断至 8000 字符]`
+              : content
+          projectGuide = `\n## 项目内规范 (${guideFile})\n${trimmed}`
+          break
+        }
+      } catch {
+        // 未找到该规范文件则尝试下一个
       }
-    } catch {
-      // 未找到该规范文件则尝试下一个
     }
   }
 
