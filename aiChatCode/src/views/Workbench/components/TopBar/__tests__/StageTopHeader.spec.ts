@@ -1,6 +1,9 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { CURRENT_APP_VERSION } from '@/api/version'
+import { useAppearanceStore } from '@/stores/appearance'
+import { useAppUpdateStore } from '@/stores/appUpdate'
 import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import StageTopHeader from '../StageTopHeader.vue'
 
@@ -29,7 +32,7 @@ describe('StageTopHeader', () => {
     expect(menuLayer).not.toBeNull()
     expect(menuLayer?.textContent).toContain('文件')
     expect(menuLayer?.textContent).toContain('缩放')
-    expect(menuLayer?.textContent).toContain('版本 0.1.0')
+    expect(menuLayer?.textContent).toContain(`版本 ${CURRENT_APP_VERSION}`)
     expect(menuLayer?.textContent).toContain('检查更新')
     expect(menuLayer?.textContent).toContain('新建会话')
     expect(menuLayer?.textContent).toContain('Ctrl+N')
@@ -68,6 +71,38 @@ describe('StageTopHeader', () => {
 
     expect(layoutStore.searchModalOpen).toBe(true)
     expect(layoutStore.searchModalInitialQuery).toBe('>')
+    wrapper.unmount()
+  })
+
+  it('检测到可用更新时在顶栏展示轻量更新胶囊并可直达系统设置通用页', async () => {
+    const updateStore = useAppUpdateStore()
+    const appearanceStore = useAppearanceStore()
+    updateStore.latestInfo = {
+      latestVersion: '0.2.2',
+      latestVersionCode: 202,
+      minSupportedVersion: '0.1.0',
+      downloadUrl: 'https://aichat.yanggenbwebsite.site/downloads/ERJ-Code-0.2.2-Setup.exe',
+      packageSize: '88.2 MB',
+      releaseNotes: ['优化更新体验'],
+      forceUpdate: false,
+      publishedAt: '2026-12-16T10:00:00.000Z',
+      hasUpdate: true,
+      currentVersion: CURRENT_APP_VERSION,
+    }
+    updateStore.status = 'available'
+
+    const wrapper = mount(StageTopHeader, {
+      attachTo: document.body,
+    })
+
+    const pill = wrapper.find('.update-pill-btn')
+    expect(pill.exists()).toBe(true)
+    expect(pill.text()).toContain('v0.2.2 可用')
+    expect(wrapper.find('.brand-update-dot').exists()).toBe(true)
+
+    await pill.trigger('click')
+    expect(appearanceStore.settingsOpen).toBe(true)
+    expect(appearanceStore.activeSettingsSection).toBe('general')
     wrapper.unmount()
   })
 })

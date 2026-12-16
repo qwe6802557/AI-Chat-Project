@@ -406,21 +406,93 @@
                       </div>
                       <div class="version-actions">
                         <button
+                          v-if="updateStore.status === 'downloaded'"
+                          type="button"
+                          class="token-pill primary clickable"
+                          @click="handleInstallUpdate"
+                        >
+                          立即安装并重启
+                        </button>
+                        <button
+                          v-else-if="updateStore.isDownloading"
                           type="button"
                           class="token-pill clickable"
-                          :disabled="checkingVersion"
+                          @click="handleCancelUpdateDownload"
+                        >
+                          取消下载
+                        </button>
+                        <button
+                          v-else-if="updateStore.hasUpdate && updateStore.isDesktopUpdaterReady"
+                          type="button"
+                          class="token-pill primary clickable"
+                          @click="handleStartUpdateDownload"
+                        >
+                          立即下载更新
+                        </button>
+                        <button
+                          type="button"
+                          class="token-pill clickable"
+                          :disabled="updateStore.status === 'checking' || updateStore.isDownloading"
                           @click="handleCheckVersion"
                         >
-                          {{ checkingVersion ? '检测中...' : '检查更新' }}
+                          {{ updateStore.status === 'checking' ? '检测中...' : '检查更新' }}
                         </button>
                         <button
                           type="button"
                           class="token-pill clickable"
                           @click="handleOpenInstallerDownload"
                         >
-                          下载安装包
+                          浏览器下载
                         </button>
                       </div>
+                    </div>
+
+                    <div v-if="updateStore.isDownloading" class="update-detail-panel">
+                      <div class="update-progress-track">
+                        <div
+                          class="update-progress-fill"
+                          :style="{ width: `${updateStore.downloadPercent}%` }"
+                        />
+                      </div>
+                      <div class="update-progress-meta mono-num">
+                        <span>{{ downloadProgressSummary }}</span>
+                        <span>{{ updateStore.downloadPercent }}%</span>
+                      </div>
+                    </div>
+
+                    <div
+                      v-else-if="updateStore.status === 'downloaded'"
+                      class="update-detail-panel is-ready"
+                    >
+                      <div class="update-verified-line mono-num">
+                        SHA-256 完整性校验已通过
+                        <span v-if="updateStore.downloadedSha256">
+                          · {{ updateStore.downloadedSha256.slice(0, 12) }}…
+                        </span>
+                      </div>
+                      <div class="update-verified-tip">
+                        点击「立即安装并重启」后，将自动释放后台运行时并拉起安装包覆盖升级。
+                      </div>
+                    </div>
+
+                    <div
+                      v-if="updateStore.hasUpdate && updateStore.latestInfo?.releaseNotes?.length"
+                      class="update-notes-panel"
+                    >
+                      <div class="update-notes-head">
+                        <span>v{{ updateStore.latestInfo.latestVersion }} 更新内容</span>
+                        <span v-if="updateStore.isForceUpdate" class="update-force-tag">
+                          建议立即升级
+                        </span>
+                      </div>
+                      <ul class="update-notes-list">
+                        <li
+                          v-for="(note, idx) in updateStore.latestInfo.releaseNotes"
+                          :key="idx"
+                        >
+                          {{ note }}
+                        </li>
+                      </ul>
                     </div>
                   </div>
                 </div>
@@ -870,11 +942,6 @@ import { message } from 'ant-design-vue'
 import { ChevronDown, ChevronRight, Search, X } from 'lucide-vue-next'
 import type { ExecutionPermissionMode } from '../../../../../electron/ipc/protocol'
 import { DEFAULT_CLOUD_API_BASE, DEFAULT_LOCAL_API_BASE } from '@/api/request'
-import {
-  type AppVersionCheckResult,
-  CURRENT_APP_VERSION,
-  checkDesktopVersion,
-} from '@/api/version'
 import ThemeModeSegment from '@/components/ThemeModeSegment.vue'
 import { useAgentTaskStore } from '@/stores/agentTask'
 import {
@@ -884,12 +951,14 @@ import {
   type UiFontPreset,
   useAppearanceStore,
 } from '@/stores/appearance'
+import { formatByteSize, useAppUpdateStore } from '@/stores/appUpdate'
 import { useAuthStore } from '@/stores/auth'
 import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
 import ThemeCodePreviewBox from './ThemeCodePreviewBox.vue'
 
 const appearanceStore = useAppearanceStore()
+const updateStore = useAppUpdateStore()
 const authStore = useAuthStore()
 const agentStore = useAgentTaskStore()
 const workspaceStore = useWorkspaceStore()
@@ -908,42 +977,74 @@ const searchKeyword = ref('')
 const showLightPreview = ref(false)
 const showDarkPreview = ref(false)
 const openMenu = ref<SettingsPopoverKey | null>(null)
-const checkingVersion = ref(false)
-const versionCheckError = ref('')
-const latestVersionInfo = ref<AppVersionCheckResult | null>(null)
 
 const versionStatusText = computed(() => {
-  if (versionCheckError.value) {
-    return `ERJ Code v${CURRENT_APP_VERSION} · 检测失败：${versionCheckError.value}`
+  if (updateStore.status === 'error' && updateStore.error) {
+    return `ERJ Code v${updateStore.currentVersion} · ${updateStore.error}`
   }
-  if (!latestVersionInfo.value) {
-    return `ERJ Code v${CURRENT_APP_VERSION} · Windows x64 桌面编码智能体`
+  if (updateStore.status === 'downloaded' && updateStore.latestInfo) {
+    return `新版本 v${updateStore.latestInfo.latestVersion} 已下载并校验通过，随时可安装重启`
   }
-  const info = latestVersionInfo.value
+  if (updateStore.status === 'verifying' && updateStore.latestInfo) {
+    return `正在校验 v${updateStore.latestInfo.latestVersion} 安装包 SHA-256 指纹...`
+  }
+  if (updateStore.status === 'downloading' && updateStore.latestInfo) {
+    return `正在下载 ERJ Code v${updateStore.latestInfo.latestVersion}（${updateStore.latestInfo.packageSize}）`
+  }
+  if (!updateStore.latestInfo) {
+    return `ERJ Code v${updateStore.currentVersion} · Windows x64 桌面编码智能体`
+  }
+  const info = updateStore.latestInfo
   if (info.hasUpdate) {
     return `发现新版本 v${info.latestVersion}（当前 v${info.currentVersion} · ${info.packageSize}）`
   }
   return `当前已是最新版本 v${info.latestVersion}（${info.packageSize}）`
 })
 
+const downloadProgressSummary = computed(() => {
+  if (updateStore.status === 'verifying') {
+    return '正在校验 SHA-256 完整性...'
+  }
+  const prog = updateStore.progress
+  if (!prog) return '准备下载安装包...'
+  const received = formatByteSize(prog.receivedBytes)
+  const total = prog.totalBytes > 0 ? formatByteSize(prog.totalBytes) : '--'
+  const speed = prog.bytesPerSecond > 0 ? ` · ${formatByteSize(prog.bytesPerSecond)}/s` : ''
+  return `${received} / ${total}${speed}`
+})
+
 const handleCheckVersion = async () => {
-  if (checkingVersion.value) return
-  checkingVersion.value = true
-  versionCheckError.value = ''
   try {
-    latestVersionInfo.value = await checkDesktopVersion()
+    await updateStore.checkForUpdates()
+  } catch {
+    // 错误已写入 updateStore.error 展示在版本行
+  }
+}
+
+const handleStartUpdateDownload = async () => {
+  try {
+    await updateStore.startDownload()
+    message.success('安装包校验通过，点击「立即安装并重启」完成升级')
   } catch (err) {
-    versionCheckError.value = err instanceof Error ? err.message : '网络异常'
-  } finally {
-    checkingVersion.value = false
+    message.error(err instanceof Error ? err.message : '更新包下载失败')
+  }
+}
+
+const handleCancelUpdateDownload = async () => {
+  await updateStore.cancelDownload()
+  message.info('已取消更新包下载')
+}
+
+const handleInstallUpdate = async () => {
+  try {
+    await updateStore.installNow()
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '启动安装程序失败')
   }
 }
 
 const handleOpenInstallerDownload = () => {
-  const url =
-    latestVersionInfo.value?.downloadUrl ||
-    `${authStore.apiBaseUrl}/downloads/ERJ-Code-latest-Setup.exe`
-  window.open(url, '_blank', 'noopener,noreferrer')
+  void updateStore.openExternalDownload()
 }
 
 const UI_FONT_OPTIONS: UiFontPreset[] = ['Instrument Sans', 'Plus Jakarta Sans', 'System UI']
@@ -1545,11 +1646,98 @@ onBeforeUnmount(() => {
   cursor: wait;
 }
 
+.token-pill.primary {
+  border-color: var(--erj-accent);
+  background: var(--erj-accent);
+  color: #ffffff;
+}
+
+.token-pill.primary:hover {
+  filter: brightness(1.06);
+}
+
 .version-actions {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 8px;
   flex-shrink: 0;
+}
+
+.update-detail-panel {
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--erj-border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.update-progress-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--erj-surface-subtle);
+  overflow: hidden;
+}
+
+.update-progress-fill {
+  height: 100%;
+  border-radius: 9999px;
+  background: var(--erj-accent);
+  transition: width 0.16s ease;
+}
+
+.update-progress-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--erj-ink-muted);
+}
+
+.update-verified-line {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--erj-accent);
+}
+
+.update-verified-tip {
+  font-size: 11.5px;
+  color: var(--erj-ink-muted);
+}
+
+.update-notes-panel {
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--erj-border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.update-notes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--erj-ink-primary);
+}
+
+.update-force-tag {
+  font-size: 11px;
+  color: var(--erj-accent);
+}
+
+.update-notes-list {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--erj-ink-muted);
 }
 
 .swatch-pair {

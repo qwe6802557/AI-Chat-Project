@@ -14,6 +14,7 @@
           >
             <ErjBrandLogo compact :show-text="false" />
             <ChevronDown :size="11" :stroke-width="1.75" class="brand-caret" />
+            <span v-if="updateStore.hasUpdate" class="brand-update-dot" aria-hidden="true" />
           </button>
 
           <Teleport to="body">
@@ -56,7 +57,7 @@
 
                 <div class="logo-menu-divider" role="separator" />
 
-                <div class="logo-menu-version mono-num">版本 {{ appVersion }}</div>
+                <div class="logo-menu-version mono-num">版本 {{ updateStore.currentVersion }}</div>
 
                 <button
                   type="button"
@@ -66,6 +67,7 @@
                   @click="handleCheckUpdates"
                 >
                   <span class="menu-row-label">检查更新</span>
+                  <span v-if="menuUpdateHint" class="menu-row-kbd mono-num">{{ menuUpdateHint }}</span>
                 </button>
               </div>
 
@@ -215,6 +217,17 @@
 
     <div class="header-right">
       <button
+        v-if="topBarUpdatePillText"
+        type="button"
+        :class="['update-pill-btn', { 'is-ready': updateStore.status === 'downloaded' }]"
+        :title="topBarUpdatePillTitle"
+        @click="handleOpenUpdateEntry"
+      >
+        <span class="update-pill-dot" aria-hidden="true" />
+        <span class="mono-num">{{ topBarUpdatePillText }}</span>
+      </button>
+
+      <button
         v-if="activeSession"
         type="button"
         :class="['ghost-icon-btn', { active: Boolean(activeSession.pinned) }]"
@@ -289,10 +302,10 @@ import {
   SquareTerminal,
   Sun,
 } from 'lucide-vue-next'
-import { checkDesktopVersion } from '@/api/version'
 import ErjBrandLogo from '@/components/ErjBrandLogo.vue'
 import { useAgentTaskStore } from '@/stores/agentTask'
 import { useAppearanceStore } from '@/stores/appearance'
+import { useAppUpdateStore } from '@/stores/appUpdate'
 import { useAuthStore } from '@/stores/auth'
 import { useDiffReviewStore } from '@/stores/diffReview'
 import { useTerminalStore } from '@/stores/terminal'
@@ -301,6 +314,7 @@ import { useWorkspaceStore } from '@/stores/workspace'
 
 const authStore = useAuthStore()
 const appearanceStore = useAppearanceStore()
+const updateStore = useAppUpdateStore()
 const workspaceStore = useWorkspaceStore()
 const agentStore = useAgentTaskStore()
 const diffStore = useDiffReviewStore()
@@ -314,7 +328,36 @@ const brandMenuRootRef = ref<HTMLElement | null>(null)
 const brandMenuOpen = ref(false)
 const activeSubmenu = ref<LogoSubmenuKey>(null)
 const menuPos = ref({ top: 40, left: 8 })
-const appVersion = ref<string>(typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.1.0')
+
+const menuUpdateHint = computed(() => {
+  if (updateStore.status === 'downloaded') return '待安装'
+  if (updateStore.status === 'downloading') return `${updateStore.downloadPercent}%`
+  if (updateStore.status === 'verifying') return '校验中'
+  if (updateStore.hasUpdate && updateStore.latestInfo) {
+    return `v${updateStore.latestInfo.latestVersion}`
+  }
+  return ''
+})
+
+const topBarUpdatePillText = computed(() => {
+  if (updateStore.status === 'downloaded') return '重启更新'
+  if (updateStore.status === 'verifying') return '校验中'
+  if (updateStore.status === 'downloading') return `更新 ${updateStore.downloadPercent}%`
+  if (updateStore.hasUpdate && updateStore.latestInfo) {
+    return `v${updateStore.latestInfo.latestVersion} 可用`
+  }
+  return ''
+})
+
+const topBarUpdatePillTitle = computed(() => {
+  if (updateStore.status === 'downloaded') {
+    return '新版本安装包已校验就绪，点击打开更新面板执行安装并重启'
+  }
+  if (updateStore.hasUpdate && updateStore.latestInfo) {
+    return `发现 ERJ Code v${updateStore.latestInfo.latestVersion}，点击查看更新内容`
+  }
+  return '查看应用更新状态'
+})
 
 const brandMenuStyle = computed(() => ({
   top: `${menuPos.value.top}px`,
@@ -381,14 +424,7 @@ const handleDocumentKeydown = (e: KeyboardEvent) => {
 onMounted(() => {
   window.addEventListener('pointerdown', handleDocumentPointerDown)
   window.addEventListener('keydown', handleDocumentKeydown)
-  if (typeof window !== 'undefined' && window.erjCodeAPI?.getAppVersion) {
-    void window.erjCodeAPI
-      .getAppVersion()
-      .then((ver) => {
-        if (ver) appVersion.value = ver
-      })
-      .catch(() => undefined)
-  }
+  void updateStore.syncCurrentVersion()
 })
 
 onBeforeUnmount(() => {
@@ -476,16 +512,25 @@ const handleZoomAction = async (action: 'in' | 'out' | 'reset') => {
   message.info(`界面缩放：${Math.round(next * 100)}%`)
 }
 
+const handleOpenUpdateEntry = () => {
+  appearanceStore.openSettings('general')
+}
+
 const handleCheckUpdates = async () => {
   closeBrandMenu()
   if (authStore.isUiPreviewMode) {
-    message.info(`ERJ Code v${appVersion.value}（离线预览模式无法连接云端更新服务）`)
+    message.info(`ERJ Code v${updateStore.currentVersion}（离线预览模式无法连接云端更新服务）`)
+    return
+  }
+  if (updateStore.isDownloading || updateStore.status === 'downloaded') {
+    appearanceStore.openSettings('general')
     return
   }
   const hideLoading = message.loading('正在检查更新...', 0)
   try {
-    const info = await checkDesktopVersion(appVersion.value)
+    const info = await updateStore.checkForUpdates()
     hideLoading()
+    if (!info) return
     if (info.hasUpdate) {
       message.info(`发现新版本 v${info.latestVersion}（当前 v${info.currentVersion}），已打开更新入口`)
       appearanceStore.openSettings('general')
@@ -561,6 +606,7 @@ const handleOpenRecent = async (dir: string) => {
 }
 
 .brand-menu-btn {
+  position: relative;
   height: 27px;
   padding: 0 7px 0 6px;
   border: 1px solid transparent;
@@ -583,6 +629,50 @@ const handleOpenRecent = async (dir: string) => {
 
 .brand-caret {
   opacity: 0.72;
+}
+
+.brand-update-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--erj-accent);
+}
+
+.update-pill-btn {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 9999px;
+  border: 1px solid var(--erj-border-hairline);
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-primary);
+  font-size: 11px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.update-pill-btn:hover {
+  border-color: var(--erj-accent);
+}
+
+.update-pill-btn.is-ready {
+  border-color: var(--erj-accent);
+  color: var(--erj-accent);
+}
+
+.update-pill-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--erj-accent);
+  flex-shrink: 0;
 }
 
 .breadcrumb-line {

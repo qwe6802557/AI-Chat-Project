@@ -10,6 +10,9 @@ export interface AppVersionCheckResult {
   minSupportedVersion: string
   downloadUrl: string
   packageSize: string
+  fileName?: string
+  fileSizeBytes?: number
+  sha256?: string
   releaseNotes: string[]
   forceUpdate: boolean
   publishedAt: string
@@ -18,7 +21,7 @@ export interface AppVersionCheckResult {
 }
 
 export const CURRENT_APP_VERSION =
-  typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.1.0'
+  typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.2.1'
 export const DESKTOP_UPDATE_PLATFORM = 'windows-code'
 
 /**

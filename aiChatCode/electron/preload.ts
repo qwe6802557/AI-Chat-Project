@@ -1,4 +1,9 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import type {
+  DesktopUpdateDownloadPayload,
+  DesktopUpdateDownloadResult,
+  DesktopUpdateProgressEvent,
+} from './updater/desktop-updater.service'
 
 // contextIsolation: true 下必须通过 window.postMessage 转移列表传递 MessagePort，才能保留完整原型方法
 ipcRenderer.on('erj-code:runtime-port', (event) => {
@@ -33,6 +38,27 @@ const erjCodeAPI = {
     ipcRenderer.invoke('erj-code:get-zoom-factor'),
   setZoomFactor: (factor: number): Promise<number> =>
     ipcRenderer.invoke('erj-code:set-zoom-factor', factor),
+  downloadUpdate: (
+    payload: DesktopUpdateDownloadPayload,
+  ): Promise<DesktopUpdateDownloadResult> =>
+    ipcRenderer.invoke('erj-code:update-download', payload),
+  cancelUpdateDownload: (): Promise<boolean> =>
+    ipcRenderer.invoke('erj-code:update-cancel'),
+  installDownloadedUpdate: (filePath: string): Promise<boolean> =>
+    ipcRenderer.invoke('erj-code:update-install', filePath),
+  openExternalUrl: (url: string): Promise<boolean> =>
+    ipcRenderer.invoke('erj-code:open-external', url),
+  onUpdateProgress: (
+    listener: (event: DesktopUpdateProgressEvent) => void,
+  ): (() => void) => {
+    const handler = (_ipcEvent: IpcRendererEvent, payload: DesktopUpdateProgressEvent) => {
+      listener(payload)
+    }
+    ipcRenderer.on('erj-code:update-progress', handler)
+    return () => {
+      ipcRenderer.off('erj-code:update-progress', handler)
+    }
+  },
 }
 
 export type ErjCodeAPI = typeof erjCodeAPI

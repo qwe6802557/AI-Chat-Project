@@ -13,6 +13,10 @@ import {
   utilityProcess,
   type UtilityProcess,
 } from 'electron'
+import {
+  DesktopUpdaterService,
+  type DesktopUpdateDownloadPayload,
+} from './updater/desktop-updater.service'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const APP_ROOT = path.join(__dirname, '..')
@@ -26,6 +30,7 @@ if (customUserDataDir) {
 
 let mainWindow: BrowserWindow | null = null
 let runtimeProcess: UtilityProcess | null = null
+let desktopUpdater: DesktopUpdaterService | null = null
 
 interface StoredCredentials {
   encrypted: boolean
@@ -34,6 +39,48 @@ interface StoredCredentials {
 
 function getCredentialsFilePath(): string {
   return path.join(app.getPath('userData'), 'credentials.json')
+}
+
+function getDesktopUpdater(): DesktopUpdaterService {
+  if (!desktopUpdater) {
+    const updatesDir = path.join(app.getPath('temp'), 'erj-code-updates')
+    desktopUpdater = new DesktopUpdaterService(updatesDir, (progress) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('erj-code:update-progress', progress)
+      }
+    })
+  }
+  return desktopUpdater
+}
+
+async function stopRuntimeProcessGracefully(timeoutMs = 800): Promise<void> {
+  const proc = runtimeProcess
+  if (!proc) return
+
+  await new Promise<void>((resolve) => {
+    let settled = false
+    const finish = () => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve()
+    }
+    const timer = setTimeout(() => {
+      try {
+        proc.kill()
+      } catch {
+        // 忽略已退出的子进程句柄异常
+      }
+      finish()
+    }, timeoutMs)
+
+    proc.once('exit', finish)
+    try {
+      proc.postMessage({ type: 'shutdown' })
+    } catch {
+      finish()
+    }
+  })
 }
 
 function ensureRuntimeProcess(): UtilityProcess {
@@ -133,6 +180,32 @@ function registerIpcHandlers(): void {
     const clamped = Math.min(1.5, Math.max(0.75, Math.round(factor * 100) / 100))
     win.webContents.setZoomFactor(clamped)
     return clamped
+  })
+
+  ipcMain.handle(
+    'erj-code:update-download',
+    async (_event, payload: DesktopUpdateDownloadPayload) => {
+      return await getDesktopUpdater().downloadUpdate(payload)
+    },
+  )
+
+  ipcMain.handle('erj-code:update-cancel', () => {
+    return getDesktopUpdater().cancelDownload()
+  })
+
+  ipcMain.handle('erj-code:update-install', async (_event, filePath: string) => {
+    return await getDesktopUpdater().installUpdate(filePath, {
+      beforeLaunch: () => stopRuntimeProcessGracefully(800),
+      quitApp: () => app.quit(),
+    })
+  })
+
+  ipcMain.handle('erj-code:open-external', async (_event, rawUrl: string) => {
+    if (typeof rawUrl !== 'string' || !/^https?:\/\//i.test(rawUrl.trim())) {
+      throw new Error('仅支持打开 HTTP/HTTPS 外部链接')
+    }
+    await shell.openExternal(rawUrl.trim())
+    return true
   })
 }
 
