@@ -48,13 +48,15 @@ describe('LandingPage', () => {
     expect(wrapper.find('.reasoning-content').exists()).toBe(false)
   })
 
-  it('provides Android APK, Windows Releases links and workspace navigation CTAs', async () => {
+  it('provides ERJ Code, Android APK, Windows Releases links and workspace navigation CTAs', async () => {
     const wrapper = mount(LandingPage)
     const links = wrapper.findAll('#downloads a')
 
+    const erjCodeLink = links.find((a) => a.text().includes('ERJ Code (Windows)'))
     const windowsLink = links.find((a) => a.text().includes('Windows 客户端'))
     const androidLink = links.find((a) => a.text().includes('Android APK'))
 
+    expect(erjCodeLink?.attributes('href')).toContain('/downloads/ERJ-Code-latest-Setup.exe')
     expect(windowsLink?.attributes('href')).toContain('/releases/latest')
     expect(androidLink?.attributes('href')).toContain('/downloads/aichat-latest.apk')
 

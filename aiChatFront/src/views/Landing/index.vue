@@ -102,13 +102,22 @@
         <div class="sync-content-col">
           <div class="sync-copy">
             <span class="sync-eyebrow">CROSS-PLATFORM SYNC</span>
-            <h2 class="sync-title">Web · Electron 桌面端 · Flutter 移动端数据无缝同步</h2>
+            <h2 class="sync-title">Web · ERJ Code 编码端 · 桌面端 · 移动端全端协同</h2>
             <p class="sync-desc">
-              会话历史、知识库引用与 DAG 编排配置在所有终端实时同步。桌面端支持全局快捷键唤醒，移动端随时随地触发智能体任务。
+              会话历史、知识库引用与模型额度在所有终端实时同步。ERJ Code 桌面编码智能体直连本地仓库、终端与 MCP 生态，移动端随时触发智能体任务。
             </p>
           </div>
           <div class="sync-cta-group">
             <button type="button" class="btn-primary btn-lg" @click="goToWorkspace">打开 Web 工作台</button>
+            <a
+              :href="erjCodeDownloadUrl"
+              download
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn-secondary btn-lg"
+            >
+              ERJ Code (Windows)
+            </a>
             <a
               :href="windowsDownloadUrl"
               target="_blank"
@@ -187,6 +196,10 @@ defineOptions({
 const router = useRouter()
 
 const androidDownloadUrl = computed(() => resolveApiAssetUrl('/downloads/aichat-latest.apk'))
+
+const erjCodeDownloadUrl = computed(() =>
+  resolveApiAssetUrl('/downloads/ERJ-Code-latest-Setup.exe'),
+)
 
 const windowsDownloadUrl = computed(() => {
   const customUrl = import.meta.env.VITE_WINDOWS_DOWNLOAD_URL?.trim()

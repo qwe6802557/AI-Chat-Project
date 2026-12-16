@@ -1,0 +1,106 @@
+name: ERJ Code Release Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'GitHub Release tag (e.g. code-v0.2.0)'
+        required: false
+        type: string
+  push:
+    tags:
+      - 'code-v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: erj-code-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows-code-installer:
+    name: Build ERJ Code Windows Installer
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    defaults:
+      run:
+        working-directory: aiChatCode
+        shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.12.0'
+          cache: 'npm'
+          cache-dependency-path: aiChatCode/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check, lint and unit tests
+        run: |
+          npm run type-check
+          npm run lint
+          npm run test
+
+      - name: Build ERJ Code Windows NSIS Setup
+        run: npm run build:win
+
+      - name: Collect installer, blockmap and SHA-256
+        id: installer
+        run: |
+          $pkg = Get-Content -Raw -Encoding UTF8 "package.json" | ConvertFrom-Json
+          $version = [string]$pkg.version
+          $releaseDir = "release/$version"
+          $setup = Join-Path $releaseDir "ERJ-Code-$version-Setup.exe"
+          if (-not (Test-Path $setup)) { throw "未找到 ERJ Code 安装产物: $setup" }
+
+          $sha = (Get-FileHash -Path $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+          $sizeMb = [math]::Round((Get-Item $setup).Length / 1MB, 2)
+          $shaFile = Join-Path $releaseDir "SHA256SUMS.txt"
+          "$sha  ERJ-Code-$version-Setup.exe" | Set-Content -Path $shaFile -Encoding Ascii
+
+          Write-Host "Version: $version | Size: $sizeMb MB | SHA256: $sha"
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "setup=$setup" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "blockmap=$setup.blockmap" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "shafile=$shaFile" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ERJ-Code-Windows-Setup-${{ steps.installer.outputs.version }}
+          path: |
+            aiChatCode/${{ steps.installer.outputs.setup }}
+            aiChatCode/${{ steps.installer.outputs.blockmap }}
+            aiChatCode/${{ steps.installer.outputs.shafile }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ inputs.release_tag }}"
+          if (-not $tag -and "${{ github.ref_type }}" -eq "tag") {
+            $tag = "${{ github.ref_name }}"
+          }
+          if (-not $tag) {
+            $tag = "code-v${{ steps.installer.outputs.version }}"
+          }
+          $assets = @("${{ steps.installer.outputs.setup }}", "${{ steps.installer.outputs.shafile }}")
+          if (Test-Path "${{ steps.installer.outputs.blockmap }}") {
+            $assets += "${{ steps.installer.outputs.blockmap }}"
+          }
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag @assets --clobber
+          } else {
+            gh release create $tag @assets --title "ERJ Code v${{ steps.installer.outputs.version }}" --generate-notes
+          }

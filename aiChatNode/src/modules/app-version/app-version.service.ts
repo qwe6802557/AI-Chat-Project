@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import * as fs from 'node:fs';
+import { Injectable, InternalServerErrorException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 /**
@@ -10,6 +11,9 @@ export interface AppVersionInfo {
   minSupportedVersion: string;
   downloadUrl: string;
   packageSize: string;
+  fileName?: string;
+  fileSizeBytes?: number;
+  sha256?: string;
   releaseNotes: string[];
   forceUpdate: boolean;
   publishedAt: string;
@@ -23,62 +27,64 @@ export interface VersionCheckResult extends AppVersionInfo {
   currentVersion: string;
 }
 
+type SupportedPlatformKey = 'android' | 'windows-code';
+
+interface ManifestPlatformEntry {
+  latestVersion: string;
+  latestVersionCode: number;
+  minSupportedVersion: string;
+  downloadUrl: string;
+  packageSize: string;
+  fileName?: string;
+  fileSizeBytes?: number;
+  sha256?: string;
+  releaseNotes: string[];
+  forceUpdate?: boolean;
+  publishedAt: string;
+}
+
+type ReleaseManifestDocument = Partial<
+  Record<SupportedPlatformKey, ManifestPlatformEntry>
+>;
+
+interface ManifestCacheEntry {
+  path: string;
+  mtimeMs: number;
+  data: ReleaseManifestDocument;
+}
+
 /**
- * 移动端/跨端应用版本升级服务
+ * 跨端应用版本升级服务
+ * 支持通过 APP_VERSION_MANIFEST_PATH 加载动态 JSON 清单，发版替换清单即可即时生效而无需重启服务
  */
 @Injectable()
 export class AppVersionService {
+  private manifestCache: ManifestCacheEntry | null = null;
+
   constructor(private readonly configService: ConfigService) {}
 
   /**
    * 获取最新版本信息与配置
    */
   getLatestVersionInfo(platform = 'android'): AppVersionInfo {
-    const normalizedPlatform = (platform || 'android').trim().toLowerCase();
-    const baseUrl = this.configService.get<string>(
-      'APP_URL',
-      'https://aichat.yanggenbwebsite.site',
-    );
+    const platformKey = this.resolvePlatformKey(platform);
+    const baseUrl = this.resolveBaseUrl();
+    const manifestPath = this.configService
+      .get<string>('APP_VERSION_MANIFEST_PATH', '')
+      ?.trim();
 
-    if (
-      normalizedPlatform === 'windows-code' ||
-      normalizedPlatform === 'erj-code' ||
-      normalizedPlatform === 'code'
-    ) {
-      return {
-        latestVersion: '0.1.0',
-        latestVersionCode: 1,
-        minSupportedVersion: '0.1.0',
-        downloadUrl: `${baseUrl}/downloads/ERJ-Code-latest-Setup.exe`,
-        packageSize: '87.98 MB',
-        releaseNotes: [
-          '首发 ERJ Code 桌面编码智能体工作台，采用独立 UtilityProcess 本地 Runtime 与三级安全权限引擎',
-          '内置 7 大本地编码工具、Checkpoint 快照回滚、CodeMirror 6 块级 Diff 审阅与 node-pty 原生终端',
-          '支持浅色与曜石深色双主题、Agent/Plan/Ask 独立模式切换、三档字号联动及云端网关/自有 Key 双路由',
-        ],
-        forceUpdate: false,
-        publishedAt: '2026-12-13T03:30:00.000Z',
-      };
+    if (manifestPath) {
+      const manifest = this.loadManifestStrict(manifestPath);
+      const entry = manifest[platformKey];
+      if (!entry) {
+        throw new InternalServerErrorException(
+          `版本清单缺少平台条目: ${platformKey}`,
+        );
+      }
+      return this.normalizeVersionInfo(entry, baseUrl);
     }
 
-    const isAndroid = normalizedPlatform === 'android';
-
-    return {
-      latestVersion: '1.5.0',
-      latestVersionCode: 18,
-      minSupportedVersion: '1.0.0',
-      downloadUrl: isAndroid
-        ? `${baseUrl}/downloads/aichat-latest.apk`
-        : `${baseUrl}/downloads/aichat-latest.apk`,
-      packageSize: '10.31 MB',
-      releaseNotes: [
-        '重构 ERJ Chat 浅色画廊视觉体系，统一深度思考全宽面板并收纳常规工具调用',
-        '支持多表格分析、双轨 PPT 演示文稿工作室、品牌套件与扩展插件工具中心',
-        '移动端极致瘦身：原生库压缩 + R8 混淆与资源裁剪，安装包降至 10.31 MB，修复多账号缓存隔离与推理模型识别',
-      ],
-      forceUpdate: false,
-      publishedAt: '2026-12-07T03:40:00.000Z',
-    };
+    return this.getBuiltInVersionInfo(platformKey, baseUrl);
   }
 
   /**
@@ -91,11 +97,163 @@ export class AppVersionService {
     const latestInfo = this.getLatestVersionInfo(platform);
     const hasUpdate =
       this.compareSemver(latestInfo.latestVersion, currentVersion) > 0;
+    const belowMinSupported =
+      this.compareSemver(latestInfo.minSupportedVersion, currentVersion) > 0;
 
     return {
       ...latestInfo,
+      forceUpdate: Boolean(latestInfo.forceUpdate || belowMinSupported),
       hasUpdate,
       currentVersion,
+    };
+  }
+
+  private resolvePlatformKey(platform?: string): SupportedPlatformKey {
+    const normalized = (platform || 'android').trim().toLowerCase();
+    if (
+      normalized === 'windows-code' ||
+      normalized === 'erj-code' ||
+      normalized === 'code'
+    ) {
+      return 'windows-code';
+    }
+    return 'android';
+  }
+
+  private resolveBaseUrl(): string {
+    return this.configService
+      .get<string>('APP_URL', 'https://aichat.yanggenbwebsite.site')
+      .replace(/\/+$/, '');
+  }
+
+  private resolveDownloadUrl(rawUrl: string, baseUrl: string): string {
+    if (/^https?:\/\//i.test(rawUrl)) {
+      return rawUrl;
+    }
+    const normalizedPath = rawUrl.startsWith('/') ? rawUrl : `/${rawUrl}`;
+    return `${baseUrl}${normalizedPath}`;
+  }
+
+  /**
+   * 严格加载并校验外部版本清单；若清单缺失或损坏直接报错而非静默回退
+   */
+  private loadManifestStrict(manifestPath: string): ReleaseManifestDocument {
+    let stat: fs.Stats;
+    try {
+      stat = fs.statSync(manifestPath);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new InternalServerErrorException(
+        `无法读取版本清单文件 (${manifestPath}): ${reason}`,
+      );
+    }
+
+    if (
+      this.manifestCache &&
+      this.manifestCache.path === manifestPath &&
+      this.manifestCache.mtimeMs === stat.mtimeMs
+    ) {
+      return this.manifestCache.data;
+    }
+
+    let parsed: unknown;
+    try {
+      const raw = fs.readFileSync(manifestPath, 'utf8');
+      parsed = JSON.parse(raw);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new InternalServerErrorException(
+        `版本清单 JSON 解析失败 (${manifestPath}): ${reason}`,
+      );
+    }
+
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new InternalServerErrorException(
+        `版本清单根节点必须为 JSON 对象 (${manifestPath})`,
+      );
+    }
+
+    const doc = parsed as ReleaseManifestDocument;
+    this.manifestCache = {
+      path: manifestPath,
+      mtimeMs: stat.mtimeMs,
+      data: doc,
+    };
+    return doc;
+  }
+
+  private normalizeVersionInfo(
+    entry: ManifestPlatformEntry,
+    baseUrl: string,
+  ): AppVersionInfo {
+    if (
+      typeof entry.latestVersion !== 'string' ||
+      !entry.latestVersion.trim() ||
+      typeof entry.downloadUrl !== 'string' ||
+      !entry.downloadUrl.trim() ||
+      !Array.isArray(entry.releaseNotes)
+    ) {
+      throw new InternalServerErrorException('版本清单条目缺少必要元数据字段');
+    }
+
+    return {
+      latestVersion: entry.latestVersion.trim(),
+      latestVersionCode: Number(entry.latestVersionCode) || 1,
+      minSupportedVersion:
+        (entry.minSupportedVersion || entry.latestVersion).trim(),
+      downloadUrl: this.resolveDownloadUrl(entry.downloadUrl.trim(), baseUrl),
+      packageSize: (entry.packageSize || '').trim(),
+      fileName: entry.fileName?.trim() || undefined,
+      fileSizeBytes:
+        typeof entry.fileSizeBytes === 'number' && entry.fileSizeBytes > 0
+          ? entry.fileSizeBytes
+          : undefined,
+      sha256: entry.sha256?.trim().toLowerCase() || undefined,
+      releaseNotes: entry.releaseNotes.map((item) => String(item)),
+      forceUpdate: Boolean(entry.forceUpdate),
+      publishedAt: (entry.publishedAt || '').trim(),
+    };
+  }
+
+  /**
+   * 未配置外部清单路径时的开发态内置版本元数据
+   */
+  private getBuiltInVersionInfo(
+    platformKey: SupportedPlatformKey,
+    baseUrl: string,
+  ): AppVersionInfo {
+    if (platformKey === 'windows-code') {
+      return {
+        latestVersion: '0.2.1',
+        latestVersionCode: 201,
+        minSupportedVersion: '0.1.0',
+        fileName: 'ERJ-Code-0.2.1-Setup.exe',
+        downloadUrl: `${baseUrl}/downloads/ERJ-Code-0.2.1-Setup.exe`,
+        packageSize: '88.1 MB',
+        releaseNotes: [
+          '新增 MCP Resources / URI Templates 浏览预览与 Prompts 参数表单渲染，并支持 @mcp-resource 联想与一键引用到对话',
+          '落地四源结构化 MCP 运行日志观测台（连接/调用耗时/协议日志/stderr），支持多维过滤、自动脱敏、复制与 .log/.jsonl 导出',
+          'MCP 服务表单升级为结构化密文键值行（敏感键自动掩码与单行显隐切换），支持内置 SHA-256 强制校验与一键自升级闭环',
+        ],
+        forceUpdate: false,
+        publishedAt: '2026-12-16T10:25:00.000Z',
+      };
+    }
+
+    return {
+      latestVersion: '1.5.0',
+      latestVersionCode: 18,
+      minSupportedVersion: '1.0.0',
+      fileName: 'aichat-latest.apk',
+      downloadUrl: `${baseUrl}/downloads/aichat-latest.apk`,
+      packageSize: '10.31 MB',
+      releaseNotes: [
+        '重构 ERJ Chat 浅色画廊视觉体系，统一深度思考全宽面板并收纳常规工具调用',
+        '支持多表格分析、双轨 PPT 演示文稿工作室、品牌套件与扩展插件工具中心',
+        '移动端极致瘦身：原生库压缩 + R8 混淆与资源裁剪，安装包降至 10.31 MB，修复多账号缓存隔离与推理模型识别',
+      ],
+      forceUpdate: false,
+      publishedAt: '2026-12-07T03:40:00.000Z',
     };
   }
 
