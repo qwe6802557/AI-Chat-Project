@@ -6,6 +6,7 @@ import {
   registerToolStepInSegments,
 } from '../../electron/ipc/agent-segments'
 import type {
+  ActiveAgentRunSnapshot,
   AgentExecutionMode,
   ContextMentionPayload,
   ExecutionPermissionMode,
@@ -31,6 +32,52 @@ import { useDiffReviewStore } from './diffReview'
 import { useEcosystemStore } from './ecosystem'
 import { useWorkbenchLayoutStore } from './workbenchLayout'
 import { useWorkspaceStore } from './workspace'
+
+export type SessionRunStatus =
+  | 'idle'
+  | 'running'
+  | 'awaiting_approval'
+  | 'stopped'
+  | 'max_steps_reached'
+
+export interface SessionPendingApproval {
+  sessionId: string
+  messageId: string
+  step: LocalToolStep
+}
+
+/**
+ * 单个会话的并发运行时状态桶（支持后台流式持续推进与自由秒切）
+ */
+export interface SessionRuntimeBucket {
+  sessionId: string
+  messages: LocalAgentMessage[]
+  runStatus: SessionRunStatus
+  currentStepIndex: number
+  pendingApproval: SessionPendingApproval | null
+  lastError: string
+  unreadCompleted: boolean
+  worktree: SessionWorktreeBinding | null
+  workspaceRoot: string
+  titleHint: string
+  startedAt: number
+}
+
+/**
+ * 跨会话并发看板条目
+ */
+export interface ConcurrentSessionMissionItem {
+  sessionId: string
+  title: string
+  workspaceRoot: string
+  branch?: string
+  status: SessionRunStatus
+  currentStepIndex: number
+  hasPendingApproval: boolean
+  pendingToolTitle?: string
+  unreadCompleted: boolean
+  isActive: boolean
+}
 
 export interface ProjectSessionGroup {
   projectName: string
@@ -63,6 +110,26 @@ export interface ContextWindowBreakdown {
   freeTokens: number
   maxTokens: number
   percent: number
+}
+
+function normalizeWorkspacePathKey(raw: string): string {
+  return raw.trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+}
+
+function createEmptyBucket(sessionId: string): SessionRuntimeBucket {
+  return {
+    sessionId,
+    messages: [],
+    runStatus: 'idle',
+    currentStepIndex: 0,
+    pendingApproval: null,
+    lastError: '',
+    unreadCompleted: false,
+    worktree: null,
+    workspaceRoot: '',
+    titleHint: '',
+    startedAt: 0,
+  }
 }
 
 function extractProjectName(workspaceRoot: string): string {
@@ -177,22 +244,138 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
   }
 
   const sessions = ref<LocalSessionSummary[]>([])
-  const activeSessionId = ref<string>(createUuid())
-  const activeWorktree = ref<SessionWorktreeBinding | null>(null)
-  const messages = ref<LocalAgentMessage[]>([])
-  const runStatus = ref<
-    'idle' | 'running' | 'awaiting_approval' | 'stopped' | 'max_steps_reached'
-  >('idle')
-  const currentStepIndex = ref(0)
-  const pendingApproval = ref<{
-    sessionId: string
-    messageId: string
-    step: LocalToolStep
-  } | null>(null)
-  const lastError = ref<string>('')
+  const initialSessionId = createUuid()
+  const activeSessionId = ref<string>(initialSessionId)
+  const sessionStates = ref<Record<string, SessionRuntimeBucket>>({
+    [initialSessionId]: createEmptyBucket(initialSessionId),
+  })
+
+  const ensureBucket = (sessionId: string): SessionRuntimeBucket => {
+    let bucket = sessionStates.value[sessionId]
+    if (!bucket) {
+      bucket = createEmptyBucket(sessionId)
+      sessionStates.value[sessionId] = bucket
+    }
+    return bucket
+  }
+
+  const activeWorktree = computed<SessionWorktreeBinding | null>({
+    get: () => ensureBucket(activeSessionId.value).worktree,
+    set: (val) => {
+      ensureBucket(activeSessionId.value).worktree = val
+    },
+  })
+
+  const messages = computed<LocalAgentMessage[]>({
+    get: () => ensureBucket(activeSessionId.value).messages,
+    set: (val) => {
+      ensureBucket(activeSessionId.value).messages = val
+    },
+  })
+
+  const runStatus = computed<SessionRunStatus>({
+    get: () => ensureBucket(activeSessionId.value).runStatus,
+    set: (val) => {
+      ensureBucket(activeSessionId.value).runStatus = val
+    },
+  })
+
+  const currentStepIndex = computed<number>({
+    get: () => ensureBucket(activeSessionId.value).currentStepIndex,
+    set: (val) => {
+      ensureBucket(activeSessionId.value).currentStepIndex = val
+    },
+  })
+
+  const pendingApproval = computed<SessionPendingApproval | null>({
+    get: () => ensureBucket(activeSessionId.value).pendingApproval,
+    set: (val) => {
+      ensureBucket(activeSessionId.value).pendingApproval = val
+    },
+  })
+
+  const lastError = computed<string>({
+    get: () => ensureBucket(activeSessionId.value).lastError,
+    set: (val) => {
+      ensureBucket(activeSessionId.value).lastError = val
+    },
+  })
 
   const isRunning = computed(
     () => runStatus.value === 'running' || runStatus.value === 'awaiting_approval',
+  )
+
+  /**
+   * 获取任意会话的实时状态角标（用于左侧项目会话树秒级反馈后台并发进度）
+   */
+  const getSessionBadgeStatus = (
+    sessionId: string,
+  ): 'awaiting_approval' | 'running' | 'unread' | 'idle' => {
+    const bucket = sessionStates.value[sessionId]
+    if (!bucket) return 'idle'
+    if (bucket.runStatus === 'awaiting_approval' || bucket.pendingApproval) {
+      return 'awaiting_approval'
+    }
+    if (bucket.runStatus === 'running') {
+      return 'running'
+    }
+    if (bucket.unreadCompleted && sessionId !== activeSessionId.value) {
+      return 'unread'
+    }
+    return 'idle'
+  }
+
+  /**
+   * 聚合全部运行中、待审批及后台刚完成未读的并发会话清单
+   */
+  const concurrentMissions = computed<ConcurrentSessionMissionItem[]>(() => {
+    const summaryMap = new Map(sessions.value.map((s) => [s.id, s]))
+    const list: ConcurrentSessionMissionItem[] = []
+    for (const bucket of Object.values(sessionStates.value)) {
+      const isBusy =
+        bucket.runStatus === 'running' || bucket.runStatus === 'awaiting_approval'
+      const isUnreadBg = bucket.unreadCompleted && bucket.sessionId !== activeSessionId.value
+      if (!isBusy && !isUnreadBg) continue
+
+      const meta = summaryMap.get(bucket.sessionId)
+      const firstUserText = bucket.messages.find((m) => m.role === 'user')?.content?.trim()
+      const title =
+        meta?.title ||
+        bucket.titleHint ||
+        (firstUserText ? firstUserText.slice(0, 32) : '运行中的任务')
+
+      list.push({
+        sessionId: bucket.sessionId,
+        title,
+        workspaceRoot: meta?.workspaceRoot || bucket.workspaceRoot,
+        branch: bucket.worktree?.branch || meta?.worktree?.branch,
+        status: bucket.runStatus,
+        currentStepIndex: bucket.currentStepIndex,
+        hasPendingApproval: Boolean(bucket.pendingApproval),
+        pendingToolTitle: bucket.pendingApproval?.step.title,
+        unreadCompleted: isUnreadBg,
+        isActive: bucket.sessionId === activeSessionId.value,
+      })
+    }
+
+    const priority = (item: ConcurrentSessionMissionItem): number => {
+      if (item.hasPendingApproval) return 0
+      if (item.status === 'running') return 1
+      return 2
+    }
+    return list.sort((a, b) => priority(a) - priority(b))
+  })
+
+  const backgroundRunningCount = computed(
+    () =>
+      concurrentMissions.value.filter(
+        (m) =>
+          !m.isActive && (m.status === 'running' || m.status === 'awaiting_approval'),
+      ).length,
+  )
+
+  const pendingApprovalsCount = computed(
+    () => concurrentMissions.value.filter((m) => m.hasPendingApproval).length,
   )
 
   const effectiveModelId = computed(() => {
@@ -452,14 +635,9 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
   }
 
   const createNewSession = () => {
-    const authStore = useAuthStore()
-    if (isRunning.value && !authStore.isUiPreviewMode) return
-    activeSessionId.value = createUuid()
-    activeWorktree.value = null
-    messages.value = []
-    runStatus.value = 'idle'
-    pendingApproval.value = null
-    lastError.value = ''
+    const nextId = createUuid()
+    activeSessionId.value = nextId
+    sessionStates.value[nextId] = createEmptyBucket(nextId)
   }
 
   /**
@@ -479,12 +657,12 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
       baseBranch: created.baseBranch,
       createdAt: Date.now(),
     }
-    activeSessionId.value = createUuid()
-    activeWorktree.value = binding
-    messages.value = []
-    runStatus.value = 'idle'
-    pendingApproval.value = null
-    lastError.value = ''
+    const nextId = createUuid()
+    const bucket = createEmptyBucket(nextId)
+    bucket.worktree = binding
+    bucket.workspaceRoot = created.parentRepoRoot
+    sessionStates.value[nextId] = bucket
+    activeSessionId.value = nextId
     return binding
   }
 
@@ -508,47 +686,70 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
   const selectSession = async (sessionId: string, workspaceRoot?: string) => {
     const authStore = useAuthStore()
     if (authStore.isUiPreviewMode) {
-      const previewDetail = PREVIEW_SESSION_DETAILS[sessionId]
+      const existingBucket = sessionStates.value[sessionId]
       activeSessionId.value = sessionId
-      activeWorktree.value = null
-      messages.value = previewDetail
-        ? JSON.parse(JSON.stringify(previewDetail.messages))
-        : []
-      if (sessionId === 'preview-session-01') {
-        runStatus.value = 'awaiting_approval'
-        pendingApproval.value = {
-          sessionId,
-          messageId: 'preview-msg-asst-1',
-          step: { ...PREVIEW_PENDING_APPROVAL_STEP },
+      const bucket = ensureBucket(sessionId)
+      bucket.unreadCompleted = false
+      if (!existingBucket || existingBucket.messages.length === 0) {
+        const previewDetail = PREVIEW_SESSION_DETAILS[sessionId]
+        bucket.messages = previewDetail
+          ? JSON.parse(JSON.stringify(previewDetail.messages))
+          : []
+        if (sessionId === 'preview-session-01') {
+          bucket.runStatus = 'awaiting_approval'
+          bucket.pendingApproval = {
+            sessionId,
+            messageId: 'preview-msg-asst-1',
+            step: { ...PREVIEW_PENDING_APPROVAL_STEP },
+          }
+        } else {
+          bucket.runStatus = 'idle'
+          bucket.pendingApproval = null
         }
-      } else {
-        runStatus.value = 'idle'
-        pendingApproval.value = null
       }
-      lastError.value = ''
+      bucket.lastError = ''
       return
     }
-    if (isRunning.value) return
-    const workspaceStore = useWorkspaceStore()
-    const storageRoot = workspaceRoot || workspaceStore.primaryProjectRoot
-    const detail = await runtimeBridge.invoke<LocalSessionDetail | null>({
-      type: 'agent:load-session',
-      sessionId,
-      workspaceRoot: storageRoot,
-    })
 
-    const wt = detail?.worktree
+    const workspaceStore = useWorkspaceStore()
+    const bucket = ensureBucket(sessionId)
+    bucket.unreadCompleted = false
+    const isBucketHot =
+      bucket.runStatus === 'running' ||
+      bucket.runStatus === 'awaiting_approval' ||
+      bucket.messages.length > 0
+
+    const sessionMeta = sessions.value.find((s) => s.id === sessionId)
+    const storageRoot =
+      workspaceRoot ||
+      bucket.workspaceRoot ||
+      sessionMeta?.workspaceRoot ||
+      workspaceStore.primaryProjectRoot
+
+    let detail: LocalSessionDetail | null = null
+    if (!isBucketHot) {
+      detail = await runtimeBridge.invoke<LocalSessionDetail | null>({
+        type: 'agent:load-session',
+        sessionId,
+        workspaceRoot: storageRoot,
+      })
+    }
+
+    const wt = bucket.worktree ?? detail?.worktree ?? sessionMeta?.worktree
     if (wt && !wt.cleanedAt) {
       try {
-        if (wt.worktreePath.toLowerCase() !== workspaceStore.workspaceRoot.toLowerCase()) {
+        if (
+          normalizeWorkspacePathKey(wt.worktreePath) !==
+          normalizeWorkspacePathKey(workspaceStore.workspaceRoot)
+        ) {
           await workspaceStore.openWorkspace(wt.worktreePath, {
             recordRecent: false,
             parentRepoRoot: wt.parentWorkspaceRoot,
           })
         }
-        activeWorktree.value = wt
+        bucket.worktree = wt
       } catch {
-        activeWorktree.value = null
+        bucket.worktree = null
         await runtimeBridge
           .invoke({
             type: 'agent:mark-worktree-cleaned',
@@ -557,33 +758,50 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
           })
           .catch(() => undefined)
         if (
-          wt.parentWorkspaceRoot.toLowerCase() !==
-          workspaceStore.workspaceRoot.toLowerCase()
+          normalizeWorkspacePathKey(wt.parentWorkspaceRoot) !==
+          normalizeWorkspacePathKey(workspaceStore.workspaceRoot)
         ) {
           await workspaceStore.openWorkspace(wt.parentWorkspaceRoot, { recordRecent: true })
         }
       }
     } else {
-      activeWorktree.value = null
+      bucket.worktree = null
       if (
         storageRoot &&
-        storageRoot.toLowerCase() !== workspaceStore.workspaceRoot.toLowerCase()
+        normalizeWorkspacePathKey(storageRoot) !==
+          normalizeWorkspacePathKey(workspaceStore.workspaceRoot)
       ) {
         await workspaceStore.openWorkspace(storageRoot, { recordRecent: true })
       }
     }
 
+    if (storageRoot) {
+      bucket.workspaceRoot = storageRoot
+    }
+    if (!isBucketHot) {
+      bucket.messages = detail?.messages || []
+      bucket.runStatus = 'idle'
+      bucket.pendingApproval = null
+      bucket.lastError = ''
+    }
     activeSessionId.value = sessionId
-    messages.value = detail?.messages || []
-    runStatus.value = 'idle'
-    pendingApproval.value = null
-    lastError.value = ''
   }
 
   const deleteSession = async (sessionId: string, workspaceRoot?: string) => {
     const authStore = useAuthStore()
+    const existingBucket = sessionStates.value[sessionId]
+    if (
+      !authStore.isUiPreviewMode &&
+      existingBucket &&
+      (existingBucket.runStatus === 'running' ||
+        existingBucket.runStatus === 'awaiting_approval')
+    ) {
+      await stopTask(sessionId).catch(() => undefined)
+    }
+
     if (authStore.isUiPreviewMode) {
       sessions.value = sessions.value.filter((s) => s.id !== sessionId)
+      delete sessionStates.value[sessionId]
       if (activeSessionId.value === sessionId) {
         createNewSession()
       }
@@ -597,10 +815,31 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
       workspaceRoot:
         workspaceRoot || targetSession?.workspaceRoot || workspaceStore.primaryProjectRoot,
     })
+    delete sessionStates.value[sessionId]
     if (activeSessionId.value === sessionId) {
       createNewSession()
     }
     await refreshSessions()
+  }
+
+  /**
+   * 与 Runtime 同步当前后台活跃运行的会话快照
+   */
+  const syncActiveRunsFromRuntime = async (): Promise<ActiveAgentRunSnapshot[]> => {
+    if (!runtimeBridge.isElectronRuntimeAvailable()) return []
+    const activeList = await runtimeBridge
+      .invoke<ActiveAgentRunSnapshot[]>({
+        type: 'agent:list-active-runs',
+      })
+      .catch(() => [])
+    for (const item of activeList) {
+      const bucket = ensureBucket(item.sessionId)
+      bucket.workspaceRoot = item.workspaceRoot
+      bucket.runStatus = item.status
+      bucket.currentStepIndex = item.currentStep
+      bucket.startedAt = item.startedAt
+    }
+    return activeList
   }
 
   const hydratePreviewSession = () => {
@@ -625,12 +864,12 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
 
   const resetPreviewSession = () => {
     const diffStore = useDiffReviewStore()
+    const freshId = createUuid()
     sessions.value = []
-    messages.value = []
-    runStatus.value = 'idle'
-    pendingApproval.value = null
-    currentStepIndex.value = 0
-    lastError.value = ''
+    sessionStates.value = {
+      [freshId]: createEmptyBucket(freshId),
+    }
+    activeSessionId.value = freshId
     diffStore.clearAll()
   }
 
@@ -666,40 +905,73 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
       }
     }
 
-    lastError.value = ''
-    runStatus.value = 'running'
-    currentStepIndex.value = 1
-
+    const sid = activeSessionId.value
+    const bucket = ensureBucket(sid)
     const storageRoot =
-      activeWorktree.value?.parentWorkspaceRoot || workspaceStore.primaryProjectRoot
+      bucket.worktree?.parentWorkspaceRoot || workspaceStore.primaryProjectRoot
+    const executionRoot = bucket.worktree?.worktreePath || workspaceStore.workspaceRoot
 
-    await runtimeBridge.invoke({
-      type: 'agent:start-run',
-      sessionId: activeSessionId.value,
-      sessionWorkspaceRoot: storageRoot || undefined,
-      worktree: activeWorktree.value || undefined,
-      prompt,
-      modelId: resolvedModelId,
-      mode: mode.value,
-      apiBaseUrl: authStore.apiBaseUrl,
-      jwtToken: authStore.token || '',
-      byokConfig: useByok
-        ? {
-            enabled: true,
-            baseUrl: layoutStore.byokConfig.baseUrl.trim(),
-            apiKey: layoutStore.byokConfig.apiKey.trim(),
-            modelId: layoutStore.byokConfig.modelId.trim(),
-          }
-        : undefined,
-      mentionedFiles,
-      contextMentions: options?.contextMentions,
-      activatedSkills: options?.activatedSkills,
-      approvedPlan: options?.approvedPlan,
-      enablePostEditDiagnostics: layoutStore.postEditDiagnosticsEnabled,
-      permissionMode: permissionMode.value,
-      requireEditApproval: requireEditApproval.value,
-      trustReadonlyCommands: trustReadonlyCommands.value,
-    })
+    bucket.lastError = ''
+    bucket.runStatus = 'running'
+    bucket.currentStepIndex = 1
+    bucket.unreadCompleted = false
+    bucket.workspaceRoot = storageRoot
+    bucket.startedAt = Date.now()
+    if (!bucket.titleHint) {
+      const compactPrompt = prompt.replace(/\s+/g, ' ').trim()
+      bucket.titleHint =
+        compactPrompt.length > 36 ? `${compactPrompt.slice(0, 36)}…` : compactPrompt
+    }
+
+    // 若新会话尚未落盘，先乐观登记至侧栏会话列表，便于切走后随时查看并发进度
+    if (storageRoot && !sessions.value.some((s) => s.id === sid)) {
+      sessions.value = [
+        {
+          id: sid,
+          title: bucket.titleHint || '运行中的任务',
+          workspaceRoot: storageRoot,
+          updatedAt: Date.now(),
+          messageCount: bucket.messages.length + 1,
+          worktree: bucket.worktree || undefined,
+        },
+        ...sessions.value,
+      ]
+    }
+
+    try {
+      await runtimeBridge.invoke({
+        type: 'agent:start-run',
+        sessionId: sid,
+        sessionWorkspaceRoot: storageRoot || undefined,
+        executionWorkspaceRoot: executionRoot || undefined,
+        worktree: bucket.worktree || undefined,
+        prompt,
+        modelId: resolvedModelId,
+        mode: mode.value,
+        apiBaseUrl: authStore.apiBaseUrl,
+        jwtToken: authStore.token || '',
+        byokConfig: useByok
+          ? {
+              enabled: true,
+              baseUrl: layoutStore.byokConfig.baseUrl.trim(),
+              apiKey: layoutStore.byokConfig.apiKey.trim(),
+              modelId: layoutStore.byokConfig.modelId.trim(),
+            }
+          : undefined,
+        mentionedFiles,
+        contextMentions: options?.contextMentions,
+        activatedSkills: options?.activatedSkills,
+        approvedPlan: options?.approvedPlan,
+        enablePostEditDiagnostics: layoutStore.postEditDiagnosticsEnabled,
+        permissionMode: permissionMode.value,
+        requireEditApproval: requireEditApproval.value,
+        trustReadonlyCommands: trustReadonlyCommands.value,
+      })
+    } catch (err) {
+      bucket.runStatus = 'idle'
+      bucket.lastError = err instanceof Error ? err.message : String(err)
+      throw err
+    }
   }
 
   /**
@@ -881,20 +1153,22 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     return false
   }
 
-  const stopTask = async () => {
+  const stopTask = async (targetSessionId?: string) => {
+    const sid = targetSessionId || activeSessionId.value
+    const bucket = ensureBucket(sid)
     await runtimeBridge.invoke({
       type: 'agent:stop-run',
-      sessionId: activeSessionId.value,
+      sessionId: sid,
     })
-    pendingApproval.value = null
-    runStatus.value = 'stopped'
+    bucket.pendingApproval = null
+    bucket.runStatus = 'stopped'
   }
 
-  const steerTask = async (instruction: string) => {
+  const steerTask = async (instruction: string, targetSessionId?: string) => {
     if (!instruction.trim()) return
     await runtimeBridge.invoke({
       type: 'agent:steer-run',
-      sessionId: activeSessionId.value,
+      sessionId: targetSessionId || activeSessionId.value,
       message: instruction.trim(),
     })
   }
@@ -903,8 +1177,11 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     decision: 'approved' | 'rejected',
     trustReadonly = false,
     trustMcpServerId?: string,
+    targetSessionId?: string,
   ) => {
-    const pending = pendingApproval.value
+    const sid = targetSessionId || activeSessionId.value
+    const bucket = ensureBucket(sid)
+    const pending = bucket.pendingApproval
     if (!pending?.step.approvalId) return
     const effectiveTrustReadonly = decision === 'approved' && trustReadonly
     const effectiveTrustMcpServerId = decision === 'approved' ? trustMcpServerId : undefined
@@ -913,7 +1190,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     }
     const authStore = useAuthStore()
     if (authStore.isUiPreviewMode) {
-      const targetMsg = messages.value.find((m) => m.id === pending.messageId)
+      const targetMsg = bucket.messages.find((m) => m.id === pending.messageId)
       if (targetMsg?.toolSteps) {
         targetMsg.toolSteps = targetMsg.toolSteps.map((s) =>
           s.id === pending.step.id
@@ -931,8 +1208,8 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
         )
         targetMsg.status = 'done'
       }
-      pendingApproval.value = null
-      runStatus.value = 'idle'
+      bucket.pendingApproval = null
+      bucket.runStatus = 'idle'
       return
     }
     await runtimeBridge.invoke({
@@ -942,8 +1219,8 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
       trustReadonlyCommands: effectiveTrustReadonly,
       trustMcpServerId: effectiveTrustMcpServerId,
     })
-    pendingApproval.value = null
-    runStatus.value = 'running'
+    bucket.pendingApproval = null
+    bucket.runStatus = 'running'
   }
 
   const handleRuntimeEvent = (event: RuntimeEvent) => {
@@ -958,9 +1235,16 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     }
 
     if (event.type === 'workspace:file-changed-by-agent') {
-      diffReviewStore.recordAgentDiff(event.diff)
-      workspaceStore.handleAgentDiskChange(event.diff)
-      void workspaceStore.refreshGitStatus()
+      const sameWorkspace =
+        !event.workspaceRoot ||
+        !workspaceStore.workspaceRoot ||
+        normalizeWorkspacePathKey(event.workspaceRoot) ===
+          normalizeWorkspacePathKey(workspaceStore.workspaceRoot)
+      if (sameWorkspace) {
+        diffReviewStore.recordAgentDiff(event.diff)
+        workspaceStore.handleAgentDiskChange(event.diff)
+        void workspaceStore.refreshGitStatus()
+      }
       return
     }
 
@@ -969,13 +1253,15 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
       return
     }
 
-    if (!('sessionId' in event) || event.sessionId !== activeSessionId.value) {
+    if (!('sessionId' in event)) {
       return
     }
 
+    const bucket = ensureBucket(event.sessionId)
+
     switch (event.type) {
       case 'agent:run-started': {
-        messages.value.push(event.userMessage, {
+        bucket.messages.push(event.userMessage, {
           id: event.assistantMessageId,
           turnId: event.turnId,
           role: 'assistant',
@@ -986,15 +1272,16 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
           timestamp: Date.now(),
           status: 'streaming',
         })
-        runStatus.value = 'running'
+        bucket.runStatus = 'running'
+        bucket.unreadCompleted = false
         break
       }
       case 'agent:step-started': {
-        currentStepIndex.value = event.stepIndex
+        bucket.currentStepIndex = event.stepIndex
         break
       }
       case 'agent:reasoning-delta': {
-        const target = messages.value.find((m) => m.id === event.messageId)
+        const target = bucket.messages.find((m) => m.id === event.messageId)
         if (target) {
           target.reasoning = `${target.reasoning || ''}${event.delta}`
           target.reasoningStatus = 'thinking'
@@ -1002,14 +1289,14 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
         break
       }
       case 'agent:reasoning-done': {
-        const target = messages.value.find((m) => m.id === event.messageId)
+        const target = bucket.messages.find((m) => m.id === event.messageId)
         if (target && target.reasoning) {
           target.reasoningStatus = 'done'
         }
         break
       }
       case 'agent:answer-delta': {
-        const target = messages.value.find((m) => m.id === event.messageId)
+        const target = bucket.messages.find((m) => m.id === event.messageId)
         if (target) {
           target.content += event.delta
           target.segments = appendAnswerToSegments(
@@ -1020,7 +1307,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
         break
       }
       case 'agent:tool-step': {
-        const target = messages.value.find((m) => m.id === event.messageId)
+        const target = bucket.messages.find((m) => m.id === event.messageId)
         if (target) {
           const list = target.toolSteps ? [...target.toolSteps] : []
           const idx = list.findIndex((s) => s.id === event.step.id)
@@ -1034,9 +1321,24 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
         }
         break
       }
+      case 'agent:subagent-updated': {
+        const target = bucket.messages.find((m) => m.id === event.messageId)
+        if (target?.toolSteps) {
+          target.toolSteps = target.toolSteps.map((s) =>
+            s.id === event.stepId
+              ? {
+                  ...s,
+                  subagent: event.subagent,
+                  summary: `${event.subagent.role} · 第 ${event.subagent.currentStep}/${event.subagent.maxSteps} 步`,
+                }
+              : s,
+          )
+        }
+        break
+      }
       case 'agent:approval-required': {
-        runStatus.value = 'awaiting_approval'
-        pendingApproval.value = {
+        bucket.runStatus = 'awaiting_approval'
+        bucket.pendingApproval = {
           sessionId: event.sessionId,
           messageId: event.messageId,
           step: event.step,
@@ -1044,7 +1346,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
         break
       }
       case 'agent:run-finished': {
-        const target = messages.value.find((m) => m.id === event.messageId)
+        const target = bucket.messages.find((m) => m.id === event.messageId)
         if (target) {
           target.status =
             event.status === 'max_steps_reached' ? 'done' : event.status
@@ -1065,20 +1367,23 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
           }
         }
         if (event.status === 'done') {
-          for (const msg of messages.value) {
+          for (const msg of bucket.messages) {
             if (msg.proposedPlan?.status === 'executing') {
               msg.proposedPlan = { ...msg.proposedPlan, status: 'completed' }
             }
           }
         }
-        pendingApproval.value = null
-        lastError.value = event.error || ''
-        runStatus.value =
+        bucket.pendingApproval = null
+        bucket.lastError = event.error || ''
+        bucket.runStatus =
           event.status === 'max_steps_reached'
             ? 'max_steps_reached'
             : event.status === 'stopped'
               ? 'stopped'
               : 'idle'
+        if (event.sessionId !== activeSessionId.value && event.status !== 'stopped') {
+          bucket.unreadCompleted = true
+        }
         void refreshSessions()
         break
       }
@@ -1105,6 +1410,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     setRequireEditApproval,
     setTrustReadonlyCommands,
     sessions,
+    sessionStates,
     pinnedSessions,
     groupedSessionsByProject,
     activeSessionId,
@@ -1115,8 +1421,13 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     pendingApproval,
     lastError,
     isRunning,
+    getSessionBadgeStatus,
+    concurrentMissions,
+    backgroundRunningCount,
+    pendingApprovalsCount,
     loadModels,
     refreshSessions,
+    syncActiveRunsFromRuntime,
     togglePinSession,
     createNewSession,
     createWorktreeSession,

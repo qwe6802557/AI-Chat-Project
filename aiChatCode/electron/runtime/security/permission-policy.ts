@@ -19,7 +19,7 @@ export interface PolicyOptions {
 }
 
 export interface ToolPolicyMetadata {
-  source?: 'builtin' | 'mcp' | 'skill'
+  source?: 'builtin' | 'mcp' | 'skill' | 'subagent'
   mcpMeta?: BridgedMcpToolMeta
 }
 
@@ -77,6 +77,29 @@ export class PermissionPolicyEngine {
     }
 
     const mode = options.permissionMode
+
+    if (toolName === 'delegate_subagent') {
+      const subMode = args.mode === 'worker' ? 'worker' : 'research'
+      if (subMode === 'research') {
+        return {
+          level: 'low',
+          decision: 'auto',
+          reason: '只读探索子代理仅可调用只读检索工具，自动放行',
+        }
+      }
+      if (mode === 'strict' || options.requireEditApproval) {
+        return {
+          level: 'medium',
+          decision: 'ask',
+          reason: '隔离写子代理将在独立 Git Worktree 中创建分支并修改代码，需确认授权',
+        }
+      }
+      return {
+        level: 'medium',
+        decision: 'auto',
+        reason: '隔离写子代理运行于独立 Git Worktree，不污染主仓工作区，已自动放行',
+      }
+    }
 
     if (toolMeta?.source === 'mcp' && toolMeta.mcpMeta) {
       const {

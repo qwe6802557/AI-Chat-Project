@@ -55,6 +55,12 @@
           </div>
         </section>
 
+        <ConcurrentMissionSection
+          :missions="agentStore.concurrentMissions"
+          @select-session="handleSelectConcurrentSession"
+          @stop-session="handleStopConcurrentSession"
+        />
+
         <!-- 分区 2：Checkpoint 快照 -->
         <section class="rail-block">
           <div class="block-head">
@@ -234,6 +240,7 @@ import { useTerminalStore } from '@/stores/terminal'
 import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
 import FileTreePanel from '../Explorer/FileTreePanel.vue'
+import ConcurrentMissionSection from './ConcurrentMissionSection.vue'
 
 defineProps<{
   width?: number
@@ -295,6 +302,9 @@ const getTickStateClass = (idx: number): string => {
  * 提取工具步骤的目标文件名或检索词，避免右侧栏连续重复展示通用动作名称
  */
 const formatStepLabel = (step: LocalToolStep): string => {
+  if (step.subagent?.role) {
+    return `${step.subagent.role} (${step.subagent.currentStep}/${step.subagent.maxSteps})`
+  }
   const pickPathBase = (raw: unknown): string => {
     if (typeof raw !== 'string' || !raw.trim()) return ''
     const clean = raw.trim().replace(/\\/g, '/').replace(/\/+$/, '')
@@ -340,6 +350,23 @@ const openSplitDiff = async () => {
 
 const openSplitTerminal = () => {
   layoutStore.switchToSplit('terminal')
+}
+
+const handleSelectConcurrentSession = async (sessionId: string, workspaceRoot: string) => {
+  try {
+    await agentStore.selectSession(sessionId, workspaceRoot || undefined)
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '切换并发会话失败')
+  }
+}
+
+const handleStopConcurrentSession = async (sessionId: string) => {
+  try {
+    await agentStore.stopTask(sessionId)
+    message.success('已中止该后台并发任务')
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '中止后台任务失败')
+  }
 }
 
 const handleToggleTerminal = () => {

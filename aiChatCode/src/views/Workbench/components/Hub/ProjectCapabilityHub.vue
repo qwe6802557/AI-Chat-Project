@@ -8,7 +8,6 @@
       <button
         type="button"
         :class="['new-session-btn', { 'is-active': agentStore.messages.length === 0 }]"
-        :disabled="agentStore.isRunning && !authStore.isUiPreviewMode"
         :title="layoutStore.leftHubCollapsed ? '新建会话' : undefined"
         @click="handleNewTask"
       >
@@ -78,6 +77,11 @@
               ]"
               @click="handleSelectSession(item)"
             >
+              <span
+                v-if="agentStore.getSessionBadgeStatus(item.id) !== 'idle'"
+                :class="['session-live-dot', `st-${agentStore.getSessionBadgeStatus(item.id)}`]"
+                :title="sessionBadgeTitle(item.id)"
+              />
               <span class="session-title" :title="item.title">{{ item.title }}</span>
               <span
                 v-if="item.worktree"
@@ -151,7 +155,12 @@
                 ]"
                 @click="handleSelectSession(item)"
               >
-                <span class="session-title" :title="item.title">{{ item.title }}</span>
+                <span
+                v-if="agentStore.getSessionBadgeStatus(item.id) !== 'idle'"
+                :class="['session-live-dot', `st-${agentStore.getSessionBadgeStatus(item.id)}`]"
+                :title="sessionBadgeTitle(item.id)"
+              />
+              <span class="session-title" :title="item.title">{{ item.title }}</span>
                 <span
                   v-if="item.worktree"
                   :class="['wt-session-tag', 'mono-num', { cleaned: Boolean(item.worktree.cleanedAt) }]"
@@ -422,6 +431,14 @@ const handleProjectHeadClick = async (workspaceRoot: string, hasSessions: boolea
 const handleNewTask = () => {
   agentStore.createNewSession()
   layoutStore.switchToOverview()
+}
+
+const sessionBadgeTitle = (sessionId: string): string => {
+  const st = agentStore.getSessionBadgeStatus(sessionId)
+  if (st === 'awaiting_approval') return '等待工具授权审批'
+  if (st === 'running') return '后台任务运行中'
+  if (st === 'unread') return '后台任务已完成'
+  return ''
 }
 
 const handleSelectSession = async (item: LocalSessionSummary) => {
@@ -746,6 +763,39 @@ const handleExitPreview = () => {
 .wt-session-tag.cleaned {
   border-color: var(--erj-border);
   color: var(--erj-ink-subtle);
+}
+
+.session-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.session-live-dot.st-running {
+  background: var(--erj-accent);
+  animation: hub-live-pulse 1.5s ease-in-out infinite;
+}
+
+.session-live-dot.st-awaiting_approval {
+  background: var(--erj-amber);
+  animation: hub-live-pulse 1.15s ease-in-out infinite;
+}
+
+.session-live-dot.st-unread {
+  background: var(--erj-mint);
+}
+
+@keyframes hub-live-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.42;
+    transform: scale(0.84);
+  }
 }
 
 .session-row:hover .session-time {

@@ -12,6 +12,7 @@ import {
   stripPlanBlockFromSegments,
 } from '../../ipc/agent-segments'
 import type {
+  ActiveAgentRunSnapshot,
   AgentExecutionMode,
   ContextMentionPayload,
   ExecutionPermissionMode,
@@ -25,6 +26,7 @@ import type {
   SessionWorktreeBinding,
 } from '../../ipc/protocol'
 import type { CheckpointService } from '../checkpoint/checkpoint.service'
+import { normalizePathKey } from '../git/git-exec'
 import type { ILlmProvider } from '../llm/provider.interface'
 import type { SessionStoreService } from '../persistence/session-store.service'
 import {
@@ -38,11 +40,13 @@ import type { ToolRegistryService } from '../tools/tool-registry.service'
 import { compactConversationMessages } from './context-compactor'
 import { DiagnosticsGateService } from './diagnostics-gate.service'
 import { extractProposedPlan } from './plan-extractor'
+import type { SubagentRunnerService } from './subagent-runner.service'
 import { buildCodingSystemPrompt } from './system-prompt.builder'
 
 const DEFAULT_MAX_STEPS = 20
 const MAX_IDENTICAL_ERROR_RETRIES = 3
 const MAX_SELF_HEAL_ATTEMPTS = 2
+const MAX_PARALLEL_SUBAGENTS = 3
 
 interface PendingApprovalEntry {
   resolve: (decision: {
@@ -56,6 +60,12 @@ interface PendingApprovalEntry {
 interface ActiveRunState {
   sessionId: string
   turnId: string
+  workspaceRoot: string
+  executionWorkspaceRoot: string
+  mode: AgentExecutionMode
+  currentStep: number
+  startedAt: number
+  hasPendingApproval: boolean
   abortController: AbortController
   steerQueue: string[]
   policyOptions: PolicyOptions
@@ -87,6 +97,7 @@ export interface AgentRunParams {
  */
 export class AgentLoopEngine {
   private readonly activeRuns = new Map<string, ActiveRunState>()
+  private readonly activeWriteRoots = new Map<string, string>()
   private readonly pendingApprovals = new Map<string, PendingApprovalEntry>()
   private readonly permissionPolicy = new PermissionPolicyEngine()
   private readonly diagnosticsGate: DiagnosticsGateService
@@ -107,12 +118,51 @@ export class AgentLoopEngine {
       serverId: string,
       uri: string,
     ) => Promise<McpResourceContentResult>,
+    private readonly subagentRunner?: SubagentRunnerService,
   ) {
     this.diagnosticsGate = diagnosticsGate ?? new DiagnosticsGateService()
   }
 
   isRunning(sessionId: string): boolean {
     return this.activeRuns.has(sessionId)
+  }
+
+  /**
+   * 前置校验会话与目录并发写锁（允许同目录只读并发，拦截同目录多写任务竞态覆盖）
+   */
+  assertCanStartRun(
+    sessionId: string,
+    executionWorkspaceRoot: string,
+    mode: AgentExecutionMode,
+  ): void {
+    if (this.activeRuns.has(sessionId)) {
+      throw new Error('该任务会话已有运行中的 Agent，请等待完成或先停止')
+    }
+    if (mode === 'agent') {
+      const rootKey = normalizePathKey(executionWorkspaceRoot)
+      const ownerSessionId = this.activeWriteRoots.get(rootKey)
+      if (ownerSessionId && ownerSessionId !== sessionId) {
+        throw new Error(
+          '当前工作目录已有运行中的写入会话。为避免并发写文件冲突，请切换或新建 Worktree 隔离目录后再并行开发',
+        )
+      }
+    }
+  }
+
+  /**
+   * 导出当前所有活跃运行中会话的快照列表
+   */
+  listActiveRuns(): ActiveAgentRunSnapshot[] {
+    return Array.from(this.activeRuns.values()).map((run) => ({
+      sessionId: run.sessionId,
+      workspaceRoot: run.workspaceRoot,
+      executionWorkspaceRoot: run.executionWorkspaceRoot,
+      mode: run.mode,
+      status: run.hasPendingApproval ? 'awaiting_approval' : 'running',
+      currentStep: run.currentStep,
+      startedAt: run.startedAt,
+      hasPendingApproval: run.hasPendingApproval,
+    }))
   }
 
   /**
@@ -162,9 +212,11 @@ export class AgentLoopEngine {
    */
   async executeRun(params: AgentRunParams): Promise<void> {
     const { sessionId, workspaceGuard, mode } = params
-    if (this.activeRuns.has(sessionId)) {
-      throw new Error('该任务会话已有运行中的 Agent，请等待完成或先停止')
-    }
+    const executionRoot = workspaceGuard.getRoot()
+    const sessionStorageRoot = params.sessionWorkspaceRoot?.trim() || executionRoot
+    const writeRootKey = normalizePathKey(executionRoot)
+
+    this.assertCanStartRun(sessionId, executionRoot, mode)
 
     const turnId = `turn_${crypto.randomUUID().slice(0, 12)}`
     const runUuidCompact = crypto.randomUUID().replace(/-/g, '').slice(0, 24)
@@ -172,6 +224,12 @@ export class AgentLoopEngine {
     const runState: ActiveRunState = {
       sessionId,
       turnId,
+      workspaceRoot: sessionStorageRoot,
+      executionWorkspaceRoot: executionRoot,
+      mode,
+      currentStep: 0,
+      startedAt: Date.now(),
+      hasPendingApproval: false,
       abortController,
       steerQueue: [],
       policyOptions: {
@@ -182,9 +240,10 @@ export class AgentLoopEngine {
       },
     }
     this.activeRuns.set(sessionId, runState)
+    if (mode === 'agent') {
+      this.activeWriteRoots.set(writeRootKey, sessionId)
+    }
 
-    const executionRoot = workspaceGuard.getRoot()
-    const sessionStorageRoot = params.sessionWorkspaceRoot?.trim() || executionRoot
     const existingSession = await this.sessionStore.loadSession(
       sessionStorageRoot,
       sessionId,
@@ -298,6 +357,7 @@ export class AgentLoopEngine {
           })
         }
 
+        runState.currentStep = step
         this.emitEvent({
           kind: 'event',
           type: 'agent:step-started',
@@ -498,11 +558,14 @@ export class AgentLoopEngine {
           })),
         })
 
-        // 逐项执行本地工具并完成权限审批与 Checkpoint 追踪
-        for (const call of stepResult.toolCalls) {
+        const executeSingleToolCall = async (call: {
+          id: string
+          name: string
+          arguments: string
+        }): Promise<CodeCompletionMessage | null> => {
           if (abortController.signal.aborted) {
             finalStatus = 'stopped'
-            break
+            return null
           }
 
           let parsedArgs: Record<string, unknown> = {}
@@ -535,13 +598,12 @@ export class AgentLoopEngine {
                 : '当前处于只读 Ask 模式，已拦截写入或命令执行工具'
               : `未知工具: ${call.name}`
             this.upsertToolStep(assistantMsg, stepItem)
-            llmMessages.push({
+            return {
               role: 'tool',
               tool_call_id: call.id,
               name: call.name,
               content: stepItem.error,
-            })
-            continue
+            }
           }
 
           const policy = this.permissionPolicy.evaluate(
@@ -560,21 +622,20 @@ export class AgentLoopEngine {
             stepItem.status = 'rejected'
             stepItem.error = policy.reason
             this.upsertToolStep(assistantMsg, stepItem)
-            llmMessages.push({
+            return {
               role: 'tool',
               tool_call_id: call.id,
               name: call.name,
               content: `安全策略已拒绝执行该工具：${policy.reason}`,
-            })
-            continue
+            }
           }
 
           if (policy.decision === 'ask') {
             const approvalId = `apr_${crypto.randomUUID().slice(0, 10)}`
             stepItem.status = 'pending_approval'
             stepItem.approvalId = approvalId
+            runState.hasPendingApproval = true
             this.upsertToolStep(assistantMsg, stepItem)
-            // 先注册 pendingApproval 监听再推送事件，避免同步回调竞态丢失裁决
             const approvalPromise = this.waitForApproval(
               approvalId,
               sessionId,
@@ -589,6 +650,7 @@ export class AgentLoopEngine {
             })
 
             const verdict = await approvalPromise
+            runState.hasPendingApproval = false
             if (verdict.trustReadonlyCommands) {
               runState.policyOptions.trustReadonlyCommands = true
             }
@@ -605,13 +667,13 @@ export class AgentLoopEngine {
               stepItem.status = 'rejected'
               stepItem.error = '用户拒绝了本次工具执行授权'
               this.upsertToolStep(assistantMsg, stepItem)
-              llmMessages.push({
+              return {
                 role: 'tool',
                 tool_call_id: call.id,
                 name: call.name,
-                content: '用户已拒绝本次工具调用，请勿重复尝试相同高危操作，改用其他方案或直接向用户说明。',
-              })
-              continue
+                content:
+                  '用户已拒绝本次工具调用，请勿重复尝试相同高危操作，改用其他方案或直接向用户说明。',
+              }
             }
           }
 
@@ -622,6 +684,7 @@ export class AgentLoopEngine {
           try {
             const toolResult = await tool.execute(parsedArgs, {
               turnId,
+              parentMode: mode,
               workspaceGuard,
               checkpointService: this.checkpointService,
               terminalManager: this.terminalManager,
@@ -632,8 +695,33 @@ export class AgentLoopEngine {
                   kind: 'event',
                   type: 'workspace:file-changed-by-agent',
                   diff,
+                  sessionId,
+                  workspaceRoot: executionRoot,
                 })
               },
+              delegateSubagent: this.subagentRunner
+                ? async (input) =>
+                    this.subagentRunner!.runSubagent({
+                      input,
+                      parentGuard: workspaceGuard,
+                      provider: params.provider,
+                      modelId: params.modelId,
+                      abortSignal: abortController.signal,
+                      onSnapshot: (subSnapshot) => {
+                        stepItem.subagent = subSnapshot
+                        stepItem.summary = `${subSnapshot.role} · 第 ${subSnapshot.currentStep}/${subSnapshot.maxSteps} 步`
+                        this.upsertToolStep(assistantMsg, stepItem)
+                        this.emitEvent({
+                          kind: 'event',
+                          type: 'agent:subagent-updated',
+                          sessionId,
+                          messageId: assistantMsg.id,
+                          stepId: stepItem.id,
+                          subagent: subSnapshot,
+                        })
+                      },
+                    })
+                : undefined,
             })
 
             stepItem.durationMs = Date.now() - startedAt
@@ -643,6 +731,9 @@ export class AgentLoopEngine {
             stepItem.changedFilePath = toolResult.changedFilePath
             stepItem.additions = toolResult.additions
             stepItem.deletions = toolResult.deletions
+            if (toolResult.subagent) {
+              stepItem.subagent = toolResult.subagent
+            }
             if (toolResult.ok && toolResult.changedFilePath) {
               editRevision += 1
               editedRelativePaths.add(toolResult.changedFilePath)
@@ -652,14 +743,6 @@ export class AgentLoopEngine {
             }
             this.upsertToolStep(assistantMsg, stepItem)
 
-            llmMessages.push({
-              role: 'tool',
-              tool_call_id: call.id,
-              name: call.name,
-              content: toolResult.content,
-            })
-
-            // 连续相同参数报错熔断保护
             if (!toolResult.ok) {
               const sig = `${call.name}:${call.arguments}`
               if (sig === lastErrorSignature) {
@@ -677,6 +760,13 @@ export class AgentLoopEngine {
               lastErrorSignature = ''
               identicalErrorCount = 0
             }
+
+            return {
+              role: 'tool',
+              tool_call_id: call.id,
+              name: call.name,
+              content: toolResult.content,
+            }
           } catch (toolErr) {
             const errMsg =
               toolErr instanceof Error ? toolErr.message : String(toolErr)
@@ -684,12 +774,46 @@ export class AgentLoopEngine {
             stepItem.status = 'error'
             stepItem.error = errMsg
             this.upsertToolStep(assistantMsg, stepItem)
-            llmMessages.push({
+            return {
               role: 'tool',
               tool_call_id: call.id,
               name: call.name,
               content: `工具执行失败: ${errMsg}`,
-            })
+            }
+          }
+        }
+
+        // 同轮全为子代理委派且多于 1 项时启用受控并发扇出（上限 3），普通工具保持有序执行
+        const allSubagentCalls =
+          stepResult.toolCalls.length > 1 &&
+          stepResult.toolCalls.every((c) => c.name === 'delegate_subagent')
+
+        if (allSubagentCalls) {
+          const orderedResults: Array<CodeCompletionMessage | null> = new Array(
+            stepResult.toolCalls.length,
+          ).fill(null)
+          let cursor = 0
+          const workerCount = Math.min(MAX_PARALLEL_SUBAGENTS, stepResult.toolCalls.length)
+          await Promise.all(
+            Array.from({ length: workerCount }, async () => {
+              while (cursor < stepResult.toolCalls.length) {
+                const idx = cursor
+                cursor += 1
+                orderedResults[idx] = await executeSingleToolCall(stepResult.toolCalls[idx])
+              }
+            }),
+          )
+          for (const msg of orderedResults) {
+            if (msg) llmMessages.push(msg)
+          }
+        } else {
+          for (const call of stepResult.toolCalls) {
+            if (abortController.signal.aborted) {
+              finalStatus = 'stopped'
+              break
+            }
+            const toolMsg = await executeSingleToolCall(call)
+            if (toolMsg) llmMessages.push(toolMsg)
           }
         }
 
@@ -706,6 +830,9 @@ export class AgentLoopEngine {
       }
     } finally {
       this.activeRuns.delete(sessionId)
+      if (this.activeWriteRoots.get(writeRootKey) === sessionId) {
+        this.activeWriteRoots.delete(writeRootKey)
+      }
 
       const totalUsage: CodeCompletionUsage | null =
         totalPromptTokens > 0 || totalCompletionTokens > 0

@@ -157,6 +157,111 @@ async function startLocalMockGateway(appVersion: string): Promise<LocalMockServe
       return
     }
 
+    if (reqUrl.startsWith('/code-gateway/completions') && req.method === 'POST') {
+      const chunks: Buffer[] = []
+      req.on('data', (c: Buffer) => chunks.push(c))
+      req.on('end', () => {
+        const rawBody = Buffer.concat(chunks).toString('utf8')
+        let parsedBody: {
+          messages?: Array<{ role?: string; content?: string }>
+        } = {}
+        try {
+          parsedBody = JSON.parse(rawBody) as typeof parsedBody
+        } catch {
+          // 忽略解析异常
+        }
+        const msgs = parsedBody.messages || []
+        const sysText = String(msgs[0]?.content || '')
+        const hasToolReply = msgs.some((m) => m.role === 'tool')
+        const userText = msgs
+          .filter((m) => m.role === 'user')
+          .map((m) => String(m.content || ''))
+          .join('\n')
+
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache',
+          Connection: 'keep-alive',
+        })
+        const sendSse = (payload: unknown) => {
+          res.write(`data: ${JSON.stringify(payload)}\n\n`)
+        }
+        const finishWithAnswer = (answer: string, delayMs: number) => {
+          setTimeout(() => {
+            sendSse({ type: 'answer_delta', content: answer })
+            sendSse({
+              type: 'done',
+              finishReason: 'stop',
+              usage: { promptTokens: 42, completionTokens: 18, totalTokens: 60 },
+            })
+            res.end()
+          }, delayMs)
+        }
+
+        if (sysText.includes('派生的专项子代理')) {
+          if (!hasToolReply) {
+            setTimeout(() => {
+              sendSse({
+                type: 'tool_call_delta',
+                toolCalls: [
+                  {
+                    index: 0,
+                    id: 'sub_read_1',
+                    function: {
+                      name: 'read_file',
+                      arguments: JSON.stringify({ path: 'src/index.ts' }),
+                    },
+                  },
+                ],
+              })
+              sendSse({ type: 'done', finishReason: 'tool_calls' })
+              res.end()
+            }, 450)
+          } else {
+            finishWithAnswer('子代理核实：src/index.ts 导出了 greet 与 version。', 450)
+          }
+          return
+        }
+
+        if (userText.includes('CONCURRENT_SUBAGENT_E2E')) {
+          if (!hasToolReply) {
+            setTimeout(() => {
+              sendSse({
+                type: 'tool_call_delta',
+                toolCalls: [
+                  {
+                    index: 0,
+                    id: 'parent_sub_1',
+                    function: {
+                      name: 'delegate_subagent',
+                      arguments: JSON.stringify({
+                        role: '入口代码调研员',
+                        task: '只读核查 src/index.ts 导出符号',
+                        mode: 'research',
+                      }),
+                    },
+                  },
+                ],
+              })
+              sendSse({ type: 'done', finishReason: 'tool_calls' })
+              res.end()
+            }, 350)
+          } else {
+            finishWithAnswer('并发主任务汇总：入口代码调研员已核实 src/index.ts。', 450)
+          }
+          return
+        }
+
+        if (userText.includes('SECOND_CONCURRENT_E2E')) {
+          finishWithAnswer('并发只读会话2响应完成。', 350)
+          return
+        }
+
+        finishWithAnswer('模拟网关默认响应。', 100)
+      })
+      return
+    }
+
     res.writeHead(404)
     res.end(JSON.stringify({ code: 404, message: 'Not Found' }))
   })
@@ -668,9 +773,40 @@ test.describe('ERJ Code 真实打包桌面产物 E2E 闭环验证', () => {
     )
     await expect(fs.access(wtDir)).rejects.toThrow()
 
-    // 返回全景视图继续后续 MCP / 技能 / 终端 / 双主题校验
+    // 返回全景视图继续验证多会话后台并发 + Subagent 委派编排闭环
     await win.locator('button[title*="返回全景视图"]').click()
     await expect(win.locator('.ctx-pill.is-branch')).toContainText('master')
+
+    // 2.6 验证多会话后台并发流式与 Subagent 委派展开轨迹
+    await win.locator('.composer-textarea').fill('CONCURRENT_SUBAGENT_E2E')
+    await win.locator('.composer-textarea').press('Enter')
+    await expect(win.locator('.concurrent-block')).toBeVisible({ timeout: 10_000 })
+
+    // 在会话 1 后台执行子代理期间自由点击「新建会话」并启动会话 2（同目录只读 Ask 并发）
+    await win.locator('.project-hub .new-session-btn').click()
+    await expect(win.locator('.empty-greeting')).toBeVisible()
+    await win.locator('.ghost-mode-btn').click()
+    await win.locator('.is-mode-menu .erj-sm-item', { hasText: 'Ask' }).click()
+    await win.locator('.composer-textarea').fill('SECOND_CONCURRENT_E2E')
+    await win.locator('.composer-textarea').press('Enter')
+    await expect(win.locator('.message-list')).toContainText('并发只读会话2响应完成', {
+      timeout: 15_000,
+    })
+
+    // 切回会话 1，校验后台持续收流完整保留汇总正文与 SubagentTraceDetail 子轨迹
+    const session1Row = win.locator('.project-hub .session-row', {
+      hasText: 'CONCURRENT_SUBAGENT_E2E',
+    })
+    await expect(session1Row).toBeVisible({ timeout: 15_000 })
+    await session1Row.click()
+    await expect(win.locator('.message-list')).toContainText(
+      '并发主任务汇总：入口代码调研员已核实 src/index.ts',
+      { timeout: 15_000 },
+    )
+    await expect(win.locator('.subagent-detail')).toContainText('入口代码调研员')
+    await expect(win.locator('.subagent-detail')).toContainText('只读探索')
+    await expect(win.locator('.subagent-detail')).toContainText('读取源码文件')
+    await expect(win.locator('.subagent-detail')).toContainText('src/index.ts')
 
     // 打开「插件」弹窗验证真实 Streamable HTTP MCP 握手、工具发现与 .agents/skills 渐进式加载
     await win.locator('.project-hub .nav-row', { hasText: '插件' }).click()

@@ -1,5 +1,6 @@
 import type { CodeToolDefinition } from '@erj/shared'
 import type { AgentExecutionMode } from '../../ipc/protocol'
+import { delegateSubagentTool } from './delegate-subagent.tool'
 import { editFileTool } from './edit-file.tool'
 import { gitInspectTool } from './git-inspect.tool'
 import { grepSearchTool } from './grep-search.tool'
@@ -27,6 +28,7 @@ export class ToolRegistryService {
       runCommandTool,
       gitInspectTool,
       loadSkillTool,
+      delegateSubagentTool,
     ]
     for (const tool of builtIns) {
       this.builtinTools.set(tool.name, tool)

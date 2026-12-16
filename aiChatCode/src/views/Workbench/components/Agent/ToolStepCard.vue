@@ -5,7 +5,13 @@
       <span v-if="step.source === 'mcp' && step.serverName" class="mcp-origin mono-num">
         {{ step.serverName }}
       </span>
-      <span class="trace-title">{{ step.title }}</span>
+      <span
+        v-else-if="step.subagent"
+        :class="['mcp-origin', 'mono-num', { 'is-worker': step.subagent.mode === 'worker' }]"
+      >
+        {{ step.subagent.mode === 'worker' ? '隔离写' : '子代理' }}
+      </span>
+      <span class="trace-title">{{ displayTitle }}</span>
       <span v-if="displaySummary" class="trace-summary mono-num" :title="step.summary">
         {{ displaySummary }}
       </span>
@@ -30,7 +36,12 @@
     </div>
 
     <div v-if="expanded" class="trace-detail">
-      <pre class="detail-pre mono-num">{{ formattedArgs }}</pre>
+      <SubagentTraceDetail
+        v-if="step.subagent"
+        :subagent="step.subagent"
+        @open-worktree="handleOpenSubagentWorktree"
+      />
+      <pre v-else class="detail-pre mono-num">{{ formattedArgs }}</pre>
       <pre v-if="step.outputPreview" class="detail-pre mono-num">{{ step.outputPreview }}</pre>
       <div v-if="step.error" class="detail-error">{{ step.error }}</div>
     </div>
@@ -39,8 +50,10 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { message } from 'ant-design-vue'
 import {
   BookOpen,
+  Bot,
   ChevronRight,
   FileCode2,
   FilePenLine,
@@ -52,7 +65,11 @@ import {
   Wrench,
 } from 'lucide-vue-next'
 import type { LocalToolStep } from '../../../../../electron/ipc/protocol'
+import { useAgentTaskStore } from '@/stores/agentTask'
 import { useAppearanceStore } from '@/stores/appearance'
+import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
+import { useWorkspaceStore } from '@/stores/workspace'
+import SubagentTraceDetail from './SubagentTraceDetail.vue'
 
 const props = defineProps<{
   step: LocalToolStep
@@ -63,7 +80,40 @@ const emit = defineEmits<{
 }>()
 
 const appearanceStore = useAppearanceStore()
-const expanded = ref(appearanceStore.sessionDetailMode === 'detailed')
+const workspaceStore = useWorkspaceStore()
+const agentStore = useAgentTaskStore()
+const layoutStore = useWorkbenchLayoutStore()
+const expanded = ref(
+  appearanceStore.sessionDetailMode === 'detailed' || Boolean(props.step.subagent),
+)
+
+const displayTitle = computed(() => {
+  if (props.step.subagent?.role) {
+    return props.step.subagent.role
+  }
+  return props.step.title
+})
+
+const handleOpenSubagentWorktree = async (worktreePath: string, branch: string) => {
+  try {
+    const parentRoot = workspaceStore.primaryProjectRoot || workspaceStore.workspaceRoot
+    await workspaceStore.openWorkspace(worktreePath, {
+      recordRecent: false,
+      parentRepoRoot: parentRoot,
+    })
+    agentStore.activeWorktree = {
+      worktreePath,
+      parentWorkspaceRoot: parentRoot,
+      branch,
+      baseBranch: workspaceStore.gitBranches[0] || 'master',
+      createdAt: Date.now(),
+    }
+    layoutStore.switchToSplit('editor')
+    message.success(`已切入子代理隔离分支 ${branch} 审查变更`)
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '切入隔离 Worktree 失败')
+  }
+}
 
 watch(
   () => appearanceStore.sessionDetailMode,
@@ -73,6 +123,9 @@ watch(
 )
 
 const stepIcon = computed(() => {
+  if (props.step.source === 'subagent' || props.step.name === 'delegate_subagent') {
+    return Bot
+  }
   if (props.step.source === 'mcp' || props.step.name.startsWith('mcp__')) {
     return Plug
   }
@@ -190,6 +243,10 @@ const formattedArgs = computed(() => {
   color: var(--erj-ink-muted);
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+.mcp-origin.is-worker {
+  color: var(--erj-accent);
 }
 
 .trace-summary {

@@ -250,4 +250,88 @@ describe('useAgentTaskStore', () => {
       { id: 'seg_txt_3', kind: 'text', content: '已定位问题原因。' },
     ])
   })
+
+  it('支持多会话后台并发收流、切新会话不中断原任务、子代理实时快照与完成后未读角标', () => {
+    const agentStore = useAgentTaskStore()
+    const sessA = agentStore.activeSessionId
+
+    // 会话 A 开始运行
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:run-started',
+      sessionId: sessA,
+      turnId: 't-a',
+      userMessage: {
+        id: 'u-a',
+        turnId: 't-a',
+        role: 'user',
+        content: '后台重构模块 A',
+        timestamp: Date.now(),
+      },
+      assistantMessageId: 'a-a',
+    })
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:tool-step',
+      sessionId: sessA,
+      messageId: 'a-a',
+      step: {
+        id: 'sub-step-1',
+        name: 'delegate_subagent',
+        title: '委派子代理',
+        source: 'subagent',
+        status: 'executing',
+        args: { role: '模块调研员', task: '分析依赖', mode: 'research' },
+      },
+    })
+
+    // 在会话 A 运行期间自由新建并切至会话 B（不被 isRunning 锁死）
+    agentStore.createNewSession()
+    const sessB = agentStore.activeSessionId
+    expect(sessB).not.toBe(sessA)
+    expect(agentStore.isRunning).toBe(false)
+    expect(agentStore.getSessionBadgeStatus(sessA)).toBe('running')
+    expect(agentStore.backgroundRunningCount).toBe(1)
+
+    // 后台会话 A 持续接收子代理快照更新与流式正文，最后完成并产生未读角标
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:subagent-updated',
+      sessionId: sessA,
+      messageId: 'a-a',
+      stepId: 'sub-step-1',
+      subagent: {
+        subagentId: 'sub_x',
+        role: '模块调研员',
+        task: '分析依赖',
+        mode: 'research',
+        status: 'running',
+        currentStep: 2,
+        maxSteps: 8,
+        childSteps: [],
+      },
+    })
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:answer-delta',
+      sessionId: sessA,
+      messageId: 'a-a',
+      delta: '后台任务 A 已产出结果',
+    })
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:run-finished',
+      sessionId: sessA,
+      messageId: 'a-a',
+      status: 'done',
+    })
+
+    expect(agentStore.getSessionBadgeStatus(sessA)).toBe('unread')
+    expect(agentStore.messages).toHaveLength(0)
+
+    // 切回会话 A，热消息完整保留且未读角标自动清零
+    agentStore.activeSessionId = sessA
+    expect(agentStore.messages[1]?.content).toBe('后台任务 A 已产出结果')
+    expect(agentStore.messages[1]?.toolSteps?.[0]?.subagent?.currentStep).toBe(2)
+  })
 })

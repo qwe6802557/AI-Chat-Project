@@ -11,6 +11,7 @@ import type {
 } from '../ipc/protocol'
 import { AgentLoopEngine } from './agent/agent-loop.engine'
 import { compactSessionHistory } from './agent/context-compactor'
+import { SubagentRunnerService } from './agent/subagent-runner.service'
 import { CheckpointService } from './checkpoint/checkpoint.service'
 import { normalizePathKey } from './git/git-exec'
 import { GitWorkspaceService } from './git/git-workspace.service'
@@ -53,6 +54,12 @@ const sessionStore = new SessionStoreService(storageBaseDir)
 const skillRegistry = new SkillRegistryService()
 const gitWorkspaceService = new GitWorkspaceService()
 const gitWorktreeService = new GitWorktreeService(storageBaseDir)
+const subagentRunner = new SubagentRunnerService(
+  toolRegistry,
+  checkpointService,
+  terminalManager,
+  gitWorktreeService,
+)
 
 const sendToRenderer = (msg: RuntimeOutgoingMessage): void => {
   rendererPort?.postMessage(msg)
@@ -102,6 +109,7 @@ const agentEngine = new AgentLoopEngine(
   skillRegistry,
   () => mcpManager.getConnectedServerSummaries(),
   (serverId, uri) => mcpManager.readResource(serverId, uri),
+  subagentRunner,
 )
 
 function requireGuard(): WorkspaceGuard {
@@ -631,7 +639,12 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       return result
     }
     case 'agent:start-run': {
-      const guard = requireGuard()
+      const targetRoot =
+        req.executionWorkspaceRoot?.trim() ||
+        req.worktree?.worktreePath?.trim() ||
+        requireGuard().getRoot()
+      const runGuard = new WorkspaceGuard(targetRoot)
+      agentEngine.assertCanStartRun(req.sessionId, runGuard.getRoot(), req.mode)
       const useByok = Boolean(req.byokConfig?.enabled)
       const provider = useByok
         ? new OpenAiByokProvider(
@@ -651,7 +664,7 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
         modelId: effectiveModelId,
         mode: req.mode,
         provider,
-        workspaceGuard: guard,
+        workspaceGuard: runGuard,
         mentionedFiles: req.mentionedFiles,
         contextMentions: req.contextMentions,
         activatedSkills: req.activatedSkills,
@@ -662,6 +675,9 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
         trustReadonlyCommands: req.trustReadonlyCommands,
       })
       return { started: true, sessionId: req.sessionId }
+    }
+    case 'agent:list-active-runs': {
+      return agentEngine.listActiveRuns()
     }
     case 'agent:compact-session': {
       const guard = requireGuard()

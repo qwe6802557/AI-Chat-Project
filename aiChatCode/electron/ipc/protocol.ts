@@ -455,6 +455,57 @@ export type ToolRiskLevel = 'low' | 'medium' | 'high' | 'critical'
 export type PermissionDecision = 'auto' | 'ask' | 'deny'
 
 /**
+ * 子代理委派运行模式：只读探索 / 独立 Worktree 隔离写入
+ */
+export type SubagentMode = 'research' | 'worker'
+
+/**
+ * 子代理内部单步工具轨迹
+ */
+export interface SubagentChildStep {
+  id: string
+  name: string
+  title: string
+  status: 'calling' | 'executing' | 'success' | 'error' | 'rejected'
+  summary?: string
+  durationMs?: number
+  changedFilePath?: string
+}
+
+/**
+ * 挂载于父工具步骤的子代理执行实时快照
+ */
+export interface SubagentExecutionSnapshot {
+  subagentId: string
+  role: string
+  task: string
+  mode: SubagentMode
+  status: 'running' | 'done' | 'error' | 'stopped'
+  currentStep: number
+  maxSteps: number
+  worktreeBranch?: string
+  worktreePath?: string
+  changedFiles?: string[]
+  childSteps: SubagentChildStep[]
+  usage?: CodeCompletionUsage | null
+  error?: string
+}
+
+/**
+ * Runtime 当前活跃运行中的会话快照（供多会话并发状态对账）
+ */
+export interface ActiveAgentRunSnapshot {
+  sessionId: string
+  workspaceRoot: string
+  executionWorkspaceRoot: string
+  mode: AgentExecutionMode
+  status: 'running' | 'awaiting_approval'
+  currentStep: number
+  startedAt: number
+  hasPendingApproval: boolean
+}
+
+/**
  * 本地工具调用进度项
  */
 export interface LocalToolStep {
@@ -479,11 +530,12 @@ export interface LocalToolStep {
   changedFilePath?: string
   additions?: number
   deletions?: number
-  source?: 'builtin' | 'mcp' | 'skill'
+  source?: 'builtin' | 'mcp' | 'skill' | 'subagent'
   serverId?: string
   serverName?: string
   originalToolName?: string
   mcpReadOnlyHint?: boolean
+  subagent?: SubagentExecutionSnapshot
 }
 
 /**
@@ -635,6 +687,7 @@ export type RuntimeRequest =
       type: 'agent:start-run'
       sessionId: string
       sessionWorkspaceRoot?: string
+      executionWorkspaceRoot?: string
       worktree?: SessionWorktreeBinding
       prompt: string
       modelId: string
@@ -652,6 +705,7 @@ export type RuntimeRequest =
       requireEditApproval?: boolean
       trustReadonlyCommands?: boolean
     }
+  | { id: string; type: 'agent:list-active-runs' }
   | {
       id: string
       type: 'agent:compact-session'
@@ -759,6 +813,8 @@ export type RuntimeEvent =
       kind: 'event'
       type: 'workspace:file-changed-by-agent'
       diff: FileDiffRecord
+      sessionId?: string
+      workspaceRoot?: string
     }
   | {
       kind: 'event'
@@ -801,6 +857,14 @@ export type RuntimeEvent =
       sessionId: string
       messageId: string
       step: LocalToolStep
+    }
+  | {
+      kind: 'event'
+      type: 'agent:subagent-updated'
+      sessionId: string
+      messageId: string
+      stepId: string
+      subagent: SubagentExecutionSnapshot
     }
   | {
       kind: 'event'
