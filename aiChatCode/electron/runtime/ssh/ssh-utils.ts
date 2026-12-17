@@ -105,7 +105,7 @@ export function resolveSshCompanionBinary(
 }
 
 /**
- * 构造安全的 OpenSSH 公共连接参数与目标串（固定启用 BatchMode 与严格主机指纹校验）
+ * 构造安全的 OpenSSH 公共连接参数与目标串（固定启用严格主机指纹校验，按需允许非 TTY 交互认证）
  */
 export function buildSshConnectionArgs(
   host: SshHostConfig,
@@ -113,11 +113,14 @@ export function buildSshConnectionArgs(
     allocateTty?: boolean
     disableTty?: boolean
     connectTimeoutSec?: number
+    allowInteractiveAuth?: boolean
   },
 ): { args: string[]; target: string } {
   const timeoutSec = options?.connectTimeoutSec ?? 15
+  const allowInteractive = Boolean(options?.allowInteractiveAuth)
   const args: string[] = [
-    '-o', 'BatchMode=yes',
+    '-o', `BatchMode=${allowInteractive ? 'no' : 'yes'}`,
+    ...(allowInteractive ? ['-o', 'NumberOfPasswordPrompts=3'] : []),
     '-o', 'StrictHostKeyChecking=yes',
     '-o', `ConnectTimeout=${timeoutSec}`,
     '-o', 'ServerAliveInterval=15',
@@ -261,6 +264,30 @@ export function tryDecodeRpcFrame(line: string): unknown | null {
   } catch {
     return null
   }
+}
+
+/**
+ * 检测本机 OpenSSH 是否支持 SSH_ASKPASS_REQUIRE=force（需 OpenSSH >= 8.4）
+ */
+export async function checkOpenSshAskpassSupport(
+  sshBinary: string,
+): Promise<{ supported: boolean; version: string | null }> {
+  return new Promise((resolve) => {
+    execFile(sshBinary, ['-V'], { timeout: 5000, windowsHide: true }, (_err, stdout, stderr) => {
+      const output = `${stderr || ''}\n${stdout || ''}`
+      const match = output.match(/OpenSSH(?:_for_Windows)?_(\d+)\.(\d+)/i)
+      if (!match) {
+        resolve({ supported: true, version: null })
+        return
+      }
+      const major = Number.parseInt(match[1], 10)
+      const minor = Number.parseInt(match[2], 10)
+      resolve({
+        supported: major > 8 || (major === 8 && minor >= 4),
+        version: `${major}.${minor}`,
+      })
+    })
+  })
 }
 
 /**

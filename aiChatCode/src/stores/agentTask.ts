@@ -838,7 +838,8 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     activeWorktree.value = null
     if (
       mainRoot &&
-      mainRoot.toLowerCase() !== workspaceStore.workspaceRoot.toLowerCase()
+      normalizeWorkspacePathKey(mainRoot) !==
+        normalizeWorkspacePathKey(workspaceStore.workspaceRoot)
     ) {
       await workspaceStore.openWorkspace(mainRoot, { recordRecent: true })
     }
@@ -912,31 +913,42 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
       bucket.standalone = false
       const wt = bucket.worktree ?? detail?.worktree ?? sessionMeta?.worktree
       if (wt && !wt.cleanedAt) {
-        try {
-          if (
-            normalizeWorkspacePathKey(wt.worktreePath) !==
-            normalizeWorkspacePathKey(workspaceStore.workspaceRoot)
-          ) {
-            await workspaceStore.openWorkspace(wt.worktreePath, {
-              recordRecent: false,
-              parentRepoRoot: wt.parentWorkspaceRoot,
-            })
-          }
+        const isOfflineRemoteWt = (() => {
+          if (!isSshWorkspaceUri(wt.worktreePath)) return false
+          const parsedWt = parseSshWorkspaceUri(wt.worktreePath)
+          return !parsedWt || !useSshStore().isHostConnected(parsedWt.hostId)
+        })()
+        if (isOfflineRemoteWt) {
+          // 远端主机未连接时保留绑定并展示重连横幅，避免误判为 Worktree 已清理
+          workspaceStore.setPendingRemoteWorkspace(wt.worktreePath)
           bucket.worktree = wt
-        } catch {
-          bucket.worktree = null
-          await runtimeBridge
-            .invoke({
-              type: 'agent:mark-worktree-cleaned',
-              workspaceRoot: wt.parentWorkspaceRoot,
-              worktreePath: wt.worktreePath,
-            })
-            .catch(() => undefined)
-          if (
-            normalizeWorkspacePathKey(wt.parentWorkspaceRoot) !==
-            normalizeWorkspacePathKey(workspaceStore.workspaceRoot)
-          ) {
-            await workspaceStore.openWorkspace(wt.parentWorkspaceRoot, { recordRecent: true })
+        } else {
+          try {
+            if (
+              normalizeWorkspacePathKey(wt.worktreePath) !==
+              normalizeWorkspacePathKey(workspaceStore.workspaceRoot)
+            ) {
+              await workspaceStore.openWorkspace(wt.worktreePath, {
+                recordRecent: false,
+                parentRepoRoot: wt.parentWorkspaceRoot,
+              })
+            }
+            bucket.worktree = wt
+          } catch {
+            bucket.worktree = null
+            await runtimeBridge
+              .invoke({
+                type: 'agent:mark-worktree-cleaned',
+                workspaceRoot: wt.parentWorkspaceRoot,
+                worktreePath: wt.worktreePath,
+              })
+              .catch(() => undefined)
+            if (
+              normalizeWorkspacePathKey(wt.parentWorkspaceRoot) !==
+              normalizeWorkspacePathKey(workspaceStore.workspaceRoot)
+            ) {
+              await workspaceStore.openWorkspace(wt.parentWorkspaceRoot, { recordRecent: true })
+            }
           }
         }
       } else {

@@ -303,6 +303,30 @@
                     placeholder="/usr/local/bin/node"
                   />
                 </label>
+
+                <div class="field is-wide">
+                  <span class="field-label">认证方式（密码与口令仅在内存中瞬时传递，不落盘）</span>
+                  <div class="auth-seg" role="radiogroup" aria-label="认证方式">
+                    <button
+                      type="button"
+                      role="radio"
+                      :aria-checked="form.authMode === 'key-only'"
+                      :class="['auth-seg-btn', { active: form.authMode === 'key-only' }]"
+                      @click="form.authMode = 'key-only'"
+                    >
+                      仅密钥 (BatchMode)
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      :aria-checked="form.authMode === 'interactive'"
+                      :class="['auth-seg-btn', { active: form.authMode === 'interactive' }]"
+                      @click="form.authMode = 'interactive'"
+                    >
+                      密钥或口令
+                    </button>
+                  </div>
+                </div>
               </div>
 
               <div v-if="formError" class="form-error">{{ formError }}</div>
@@ -348,7 +372,15 @@
 
             <!-- 浏览目录视图 -->
             <template v-else-if="activeTab === 'browse'">
-              <div v-if="isSelectedConnecting" class="connecting-stage">
+              <SshAuthPromptCard
+                v-if="activeHostAuthPrompt"
+                :prompt="activeHostAuthPrompt"
+                :submitting="authResponding"
+                @submit="handleSubmitAuthPrompt"
+                @cancel="handleCancelAuthPrompt"
+              />
+
+              <div v-else-if="isSelectedConnecting" class="connecting-stage">
                 <div class="pulse-bars" aria-hidden="true">
                   <span />
                   <span />
@@ -425,6 +457,14 @@
                   <button type="button" class="head-btn" @click="switchTab('logs')">
                     查看日志
                   </button>
+                  <button
+                    v-if="activeFailure.code === 'auth_failed'"
+                    type="button"
+                    class="head-btn"
+                    @click="handleConnect(undefined, true)"
+                  >
+                    使用密码 / 口令重试
+                  </button>
                   <button type="button" class="head-btn is-primary" @click="handleConnect()">
                     重试连接
                   </button>
@@ -460,7 +500,7 @@
                 <Server :size="26" :stroke-width="1.35" class="empty-icon" />
                 <p class="empty-title">尚未连接至 {{ selectedHost.config.label }}</p>
                 <p class="empty-desc">
-                  一期仅支持本机公钥或 ssh-agent 免密认证（BatchMode）。连接成功后可在此浏览并打开任意远端目录。
+                  默认使用本机公钥或 ssh-agent 免密认证；如需私钥口令或密码，可在「连接配置」切换为「密钥或口令」（纯内存不落盘）。
                 </p>
                 <button
                   type="button"
@@ -583,6 +623,30 @@
                     placeholder="留空自动探测"
                   />
                 </label>
+
+                <div class="field is-wide">
+                  <span class="field-label">认证方式（密码与口令仅在内存中瞬时传递，不落盘）</span>
+                  <div class="auth-seg" role="radiogroup" aria-label="认证方式">
+                    <button
+                      type="button"
+                      role="radio"
+                      :aria-checked="form.authMode === 'key-only'"
+                      :class="['auth-seg-btn', { active: form.authMode === 'key-only' }]"
+                      @click="form.authMode = 'key-only'"
+                    >
+                      仅密钥 (BatchMode)
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      :aria-checked="form.authMode === 'interactive'"
+                      :class="['auth-seg-btn', { active: form.authMode === 'interactive' }]"
+                      @click="form.authMode = 'interactive'"
+                    >
+                      密钥或口令
+                    </button>
+                  </div>
+                </div>
               </div>
 
               <div v-if="formError" class="form-error">{{ formError }}</div>
@@ -666,6 +730,7 @@ import {
   X,
 } from 'lucide-vue-next'
 import type {
+  SshAuthMode,
   SshConnectStage,
   SshHostConfig,
   SshHostSaveInput,
@@ -676,6 +741,7 @@ import { useAgentTaskStore } from '@/stores/agentTask'
 import { useSshStore } from '@/stores/ssh'
 import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
+import SshAuthPromptCard from './SshAuthPromptCard.vue'
 import SshHostKeyCard from './SshHostKeyCard.vue'
 import SshRemoteDirPicker from './SshRemoteDirPicker.vue'
 
@@ -691,6 +757,7 @@ const activeTab = ref<'browse' | 'config' | 'logs'>('browse')
 const onlySelectedHostLogs = ref(true)
 const savingHost = ref(false)
 const actionBusy = ref(false)
+const authResponding = ref(false)
 const openingWorkspace = ref(false)
 const formError = ref('')
 const nodePathInputRef = ref<HTMLInputElement | null>(null)
@@ -705,6 +772,7 @@ const form = reactive({
   proxyJump: '',
   nodePath: '',
   defaultPath: '',
+  authMode: 'key-only' as SshAuthMode,
 })
 
 const matchesQuery = (cfg: SshHostConfig): boolean => {
@@ -737,6 +805,13 @@ const isSelectedConnecting = computed(
 const activeFailure = computed(() => {
   const id = selectedHost.value?.config.id
   return id ? sshStore.pendingFailure[id] : undefined
+})
+
+const activeHostAuthPrompt = computed(() => {
+  const id = selectedHost.value?.config.id
+  const prompt = sshStore.activeAuthPrompt
+  if (!id || !prompt || prompt.hostId !== id) return null
+  return prompt
 })
 
 const currentHostDirList = computed(() => {
@@ -791,6 +866,7 @@ const populateFormFromHost = (cfg: SshHostConfig) => {
   form.proxyJump = cfg.proxyJump || ''
   form.nodePath = cfg.nodePath || ''
   form.defaultPath = cfg.defaultPath || ''
+  form.authMode = cfg.authMode === 'interactive' ? 'interactive' : 'key-only'
   formError.value = ''
 }
 
@@ -804,6 +880,7 @@ const resetCreateForm = () => {
   form.proxyJump = ''
   form.nodePath = ''
   form.defaultPath = ''
+  form.authMode = 'key-only'
   formError.value = ''
 }
 
@@ -884,13 +961,13 @@ const handleClearLogs = async () => {
   await sshStore.clearLogs(hostId)
 }
 
-const handleConnect = async (targetHostId?: string) => {
+const handleConnect = async (targetHostId?: string, interactive = false) => {
   const id = targetHostId || selectedHost.value?.config.id
   if (!id) return
   actionBusy.value = true
   activeTab.value = 'browse'
   try {
-    const res = await sshStore.connectHost(id)
+    const res = await sshStore.connectHost(id, { interactive })
     if (res.ok) {
       message.success(`已连接至 ${res.host.config.label}`)
       await loadInitialDirsForHost(id)
@@ -899,6 +976,28 @@ const handleConnect = async (targetHostId?: string) => {
     message.error(err instanceof Error ? err.message : 'SSH 连接失败')
   } finally {
     actionBusy.value = false
+  }
+}
+
+const handleSubmitAuthPrompt = async (requestId: string, value: string) => {
+  authResponding.value = true
+  try {
+    await sshStore.respondAuthPrompt(requestId, value)
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '提交身份验证失败')
+  } finally {
+    authResponding.value = false
+  }
+}
+
+const handleCancelAuthPrompt = async (requestId: string) => {
+  authResponding.value = true
+  try {
+    await sshStore.respondAuthPrompt(requestId, null)
+  } catch {
+    // 忽略连接已关闭
+  } finally {
+    authResponding.value = false
   }
 }
 
@@ -951,6 +1050,7 @@ const handleSaveHost = async (connectAfterSave: boolean) => {
         source: 'ssh-config',
         nodePath: form.nodePath.trim() || undefined,
         defaultPath: form.defaultPath.trim() || undefined,
+        authMode: form.authMode,
       }
     : {
         id: isCreateMode.value ? undefined : selectedHost.value?.config.id,
@@ -962,6 +1062,7 @@ const handleSaveHost = async (connectAfterSave: boolean) => {
         proxyJump: form.proxyJump.trim() || undefined,
         nodePath: form.nodePath.trim() || undefined,
         defaultPath: form.defaultPath.trim() || undefined,
+        authMode: form.authMode,
         source: 'app',
       }
 
@@ -1904,5 +2005,35 @@ onBeforeUnmount(() => {
 
 .log-detail {
   color: var(--erj-ink-muted);
+}
+
+.auth-seg {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 2px;
+  gap: 2px;
+  border-radius: var(--erj-radius-sm);
+  border: 1px solid var(--erj-border);
+  background: var(--erj-surface-subtle);
+  max-width: 300px;
+}
+
+.auth-seg-btn {
+  height: 26px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--erj-ink-muted);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.auth-seg-btn.active {
+  background: var(--erj-surface);
+  color: var(--erj-ink-primary);
+  box-shadow: var(--erj-shadow-subtle);
 }
 </style>

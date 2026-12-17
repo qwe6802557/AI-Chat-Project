@@ -73,8 +73,10 @@ import {
   Zap,
 } from 'lucide-vue-next'
 import type { LocalToolStep } from '../../../../../electron/ipc/protocol'
+import { isSshWorkspaceUri, parseSshWorkspaceUri } from '../../../../../electron/ipc/workspace-uri'
 import { useAgentTaskStore } from '@/stores/agentTask'
 import { useAppearanceStore } from '@/stores/appearance'
+import { useSshStore } from '@/stores/ssh'
 import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
 import SubagentTraceDetail from './SubagentTraceDetail.vue'
@@ -103,6 +105,15 @@ const displayTitle = computed(() => {
 })
 
 const handleOpenSubagentWorktree = async (worktreePath: string, branch: string) => {
+  if (isSshWorkspaceUri(worktreePath)) {
+    const parsed = parseSshWorkspaceUri(worktreePath)
+    const sshStore = useSshStore()
+    if (parsed && !sshStore.isHostConnected(parsed.hostId)) {
+      message.warning(`SSH 主机 ${sshStore.getHostLabel(parsed.hostId)} 未连接，请先重连后再审阅隔离分支`)
+      layoutStore.openSshModal({ hostId: parsed.hostId, tab: 'browse' })
+      return
+    }
+  }
   try {
     const parentRoot = workspaceStore.primaryProjectRoot || workspaceStore.workspaceRoot
     await workspaceStore.openWorkspace(worktreePath, {

@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createRemoteRuntimeDispatcher } from '../../remote/remote-runtime.entry'
+import { execGit } from '../git/git-exec'
 import { encodeRpcFrame, tryDecodeRpcFrame } from '../ssh/ssh-utils'
 
 const tempDirs: string[] = []
@@ -119,4 +120,73 @@ describe('remote-runtime NDJSON-RPC 调度器与帧协议', () => {
       dispatcher.dispose()
     }
   })
+
+  it('支持远端 git:worktree-create/list/merge/remove 全生命周期并清理目录', async () => {
+    const root = await makeTempDir()
+    const repo = path.join(root, 'repo')
+    await fs.mkdir(repo, { recursive: true })
+    await execGit(repo, ['init', '-b', 'main'])
+    await execGit(repo, ['config', 'user.email', 'wt@erj.local'])
+    await execGit(repo, ['config', 'user.name', 'ERJ WT'])
+    await fs.writeFile(path.join(repo, 'index.ts'), 'export const v = 1\n', 'utf8')
+    await execGit(repo, ['add', 'index.ts'])
+    await execGit(repo, ['commit', '-m', 'chore: init'])
+
+    const dispatcher = createRemoteRuntimeDispatcher({ stateDir: path.join(root, 'server', 'state') })
+    try {
+      const created = await dispatcher.dispatch({
+        id: 'wt-1',
+        method: 'git:worktree-create',
+        params: { workspaceRoot: repo, branch: 'wt/remote-demo' },
+      })
+      expect(created.ok).toBe(true)
+      const createdData = created.data as { worktreePath: string; branch: string; parentRepoRoot: string }
+      expect(createdData.branch).toBe('wt/remote-demo')
+      expect(createdData.worktreePath).toContain('worktrees')
+
+      const listed = await dispatcher.dispatch({
+        id: 'wt-2',
+        method: 'git:worktree-list',
+        params: { workspaceRoot: repo },
+      })
+      expect(listed.ok).toBe(true)
+      expect((listed.data as Array<{ branch: string }>).some((i) => i.branch === 'wt/remote-demo')).toBe(true)
+
+      await fs.writeFile(path.join(createdData.worktreePath, 'feat.ts'), 'export const ok = true\n', 'utf8')
+      await execGit(createdData.worktreePath, ['add', 'feat.ts'])
+      await execGit(createdData.worktreePath, ['commit', '-m', 'feat: add remote file'])
+
+      const merged = await dispatcher.dispatch({
+        id: 'wt-3',
+        method: 'git:worktree-merge',
+        params: {
+          worktreePath: createdData.worktreePath,
+          targetBranch: 'main',
+          strategy: 'squash',
+          commitMessage: 'feat: merge remote wt',
+          cleanupAfterMerge: true,
+        },
+      })
+      expect(merged.ok).toBe(true)
+      expect((merged.data as { cleanedUp: boolean }).cleanedUp).toBe(true)
+      expect(await fs.readFile(path.join(repo, 'feat.ts'), 'utf8')).toContain('ok = true')
+
+      const created2 = await dispatcher.dispatch({
+        id: 'wt-4',
+        method: 'git:worktree-create',
+        params: { workspaceRoot: repo, branch: 'wt/remote-drop' },
+      })
+      expect(created2.ok).toBe(true)
+      const wt2Path = (created2.data as { worktreePath: string }).worktreePath
+      const removed = await dispatcher.dispatch({
+        id: 'wt-5',
+        method: 'git:worktree-remove',
+        params: { workspaceRoot: repo, worktreePath: wt2Path, deleteBranch: true, forceRemove: true },
+      })
+      expect(removed.ok).toBe(true)
+      await expect(fs.access(wt2Path)).rejects.toThrow()
+    } finally {
+      dispatcher.dispose()
+    }
+  }, 30_000)
 })

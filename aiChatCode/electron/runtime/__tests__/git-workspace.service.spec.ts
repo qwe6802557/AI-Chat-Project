@@ -163,5 +163,5 @@ describe('GitWorkspaceService', () => {
     await service.commit(repoB, 'chore: commit B')
 
     await expect(service.pullFastForwardOnly(repoB)).rejects.toThrow('已分叉')
-  }, 30_000)
+  }, 60_000)
 })

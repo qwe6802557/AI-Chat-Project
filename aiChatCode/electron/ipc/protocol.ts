@@ -798,6 +798,8 @@ export interface LocalSessionDetail extends LocalSessionSummary {
  * SSH 远程主机配置、连接状态、TOFU 指纹与日志契约
  */
 export type SshHostSource = 'app' | 'ssh-config'
+export type SshAuthMode = 'key-only' | 'interactive'
+export type SshAuthPromptKind = 'password' | 'passphrase' | 'verification' | 'other'
 export type SshConnectionStatus =
   | 'idle'
   | 'connecting'
@@ -830,6 +832,7 @@ export interface SshHostConfig {
   proxyJump?: string
   nodePath?: string
   defaultPath?: string
+  authMode?: SshAuthMode
   source: SshHostSource
   sshConfigAlias?: string
   recentPaths: string[]
@@ -846,7 +849,17 @@ export interface SshHostSaveInput {
   proxyJump?: string
   nodePath?: string
   defaultPath?: string
+  authMode?: SshAuthMode
   source?: SshHostSource
+}
+
+export interface SshAuthPromptPayload {
+  requestId: string
+  hostId: string
+  hostLabel: string
+  prompt: string
+  kind: SshAuthPromptKind
+  echo: boolean
 }
 
 export interface SshHostKeyFingerprint {
@@ -1139,7 +1152,8 @@ export type RuntimeRequest =
   | { id: string; type: 'ssh:list-hosts' }
   | { id: string; type: 'ssh:save-host'; input: SshHostSaveInput }
   | { id: string; type: 'ssh:delete-host'; hostId: string }
-  | { id: string; type: 'ssh:connect'; hostId: string }
+  | { id: string; type: 'ssh:connect'; hostId: string; interactive?: boolean }
+  | { id: string; type: 'ssh:auth-respond'; requestId: string; value: string | null }
   | { id: string; type: 'ssh:trust-host-key'; hostId: string; token: string }
   | { id: string; type: 'ssh:disconnect'; hostId: string }
   | { id: string; type: 'ssh:ping'; hostId: string }
@@ -1309,6 +1323,16 @@ export type RuntimeEvent =
       kind: 'event'
       type: 'ssh:logs-appended'
       entries: SshLogEntry[]
+    }
+  | {
+      kind: 'event'
+      type: 'ssh:auth-prompt'
+      prompt: SshAuthPromptPayload
+    }
+  | {
+      kind: 'event'
+      type: 'ssh:auth-prompt-closed'
+      requestId: string
     }
 
 export type RuntimeOutgoingMessage = RuntimeResponse | RuntimeEvent

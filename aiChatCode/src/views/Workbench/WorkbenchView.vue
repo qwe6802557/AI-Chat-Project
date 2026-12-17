@@ -114,6 +114,15 @@ watch(
     if (visible) terminalMounted.value = true
   },
 )
+
+watch(
+  () => sshStore.activeAuthPrompt,
+  (prompt) => {
+    if (prompt && !layoutStore.sshModalOpen) {
+      layoutStore.openSshModal({ hostId: prompt.hostId, tab: 'browse' })
+    }
+  },
+)
 let resizeStartX = 0
 let resizeInitialWidth = 0
 let unsubscribeRuntime: (() => void) | null = null

@@ -2,6 +2,9 @@ import fs, { type FSWatcher } from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import type {
+  GitWorktreeCreateResult,
+  GitWorktreeInfo,
+  GitWorktreeMergeResult,
   HookDefinition,
   HookDiagnostic,
   HookExecutionLogEntry,
@@ -13,6 +16,7 @@ import type {
   RuntimeRequest,
   SkillCatalogSnapshot,
   SkillDetailResult,
+  WorkspaceGitSummary,
   WorkspaceImageFilePayload,
   WorkspaceSearchMatch,
   WorkspaceSymbolMatch,
@@ -164,6 +168,12 @@ const sshManager = new SshConnectionManager(sshHostStore, {
   onLogsAppended: (entries) => {
     emitEvent({ kind: 'event', type: 'ssh:logs-appended', entries })
   },
+  onAuthPrompt: (prompt) => {
+    emitEvent({ kind: 'event', type: 'ssh:auth-prompt', prompt })
+  },
+  onAuthPromptClosed: (requestId) => {
+    emitEvent({ kind: 'event', type: 'ssh:auth-prompt-closed', requestId })
+  },
   getActiveRunCount: (hostId) => agentEngine.countActiveRunsForSshHost(hostId),
   onHostDisconnected: (hostId) => {
     agentEngine.stopRunsForSshHost(hostId)
@@ -187,10 +197,26 @@ function getActiveWorkspaceIdentifier(): string {
   return activeGuard?.getRoot() || ''
 }
 
-function assertNotRemoteWorktree(): void {
-  if (activeRemoteTarget) {
-    throw new Error('SSH 远程工作区一期暂不支持 Git Worktree')
+function mapRemoteGitSummary(hostId: string, summary: WorkspaceGitSummary): WorkspaceGitSummary {
+  if (!summary.parentRepoRoot || isSshWorkspaceUri(summary.parentRepoRoot)) {
+    return summary
   }
+  return {
+    ...summary,
+    parentRepoRoot: formatSshWorkspaceUri(hostId, summary.parentRepoRoot),
+  }
+}
+
+function extractRemoteWorktreePath(hostId: string, rawPath: string): string {
+  const trimmed = rawPath.trim()
+  if (!isSshWorkspaceUri(trimmed)) {
+    throw new Error(`远端 Worktree 路径必须为 ssh:// URI: ${rawPath}`)
+  }
+  const parsed = parseSshWorkspaceUri(trimmed)!
+  if (parsed.hostId.toLowerCase() !== hostId.toLowerCase()) {
+    throw new Error(`禁止跨 SSH 主机操作 Worktree（当前 ${hostId}，目标 ${parsed.hostId}）`)
+  }
+  return parsed.remotePath
 }
 
 async function syncRemoteEcosystem(target: {
@@ -804,9 +830,12 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
     }
     case 'workspace:git-status': {
       if (activeRemoteTarget) {
-        return sshManager.call(activeRemoteTarget.hostId, 'git:status', {
-          workspaceRoot: activeRemoteTarget.remotePath,
-        })
+        const summary = await sshManager.call<WorkspaceGitSummary>(
+          activeRemoteTarget.hostId,
+          'git:status',
+          { workspaceRoot: activeRemoteTarget.remotePath },
+        )
+        return mapRemoteGitSummary(activeRemoteTarget.hostId, summary)
       }
       const guard = requireGuard()
       return gitWorkspaceService.getStatus(guard.getRoot())
@@ -822,11 +851,16 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
     }
     case 'workspace:git-checkout': {
       if (activeRemoteTarget) {
-        return sshManager.call(activeRemoteTarget.hostId, 'git:checkout', {
-          workspaceRoot: activeRemoteTarget.remotePath,
-          branch: req.branch,
-          create: req.create,
-        })
+        const summary = await sshManager.call<WorkspaceGitSummary>(
+          activeRemoteTarget.hostId,
+          'git:checkout',
+          {
+            workspaceRoot: activeRemoteTarget.remotePath,
+            branch: req.branch,
+            create: req.create,
+          },
+        )
+        return mapRemoteGitSummary(activeRemoteTarget.hostId, summary)
       }
       const guard = requireGuard()
       return gitWorkspaceService.checkoutBranch(guard.getRoot(), req.branch, req.create)
@@ -863,11 +897,16 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
     }
     case 'workspace:git-stage': {
       if (activeRemoteTarget) {
-        return sshManager.call(activeRemoteTarget.hostId, 'git:stage', {
-          workspaceRoot: activeRemoteTarget.remotePath,
-          paths: req.paths,
-          stage: req.stage,
-        })
+        const summary = await sshManager.call<WorkspaceGitSummary>(
+          activeRemoteTarget.hostId,
+          'git:stage',
+          {
+            workspaceRoot: activeRemoteTarget.remotePath,
+            paths: req.paths,
+            stage: req.stage,
+          },
+        )
+        return mapRemoteGitSummary(activeRemoteTarget.hostId, summary)
       }
       const guard = requireGuard()
       const safeRelPaths = req.paths.map(
@@ -877,10 +916,15 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
     }
     case 'workspace:git-discard': {
       if (activeRemoteTarget) {
-        return sshManager.call(activeRemoteTarget.hostId, 'git:discard', {
-          workspaceRoot: activeRemoteTarget.remotePath,
-          paths: req.paths,
-        })
+        const summary = await sshManager.call<WorkspaceGitSummary>(
+          activeRemoteTarget.hostId,
+          'git:discard',
+          {
+            workspaceRoot: activeRemoteTarget.remotePath,
+            paths: req.paths,
+          },
+        )
+        return mapRemoteGitSummary(activeRemoteTarget.hostId, summary)
       }
       const guard = requireGuard()
       const safeRelPaths = req.paths.map(
@@ -890,10 +934,15 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
     }
     case 'workspace:git-commit': {
       if (activeRemoteTarget) {
-        return sshManager.call(activeRemoteTarget.hostId, 'git:commit', {
-          workspaceRoot: activeRemoteTarget.remotePath,
-          message: req.message,
-        })
+        const summary = await sshManager.call<WorkspaceGitSummary>(
+          activeRemoteTarget.hostId,
+          'git:commit',
+          {
+            workspaceRoot: activeRemoteTarget.remotePath,
+            message: req.message,
+          },
+        )
+        return mapRemoteGitSummary(activeRemoteTarget.hostId, summary)
       }
       const guard = requireGuard()
       return gitWorkspaceService.commit(guard.getRoot(), req.message)
@@ -974,12 +1023,39 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       return gitWorkspaceService.push(guard.getRoot())
     }
     case 'workspace:git-worktree-list': {
-      if (activeRemoteTarget) return []
+      if (activeRemoteTarget) {
+        const hostId = activeRemoteTarget.hostId
+        const items = await sshManager.call<GitWorktreeInfo[]>(hostId, 'git:worktree-list', {
+          workspaceRoot: activeRemoteTarget.remotePath,
+        })
+        return items.map((item) => ({
+          ...item,
+          path: formatSshWorkspaceUri(hostId, item.path),
+        }))
+      }
       const guard = requireGuard()
       return gitWorktreeService.listWorktrees(guard.getRoot())
     }
     case 'workspace:git-worktree-create': {
-      assertNotRemoteWorktree()
+      if (activeRemoteTarget) {
+        const hostId = activeRemoteTarget.hostId
+        const created = await sshManager.call<GitWorktreeCreateResult>(
+          hostId,
+          'git:worktree-create',
+          {
+            workspaceRoot: activeRemoteTarget.remotePath,
+            branch: req.branch,
+            baseBranch: req.baseBranch,
+            copyEnvFiles: req.copyEnvFiles,
+          },
+          { timeoutMs: 60_000 },
+        )
+        return {
+          ...created,
+          worktreePath: formatSshWorkspaceUri(hostId, created.worktreePath),
+          parentRepoRoot: formatSshWorkspaceUri(hostId, created.parentRepoRoot),
+        }
+      }
       const guard = requireGuard()
       return gitWorktreeService.createWorktree({
         repoRoot: guard.getRoot(),
@@ -989,7 +1065,41 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       })
     }
     case 'workspace:git-worktree-merge': {
-      assertNotRemoteWorktree()
+      if (activeRemoteTarget) {
+        const hostId = activeRemoteTarget.hostId
+        const remoteWtPath = extractRemoteWorktreePath(hostId, req.worktreePath)
+        const result = await sshManager.call<GitWorktreeMergeResult>(
+          hostId,
+          'git:worktree-merge',
+          {
+            worktreePath: remoteWtPath,
+            targetBranch: req.targetBranch,
+            strategy: req.strategy,
+            commitMessage: req.commitMessage,
+            cleanupAfterMerge: req.cleanupAfterMerge,
+          },
+          { timeoutMs: 90_000 },
+        )
+        const parentUri = formatSshWorkspaceUri(hostId, result.parentRepoRoot)
+        const wtUri = formatSshWorkspaceUri(hostId, remoteWtPath)
+        if (result.cleanedUp) {
+          await sessionStore.markWorktreeCleaned(parentUri, wtUri)
+          if (normalizePathKey(activeRemoteTarget.workspaceUri) === normalizePathKey(wtUri)) {
+            activeRemoteTarget = {
+              hostId,
+              remotePath: result.parentRepoRoot,
+              workspaceUri: parentUri,
+            }
+            const eco = await syncRemoteEcosystem(activeRemoteTarget).catch(() => null)
+            if (eco) {
+              emitEvent({ kind: 'event', type: 'skills:catalog-changed', catalog: eco.skills })
+              emitEvent({ kind: 'event', type: 'rules:catalog-changed', catalog: eco.rules })
+              emitEvent({ kind: 'event', type: 'hooks:catalog-changed', catalog: eco.hooks })
+            }
+          }
+        }
+        return { ...result, parentRepoRoot: parentUri }
+      }
       const guard = requireGuard()
       const result = await gitWorktreeService.mergeWorktreeBack({
         worktreePath: req.worktreePath,
@@ -1010,7 +1120,46 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       return result
     }
     case 'workspace:git-worktree-remove': {
-      assertNotRemoteWorktree()
+      if (activeRemoteTarget) {
+        const hostId = activeRemoteTarget.hostId
+        const remoteWtPath = extractRemoteWorktreePath(hostId, req.worktreePath)
+        const result = await sshManager.call<{
+          removedPath: string
+          deletedBranch?: string
+          parentRepoRoot: string
+        }>(
+          hostId,
+          'git:worktree-remove',
+          {
+            workspaceRoot: activeRemoteTarget.remotePath,
+            worktreePath: remoteWtPath,
+            deleteBranch: req.deleteBranch,
+            forceRemove: req.forceRemove,
+          },
+          { timeoutMs: 60_000 },
+        )
+        const parentUri = formatSshWorkspaceUri(hostId, result.parentRepoRoot)
+        const wtUri = formatSshWorkspaceUri(hostId, remoteWtPath)
+        await sessionStore.markWorktreeCleaned(parentUri, wtUri)
+        if (normalizePathKey(activeRemoteTarget.workspaceUri) === normalizePathKey(wtUri)) {
+          activeRemoteTarget = {
+            hostId,
+            remotePath: result.parentRepoRoot,
+            workspaceUri: parentUri,
+          }
+          const eco = await syncRemoteEcosystem(activeRemoteTarget).catch(() => null)
+          if (eco) {
+            emitEvent({ kind: 'event', type: 'skills:catalog-changed', catalog: eco.skills })
+            emitEvent({ kind: 'event', type: 'rules:catalog-changed', catalog: eco.rules })
+            emitEvent({ kind: 'event', type: 'hooks:catalog-changed', catalog: eco.hooks })
+          }
+        }
+        return {
+          ...result,
+          removedPath: formatSshWorkspaceUri(hostId, result.removedPath),
+          parentRepoRoot: parentUri,
+        }
+      }
       const guard = requireGuard()
       const result = await gitWorktreeService.removeWorktree({
         repoRoot: guard.getRoot(),
@@ -1111,7 +1260,7 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       void agentEngine.executeRun({
         sessionId: req.sessionId,
         sessionWorkspaceRoot: isStandalone ? '' : req.sessionWorkspaceRoot,
-        worktree: isStandalone || remoteWorkspace ? undefined : req.worktree,
+        worktree: isStandalone ? undefined : req.worktree,
         prompt: req.prompt,
         modelId: effectiveModelId,
         mode: req.mode,
@@ -1645,7 +1794,10 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       return { hosts }
     }
     case 'ssh:connect': {
-      return sshManager.connect(req.hostId)
+      return sshManager.connect(req.hostId, { interactive: req.interactive })
+    }
+    case 'ssh:auth-respond': {
+      return { accepted: sshManager.respondAuthPrompt(req.requestId, req.value) }
     }
     case 'ssh:trust-host-key': {
       return sshManager.trustHostKey(req.hostId, req.token)

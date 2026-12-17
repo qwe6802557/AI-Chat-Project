@@ -161,4 +161,60 @@ describe('SshHostModal', () => {
     await wrapper.vm.$nextTick()
     expect(dialog.textContent).toContain('远端 Node.js 路径覆盖')
   })
+
+  it('在收到 ssh:auth-prompt 时渲染纯内存口令卡片并支持提交，鉴权失败时展示口令重试按钮', async () => {
+    const sshStore = useSshStore()
+    const layoutStore = useWorkbenchLayoutStore()
+    const host = makeHost({ status: 'connecting' })
+
+    vi.spyOn(sshStore, 'loadHosts').mockImplementation(async () => {
+      sshStore.hosts = [host]
+      sshStore.sshBinary = 'ssh.exe'
+      sshStore.sshConfigPath = 'C:\\Users\\u\\.ssh\\config'
+      return { hosts: [host], sshBinary: 'ssh.exe', sshConfigPath: 'C:\\Users\\u\\.ssh\\config' }
+    })
+    const respondSpy = vi.spyOn(sshStore, 'respondAuthPrompt').mockResolvedValue()
+    const connectSpy = vi.spyOn(sshStore, 'connectHost').mockResolvedValue({
+      ok: true,
+      host: { ...host, status: 'connected' },
+    })
+
+    const wrapper = mount(SshHostModal, { attachTo: document.body })
+    layoutStore.openSshModal({ hostId: 'app-linux', tab: 'browse' })
+    await flushPromises()
+
+    sshStore.activeAuthPrompt = {
+      requestId: 'ask-42',
+      hostId: 'app-linux',
+      hostLabel: 'Test Linux',
+      prompt: "ubuntu@10.0.0.9's password:",
+      kind: 'password',
+      echo: false,
+    }
+    await wrapper.vm.$nextTick()
+
+    const dialog = document.body.querySelector('.ssh-window')!
+    expect(dialog.textContent).toContain("ubuntu@10.0.0.9's password:")
+    const input = dialog.querySelector<HTMLInputElement>('.secret-input')!
+    input.value = 'my-temp-pass'
+    input.dispatchEvent(new Event('input'))
+    await wrapper.vm.$nextTick()
+    dialog.querySelector('form.prompt-form')!.dispatchEvent(new Event('submit'))
+    await flushPromises()
+    expect(respondSpy).toHaveBeenCalledWith('ask-42', 'my-temp-pass')
+
+    sshStore.activeAuthPrompt = null
+    sshStore.hosts = [makeHost({ status: 'error' })]
+    sshStore.pendingFailure = {
+      'app-linux': { code: 'auth_failed', message: 'SSH 鉴权失败' },
+    }
+    await wrapper.vm.$nextTick()
+    const retryBtn = Array.from(dialog.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('使用密码 / 口令重试'),
+    )
+    expect(retryBtn).toBeTruthy()
+    retryBtn!.click()
+    await flushPromises()
+    expect(connectSpy).toHaveBeenCalledWith('app-linux', { interactive: true })
+  })
 })

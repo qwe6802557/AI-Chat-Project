@@ -1,9 +1,11 @@
 import type {
   AgentExecutionMode,
   FileDiffRecord,
+  GitWorktreeCreateResult,
   HookDefinition,
   WorkspaceTreeNode,
 } from '../../ipc/protocol'
+import { formatSshWorkspaceUri } from '../../ipc/workspace-uri'
 import type { DiagnosticsGateResult } from '../agent/diagnostics-gate.service'
 import type { HookBatchOutcome, HookRunContext } from '../hooks/hook-runner.service'
 import type { HookRunnerService } from '../hooks/hook-runner.service'
@@ -37,6 +39,12 @@ export interface RemoteWorkspaceDelegate {
   readFile: (relativePath: string) => Promise<{ relativePath: string; content: string }>
   listDirNames: (relativePath: string) => Promise<string[]>
   getHeadDiff: () => Promise<string>
+  createWorktree: (params: {
+    branch: string
+    baseBranch?: string
+    copyEnvFiles?: boolean
+  }) => Promise<GitWorktreeCreateResult>
+  forRemotePath: (nextRemotePath: string) => RemoteWorkspaceDelegate
 }
 
 export function createRemoteWorkspaceDelegate(params: {
@@ -200,6 +208,33 @@ export function createRemoteWorkspaceDelegate(params: {
         { timeoutMs: 15_000 },
       )
       return res.result.ok ? res.result.content.slice(0, 8000) : ''
+    },
+
+    async createWorktree(wtParams) {
+      const res = await sshManager.call<GitWorktreeCreateResult>(
+        hostId,
+        'git:worktree-create',
+        {
+          workspaceRoot: remotePath,
+          branch: wtParams.branch,
+          baseBranch: wtParams.baseBranch,
+          copyEnvFiles: wtParams.copyEnvFiles,
+        },
+        { timeoutMs: 60_000 },
+      )
+      return {
+        ...res,
+        worktreePath: formatSshWorkspaceUri(hostId, res.worktreePath),
+        parentRepoRoot: formatSshWorkspaceUri(hostId, res.parentRepoRoot),
+      }
+    },
+
+    forRemotePath(nextRemotePath: string) {
+      return createRemoteWorkspaceDelegate({
+        ...params,
+        remotePath: nextRemotePath,
+        workspaceUri: formatSshWorkspaceUri(hostId, nextRemotePath),
+      })
     },
   }
 }

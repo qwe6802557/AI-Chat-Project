@@ -8,6 +8,7 @@ const SECRET_PATTERNS: Array<{ re: RegExp; replace: string }> = [
   { re: /(Bearer\s+)[A-Za-z0-9._-]{12,}/gi, replace: '$1***REDACTED***' },
   { re: /(-----BEGIN [A-Z0-9 ]+PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]+PRIVATE KEY-----)/g, replace: '***PRIVATE_KEY_REDACTED***' },
   { re: /((?:password|passphrase|token|secret|api[_-]?key)\s*[=:]\s*["']?)[^\s"';,]{4,}/gi, replace: '$1***REDACTED***' },
+  { re: /(ERJ_ASKPASS_TOKEN\s*[=:]\s*)[^\s"';,]+/gi, replace: '$1***REDACTED***' },
 ]
 
 export function redactSshLogText(raw: string): string {

@@ -5,6 +5,7 @@ import type {
   SubagentExecutionSnapshot,
   SubagentMode,
 } from '../../ipc/protocol'
+import { parseSshWorkspaceUri } from '../../ipc/workspace-uri'
 import type { CheckpointService } from '../checkpoint/checkpoint.service'
 import type { GitWorktreeService } from '../git/git-worktree.service'
 import type { ILlmProvider } from '../llm/provider.interface'
@@ -95,32 +96,38 @@ export class SubagentRunnerService {
     }
 
     let executionGuard = params.parentGuard
-    const remoteWorkspace = params.remoteWorkspace
-    if (!executionGuard && !remoteWorkspace) {
+    let activeRemote = params.remoteWorkspace
+    if (!executionGuard && !activeRemote) {
       throw new Error('当前子代理未绑定有效工作区')
     }
     let worktreeBranch: string | undefined
     let worktreePath: string | undefined
 
     if (mode === 'worker') {
-      if (remoteWorkspace) {
-        throw new Error(
-          'SSH 远程工作区一期暂不支持 worker 隔离写入子代理，请改用 research 只读模式或在主对话直接修改',
-        )
-      }
-      if (!this.gitWorktreeService || !executionGuard) {
-        throw new Error('当前运行时未启用 Git Worktree 服务，拒绝执行隔离写子代理')
-      }
       const requestedBranch = params.input.worktreeBranch?.trim()
         ? params.input.worktreeBranch.trim()
         : `wt/sub-${sanitizeBranchSlug(role)}-${subagentId.slice(-4)}`
-      const created = await this.gitWorktreeService.createWorktree({
-        repoRoot: executionGuard.getRoot(),
-        branch: requestedBranch,
-      })
-      worktreeBranch = created.branch
-      worktreePath = created.worktreePath
-      executionGuard = new WorkspaceGuard(created.worktreePath)
+      if (activeRemote) {
+        const created = await activeRemote.createWorktree({ branch: requestedBranch })
+        const parsed = parseSshWorkspaceUri(created.worktreePath)
+        if (!parsed) {
+          throw new Error(`远端 Worktree 返回了无效 URI: ${created.worktreePath}`)
+        }
+        worktreeBranch = created.branch
+        worktreePath = created.worktreePath
+        activeRemote = activeRemote.forRemotePath(parsed.remotePath)
+      } else {
+        if (!this.gitWorktreeService || !executionGuard) {
+          throw new Error('当前运行时未启用 Git Worktree 服务，拒绝执行隔离写子代理')
+        }
+        const created = await this.gitWorktreeService.createWorktree({
+          repoRoot: executionGuard.getRoot(),
+          branch: requestedBranch,
+        })
+        worktreeBranch = created.branch
+        worktreePath = created.worktreePath
+        executionGuard = new WorkspaceGuard(created.worktreePath)
+      }
     }
 
     const childSteps: SubagentChildStep[] = []
@@ -174,7 +181,7 @@ export class SubagentRunnerService {
         content: buildSubagentSystemPrompt({
           role,
           mode,
-          workspaceRoot: remoteWorkspace?.workspaceUri || executionGuard!.getRoot(),
+          workspaceRoot: activeRemote?.workspaceUri || executionGuard!.getRoot(),
           worktreeBranch,
         }),
       },
@@ -279,13 +286,13 @@ export class SubagentRunnerService {
 
           const startedAt = Date.now()
           try {
-            const res = remoteWorkspace
+            const res = activeRemote
               ? (
-                  await remoteWorkspace.executeTool({
+                  await activeRemote.executeTool({
                     toolName: call.name,
                     args: parsedArgs,
                     turnId: `${subagentId}_s${step}`,
-                    parentMode: 'ask',
+                    parentMode: mode === 'worker' ? 'agent' : 'ask',
                     abortSignal: params.abortSignal,
                   })
                 ).result

@@ -2,6 +2,7 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import type {
   RuntimeEvent,
+  SshAuthPromptPayload,
   SshConnectErrorCode,
   SshConnectFailureDetails,
   SshConnectResult,
@@ -35,6 +36,7 @@ export const useSshStore = defineStore('ssh', () => {
   const dirLoading = ref(false)
   const dirError = ref('')
   const pendingFailure = ref<Record<string, SshPendingFailure>>({})
+  const activeAuthPrompt = ref<SshAuthPromptPayload | null>(null)
 
   const connectedHosts = computed(() =>
     hosts.value.filter((item) => item.status === 'connected'),
@@ -138,6 +140,9 @@ export const useSshStore = defineStore('ssh', () => {
     })
     hosts.value = res.hosts
     clearFailure(hostId)
+    if (activeAuthPrompt.value?.hostId === hostId) {
+      activeAuthPrompt.value = null
+    }
     if (dirList.value?.hostId === hostId) {
       dirList.value = null
       dirError.value = ''
@@ -154,20 +159,38 @@ export const useSshStore = defineStore('ssh', () => {
     return res
   }
 
-  const connectHost = async (hostId: string): Promise<SshConnectResult> => {
+  const connectHost = async (
+    hostId: string,
+    options?: { interactive?: boolean },
+  ): Promise<SshConnectResult> => {
     connectingHostId.value = hostId
     clearFailure(hostId)
     try {
       const res = await runtimeBridge.invoke<SshConnectResult>({
         type: 'ssh:connect',
         hostId,
+        interactive: options?.interactive,
       })
       return applyConnectResult(hostId, res)
     } finally {
       if (connectingHostId.value === hostId) {
         connectingHostId.value = null
       }
+      if (activeAuthPrompt.value?.hostId === hostId) {
+        activeAuthPrompt.value = null
+      }
     }
+  }
+
+  const respondAuthPrompt = async (requestId: string, value: string | null): Promise<void> => {
+    if (activeAuthPrompt.value?.requestId === requestId) {
+      activeAuthPrompt.value = null
+    }
+    await runtimeBridge.invoke<{ accepted: boolean }>({
+      type: 'ssh:auth-respond',
+      requestId,
+      value,
+    })
   }
 
   const trustHostKey = async (
@@ -195,6 +218,9 @@ export const useSshStore = defineStore('ssh', () => {
       hostId,
     })
     clearFailure(hostId)
+    if (activeAuthPrompt.value?.hostId === hostId) {
+      activeAuthPrompt.value = null
+    }
     if (dirList.value?.hostId === hostId) {
       dirList.value = null
       dirError.value = ''
@@ -282,6 +308,16 @@ export const useSshStore = defineStore('ssh', () => {
     }
     if (event.type === 'ssh:logs-appended' && event.entries.length > 0) {
       logs.value = [...logs.value, ...event.entries].slice(-MAX_CLIENT_LOGS)
+      return
+    }
+    if (event.type === 'ssh:auth-prompt') {
+      activeAuthPrompt.value = event.prompt
+      return
+    }
+    if (event.type === 'ssh:auth-prompt-closed') {
+      if (activeAuthPrompt.value?.requestId === event.requestId) {
+        activeAuthPrompt.value = null
+      }
     }
   }
 
@@ -302,6 +338,7 @@ export const useSshStore = defineStore('ssh', () => {
     dirLoading,
     dirError,
     pendingFailure,
+    activeAuthPrompt,
     connectedHosts,
     appHosts,
     configHosts,
@@ -313,6 +350,7 @@ export const useSshStore = defineStore('ssh', () => {
     saveHost,
     deleteHost,
     connectHost,
+    respondAuthPrompt,
     trustHostKey,
     disconnectHost,
     pingHost,

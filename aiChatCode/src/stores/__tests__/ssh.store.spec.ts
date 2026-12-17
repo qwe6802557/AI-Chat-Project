@@ -2,7 +2,9 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SshHostView } from '../../../electron/ipc/protocol'
 import { runtimeBridge } from '@/services/runtime-bridge'
+import { useAgentTaskStore } from '../agentTask'
 import { useSshStore } from '../ssh'
+import { useWorkspaceStore } from '../workspace'
 
 function makeHost(overrides: Partial<SshHostView> = {}): SshHostView {
   return {
@@ -119,5 +121,39 @@ describe('useSshStore', () => {
     })
     expect(store.logs).toHaveLength(1)
     expect(store.logs[0].message).toBe('上传远端代理')
+  })
+
+  it('点击离线 SSH 远程 Worktree 会话时保留绑定并进入待连接态，不误标已清理', async () => {
+    const sshStore = useSshStore()
+    const workspaceStore = useWorkspaceStore()
+    const agentStore = useAgentTaskStore()
+    sshStore.hosts = [makeHost({ status: 'disconnected' })]
+
+    const wtUri = 'ssh://app-prod/home/ubuntu/.erj-code-server/worktrees/abc/wt-1'
+    const invokeSpy = vi.spyOn(runtimeBridge, 'invoke').mockResolvedValue({
+      id: 'sess-wt',
+      title: '远端隔离任务',
+      workspaceRoot: 'ssh://app-prod/opt/demo',
+      updatedAt: Date.now(),
+      messages: [],
+      worktree: {
+        worktreePath: wtUri,
+        parentWorkspaceRoot: 'ssh://app-prod/opt/demo',
+        branch: 'wt/1',
+        baseBranch: 'main',
+        createdAt: Date.now(),
+      },
+    })
+
+    await agentStore.selectSession('sess-wt', 'ssh://app-prod/opt/demo')
+
+    expect(workspaceStore.workspaceRoot).toBe(wtUri)
+    expect(workspaceStore.isPendingRemote).toBe(true)
+    expect(agentStore.activeWorktree?.worktreePath).toBe(wtUri)
+    expect(
+      invokeSpy.mock.calls.some(
+        ([payload]) => (payload as { type?: string }).type === 'agent:mark-worktree-cleaned',
+      ),
+    ).toBe(false)
   })
 })

@@ -6,6 +6,7 @@ import type {
   AgentExecutionMode,
   FileDiffRecord,
   GitDiffScope,
+  GitWorktreeMergeStrategy,
   HookDefinition,
   HookDryRunInput,
   HookSaveInput,
@@ -16,6 +17,7 @@ import type {
 import { DiagnosticsGateService } from '../runtime/agent/diagnostics-gate.service'
 import { CheckpointService } from '../runtime/checkpoint/checkpoint.service'
 import { GitWorkspaceService } from '../runtime/git/git-workspace.service'
+import { GitWorktreeService } from '../runtime/git/git-worktree.service'
 import { HookRunnerService, type HookRunContext } from '../runtime/hooks/hook-runner.service'
 import { HookStoreService } from '../runtime/hooks/hook-store.service'
 import { RuleRegistryService } from '../runtime/rules/rule-registry.service'
@@ -96,6 +98,7 @@ export function createRemoteRuntimeDispatcher(options: {
   const checkpointService = new CheckpointService()
   const terminalManager = new TerminalManagerService()
   const gitWorkspaceService = new GitWorkspaceService()
+  const gitWorktreeService = new GitWorktreeService(path.dirname(stateDir))
   const diagnosticsGate = new DiagnosticsGateService()
   const hookStore = new HookStoreService(stateDir)
   const hookRunner = new HookRunnerService(hookStore)
@@ -104,6 +107,16 @@ export function createRemoteRuntimeDispatcher(options: {
   const rulesByRoot = new Map<string, RuleRegistryService>()
   const skillsByRoot = new Map<string, SkillRegistryService>()
   const activeControllers = new Map<string, AbortController>()
+
+  const evictRootCaches = (targetPath: string): void => {
+    const clean = targetPath.trim()
+    const resolved = path.resolve(clean)
+    for (const key of [clean, resolved]) {
+      guardsByRoot.delete(key)
+      rulesByRoot.delete(key)
+      skillsByRoot.delete(key)
+    }
+  }
 
   const getGuard = (workspaceRoot: string): WorkspaceGuard => {
     const clean = workspaceRoot.trim()
@@ -398,6 +411,50 @@ export function createRemoteRuntimeDispatcher(options: {
 
       case 'git:push':
         return gitWorkspaceService.push(getGuard(getString(params, 'workspaceRoot')).getRoot())
+
+      case 'git:worktree-list':
+        return gitWorktreeService.listWorktrees(
+          getGuard(getString(params, 'workspaceRoot')).getRoot(),
+        )
+
+      case 'git:worktree-create':
+        return gitWorktreeService.createWorktree({
+          repoRoot: getGuard(getString(params, 'workspaceRoot')).getRoot(),
+          branch: getString(params, 'branch'),
+          baseBranch: getOptionalString(params, 'baseBranch'),
+          copyEnvFiles: Boolean(params.copyEnvFiles),
+        })
+
+      case 'git:worktree-merge': {
+        const worktreePath = getString(params, 'worktreePath')
+        const result = await gitWorktreeService.mergeWorktreeBack({
+          worktreePath,
+          targetBranch: getString(params, 'targetBranch'),
+          strategy:
+            getOptionalString(params, 'strategy') === 'merge'
+              ? ('merge' as GitWorktreeMergeStrategy)
+              : ('squash' as GitWorktreeMergeStrategy),
+          commitMessage: getOptionalString(params, 'commitMessage'),
+          cleanupAfterMerge:
+            params.cleanupAfterMerge === undefined ? true : Boolean(params.cleanupAfterMerge),
+        })
+        if (result.cleanedUp) {
+          evictRootCaches(worktreePath)
+        }
+        return result
+      }
+
+      case 'git:worktree-remove': {
+        const worktreePath = getString(params, 'worktreePath')
+        const result = await gitWorktreeService.removeWorktree({
+          repoRoot: getGuard(getString(params, 'workspaceRoot')).getRoot(),
+          worktreePath,
+          deleteBranch: Boolean(params.deleteBranch),
+          forceRemove: Boolean(params.forceRemove),
+        })
+        evictRootCaches(worktreePath)
+        return result
+      }
 
       case 'rules:scan': {
         const root = getGuard(getString(params, 'workspaceRoot')).getRoot()

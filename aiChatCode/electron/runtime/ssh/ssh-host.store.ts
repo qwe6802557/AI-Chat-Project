@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import type { SshHostConfig, SshHostSaveInput } from '../../ipc/protocol'
+import type { SshAuthMode, SshHostConfig, SshHostSaveInput } from '../../ipc/protocol'
 import { isValidSshHostId, normalizeRemotePosixPath } from '../../ipc/workspace-uri'
 import { parseSshConfigFile } from './ssh-config.parser'
 import { validateSshHostFields } from './ssh-utils'
@@ -17,6 +17,7 @@ interface PersistedAppHost {
   proxyJump?: string
   nodePath?: string
   defaultPath?: string
+  authMode?: SshAuthMode
   recentPaths: string[]
   lastConnectedAt?: number
 }
@@ -25,6 +26,7 @@ interface PersistedConfigOverride {
   label?: string
   nodePath?: string
   defaultPath?: string
+  authMode?: SshAuthMode
   recentPaths: string[]
   lastConnectedAt?: number
 }
@@ -141,6 +143,7 @@ export class SshHostStore {
         proxyJump: cfg.proxyJump,
         nodePath: ov?.nodePath?.trim() || undefined,
         defaultPath: ov?.defaultPath?.trim() || undefined,
+        authMode: ov?.authMode === 'interactive' ? 'interactive' : 'key-only',
         source: 'ssh-config',
         sshConfigAlias: cfg.alias,
         recentPaths: Array.isArray(ov?.recentPaths) ? [...ov.recentPaths] : [],
@@ -190,6 +193,12 @@ export class SshHostStore {
     if (nodePath && /[\0\r\n]/.test(nodePath)) {
       throw new Error('自定义 Node 路径包含非法字符')
     }
+    const authMode: SshAuthMode | undefined =
+      input.authMode === 'interactive'
+        ? 'interactive'
+        : input.authMode === 'key-only'
+          ? 'key-only'
+          : undefined
 
     const existing = input.id
       ? this.cachedMerged.find((h) => h.id === input.id)
@@ -205,6 +214,7 @@ export class SshHostStore {
         label,
         nodePath,
         defaultPath,
+        authMode: authMode ?? prev?.authMode ?? 'key-only',
         recentPaths: prev?.recentPaths ? [...prev.recentPaths] : [],
         lastConnectedAt: prev?.lastConnectedAt,
       }
@@ -236,6 +246,7 @@ export class SshHostStore {
           proxyJump,
           nodePath,
           defaultPath,
+          authMode: authMode ?? this.appHosts[idx].authMode ?? 'key-only',
         }
       }
       await this.persist()
@@ -265,6 +276,7 @@ export class SshHostStore {
       proxyJump,
       nodePath,
       defaultPath,
+      authMode: authMode ?? 'key-only',
       recentPaths: [],
     })
     await this.persist()

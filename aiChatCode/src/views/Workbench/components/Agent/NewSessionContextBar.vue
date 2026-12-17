@@ -363,7 +363,7 @@
       </span>
 
       <a-dropdown
-        v-if="workspaceStore.gitSummary.isGitRepo && !workspaceStore.isRemoteWorkspace"
+        v-if="workspaceStore.gitSummary.isGitRepo && !workspaceStore.isPendingRemote"
         v-model:open="worktreeMenuOpen"
         :trigger="['click']"
         placement="topLeft"

@@ -282,11 +282,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       Boolean(workspaceRoot.value) &&
       normalizePathKey(workspaceRoot.value) === normalizePathKey(res.workspaceRoot)
     const shouldKeepTabs = Boolean(options?.preserveTabs && sameRoot)
-    const remote = isSshWorkspaceUri(res.workspaceRoot)
 
     workspaceRoot.value = res.workspaceRoot
     isPendingRemote.value = false
-    activeWorktreeParentRoot.value = remote ? '' : options?.parentRepoRoot?.trim() || ''
+    activeWorktreeParentRoot.value = options?.parentRepoRoot?.trim() || ''
     if (!shouldKeepTabs) {
       openTabs.value = []
       activeTabPath.value = ''
@@ -305,17 +304,12 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       saveRecentToStorage(nextRecent)
     }
 
-    if (remote) {
-      gitWorktrees.value = []
-      await Promise.all([refreshTree(), refreshGitStatus(), refreshGitBranches()])
-    } else {
-      await Promise.all([
-        refreshTree(),
-        refreshGitStatus(),
-        refreshGitBranches(),
-        refreshWorktrees(),
-      ])
-    }
+    await Promise.all([
+      refreshTree(),
+      refreshGitStatus(),
+      refreshGitBranches(),
+      refreshWorktrees(),
+    ])
   }
 
   /**
@@ -774,7 +768,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
    * 刷新当前仓库的 Worktree 列表
    */
   const refreshWorktrees = async (): Promise<GitWorktreeInfo[]> => {
-    if (!workspaceRoot.value || isRemoteWorkspace.value) {
+    if (!workspaceRoot.value || isPendingRemote.value) {
       gitWorktrees.value = []
       return []
     }

@@ -10,6 +10,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import type {
+  SshAuthPromptPayload,
   SshConnectErrorCode,
   SshConnectFailureDetails,
   SshConnectResult,
@@ -23,6 +24,7 @@ import type {
   SshLogEntry,
   SshRemoteDirListResult,
 } from '../../ipc/protocol'
+import { SshAskpassBroker } from './ssh-askpass.broker'
 import { SshHostStore } from './ssh-host.store'
 import { SshLogBuffer } from './ssh-log.buffer'
 import {
@@ -30,6 +32,7 @@ import {
   BOOT_NEED_AGENT_PREFIX,
   buildRemoteBootstrapCommand,
   buildSshConnectionArgs,
+  checkOpenSshAskpassSupport,
   extractOffendingKeyLocation,
   formatKnownHostsTarget,
   resolveSshBinary,
@@ -131,12 +134,15 @@ export class SshConnectionManager {
   private readonly metaByHost = new Map<string, HostRuntimeMeta>()
   private readonly connectingPromises = new Map<string, Promise<SshConnectResult>>()
   private readonly pendingHostKeys = new Map<string, PendingHostKeyEntry>()
+  private readonly askpassBrokers = new Map<string, SshAskpassBroker>()
   private readonly logBuffer: SshLogBuffer
   private readonly agentBundlePath: string
   private readonly knownHostsPath: string
   private readonly sshBinaryOverride?: string
   private readonly hostKeyScanner: typeof scanHostKeyFingerprints
   private readonly spawnProcess: SshSpawnFn
+  private readonly handshakeTimeoutMs: number
+  private readonly promptTimeoutMs?: number
   private bundleCache: AgentBundleCache | null = null
 
   constructor(
@@ -146,6 +152,8 @@ export class SshConnectionManager {
       onHostStateChanged?: (host: SshHostView) => void
       onLogsAppended?: (entries: SshLogEntry[]) => void
       onHostDisconnected?: (hostId: string, reason: string) => void
+      onAuthPrompt?: (prompt: SshAuthPromptPayload) => void
+      onAuthPromptClosed?: (requestId: string) => void
       getActiveRunCount?: (hostId: string) => number
     } = {},
     options: {
@@ -154,6 +162,8 @@ export class SshConnectionManager {
       sshBinary?: string
       hostKeyScanner?: typeof scanHostKeyFingerprints
       spawnProcess?: SshSpawnFn
+      handshakeTimeoutMs?: number
+      promptTimeoutMs?: number
     } = {},
   ) {
     this.logBuffer = new SshLogBuffer((entries) => this.callbacks.onLogsAppended?.(entries))
@@ -162,6 +172,8 @@ export class SshConnectionManager {
     this.sshBinaryOverride = options.sshBinary
     this.hostKeyScanner = options.hostKeyScanner || scanHostKeyFingerprints
     this.spawnProcess = options.spawnProcess || spawn
+    this.handshakeTimeoutMs = options.handshakeTimeoutMs ?? CONNECT_HANDSHAKE_TIMEOUT_MS
+    this.promptTimeoutMs = options.promptTimeoutMs
   }
 
   private getMeta(hostId: string): HostRuntimeMeta {
@@ -281,7 +293,10 @@ export class SshConnectionManager {
       throw new Error(`未找到 SSH 主机配置: ${hostId}`)
     }
     const sshBin = this.getSshBinary()
-    const { args, target } = buildSshConnectionArgs(host, { allocateTty: true })
+    const { args, target } = buildSshConnectionArgs(host, {
+      allocateTty: true,
+      allowInteractiveAuth: host.authMode === 'interactive',
+    })
     const remoteCmd = `cd ${shellQuote(remotePath)} && exec "\${SHELL:-/bin/sh}" -l`
     return {
       shell: sshBin,
@@ -290,9 +305,26 @@ export class SshConnectionManager {
   }
 
   /**
+   * 投递用户在 UI 中输入的交互式 SSH 口令或取消信号（纯内存透传）
+   */
+  respondAuthPrompt(requestId: string, value: string | null): boolean {
+    for (const broker of this.askpassBrokers.values()) {
+      if (broker.respond(requestId, value)) return true
+    }
+    return false
+  }
+
+  private disposeAskpassBroker(hostId: string): void {
+    const broker = this.askpassBrokers.get(hostId)
+    if (!broker) return
+    this.askpassBrokers.delete(hostId)
+    broker.dispose()
+  }
+
+  /**
    * 建立到指定 SSH 主机的单条 stdio NDJSON-RPC 长连接（幂等复用）
    */
-  async connect(hostId: string): Promise<SshConnectResult> {
+  async connect(hostId: string, options?: { interactive?: boolean }): Promise<SshConnectResult> {
     const host = await this.hostStore.getHostById(hostId)
     if (!host) {
       throw new Error(`未找到 SSH 主机配置: ${hostId}`)
@@ -305,7 +337,7 @@ export class SshConnectionManager {
     const inflight = this.connectingPromises.get(hostId)
     if (inflight) return inflight
 
-    const task = this.performConnect(host).finally(() => {
+    const task = this.performConnect(host, Boolean(options?.interactive)).finally(() => {
       this.connectingPromises.delete(hostId)
     })
     this.connectingPromises.set(hostId, task)
@@ -336,7 +368,10 @@ export class SshConnectionManager {
     return { ok: false, code, message, details, host: view }
   }
 
-  private async performConnect(host: SshHostConfig): Promise<SshConnectResult> {
+  private async performConnect(
+    host: SshHostConfig,
+    interactiveOverride = false,
+  ): Promise<SshConnectResult> {
     let sshBin: string
     try {
       sshBin = this.getSshBinary()
@@ -359,10 +394,25 @@ export class SshConnectionManager {
       )
     }
 
+    const allowInteractive = Boolean(interactiveOverride || host.authMode === 'interactive')
+    if (allowInteractive && !this.sshBinaryOverride) {
+      const support = await checkOpenSshAskpassSupport(sshBin)
+      if (!support.supported) {
+        return this.failConnect(
+          host,
+          'auth_failed',
+          `当前本机 OpenSSH (${support.version}) 低于 8.4，不支持 SSH_ASKPASS_REQUIRE 交互认证；请升级 OpenSSH 或改用免密私钥 / ssh-agent`,
+        )
+      }
+    }
+
     let args: string[]
     let target: string
     try {
-      const built = buildSshConnectionArgs(host, { disableTty: true })
+      const built = buildSshConnectionArgs(host, {
+        disableTty: true,
+        allowInteractiveAuth: allowInteractive,
+      })
       args = built.args
       target = built.target
     } catch (err) {
@@ -396,10 +446,59 @@ export class SshConnectionManager {
       customNodePath: host.nodePath,
     })
 
+    let handshakeSettled = false
+    let handshakeTimer: ReturnType<typeof setTimeout> | null = null
+    let onHandshakeTimeout: (() => void) | null = null
+
+    const clearHandshakeTimer = () => {
+      if (handshakeTimer) {
+        clearTimeout(handshakeTimer)
+        handshakeTimer = null
+      }
+    }
+
+    const scheduleHandshakeTimer = () => {
+      clearHandshakeTimer()
+      if (handshakeSettled || !onHandshakeTimeout) return
+      handshakeTimer = setTimeout(() => onHandshakeTimeout?.(), this.handshakeTimeoutMs)
+    }
+
+    let askpassEnv: Record<string, string> | undefined
+    if (allowInteractive) {
+      this.disposeAskpassBroker(host.id)
+      const broker = new SshAskpassBroker(
+        host.id,
+        host.label,
+        {
+          onPrompt: (payload) => this.callbacks.onAuthPrompt?.(payload),
+          onPromptClosed: (requestId) => this.callbacks.onAuthPromptClosed?.(requestId),
+          onWaitingChanged: (waiting) => {
+            // 等待用户输入口令期间暂停握手超时，避免打字耗时导致误断连
+            if (waiting) clearHandshakeTimer()
+            else scheduleHandshakeTimer()
+          },
+        },
+        { promptTimeoutMs: this.promptTimeoutMs },
+      )
+      this.askpassBrokers.set(host.id, broker)
+      try {
+        const started = await broker.start()
+        askpassEnv = started.env
+      } catch (err) {
+        this.disposeAskpassBroker(host.id)
+        return this.failConnect(
+          host,
+          'connect_failed',
+          `初始化 SSH_ASKPASS 中转器失败: ${err instanceof Error ? err.message : String(err)}`,
+        )
+      }
+    }
+
     const child = this.spawnProcess(sshBin, [...args, '--', target, bootstrapCmd], {
       shell: false,
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],
+      ...(askpassEnv ? { env: { ...process.env, ...askpassEnv } } : {}),
     })
 
     const rl = readline.createInterface({
@@ -418,7 +517,6 @@ export class SshConnectionManager {
 
     let stderrBuf = ''
     let bootErrLine = ''
-    let handshakeSettled = false
     let spawnError: Error | null = null
     let agentUploaded = false
 
@@ -444,11 +542,12 @@ export class SshConnectionManager {
       const finishHandshake = (resultPromise: Promise<SshConnectResult>) => {
         if (handshakeSettled) return
         handshakeSettled = true
-        clearTimeout(handshakeTimer)
+        clearHandshakeTimer()
+        this.disposeAskpassBroker(host.id)
         void resultPromise.then(resolve)
       }
 
-      const handshakeTimer = setTimeout(() => {
+      onHandshakeTimeout = () => {
         conn.closingIntentionally = true
         try {
           child.kill()
@@ -459,11 +558,12 @@ export class SshConnectionManager {
           this.failConnect(
             host,
             'connect_failed',
-            `连接 ${host.label} 超时（${Math.round(CONNECT_HANDSHAKE_TIMEOUT_MS / 1000)}s）`,
+            `连接 ${host.label} 超时（${Math.round(this.handshakeTimeoutMs / 1000)}s）`,
             { rawStderr: stderrBuf.trim() || undefined },
           ),
         )
-      }, CONNECT_HANDSHAKE_TIMEOUT_MS)
+      }
+      scheduleHandshakeTimer()
 
       child.on('error', (err) => {
         spawnError = err
@@ -752,7 +852,7 @@ export class SshConnectionManager {
       return this.failConnect(
         host,
         'auth_failed',
-        `SSH 免密鉴权失败（一期仅支持私钥文件或 ssh-agent）：请检查 IdentityFile 权限、远端 authorized_keys 或先执行 ssh-add 解锁私钥短语`,
+        `SSH 鉴权失败：请检查私钥权限与 authorized_keys，或点击「使用密码 / 口令重试」进行纯内存交互式认证`,
         { rawStderr: stderr },
       )
     }
@@ -796,6 +896,7 @@ export class SshConnectionManager {
   }
 
   async disconnect(hostId: string): Promise<void> {
+    this.disposeAskpassBroker(hostId)
     const conn = this.connections.get(hostId)
     if (!conn) {
       const host = this.hostStore.getCachedHosts().find((h) => h.id === hostId)
@@ -852,6 +953,10 @@ export class SshConnectionManager {
   }
 
   disposeAll(): void {
+    for (const broker of this.askpassBrokers.values()) {
+      broker.dispose()
+    }
+    this.askpassBrokers.clear()
     for (const conn of this.connections.values()) {
       conn.closingIntentionally = true
       if (conn.pingTimer) clearInterval(conn.pingTimer)

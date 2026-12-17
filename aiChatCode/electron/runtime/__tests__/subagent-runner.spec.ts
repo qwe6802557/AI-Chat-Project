@@ -12,6 +12,7 @@ import { GitWorktreeService } from '../git/git-worktree.service'
 import type { ILlmProvider } from '../llm/provider.interface'
 import { SessionStoreService } from '../persistence/session-store.service'
 import { WorkspaceGuard } from '../security/workspace-guard'
+import type { RemoteWorkspaceDelegate } from '../ssh/remote-workspace.adapter'
 import { TerminalManagerService } from '../terminal/terminal-manager.service'
 import { ToolRegistryService } from '../tools/tool-registry.service'
 
@@ -283,5 +284,110 @@ describe('SubagentRunnerService 与 delegate_subagent 编排', () => {
     expect(maxSubConcurrency).toBeLessThanOrEqual(3)
     const subEvents = events.filter((e) => e.type === 'agent:subagent-updated')
     expect(subEvents.length).toBeGreaterThanOrEqual(4)
+  })
+
+  it('SSH 远程 worker 模式通过 remoteWorkspace 创建隔离 Worktree 并以 parentMode=agent 执行写工具', async () => {
+    const runner = new SubagentRunnerService(
+      new ToolRegistryService(),
+      new CheckpointService(),
+      new TerminalManagerService(),
+    )
+
+    const calls: Array<{ remotePath: string; toolName: string; parentMode?: string }> = []
+    const makeDelegate = (remotePath: string): RemoteWorkspaceDelegate => ({
+      workspaceUri: `ssh://linux-dev${remotePath}`,
+      hostId: 'linux-dev',
+      hostLabel: 'Linux Dev',
+      remotePath,
+      osLabel: 'Linux (bash) · SSH 远程主机 Linux Dev',
+      executeTool: async (p) => {
+        calls.push({ remotePath, toolName: p.toolName, parentMode: p.parentMode })
+        return {
+          result: { ok: true, summary: '已写入', content: 'ok', changedFilePath: 'remote.ts' },
+          diffs: [],
+        }
+      },
+      runDiagnostics: async () => ({
+        passed: true,
+        skipped: true,
+        commandLabel: '',
+        summary: '',
+        errorOutput: '',
+        durationMs: 0,
+      }),
+      runLifecycleHooks: async () => ({
+        blocked: false,
+        outcomes: [],
+        feedbackMessages: [],
+        additionalContexts: [],
+      }),
+      listTopLevelSummary: async () => 'src/',
+      readFile: async (rel) => ({ relativePath: rel, content: '' }),
+      listDirNames: async () => [],
+      getHeadDiff: async () => '',
+      createWorktree: async ({ branch }) => ({
+        worktreePath: `ssh://linux-dev/home/ubuntu/.erj-code-server/worktrees/abc/${branch.replace('/', '-')}`,
+        parentRepoRoot: 'ssh://linux-dev/home/ubuntu/repo',
+        branch,
+        baseBranch: 'main',
+        copiedEnvFiles: [],
+      }),
+      forRemotePath: (nextPath) => makeDelegate(nextPath),
+    })
+
+    let turn = 0
+    const provider: ILlmProvider = {
+      name: 'mock-remote-worker',
+      async streamCompletion() {
+        turn += 1
+        if (turn === 1) {
+          return {
+            answer: '',
+            reasoning: '',
+            toolCalls: [
+              {
+                id: 'rw1',
+                name: 'write_file',
+                arguments: JSON.stringify({ path: 'remote.ts', content: 'export const x = 1\n' }),
+              },
+            ],
+            finishReason: 'tool_calls',
+            usage: null,
+            charge: null,
+            creditsSnapshot: null,
+          }
+        }
+        return {
+          answer: '远端写入完成。',
+          reasoning: '',
+          toolCalls: [],
+          finishReason: 'stop',
+          usage: null,
+          charge: null,
+          creditsSnapshot: null,
+        }
+      },
+    }
+
+    const res = await runner.runSubagent({
+      input: { role: '远端实现', task: '创建 remote.ts', mode: 'worker', worktreeBranch: 'wt/r1' },
+      remoteWorkspace: makeDelegate('/home/ubuntu/repo'),
+      provider,
+      modelId: 'mock',
+      abortSignal: new AbortController().signal,
+    })
+
+    expect(res.ok).toBe(true)
+    expect(res.snapshot.worktreeBranch).toBe('wt/r1')
+    expect(res.snapshot.worktreePath).toBe(
+      'ssh://linux-dev/home/ubuntu/.erj-code-server/worktrees/abc/wt-r1',
+    )
+    expect(calls).toEqual([
+      {
+        remotePath: '/home/ubuntu/.erj-code-server/worktrees/abc/wt-r1',
+        toolName: 'write_file',
+        parentMode: 'agent',
+      },
+    ])
   })
 })

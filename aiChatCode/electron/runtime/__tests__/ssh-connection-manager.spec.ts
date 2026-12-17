@@ -282,4 +282,84 @@ describe('SshConnectionManager 连接池与安全契约', () => {
       mgr.disposeAll()
     }
   })
+
+  it('交互模式下通过 SSH_ASKPASS 中转口令、暂停握手超时并保持 StrictHostKeyChecking=yes', async () => {
+    const root = await makeTempDir()
+    const bundlePath = path.join(root, 'remote-runtime.mjs')
+    const bundleContent = Buffer.from('export const ok = true;\n', 'utf8')
+    await fs.writeFile(bundlePath, bundleContent)
+
+    const askScript = path.join(root, 'mock-askpass-ssh.cjs')
+    await fs.writeFile(
+      askScript,
+      `
+const { execFileSync } = require('child_process');
+const askpass = process.env.SSH_ASKPASS;
+if (!askpass || process.env.SSH_ASKPASS_REQUIRE !== 'force') {
+  process.stderr.write('Permission denied (publickey).\\n');
+  process.exit(255);
+}
+const out = process.platform === 'win32'
+  ? execFileSync('cmd.exe', ['/d', '/s', '/c', askpass, "ubuntu@10.0.0.5's password:"], { encoding: 'utf8' })
+  : execFileSync(askpass, ["ubuntu@10.0.0.5's password:"], { encoding: 'utf8' });
+if (out.trim() !== 'open-sesame') {
+  process.stderr.write('Permission denied, please try again.\\n');
+  process.exit(255);
+}
+process.stdout.write('ERJ_RPC:' + JSON.stringify({
+  kind: 'event',
+  type: 'ready',
+  payload: { protocol: 1, pid: process.pid, nodeVersion: '22.12.0', platform: 'linux', arch: 'x64', homedir: '/home/ubuntu' },
+}) + '\\n');
+setInterval(() => {}, 1000);
+`,
+      'utf8',
+    )
+
+    const store = new SshHostStore(path.join(root, 'data'), {
+      sshConfigPath: path.join(root, 'missing-config'),
+    })
+    const { savedHost } = await store.saveHost({
+      label: 'Interactive Host',
+      hostName: '10.0.0.5',
+      port: 22,
+      user: 'ubuntu',
+      authMode: 'interactive',
+    })
+
+    let capturedArgs: readonly string[] = []
+    let capturedAskpassPath = ''
+    const mgr = new SshConnectionManager(
+      store,
+      {
+        onAuthPrompt: (prompt) => {
+          // 故意延迟超过 handshakeTimeoutMs (800ms)，验证等待用户输入期间握手超时已暂停
+          setTimeout(() => {
+            mgr.respondAuthPrompt(prompt.requestId, 'open-sesame')
+          }, 1100)
+        },
+      },
+      {
+        agentBundlePath: bundlePath,
+        sshBinary: process.execPath,
+        handshakeTimeoutMs: 800,
+        spawnProcess: (_cmd, args, options) => {
+          capturedArgs = args
+          capturedAskpassPath = String(options.env?.SSH_ASKPASS || '')
+          return spawn(process.execPath, [askScript, ...args], options)
+        },
+      },
+    )
+
+    try {
+      const res = await mgr.connect(savedHost.id)
+      expect(res, JSON.stringify(res)).toMatchObject({ ok: true })
+      expect(capturedArgs).toContain('BatchMode=no')
+      expect(capturedArgs).toContain('StrictHostKeyChecking=yes')
+      expect(capturedAskpassPath).toBeTruthy()
+      expect(fsSync.existsSync(path.dirname(capturedAskpassPath))).toBe(false)
+    } finally {
+      mgr.disposeAll()
+    }
+  }, 15_000)
 })
