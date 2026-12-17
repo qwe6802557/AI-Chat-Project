@@ -73,6 +73,14 @@ export interface SkillRootSpec {
   displayBase: string
 }
 
+export interface RemoteSkillReader {
+  readDetail: (name: string) => Promise<SkillDetailResult>
+  readResource: (
+    name: string,
+    resourcePath: string,
+  ) => Promise<{ relativePath: string; content: string }>
+}
+
 /**
  * `.agents/skills/<name>/SKILL.md` 两阶段渐进式技能引擎
  * - Stage 1：低开销扫描 Frontmatter 索引（供 System Prompt 与 UI 展示），非法文件显式记录诊断
@@ -83,6 +91,7 @@ export class SkillRegistryService {
   private workspaceRoot = ''
   private readonly indexedByName = new Map<string, IndexedSkillRecord>()
   private diagnostics: SkillDiagnostic[] = []
+  private remoteReader: RemoteSkillReader | null = null
 
   constructor(options?: {
     globalSkillsRoot?: string | null
@@ -138,6 +147,7 @@ export class SkillRegistryService {
    * 扫描指定工作区及可选全局技能目录，重建 Stage 1 索引（工作区同名技能优先覆盖全局技能）
    */
   async scan(workspaceRoot: string): Promise<SkillCatalogSnapshot> {
+    this.remoteReader = null
     this.workspaceRoot = workspaceRoot
     this.indexedByName.clear()
     this.diagnostics = []
@@ -164,6 +174,36 @@ export class SkillRegistryService {
   }
 
   /**
+   * 合并本机全局技能与 SSH 远端工作区技能索引（远端同名覆盖本机全局）
+   */
+  async applyRemoteWorkspaceSnapshot(
+    workspaceUri: string,
+    remoteSnapshot: SkillCatalogSnapshot,
+    remoteReader: RemoteSkillReader,
+  ): Promise<SkillCatalogSnapshot> {
+    await this.scan('')
+    this.workspaceRoot = workspaceUri.trim()
+    this.remoteReader = remoteReader
+
+    for (const skill of remoteSnapshot.skills) {
+      if (skill.scope !== 'workspace') continue
+      this.indexedByName.set(skill.name, {
+        summary: { ...skill, resourceFiles: [...skill.resourceFiles] },
+        skillDirRealpath: '',
+        skillFilePath: '',
+      })
+    }
+
+    for (const diag of remoteSnapshot.diagnostics) {
+      if (diag.scope === 'workspace') {
+        this.diagnostics.push({ ...diag })
+      }
+    }
+
+    return this.getCatalogSnapshot()
+  }
+
+  /**
    * Stage 2：按需加载指定技能的完整 SKILL.md 正文
    */
   async loadSkillDetail(name: string): Promise<SkillDetailResult> {
@@ -176,6 +216,10 @@ export class SkillRegistryService {
           ? `可用技能: ${available.join(', ')}`
           : '当前工作区尚未发现任何可用技能'
       throw new Error(`未找到技能 "${cleanName}"。${hint}`)
+    }
+
+    if (record.summary.scope === 'workspace' && this.remoteReader && !record.skillFilePath) {
+      return this.remoteReader.readDetail(cleanName)
     }
 
     const raw = await fsp.readFile(record.skillFilePath, 'utf8')
@@ -207,6 +251,10 @@ export class SkillRegistryService {
     const record = this.indexedByName.get(cleanName)
     if (!record) {
       throw new Error(`未找到技能 "${cleanName}"`)
+    }
+
+    if (record.summary.scope === 'workspace' && this.remoteReader && !record.skillDirRealpath) {
+      return this.remoteReader.readResource(cleanName, resourcePath)
     }
 
     const cleanRel = resourcePath.trim()

@@ -18,6 +18,12 @@ import type {
   WorkspaceTreeNode,
 } from '../../electron/ipc/protocol'
 import {
+  extractWorkspaceDisplayInfo,
+  isSshWorkspaceUri,
+  normalizeWorkspaceKey,
+  parseSshWorkspaceUri,
+} from '../../electron/ipc/workspace-uri'
+import {
   PREVIEW_DIFF_RECORD,
   PREVIEW_FILE_CONTENTS,
   PREVIEW_FILE_TREE,
@@ -80,12 +86,11 @@ function saveRecentToStorage(list: string[]): void {
 }
 
 function normalizePathKey(raw: string): string {
-  return raw.trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+  return normalizeWorkspaceKey(raw, { caseInsensitiveLocal: true })
 }
 
 function extractFolderName(raw: string): string {
-  const clean = raw.trim().replace(/\\/g, '/').replace(/\/+$/, '')
-  return clean.split('/').pop() || clean
+  return extractWorkspaceDisplayInfo(raw).name
 }
 
 const SAFE_BRANCH_INPUT_RE = /^[A-Za-z0-9._/-]{1,120}$/
@@ -115,6 +120,7 @@ export interface KnownWorkspaceOption {
 export const useWorkspaceStore = defineStore('workspace', () => {
   const workspaceRoot = ref<string>('')
   const activeWorktreeParentRoot = ref<string>('')
+  const isPendingRemote = ref(false)
   const recentWorkspaces = ref<string[]>(loadRecentFromStorage())
   const fileTree = ref<WorkspaceTreeNode[]>([])
   const treeLoading = ref(false)
@@ -158,6 +164,19 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       activeWorktreeParentRoot.value ||
       workspaceRoot.value,
   )
+
+  const parsedRemoteWorkspace = computed(() => {
+    if (!isSshWorkspaceUri(workspaceRoot.value)) return null
+    try {
+      return parseSshWorkspaceUri(workspaceRoot.value)
+    } catch {
+      return null
+    }
+  })
+
+  const isRemoteWorkspace = computed(() => Boolean(parsedRemoteWorkspace.value))
+  const activeSshHostId = computed(() => parsedRemoteWorkspace.value?.hostId ?? null)
+  const activeRemotePath = computed(() => parsedRemoteWorkspace.value?.remotePath ?? null)
 
   const workspaceName = computed(() => {
     const base = primaryProjectRoot.value || workspaceRoot.value
@@ -253,16 +272,25 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   const openWorkspace = async (
     rootPath: string,
-    options?: { recordRecent?: boolean; parentRepoRoot?: string },
+    options?: { recordRecent?: boolean; parentRepoRoot?: string; preserveTabs?: boolean },
   ) => {
     const res = await runtimeBridge.invoke<{ workspaceRoot: string }>({
       type: 'workspace:set-root',
       rootPath,
     })
+    const sameRoot =
+      Boolean(workspaceRoot.value) &&
+      normalizePathKey(workspaceRoot.value) === normalizePathKey(res.workspaceRoot)
+    const shouldKeepTabs = Boolean(options?.preserveTabs && sameRoot)
+    const remote = isSshWorkspaceUri(res.workspaceRoot)
+
     workspaceRoot.value = res.workspaceRoot
-    activeWorktreeParentRoot.value = options?.parentRepoRoot?.trim() || ''
-    openTabs.value = []
-    activeTabPath.value = ''
+    isPendingRemote.value = false
+    activeWorktreeParentRoot.value = remote ? '' : options?.parentRepoRoot?.trim() || ''
+    if (!shouldKeepTabs) {
+      openTabs.value = []
+      activeTabPath.value = ''
+    }
     gitFileDiffs.value = {}
     activeCommitDiff.value = null
 
@@ -277,12 +305,41 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       saveRecentToStorage(nextRecent)
     }
 
-    await Promise.all([
-      refreshTree(),
-      refreshGitStatus(),
-      refreshGitBranches(),
-      refreshWorktrees(),
-    ])
+    if (remote) {
+      gitWorktrees.value = []
+      await Promise.all([refreshTree(), refreshGitStatus(), refreshGitBranches()])
+    } else {
+      await Promise.all([
+        refreshTree(),
+        refreshGitStatus(),
+        refreshGitBranches(),
+        refreshWorktrees(),
+      ])
+    }
+  }
+
+  /**
+   * 登记尚未建连的 SSH 远端工作区（冷启动恢复或点击离线会话时展示历史记录与重连横幅，不阻塞启动）
+   */
+  const setPendingRemoteWorkspace = (uri: string) => {
+    const clean = uri.trim()
+    resetWorkspaceState()
+    if (!clean) return
+    workspaceRoot.value = clean
+    isPendingRemote.value = true
+  }
+
+  let lastRemoteRefreshAt = 0
+
+  /**
+   * 窗口重新获得焦点时轻量化刷新已连接的远程工作区目录与 Git 状态（替代远端 inotify）
+   */
+  const refreshRemoteWorkspaceOnFocus = async (minIntervalMs = 5000): Promise<void> => {
+    if (!isRemoteWorkspace.value || isPendingRemote.value) return
+    const now = Date.now()
+    if (now - lastRemoteRefreshAt < minIntervalMs) return
+    lastRemoteRefreshAt = now
+    await Promise.allSettled([refreshTree(), refreshGitStatus()])
   }
 
   /**
@@ -717,7 +774,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
    * 刷新当前仓库的 Worktree 列表
    */
   const refreshWorktrees = async (): Promise<GitWorktreeInfo[]> => {
-    if (!workspaceRoot.value) {
+    if (!workspaceRoot.value || isRemoteWorkspace.value) {
       gitWorktrees.value = []
       return []
     }
@@ -1005,6 +1062,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const resetWorkspaceState = () => {
     workspaceRoot.value = ''
     activeWorktreeParentRoot.value = ''
+    isPendingRemote.value = false
     fileTree.value = []
     gitSummary.value = {
       isGitRepo: false,
@@ -1260,6 +1318,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     workspaceRoot,
     primaryProjectRoot,
     activeWorktreeParentRoot,
+    isRemoteWorkspace,
+    activeSshHostId,
+    activeRemotePath,
+    isPendingRemote,
     workspaceName,
     recentWorkspaces,
     knownWorkspaces,
@@ -1280,6 +1342,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     flattenedFiles,
     flattenedFolders,
     openWorkspace,
+    setPendingRemoteWorkspace,
+    refreshRemoteWorkspaceOnFocus,
     pickAndOpenWorkspace,
     switchWorkspaceProject,
     refreshTree,

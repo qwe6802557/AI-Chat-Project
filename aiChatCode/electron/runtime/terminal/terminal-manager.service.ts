@@ -109,21 +109,23 @@ class NodePtyBackend implements ITerminalBackend {
       '[Console]::InputEncoding = [Console]::OutputEncoding = $OutputEncoding = [System.Text.UTF8Encoding]::new($false)',
       'if (Get-Command Set-PSReadLineOption -ErrorAction SilentlyContinue) { try { $hp = (Get-PSReadLineOption).HistorySavePath; $dir = Split-Path $hp -Parent; if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }; $fs = [IO.File]::Open($hp, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::Write, [IO.FileShare]::ReadWrite); $fs.Close() } catch { Set-PSReadLineOption -HistorySaveStyle SaveNothing } }',
     ].join('; ')
-    const args = isWinPowerShell
-      ? [
-          '-NoLogo',
-          '-NoExit',
-          '-EncodedCommand',
-          Buffer.from(psInitScript, 'utf16le').toString('base64'),
-        ]
-      : []
+    const args = options.args
+      ? [...options.args]
+      : isWinPowerShell
+        ? [
+            '-NoLogo',
+            '-NoExit',
+            '-EncodedCommand',
+            Buffer.from(psInitScript, 'utf16le').toString('base64'),
+          ]
+        : []
 
     const pty = ptyModule.spawn(shell, args, {
       name: 'xterm-256color',
       cols: options.cols || 100,
       rows: options.rows || 24,
       cwd: options.cwd,
-      env: process.env as Record<string, string>,
+      env: { ...(process.env as Record<string, string>), ...(options.env || {}) },
     })
 
     return {
@@ -166,8 +168,9 @@ class SpawnTerminalBackend implements ITerminalBackend {
     options: TerminalSpawnOptions,
   ): Promise<ITerminalInstance> {
     const shell = options.shell || resolveDefaultShell()
-    const args =
-      process.platform === 'win32' && shell.toLowerCase().includes('powershell')
+    const args = options.args
+      ? [...options.args]
+      : process.platform === 'win32' && shell.toLowerCase().includes('powershell')
         ? ['-NoLogo', '-NoProfile']
         : []
 

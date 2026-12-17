@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { isSshWorkspaceUri, normalizeWorkspaceKey } from '../../ipc/workspace-uri'
 
 const LOCAL_GIT_TIMEOUT_MS = 15_000
 const REMOTE_GIT_TIMEOUT_MS = 60_000
@@ -37,6 +38,9 @@ export function buildNonInteractiveGitEnv(extraEnv?: NodeJS.ProcessEnv): NodeJS.
  * 标准化路径比较键（解析 Windows 8.3 短路径/符号链接并统一斜杠与大小写）
  */
 export function normalizePathKey(rawPath: string): string {
+  if (isSshWorkspaceUri(rawPath)) {
+    return normalizeWorkspaceKey(rawPath)
+  }
   let canonical = path.resolve(rawPath)
   try {
     canonical = fs.realpathSync.native(canonical)

@@ -341,6 +341,7 @@
     </div>
 
     <WorktreeMergeModal
+      v-if="!workspaceStore.isRemoteWorkspace"
       ref="mergeModalRef"
       :open="worktreeMergeOpen"
       :worktree-path="workspaceStore.workspaceRoot"
@@ -667,6 +668,10 @@ const handleGitPush = async () => {
 }
 
 const openWorktreeMergeModal = async () => {
+  if (workspaceStore.isRemoteWorkspace) {
+    message.info('SSH 远程工作区暂不支持 Git Worktree 隔离操作')
+    return
+  }
   await workspaceStore.refreshGitBranches().catch(() => undefined)
   worktreeMergeOpen.value = true
 }

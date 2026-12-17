@@ -8,6 +8,7 @@ import type {
   LocalSessionDetail,
   LocalSessionSummary,
 } from '../../ipc/protocol'
+import { isSshWorkspaceUri, normalizeWorkspaceKey } from '../../ipc/workspace-uri'
 
 const MIME_TO_EXT: Record<LocalImageMimeType, string> = {
   'image/png': 'png',
@@ -35,13 +36,17 @@ export class SessionStoreService {
   constructor(private readonly storageBaseDir: string) {}
 
   private getWorkspaceRootBucketDir(workspaceRoot: string): string {
-    const normalized = workspaceRoot.trim()
-    if (!normalized) {
+    const trimmed = workspaceRoot.trim()
+    if (!trimmed) {
       return path.join(this.storageBaseDir, STANDALONE_BUCKET_DIR)
     }
+    // 本地路径保留原始斜杠与小写哈希以兼容既有会话桶；ssh:// URI 仅小写主机名并保留 Linux 大小写
+    const hashInput = isSshWorkspaceUri(trimmed)
+      ? normalizeWorkspaceKey(trimmed)
+      : trimmed.toLowerCase()
     const hash = crypto
       .createHash('sha1')
-      .update(normalized.toLowerCase())
+      .update(hashInput)
       .digest('hex')
       .slice(0, 16)
     return path.join(this.storageBaseDir, 'workspaces', hash)

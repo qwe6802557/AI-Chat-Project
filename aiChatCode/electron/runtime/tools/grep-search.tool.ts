@@ -7,7 +7,18 @@ import { requireWorkspaceGuard, type ILocalTool } from './tool.interface'
 const MAX_GREP_MATCHES = 80
 const MAX_GREP_BYTES = 24 * 1024
 
+async function probeSystemBinary(binary: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    execFile(binary, ['--version'], { timeout: 2500, windowsHide: true }, (err) => {
+      resolve(!err)
+    })
+  })
+}
+
 async function resolveRipgrepBinary(): Promise<string | null> {
+  if (process.env.ERJ_REMOTE_RUNTIME === '1') {
+    return (await probeSystemBinary('rg')) ? 'rg' : null
+  }
   try {
     const mod = await import('@vscode/ripgrep')
     const raw = (mod as { rgPath?: string }).rgPath
@@ -15,7 +26,7 @@ async function resolveRipgrepBinary(): Promise<string | null> {
     // 兼容 Electron ASAR 打包解包路径，防止线上 ENOENT
     return raw.replace('app.asar', 'app.asar.unpacked')
   } catch {
-    return null
+    return (await probeSystemBinary('rg')) ? 'rg' : null
   }
 }
 

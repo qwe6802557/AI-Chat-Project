@@ -7,6 +7,9 @@ export interface TerminalSpawnOptions {
   cols?: number
   rows?: number
   shell?: string
+  /** 显式传入启动参数（如 SSH 交互终端 `ssh.exe -tt ...`） */
+  args?: string[]
+  env?: Record<string, string>
 }
 
 export interface ITerminalInstance {

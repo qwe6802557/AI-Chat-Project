@@ -72,6 +72,33 @@ export default defineConfig({
               },
             },
             {
+              // SSH 远端 Linux 轻量代理单文件产物（零 electron / node-pty / ripgrep 原生依赖）
+              entry: 'electron/remote/remote-runtime.entry.ts',
+              onstart() {
+                // 仅在建立 SSH 连接时按需读取并上传至远端主机
+              },
+              vite: {
+                resolve: {
+                  alias: {
+                    '@erj/shared': fileURLToPath(
+                      new URL('../packages/erj-shared/src', import.meta.url),
+                    ),
+                  },
+                },
+                build: {
+                  outDir: 'dist-electron',
+                  rollupOptions: {
+                    external: nativeExternals,
+                    output: {
+                      format: 'es',
+                      inlineDynamicImports: true,
+                      entryFileNames: 'remote-runtime.mjs',
+                    },
+                  },
+                },
+              },
+            },
+            {
               // Preload 安全桥接脚本（sandbox: true 下必须通过 rollupOptions.input 输出纯 CommonJS）
               onstart(options) {
                 options.reload()

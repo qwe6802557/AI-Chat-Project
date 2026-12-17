@@ -11,7 +11,9 @@ import { Terminal, type ITheme } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { runtimeBridge } from '@/services/runtime-bridge'
 import { useAppearanceStore } from '@/stores/appearance'
+import { useSshStore } from '@/stores/ssh'
 import { useTerminalStore, type TerminalThemeMode } from '@/stores/terminal'
+import { useWorkspaceStore } from '@/stores/workspace'
 
 const CERAMIC_LIGHT_THEME: ITheme = {
   background: '#F8FAFC',
@@ -63,6 +65,8 @@ const SLATE_DARK_THEME: ITheme = {
 
 const appearanceStore = useAppearanceStore()
 const terminalStore = useTerminalStore()
+const workspaceStore = useWorkspaceStore()
+const sshStore = useSshStore()
 const containerRef = ref<HTMLElement | null>(null)
 
 let term: Terminal | null = null
@@ -87,6 +91,7 @@ const createPtySession = async () => {
   const res = await runtimeBridge.invoke<{
     terminalId: string
     backendName: 'node-pty' | 'spawn'
+    sshHostId?: string
   }>({
     type: 'terminal:create',
     cols: term.cols || 100,
@@ -94,6 +99,8 @@ const createPtySession = async () => {
   })
   terminalStore.activeTerminalId = res.terminalId
   terminalStore.backendLabel = res.backendName
+  terminalStore.sshHostId = res.sshHostId ?? null
+  terminalStore.exited = false
 }
 
 const clearTerminal = () => {
@@ -131,6 +138,24 @@ watch(
       term.options.fontSize = nextSize
       requestAnimationFrame(() => fitAddon?.fit())
     }
+  },
+)
+
+watch(
+  () => workspaceStore.activeSshHostId,
+  (nextHostId, prevHostId) => {
+    if (nextHostId === prevHostId || !term || !runtimeBridge.isElectronRuntimeAvailable()) return
+    if (terminalStore.sshHostId === nextHostId) return
+    if (nextHostId && !sshStore.isHostConnected(nextHostId)) return
+    term.writeln(
+      nextHostId
+        ? `\r\n[已切换至 SSH 工作区，正在重新打开远端终端 ${sshStore.getHostLabel(nextHostId)}...]`
+        : '\r\n[已切换至本机工作区，正在重新打开本地终端...]',
+    )
+    void createPtySession().catch((err) => {
+      terminalStore.exited = true
+      term?.writeln(`[终端重建失败] ${err instanceof Error ? err.message : String(err)}`)
+    })
   },
 )
 
@@ -181,8 +206,13 @@ onMounted(async () => {
       evt.type === 'terminal:exit' &&
       evt.terminalId === terminalStore.activeTerminalId
     ) {
-      term?.writeln(`\r\n[终端进程已退出，退出码 ${evt.exitCode}]`)
+      term?.writeln(
+        terminalStore.sshHostId
+          ? `\r\n[SSH 终端连接已断开，退出码 ${evt.exitCode}，可点击右上角重新连接]`
+          : `\r\n[终端进程已退出，退出码 ${evt.exitCode}]`,
+      )
       terminalStore.activeTerminalId = null
+      terminalStore.exited = true
     }
   })
 

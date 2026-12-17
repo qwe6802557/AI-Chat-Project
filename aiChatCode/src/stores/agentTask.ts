@@ -5,6 +5,12 @@ import {
   appendAnswerToSegments,
   registerToolStepInSegments,
 } from '../../electron/ipc/agent-segments'
+import {
+  extractWorkspaceDisplayInfo,
+  isSshWorkspaceUri,
+  normalizeWorkspaceKey,
+  parseSshWorkspaceUri,
+} from '../../electron/ipc/workspace-uri'
 import type {
   ActiveAgentRunSnapshot,
   AgentExecutionMode,
@@ -32,6 +38,7 @@ import { runtimeBridge } from '@/services/runtime-bridge'
 import { useAuthStore } from './auth'
 import { useDiffReviewStore } from './diffReview'
 import { useEcosystemStore } from './ecosystem'
+import { useSshStore } from './ssh'
 import { useWorkbenchLayoutStore } from './workbenchLayout'
 import { useWorkspaceStore } from './workspace'
 
@@ -117,7 +124,7 @@ export interface ContextWindowBreakdown {
 }
 
 function normalizeWorkspacePathKey(raw: string): string {
-  return raw.trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+  return normalizeWorkspaceKey(raw, { caseInsensitiveLocal: true })
 }
 
 function createEmptyBucket(
@@ -141,8 +148,7 @@ function createEmptyBucket(
 }
 
 function extractProjectName(workspaceRoot: string): string {
-  const clean = workspaceRoot.replace(/\\/g, '/').replace(/\/+$/, '')
-  return clean.split('/').pop() || clean || '未命名工作区'
+  return extractWorkspaceDisplayInfo(workspaceRoot).name || '未命名工作区'
 }
 
 function createUuid(): string {
@@ -687,7 +693,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     const map = new Map<string, ProjectSessionGroup>()
     for (const item of sessions.value) {
       if (!item.workspaceRoot?.trim()) continue
-      const key = item.workspaceRoot.toLowerCase()
+      const key = normalizeWorkspacePathKey(item.workspaceRoot)
       let group = map.get(key)
       if (!group) {
         group = {
@@ -940,7 +946,17 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
           normalizeWorkspacePathKey(storageRoot) !==
             normalizeWorkspacePathKey(workspaceStore.workspaceRoot)
         ) {
-          await workspaceStore.openWorkspace(storageRoot, { recordRecent: true })
+          if (isSshWorkspaceUri(storageRoot)) {
+            const parsed = parseSshWorkspaceUri(storageRoot)
+            const sshStore = useSshStore()
+            if (parsed && sshStore.isHostConnected(parsed.hostId)) {
+              await workspaceStore.openWorkspace(storageRoot, { recordRecent: true })
+            } else {
+              workspaceStore.setPendingRemoteWorkspace(storageRoot)
+            }
+          } else {
+            await workspaceStore.openWorkspace(storageRoot, { recordRecent: true })
+          }
         }
       }
 

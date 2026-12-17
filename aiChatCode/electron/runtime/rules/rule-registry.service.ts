@@ -201,6 +201,41 @@ export class RuleRegistryService {
   }
 
   /**
+   * 合并本机全局规则与 SSH 远端工作区规则快照（保留本机 rules-state.json 启停覆盖）
+   */
+  async applyRemoteWorkspaceSnapshot(
+    workspaceUri: string,
+    remoteSnapshot: RuleCatalogSnapshot,
+    details: Record<string, RuleDetailResult>,
+  ): Promise<RuleCatalogSnapshot> {
+    await this.scan('')
+    this.workspaceRoot = workspaceUri.trim()
+
+    for (const rule of remoteSnapshot.rules) {
+      if (rule.scope !== 'workspace') continue
+      const detail = details[rule.id]
+      const enabledByDefault = rule.enabled
+      const enabled =
+        rule.id in this.localOverrides ? Boolean(this.localOverrides[rule.id]) : enabledByDefault
+      this.indexedById.set(rule.id, {
+        summary: { ...rule, enabled },
+        filePath: rule.relativePath,
+        body: detail?.body ?? '',
+        rawContent: detail?.rawContent ?? '',
+        enabledByDefault,
+      })
+    }
+
+    for (const diag of remoteSnapshot.diagnostics) {
+      if (diag.scope === 'workspace') {
+        this.diagnostics.push({ ...diag })
+      }
+    }
+
+    return this.getCatalogSnapshot()
+  }
+
+  /**
    * 读取单条规则详情（供可视化查看与编辑）
    */
   async readRuleDetail(ruleId: string): Promise<RuleDetailResult> {

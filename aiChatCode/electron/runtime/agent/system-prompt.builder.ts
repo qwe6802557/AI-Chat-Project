@@ -30,6 +30,9 @@ export async function buildCodingSystemPrompt(params: {
   availableSkills?: DiscoveredSkillSummary[]
   activeRules?: ResolvedActiveRule[]
   connectedMcpServers?: Array<{ name: string; toolCount: number }>
+  osLabelOverride?: string
+  topLevelSummaryOverride?: string
+  isRemoteWorkspace?: boolean
 }): Promise<string> {
   const {
     workspaceRoot,
@@ -38,14 +41,18 @@ export async function buildCodingSystemPrompt(params: {
     availableSkills,
     activeRules,
     connectedMcpServers,
+    osLabelOverride,
+    topLevelSummaryOverride,
+    isRemoteWorkspace,
   } = params
   const normalizedRoot = workspaceRoot?.trim() || ''
   const osLabel =
-    process.platform === 'win32'
+    osLabelOverride ||
+    (process.platform === 'win32'
       ? 'Windows (PowerShell)'
       : process.platform === 'darwin'
         ? 'macOS (zsh/bash)'
-        : 'Linux (bash)'
+        : 'Linux (bash)')
 
   const skillsIndexBlock =
     availableSkills && availableSkills.length > 0
@@ -94,21 +101,23 @@ export async function buildCodingSystemPrompt(params: {
       .join('\n')
   }
 
-  let topLevelSummary = '(无法读取目录)'
-  try {
-    const entries = await fs.readdir(normalizedRoot, { withFileTypes: true })
-    const filtered = entries
-      .filter((e) => !['.git', 'node_modules', 'dist', 'dist-electron', 'release'].includes(e.name))
-      .slice(0, 40)
-      .map((e) => (e.isDirectory() ? `${e.name}/` : e.name))
-    topLevelSummary = filtered.join(', ') || '(空目录)'
-  } catch {
-    // 忽略读取异常
+  let topLevelSummary = topLevelSummaryOverride ?? '(无法读取目录)'
+  if (topLevelSummaryOverride === undefined && !isRemoteWorkspace) {
+    try {
+      const entries = await fs.readdir(normalizedRoot, { withFileTypes: true })
+      const filtered = entries
+        .filter((e) => !['.git', 'node_modules', 'dist', 'dist-electron', 'release'].includes(e.name))
+        .slice(0, 40)
+        .map((e) => (e.isDirectory() ? `${e.name}/` : e.name))
+      topLevelSummary = filtered.join(', ') || '(空目录)'
+    } catch {
+      // 忽略读取异常
+    }
   }
 
   // 当未接入 RuleRegistryService（如独立单测）时，保留读取根目录 AGENTS.md / CLAUDE.md 向下兼容
   let projectGuide = rulesBlock
-  if (activeRules === undefined) {
+  if (activeRules === undefined && !isRemoteWorkspace) {
     for (const guideFile of ['AGENTS.md', 'CLAUDE.md']) {
       try {
         const content = await fs.readFile(path.join(normalizedRoot, guideFile), 'utf8')
@@ -162,6 +171,9 @@ export async function buildCodingSystemPrompt(params: {
     '- 多步工具调用之间可用一两句简短旁白同步阶段进展；引用源码位置时优先使用工作区相对路径加行号（如 `src/views/Login/LoginView.vue:142`），便于直接点击定位编辑器。',
     '- 保留必要的简洁注释并清理修改引入的未使用导入变量；代码改动紧扣用户目标。',
     '- 若工具执行被用户拒绝或权限策略拦截，立即尊重决策并向用户说明后续可选方案。',
+    isRemoteWorkspace
+      ? '- 当前为 SSH 远程工作区：文件工具、Git、终端命令与写后诊断均在远端 Linux 主机执行；`delegate_subagent` 仅支持 `mode="research"` 只读探索（暂不支持 `worker` 与 Git Worktree）；MCP 服务仍在本机运行。'
+      : '',
     `当前运行环境：${osLabel}`,
     `当前授权工作区根目录：${normalizedRoot}`,
     `工作区顶层结构：${topLevelSummary}`,

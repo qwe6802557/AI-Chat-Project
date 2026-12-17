@@ -166,6 +166,13 @@ export class HookRunnerService {
     this.logs.length = 0
   }
 
+  /**
+   * 归档并推送外部（如 SSH 远端代理）返回的脱敏 Hook 执行轨迹
+   */
+  recordExternalLogs(entries: HookExecutionLogEntry[]): void {
+    this.appendLogs(entries)
+  }
+
   private appendLogs(entries: HookExecutionLogEntry[]): void {
     if (entries.length === 0) return
     this.logs.push(...entries)
@@ -176,20 +183,50 @@ export class HookRunnerService {
   }
 
   /**
-   * 顺序执行命中当前生命周期事件的全部可信 Hook；PreToolUse 任一阻断立即短路返回
+   * 执行调用方已显式校验信任的 Hook 列表（供 SSH 远端代理执行本机已批准的工作区 Hooks）
    */
-  async runLifecycleEvent(ctx: HookRunContext): Promise<HookBatchOutcome> {
-    const candidates = this.hookStore
-      .getExecutableHooks(ctx.hasWorkspace)
-      .filter((hook) => {
-        if (hook.event !== ctx.event) return false
-        if (ctx.event === 'PreToolUse' || ctx.event === 'PostToolUse') {
-          if (!matchesToolName(ctx.toolName, hook.toolMatcher)) return false
-          if (!matchesPathGlob(ctx.targetPath, hook.pathGlob)) return false
-        }
-        return true
-      })
+  async runExplicitHooks(
+    hooks: HookDefinition[],
+    ctx: HookRunContext,
+  ): Promise<HookBatchOutcome> {
+    const candidates = hooks.filter((hook) => {
+      if (!hook.enabled || hook.event !== ctx.event) return false
+      if (ctx.event === 'PreToolUse' || ctx.event === 'PostToolUse') {
+        if (!matchesToolName(ctx.toolName, hook.toolMatcher)) return false
+        if (!matchesPathGlob(ctx.targetPath, hook.pathGlob)) return false
+      }
+      return true
+    })
+    return this.executeCandidateHooks(candidates, ctx)
+  }
 
+  /**
+   * 试运行调用方显式传入的单条 Hook（供 SSH 远端代理使用）
+   */
+  async dryRunExplicitHook(
+    hook: HookDefinition,
+    input: HookDryRunInput,
+    workspaceRoot: string,
+  ): Promise<HookExecutionLogEntry> {
+    const outcome = await this.executeSingleHook(hook, {
+      event: hook.event,
+      sessionId: 'dry-run',
+      workspaceRoot: workspaceRoot || undefined,
+      hasWorkspace: Boolean(workspaceRoot),
+      toolName:
+        input.toolName ||
+        (hook.event === 'PreToolUse' || hook.event === 'PostToolUse' ? 'edit_file' : undefined),
+      targetPath: input.targetPath ? normalizePosixPath(input.targetPath) : undefined,
+      toolArgs: input.sampleArgs || (input.targetPath ? { path: input.targetPath } : {}),
+    })
+    this.appendLogs([outcome.log])
+    return outcome.log
+  }
+
+  private async executeCandidateHooks(
+    candidates: HookDefinition[],
+    ctx: HookRunContext,
+  ): Promise<HookBatchOutcome> {
     const outcomes: HookSingleExecutionOutcome[] = []
     const feedbackMessages: string[] = []
     const additionalContexts: string[] = []
@@ -220,6 +257,24 @@ export class HookRunnerService {
       feedbackMessages,
       additionalContexts,
     }
+  }
+
+  /**
+   * 顺序执行命中当前生命周期事件的全部可信 Hook；PreToolUse 任一阻断立即短路返回
+   */
+  async runLifecycleEvent(ctx: HookRunContext): Promise<HookBatchOutcome> {
+    const candidates = this.hookStore
+      .getExecutableHooks(ctx.hasWorkspace)
+      .filter((hook) => {
+        if (hook.event !== ctx.event) return false
+        if (ctx.event === 'PreToolUse' || ctx.event === 'PostToolUse') {
+          if (!matchesToolName(ctx.toolName, hook.toolMatcher)) return false
+          if (!matchesPathGlob(ctx.targetPath, hook.pathGlob)) return false
+        }
+        return true
+      })
+
+    return this.executeCandidateHooks(candidates, ctx)
   }
 
   /**

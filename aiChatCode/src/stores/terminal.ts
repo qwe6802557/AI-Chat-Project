@@ -17,6 +17,8 @@ export const useTerminalStore = defineStore('terminal', () => {
   const themeMode = ref<TerminalThemeMode>('ceramic-light')
   const activeTerminalId = ref<string | null>(null)
   const backendLabel = ref<'node-pty' | 'spawn' | ''>('')
+  const sshHostId = ref<string | null>(null)
+  const exited = ref(false)
   const recentLines = ref<string[]>([])
 
   const toggleDock = () => {
@@ -62,6 +64,8 @@ export const useTerminalStore = defineStore('terminal', () => {
     themeMode,
     activeTerminalId,
     backendLabel,
+    sshHostId,
+    exited,
     recentLines,
     toggleDock,
     toggleTheme,

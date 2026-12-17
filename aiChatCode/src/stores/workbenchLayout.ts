@@ -225,6 +225,10 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
   const searchModalOpen = ref(false)
   const searchModalInitialQuery = ref('')
   const mcpModalOpen = ref(false)
+  const sshModalOpen = ref(false)
+  const sshModalInitialHostId = ref<string | null>(null)
+  const sshModalInitialTab = ref<'browse' | 'config' | 'logs'>('browse')
+  const sshModalCreateMode = ref(false)
   const zoomFactor = ref(1)
 
   const byokConfig = ref<ByokSettingsState>(loadByokSettings())
@@ -360,6 +364,22 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
     mcpModalOpen.value = false
   }
 
+  const openSshModal = (options?: {
+    hostId?: string | null
+    tab?: 'browse' | 'config' | 'logs'
+    create?: boolean
+  }) => {
+    sshModalInitialHostId.value = options?.hostId ?? null
+    sshModalInitialTab.value = options?.tab ?? (options?.create ? 'config' : 'browse')
+    sshModalCreateMode.value = Boolean(options?.create)
+    sshModalOpen.value = true
+  }
+
+  const closeSshModal = () => {
+    sshModalOpen.value = false
+    sshModalCreateMode.value = false
+  }
+
   const updateByokConfig = (patch: Partial<ByokSettingsState>) => {
     byokConfig.value = {
       ...byokConfig.value,
@@ -380,6 +400,10 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
     searchModalOpen,
     searchModalInitialQuery,
     mcpModalOpen,
+    sshModalOpen,
+    sshModalInitialHostId,
+    sshModalInitialTab,
+    sshModalCreateMode,
     zoomFactor,
     byokConfig,
     dualModelConfig,
@@ -396,6 +420,8 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
     closeSearchModal,
     openMcpModal,
     closeMcpModal,
+    openSshModal,
+    closeSshModal,
     syncZoomFactor,
     zoomIn,
     zoomOut,

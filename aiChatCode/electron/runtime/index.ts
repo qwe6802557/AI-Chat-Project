@@ -2,15 +2,27 @@ import fs, { type FSWatcher } from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import type {
+  HookDefinition,
+  HookDiagnostic,
+  HookExecutionLogEntry,
   LocalImageMimeType,
+  RuleCatalogSnapshot,
+  RuleDetailResult,
   RuntimeEvent,
   RuntimeOutgoingMessage,
   RuntimeRequest,
+  SkillCatalogSnapshot,
+  SkillDetailResult,
   WorkspaceImageFilePayload,
   WorkspaceSearchMatch,
   WorkspaceSymbolMatch,
   WorkspaceTreeNode,
 } from '../ipc/protocol'
+import {
+  formatSshWorkspaceUri,
+  isSshWorkspaceUri,
+  parseSshWorkspaceUri,
+} from '../ipc/workspace-uri'
 import { AgentLoopEngine } from './agent/agent-loop.engine'
 import { compactSessionHistory } from './agent/context-compactor'
 import { SubagentRunnerService } from './agent/subagent-runner.service'
@@ -28,6 +40,10 @@ import { matchAnyGlob } from './rules/glob-matcher'
 import { RuleRegistryService } from './rules/rule-registry.service'
 import { WorkspaceGuard } from './security/workspace-guard'
 import { SkillRegistryService } from './skills/skill-registry.service'
+import { createRemoteWorkspaceDelegate } from './ssh/remote-workspace.adapter'
+import { SshConnectionManager } from './ssh/ssh-connection.manager'
+import { SshHostStore } from './ssh/ssh-host.store'
+import { shellQuotePosix } from './ssh/ssh-utils'
 import { TerminalManagerService } from './terminal/terminal-manager.service'
 import { ToolRegistryService } from './tools/tool-registry.service'
 
@@ -47,6 +63,7 @@ const storageBaseDir =
 
 let rendererPort: Electron.MessagePortMain | null = null
 let activeGuard: WorkspaceGuard | null = null
+let activeRemoteTarget: { hostId: string; remotePath: string; workspaceUri: string } | null = null
 let activeWatcher: FSWatcher | null = null
 let activeWatcherRoot: string | null = null
 let watchDebounceTimer: ReturnType<typeof setTimeout> | null = null
@@ -66,6 +83,9 @@ const ruleRegistry = new RuleRegistryService(storageBaseDir)
 const hookStore = new HookStoreService(storageBaseDir)
 const gitWorkspaceService = new GitWorkspaceService()
 const gitWorktreeService = new GitWorktreeService(storageBaseDir)
+const sshHostStore = new SshHostStore(storageBaseDir)
+const remoteTurnCheckpoints = new Map<string, string>()
+const remoteTerminalHosts = new Map<string, string>()
 const subagentRunner = new SubagentRunnerService(
   toolRegistry,
   checkpointService,
@@ -134,21 +154,109 @@ const agentEngine = new AgentLoopEngine(
   hookRunner,
 )
 
+const sshManager = new SshConnectionManager(sshHostStore, {
+  onHostsChanged: (hosts) => {
+    emitEvent({ kind: 'event', type: 'ssh:hosts-changed', hosts })
+  },
+  onHostStateChanged: (host) => {
+    emitEvent({ kind: 'event', type: 'ssh:host-state-changed', host })
+  },
+  onLogsAppended: (entries) => {
+    emitEvent({ kind: 'event', type: 'ssh:logs-appended', entries })
+  },
+  getActiveRunCount: (hostId) => agentEngine.countActiveRunsForSshHost(hostId),
+  onHostDisconnected: (hostId) => {
+    agentEngine.stopRunsForSshHost(hostId)
+    const lower = hostId.toLowerCase()
+    for (const [turnId, ownerHost] of remoteTurnCheckpoints.entries()) {
+      if (ownerHost.toLowerCase() === lower) {
+        remoteTurnCheckpoints.delete(turnId)
+      }
+    }
+    for (const [terminalId, ownerHost] of remoteTerminalHosts.entries()) {
+      if (ownerHost.toLowerCase() === lower) {
+        remoteTerminalHosts.delete(terminalId)
+        terminalManager.kill(terminalId)
+      }
+    }
+  },
+})
+
+function getActiveWorkspaceIdentifier(): string {
+  if (activeRemoteTarget) return activeRemoteTarget.workspaceUri
+  return activeGuard?.getRoot() || ''
+}
+
+function assertNotRemoteWorktree(): void {
+  if (activeRemoteTarget) {
+    throw new Error('SSH 远程工作区一期暂不支持 Git Worktree')
+  }
+}
+
+async function syncRemoteEcosystem(target: {
+  hostId: string
+  remotePath: string
+  workspaceUri: string
+}): Promise<{
+  skills: SkillCatalogSnapshot
+  rules: RuleCatalogSnapshot
+  hooks: ReturnType<typeof hookStore.getSnapshot>
+}> {
+  const [remoteSkills, remoteRulesRes, remoteHooks] = await Promise.all([
+    sshManager.call<SkillCatalogSnapshot>(target.hostId, 'skills:scan', {
+      workspaceRoot: target.remotePath,
+    }),
+    sshManager.call<{
+      snapshot: RuleCatalogSnapshot
+      details: Record<string, RuleDetailResult>
+    }>(target.hostId, 'rules:scan', { workspaceRoot: target.remotePath }),
+    sshManager.call<{
+      workspaceHooks: HookDefinition[]
+      configHash: string
+      diagnostics: HookDiagnostic[]
+    }>(target.hostId, 'hooks:scan', { workspaceRoot: target.remotePath }),
+  ])
+
+  const skills = await skillRegistry.applyRemoteWorkspaceSnapshot(
+    target.workspaceUri,
+    remoteSkills,
+    {
+      readDetail: (name) =>
+        sshManager.call<SkillDetailResult>(target.hostId, 'skills:read', {
+          workspaceRoot: target.remotePath,
+          name,
+        }),
+      readResource: (name, resourcePath) =>
+        sshManager.call<{ relativePath: string; content: string }>(target.hostId, 'skills:read', {
+          workspaceRoot: target.remotePath,
+          name,
+          resourcePath,
+        }),
+    },
+  )
+  const rules = await ruleRegistry.applyRemoteWorkspaceSnapshot(
+    target.workspaceUri,
+    remoteRulesRes.snapshot,
+    remoteRulesRes.details,
+  )
+  const hooks = await hookStore.applyRemoteWorkspaceSnapshot(target.workspaceUri, remoteHooks)
+  rulesInitialized = true
+  hooksInitialized = true
+  return { skills, rules, hooks }
+}
+
+function resolveSessionStorageRoot(explicitRoot?: string): string {
+  if (explicitRoot !== undefined) {
+    return explicitRoot.trim()
+  }
+  return getActiveWorkspaceIdentifier()
+}
+
 function requireGuard(): WorkspaceGuard {
   if (!activeGuard) {
     throw new Error('尚未选择授权工作区目录')
   }
   return activeGuard
-}
-
-/**
- * 解析会话存储桶路径：显式传入空字符串表示「不关联项目」独立会话桶；未传入时自动回退至当前工作区或独立桶
- */
-function resolveSessionStorageRoot(explicitRoot?: string): string {
-  if (explicitRoot !== undefined) {
-    return explicitRoot.trim()
-  }
-  return activeGuard?.getRoot() || ''
 }
 
 async function isRegularFile(absPath: string): Promise<boolean> {
@@ -535,7 +643,38 @@ function startWorkspaceWatcher(rootPath: string): void {
 async function handleRequest(req: RuntimeRequest): Promise<unknown> {
   switch (req.type) {
     case 'workspace:set-root': {
-      const guard = new WorkspaceGuard(req.rootPath)
+      const rawRoot = req.rootPath.trim()
+      if (isSshWorkspaceUri(rawRoot)) {
+        const parsed = parseSshWorkspaceUri(rawRoot)!
+        if (!sshManager.isConnected(parsed.hostId)) {
+          const connectRes = await sshManager.connect(parsed.hostId)
+          if (!connectRes.ok) {
+            throw new Error(connectRes.message)
+          }
+        }
+        const verified = await sshManager.call<{ workspaceRoot: string }>(
+          parsed.hostId,
+          'workspace:verify',
+          { workspaceRoot: parsed.remotePath },
+        )
+        const canonicalUri = formatSshWorkspaceUri(parsed.hostId, verified.workspaceRoot)
+        stopWorkspaceWatcher()
+        activeGuard = null
+        activeRemoteTarget = {
+          hostId: parsed.hostId,
+          remotePath: verified.workspaceRoot,
+          workspaceUri: canonicalUri,
+        }
+        await sshManager.recordRecentPath(parsed.hostId, verified.workspaceRoot)
+        const { skills, rules, hooks } = await syncRemoteEcosystem(activeRemoteTarget)
+        emitEvent({ kind: 'event', type: 'skills:catalog-changed', catalog: skills })
+        emitEvent({ kind: 'event', type: 'rules:catalog-changed', catalog: rules })
+        emitEvent({ kind: 'event', type: 'hooks:catalog-changed', catalog: hooks })
+        void ensureMcpInitialized()
+        return { workspaceRoot: canonicalUri }
+      }
+      const guard = new WorkspaceGuard(rawRoot)
+      activeRemoteTarget = null
       activeGuard = guard
       mcpManager.setDefaultCwd(guard.getRoot())
       startWorkspaceWatcher(guard.getRoot())
@@ -565,6 +704,12 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       return { workspaceRoot: guard.getRoot() }
     }
     case 'workspace:list-tree': {
+      if (activeRemoteTarget) {
+        return sshManager.call(activeRemoteTarget.hostId, 'fs:list-tree', {
+          workspaceRoot: activeRemoteTarget.remotePath,
+          maxDepth: req.maxDepth,
+        })
+      }
       const guard = requireGuard()
       return buildDirectoryTree(
         guard.getRoot(),
@@ -574,10 +719,23 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       )
     }
     case 'workspace:resolve-file': {
+      if (activeRemoteTarget) {
+        return sshManager.call(activeRemoteTarget.hostId, 'fs:resolve-file', {
+          workspaceRoot: activeRemoteTarget.remotePath,
+          rawPath: req.rawPath,
+          hintPaths: req.hintPaths,
+        })
+      }
       const guard = requireGuard()
       return resolveWorkspaceFileReference(guard, req.rawPath, req.hintPaths)
     }
     case 'workspace:read-file': {
+      if (activeRemoteTarget) {
+        return sshManager.call(activeRemoteTarget.hostId, 'fs:read-file', {
+          workspaceRoot: activeRemoteTarget.remotePath,
+          relativePath: req.relativePath,
+        })
+      }
       const guard = requireGuard()
       const { absolutePath, relativePath } = guard.resolveSafePath(
         req.relativePath,
@@ -587,6 +745,12 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       return { relativePath, content }
     }
     case 'workspace:read-image-file': {
+      if (activeRemoteTarget) {
+        return sshManager.call(activeRemoteTarget.hostId, 'fs:read-image', {
+          workspaceRoot: activeRemoteTarget.remotePath,
+          relativePath: req.relativePath,
+        })
+      }
       const guard = requireGuard()
       const { absolutePath, relativePath } = guard.resolveSafePath(
         req.relativePath,
@@ -622,6 +786,13 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       return payload
     }
     case 'workspace:write-file': {
+      if (activeRemoteTarget) {
+        return sshManager.call(activeRemoteTarget.hostId, 'fs:write-file', {
+          workspaceRoot: activeRemoteTarget.remotePath,
+          relativePath: req.relativePath,
+          content: req.content,
+        })
+      }
       const guard = requireGuard()
       const { absolutePath, relativePath } = guard.resolveSafePath(
         req.relativePath,
@@ -632,18 +803,42 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       return { relativePath, saved: true }
     }
     case 'workspace:git-status': {
+      if (activeRemoteTarget) {
+        return sshManager.call(activeRemoteTarget.hostId, 'git:status', {
+          workspaceRoot: activeRemoteTarget.remotePath,
+        })
+      }
       const guard = requireGuard()
       return gitWorkspaceService.getStatus(guard.getRoot())
     }
     case 'workspace:git-branches': {
+      if (activeRemoteTarget) {
+        return sshManager.call(activeRemoteTarget.hostId, 'git:branches', {
+          workspaceRoot: activeRemoteTarget.remotePath,
+        })
+      }
       const guard = requireGuard()
       return gitWorkspaceService.getBranches(guard.getRoot())
     }
     case 'workspace:git-checkout': {
+      if (activeRemoteTarget) {
+        return sshManager.call(activeRemoteTarget.hostId, 'git:checkout', {
+          workspaceRoot: activeRemoteTarget.remotePath,
+          branch: req.branch,
+          create: req.create,
+        })
+      }
       const guard = requireGuard()
       return gitWorkspaceService.checkoutBranch(guard.getRoot(), req.branch, req.create)
     }
     case 'workspace:search-text': {
+      if (activeRemoteTarget) {
+        return sshManager.call(activeRemoteTarget.hostId, 'fs:search-text', {
+          workspaceRoot: activeRemoteTarget.remotePath,
+          query: req.query,
+          maxResults: req.maxResults,
+        })
+      }
       const guard = requireGuard()
       return searchWorkspaceText(
         guard.getRoot(),
@@ -652,6 +847,13 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       )
     }
     case 'workspace:search-symbols': {
+      if (activeRemoteTarget) {
+        return sshManager.call(activeRemoteTarget.hostId, 'fs:search-symbols', {
+          workspaceRoot: activeRemoteTarget.remotePath,
+          query: req.query,
+          maxResults: req.maxResults,
+        })
+      }
       const guard = requireGuard()
       return searchWorkspaceSymbols(
         guard.getRoot(),
@@ -660,6 +862,13 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       )
     }
     case 'workspace:git-stage': {
+      if (activeRemoteTarget) {
+        return sshManager.call(activeRemoteTarget.hostId, 'git:stage', {
+          workspaceRoot: activeRemoteTarget.remotePath,
+          paths: req.paths,
+          stage: req.stage,
+        })
+      }
       const guard = requireGuard()
       const safeRelPaths = req.paths.map(
         (p) => guard.resolveSafePath(p, { allowSensitive: true }).relativePath,
@@ -667,6 +876,12 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       return gitWorkspaceService.stageFiles(guard.getRoot(), safeRelPaths, req.stage)
     }
     case 'workspace:git-discard': {
+      if (activeRemoteTarget) {
+        return sshManager.call(activeRemoteTarget.hostId, 'git:discard', {
+          workspaceRoot: activeRemoteTarget.remotePath,
+          paths: req.paths,
+        })
+      }
       const guard = requireGuard()
       const safeRelPaths = req.paths.map(
         (p) => guard.resolveSafePath(p, { allowSensitive: true }).relativePath,
@@ -674,10 +889,23 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       return gitWorkspaceService.discardFiles(guard.getRoot(), safeRelPaths)
     }
     case 'workspace:git-commit': {
+      if (activeRemoteTarget) {
+        return sshManager.call(activeRemoteTarget.hostId, 'git:commit', {
+          workspaceRoot: activeRemoteTarget.remotePath,
+          message: req.message,
+        })
+      }
       const guard = requireGuard()
       return gitWorkspaceService.commit(guard.getRoot(), req.message)
     }
     case 'workspace:git-file-diff': {
+      if (activeRemoteTarget) {
+        return sshManager.call(activeRemoteTarget.hostId, 'git:file-diff', {
+          workspaceRoot: activeRemoteTarget.remotePath,
+          relativePath: req.relativePath,
+          scope: req.scope,
+        })
+      }
       const guard = requireGuard()
       const safeRelPath = guard.resolveSafePath(req.relativePath, {
         allowSensitive: true,
@@ -685,14 +913,33 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       return gitWorkspaceService.getFileDiff(guard.getRoot(), safeRelPath, req.scope)
     }
     case 'workspace:git-log': {
+      if (activeRemoteTarget) {
+        return sshManager.call(activeRemoteTarget.hostId, 'git:log', {
+          workspaceRoot: activeRemoteTarget.remotePath,
+          limit: req.limit,
+        })
+      }
       const guard = requireGuard()
       return gitWorkspaceService.getLog(guard.getRoot(), req.limit)
     }
     case 'workspace:git-commit-files': {
+      if (activeRemoteTarget) {
+        return sshManager.call(activeRemoteTarget.hostId, 'git:commit-files', {
+          workspaceRoot: activeRemoteTarget.remotePath,
+          hash: req.hash,
+        })
+      }
       const guard = requireGuard()
       return gitWorkspaceService.getCommitFiles(guard.getRoot(), req.hash)
     }
     case 'workspace:git-commit-file-diff': {
+      if (activeRemoteTarget) {
+        return sshManager.call(activeRemoteTarget.hostId, 'git:commit-file-diff', {
+          workspaceRoot: activeRemoteTarget.remotePath,
+          hash: req.hash,
+          relativePath: req.relativePath,
+        })
+      }
       const guard = requireGuard()
       const safeRelPath = guard.resolveSafePath(req.relativePath, {
         allowSensitive: true,
@@ -700,22 +947,39 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       return gitWorkspaceService.getCommitFileDiff(guard.getRoot(), req.hash, safeRelPath)
     }
     case 'workspace:git-fetch': {
+      if (activeRemoteTarget) {
+        return sshManager.call(activeRemoteTarget.hostId, 'git:fetch', {
+          workspaceRoot: activeRemoteTarget.remotePath,
+        })
+      }
       const guard = requireGuard()
       return gitWorkspaceService.fetch(guard.getRoot())
     }
     case 'workspace:git-pull': {
+      if (activeRemoteTarget) {
+        return sshManager.call(activeRemoteTarget.hostId, 'git:pull', {
+          workspaceRoot: activeRemoteTarget.remotePath,
+        })
+      }
       const guard = requireGuard()
       return gitWorkspaceService.pullFastForwardOnly(guard.getRoot())
     }
     case 'workspace:git-push': {
+      if (activeRemoteTarget) {
+        return sshManager.call(activeRemoteTarget.hostId, 'git:push', {
+          workspaceRoot: activeRemoteTarget.remotePath,
+        })
+      }
       const guard = requireGuard()
       return gitWorkspaceService.push(guard.getRoot())
     }
     case 'workspace:git-worktree-list': {
+      if (activeRemoteTarget) return []
       const guard = requireGuard()
       return gitWorktreeService.listWorktrees(guard.getRoot())
     }
     case 'workspace:git-worktree-create': {
+      assertNotRemoteWorktree()
       const guard = requireGuard()
       return gitWorktreeService.createWorktree({
         repoRoot: guard.getRoot(),
@@ -725,6 +989,7 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       })
     }
     case 'workspace:git-worktree-merge': {
+      assertNotRemoteWorktree()
       const guard = requireGuard()
       const result = await gitWorktreeService.mergeWorktreeBack({
         worktreePath: req.worktreePath,
@@ -745,6 +1010,7 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       return result
     }
     case 'workspace:git-worktree-remove': {
+      assertNotRemoteWorktree()
       const guard = requireGuard()
       const result = await gitWorktreeService.removeWorktree({
         repoRoot: guard.getRoot(),
@@ -764,8 +1030,12 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
     case 'agent:start-run': {
       const explicitExecRoot =
         req.executionWorkspaceRoot?.trim() || req.worktree?.worktreePath?.trim() || ''
-      const isStandalone = Boolean(req.standalone) || (!explicitExecRoot && !activeGuard)
+      const isStandalone =
+        Boolean(req.standalone) || (!explicitExecRoot && !activeGuard && !activeRemoteTarget)
       let runGuard: WorkspaceGuard | undefined
+      let remoteWorkspace: ReturnType<typeof createRemoteWorkspaceDelegate> | undefined
+      let executionIdentifier = ''
+
       if (isStandalone) {
         await ensureMcpInitialized()
         if (!skillRegistry.hasSkills() && !skillRegistry.getCatalogSnapshot().workspaceRoot) {
@@ -780,18 +1050,53 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
           hooksInitialized = true
         }
       } else {
-        const targetRoot = explicitExecRoot || requireGuard().getRoot()
-        runGuard = new WorkspaceGuard(targetRoot)
-        if (!rulesInitialized || ruleRegistry.getCatalogSnapshot().workspaceRoot !== targetRoot) {
-          await ruleRegistry.scan(targetRoot).catch(() => undefined)
-          rulesInitialized = true
-        }
-        if (!hooksInitialized || hookStore.getSnapshot().workspaceRoot !== targetRoot) {
-          await hookStore.reload(targetRoot).catch(() => undefined)
-          hooksInitialized = true
+        const targetRoot = explicitExecRoot || getActiveWorkspaceIdentifier()
+        if (isSshWorkspaceUri(targetRoot)) {
+          const parsed = parseSshWorkspaceUri(targetRoot)!
+          if (!sshManager.isConnected(parsed.hostId)) {
+            throw new Error(`SSH 主机 ${parsed.hostId} 未连接，请先重连后再发起任务`)
+          }
+          const canonicalUri = formatSshWorkspaceUri(parsed.hostId, parsed.remotePath)
+          const hostView = sshManager.getHostViewSync(parsed.hostId)
+          if (
+            !rulesInitialized ||
+            ruleRegistry.getCatalogSnapshot().workspaceRoot !== canonicalUri ||
+            hookStore.getSnapshot().workspaceRoot !== canonicalUri
+          ) {
+            await syncRemoteEcosystem({
+              hostId: parsed.hostId,
+              remotePath: parsed.remotePath,
+              workspaceUri: canonicalUri,
+            })
+          }
+          remoteWorkspace = createRemoteWorkspaceDelegate({
+            sshManager,
+            hookStore,
+            hookRunner,
+            workspaceUri: canonicalUri,
+            hostId: parsed.hostId,
+            hostLabel: hostView?.config.label || parsed.hostId,
+            remotePath: parsed.remotePath,
+            remotePlatform: hostView?.remotePlatform,
+            onTurnCheckpointRecorded: (turnId, hostId) => {
+              remoteTurnCheckpoints.set(turnId, hostId)
+            },
+          })
+          executionIdentifier = canonicalUri
+        } else {
+          runGuard = new WorkspaceGuard(targetRoot)
+          executionIdentifier = runGuard.getRoot()
+          if (!rulesInitialized || ruleRegistry.getCatalogSnapshot().workspaceRoot !== targetRoot) {
+            await ruleRegistry.scan(targetRoot).catch(() => undefined)
+            rulesInitialized = true
+          }
+          if (!hooksInitialized || hookStore.getSnapshot().workspaceRoot !== targetRoot) {
+            await hookStore.reload(targetRoot).catch(() => undefined)
+            hooksInitialized = true
+          }
         }
       }
-      agentEngine.assertCanStartRun(req.sessionId, runGuard?.getRoot() || '', req.mode)
+      agentEngine.assertCanStartRun(req.sessionId, executionIdentifier, req.mode)
       const useByok = Boolean(req.byokConfig?.enabled)
       const provider = useByok
         ? new OpenAiByokProvider(
@@ -806,12 +1111,13 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       void agentEngine.executeRun({
         sessionId: req.sessionId,
         sessionWorkspaceRoot: isStandalone ? '' : req.sessionWorkspaceRoot,
-        worktree: isStandalone ? undefined : req.worktree,
+        worktree: isStandalone || remoteWorkspace ? undefined : req.worktree,
         prompt: req.prompt,
         modelId: effectiveModelId,
         mode: req.mode,
         provider,
         workspaceGuard: runGuard,
+        remoteWorkspace,
         mentionedFiles: isStandalone ? undefined : req.mentionedFiles,
         contextMentions: req.contextMentions,
         images: req.images,
@@ -879,11 +1185,12 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       }
     }
     case 'agent:list-sessions': {
-      return sessionStore.listSessions(activeGuard?.getRoot() || '')
+      return sessionStore.listSessions(getActiveWorkspaceIdentifier())
     }
     case 'agent:list-all-sessions': {
       const roots = [...req.workspaceRoots]
-      if (activeGuard) roots.unshift(activeGuard.getRoot())
+      const current = getActiveWorkspaceIdentifier()
+      if (current) roots.unshift(current)
       return sessionStore.listSessionsAcrossWorkspaces(roots)
     }
     case 'agent:toggle-pin-session': {
@@ -920,13 +1227,61 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       return { updated }
     }
     case 'checkpoint:revert-file': {
+      const remoteHostId = remoteTurnCheckpoints.get(req.turnId)
+      if (remoteHostId) {
+        if (!sshManager.isConnected(remoteHostId)) {
+          throw new Error('远端 SSH 连接已重置，该轮 Checkpoint 快照已失效')
+        }
+        return sshManager.call(remoteHostId, 'checkpoint:revert-file', {
+          turnId: req.turnId,
+          relativePath: req.relativePath,
+        })
+      }
       return checkpointService.revertFile(req.turnId, req.relativePath)
     }
     case 'checkpoint:revert-turn': {
+      const remoteHostId = remoteTurnCheckpoints.get(req.turnId)
+      if (remoteHostId) {
+        if (!sshManager.isConnected(remoteHostId)) {
+          throw new Error('远端 SSH 连接已重置，该轮 Checkpoint 快照已失效')
+        }
+        const reverted = await sshManager.call<string[]>(remoteHostId, 'checkpoint:revert-turn', {
+          turnId: req.turnId,
+        })
+        remoteTurnCheckpoints.delete(req.turnId)
+        return { reverted }
+      }
       const reverted = await checkpointService.revertTurn(req.turnId)
       return { reverted }
     }
     case 'terminal:create': {
+      if (activeRemoteTarget) {
+        const target = activeRemoteTarget
+        const { shell, args } = await sshManager.resolveInteractiveTerminalCommand(
+          target.hostId,
+          target.remotePath,
+          shellQuotePosix,
+        )
+        const created = await terminalManager.createSession(
+          { cwd: process.cwd(), cols: req.cols, rows: req.rows, shell, args },
+          {
+            onData: (terminalId, data) => {
+              emitEvent({ kind: 'event', type: 'terminal:data', terminalId, data })
+            },
+            onExit: (terminalId, exitCode) => {
+              remoteTerminalHosts.delete(terminalId)
+              emitEvent({
+                kind: 'event',
+                type: 'terminal:exit',
+                terminalId,
+                exitCode,
+              })
+            },
+          },
+        )
+        remoteTerminalHosts.set(created.terminalId, target.hostId)
+        return { ...created, sshHostId: target.hostId }
+      }
       const cwd = activeGuard ? activeGuard.getRoot() : process.cwd()
       return terminalManager.createSession(
         { cwd, cols: req.cols, rows: req.rows },
@@ -1006,6 +1361,12 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       return { content: mcpManager.exportLogs(req.format, req.serverId) }
     }
     case 'skills:list': {
+      if (activeRemoteTarget) {
+        if (skillRegistry.getCatalogSnapshot().workspaceRoot !== activeRemoteTarget.workspaceUri) {
+          return (await syncRemoteEcosystem(activeRemoteTarget)).skills
+        }
+        return skillRegistry.getCatalogSnapshot()
+      }
       const root = activeGuard?.getRoot() || ''
       if (root && skillRegistry.getCatalogSnapshot().workspaceRoot !== root) {
         return skillRegistry.scan(root)
@@ -1016,6 +1377,11 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       return skillRegistry.getCatalogSnapshot()
     }
     case 'skills:refresh': {
+      if (activeRemoteTarget) {
+        const catalog = (await syncRemoteEcosystem(activeRemoteTarget)).skills
+        emitEvent({ kind: 'event', type: 'skills:catalog-changed', catalog })
+        return catalog
+      }
       const root = activeGuard?.getRoot() || ''
       const catalog = await skillRegistry.scan(root)
       emitEvent({
@@ -1032,6 +1398,15 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       return skillRegistry.loadSkillDetail(req.name)
     }
     case 'rules:list': {
+      if (activeRemoteTarget) {
+        if (
+          !rulesInitialized ||
+          ruleRegistry.getCatalogSnapshot().workspaceRoot !== activeRemoteTarget.workspaceUri
+        ) {
+          return (await syncRemoteEcosystem(activeRemoteTarget)).rules
+        }
+        return ruleRegistry.getCatalogSnapshot()
+      }
       const root = activeGuard?.getRoot() || ''
       if (!rulesInitialized || ruleRegistry.getCatalogSnapshot().workspaceRoot !== root) {
         rulesInitialized = true
@@ -1040,6 +1415,11 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       return ruleRegistry.getCatalogSnapshot()
     }
     case 'rules:refresh': {
+      if (activeRemoteTarget) {
+        const catalog = (await syncRemoteEcosystem(activeRemoteTarget)).rules
+        emitEvent({ kind: 'event', type: 'rules:catalog-changed', catalog })
+        return catalog
+      }
       const root = activeGuard?.getRoot() || ''
       const catalog = await ruleRegistry.scan(root)
       rulesInitialized = true
@@ -1054,6 +1434,16 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       return ruleRegistry.readRuleDetail(req.ruleId)
     }
     case 'rules:save': {
+      if (activeRemoteTarget && req.input.scope === 'workspace') {
+        const remoteSaved = await sshManager.call<{ savedRule: unknown }>(
+          activeRemoteTarget.hostId,
+          'rules:save',
+          { workspaceRoot: activeRemoteTarget.remotePath, input: req.input },
+        )
+        const catalog = (await syncRemoteEcosystem(activeRemoteTarget)).rules
+        emitEvent({ kind: 'event', type: 'rules:catalog-changed', catalog })
+        return { catalog, savedRule: remoteSaved.savedRule }
+      }
       const { catalog, savedRule } = await ruleRegistry.saveRule(req.input)
       rulesInitialized = true
       emitEvent({
@@ -1064,6 +1454,18 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       return { catalog, savedRule }
     }
     case 'rules:delete': {
+      const existingRule = ruleRegistry
+        .getCatalogSnapshot()
+        .rules.find((r) => r.id === req.ruleId)
+      if (activeRemoteTarget && existingRule?.scope === 'workspace') {
+        await sshManager.call(activeRemoteTarget.hostId, 'rules:delete', {
+          workspaceRoot: activeRemoteTarget.remotePath,
+          ruleId: req.ruleId,
+        })
+        const catalog = (await syncRemoteEcosystem(activeRemoteTarget)).rules
+        emitEvent({ kind: 'event', type: 'rules:catalog-changed', catalog })
+        return catalog
+      }
       const catalog = await ruleRegistry.deleteRule(req.ruleId)
       emitEvent({
         kind: 'event',
@@ -1085,6 +1487,15 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       return { matched: matchAnyGlob(req.samplePath, req.patterns) }
     }
     case 'hooks:list': {
+      if (activeRemoteTarget) {
+        if (
+          !hooksInitialized ||
+          hookStore.getSnapshot().workspaceRoot !== activeRemoteTarget.workspaceUri
+        ) {
+          return (await syncRemoteEcosystem(activeRemoteTarget)).hooks
+        }
+        return hookStore.getSnapshot()
+      }
       const root = activeGuard?.getRoot() || ''
       if (!hooksInitialized || hookStore.getSnapshot().workspaceRoot !== root) {
         hooksInitialized = true
@@ -1093,6 +1504,11 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       return hookStore.getSnapshot()
     }
     case 'hooks:refresh': {
+      if (activeRemoteTarget) {
+        const catalog = (await syncRemoteEcosystem(activeRemoteTarget)).hooks
+        emitEvent({ kind: 'event', type: 'hooks:catalog-changed', catalog })
+        return catalog
+      }
       const root = activeGuard?.getRoot() || ''
       const catalog = await hookStore.reload(root)
       hooksInitialized = true
@@ -1104,6 +1520,24 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       return catalog
     }
     case 'hooks:save': {
+      if (activeRemoteTarget && req.input.scope === 'workspace') {
+        const saved = await sshManager.call<{
+          savedHook: HookDefinition
+          workspaceHooks: HookDefinition[]
+          configHash: string
+          diagnostics: HookDiagnostic[]
+        }>(activeRemoteTarget.hostId, 'hooks:save', {
+          workspaceRoot: activeRemoteTarget.remotePath,
+          input: req.input,
+        })
+        const catalog = await hookStore.applyRemoteWorkspaceSnapshot(
+          activeRemoteTarget.workspaceUri,
+          saved,
+          { autoTrust: true },
+        )
+        emitEvent({ kind: 'event', type: 'hooks:catalog-changed', catalog })
+        return { catalog, savedHook: saved.savedHook }
+      }
       const { catalog, savedHook } = await hookStore.saveHook(req.input)
       hooksInitialized = true
       emitEvent({
@@ -1114,6 +1548,23 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       return { catalog, savedHook }
     }
     case 'hooks:delete': {
+      if (activeRemoteTarget && req.scope === 'workspace') {
+        const updated = await sshManager.call<{
+          workspaceHooks: HookDefinition[]
+          configHash: string
+          diagnostics: HookDiagnostic[]
+        }>(activeRemoteTarget.hostId, 'hooks:delete', {
+          workspaceRoot: activeRemoteTarget.remotePath,
+          hookId: req.hookId,
+        })
+        const catalog = await hookStore.applyRemoteWorkspaceSnapshot(
+          activeRemoteTarget.workspaceUri,
+          updated,
+          { autoTrust: true },
+        )
+        emitEvent({ kind: 'event', type: 'hooks:catalog-changed', catalog })
+        return catalog
+      }
       const catalog = await hookStore.deleteHook(req.hookId, req.scope)
       emitEvent({
         kind: 'event',
@@ -1123,6 +1574,24 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       return catalog
     }
     case 'hooks:toggle': {
+      if (activeRemoteTarget && req.scope === 'workspace') {
+        const updated = await sshManager.call<{
+          workspaceHooks: HookDefinition[]
+          configHash: string
+          diagnostics: HookDiagnostic[]
+        }>(activeRemoteTarget.hostId, 'hooks:toggle', {
+          workspaceRoot: activeRemoteTarget.remotePath,
+          hookId: req.hookId,
+          enabled: req.enabled,
+        })
+        const catalog = await hookStore.applyRemoteWorkspaceSnapshot(
+          activeRemoteTarget.workspaceUri,
+          updated,
+          { autoTrust: true },
+        )
+        emitEvent({ kind: 'event', type: 'hooks:catalog-changed', catalog })
+        return catalog
+      }
       const catalog = await hookStore.toggleHook(req.hookId, req.scope, req.enabled)
       emitEvent({
         kind: 'event',
@@ -1141,6 +1610,21 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       return catalog
     }
     case 'hooks:dry-run': {
+      const found = hookStore.findHookById(req.input.hookId)
+      if (activeRemoteTarget && found?.scope === 'workspace') {
+        const log = await sshManager.call<HookExecutionLogEntry>(
+          activeRemoteTarget.hostId,
+          'hooks:dry-run',
+          {
+            workspaceRoot: activeRemoteTarget.remotePath,
+            hook: found,
+            input: req.input,
+          },
+          { timeoutMs: 40_000 },
+        )
+        hookRunner.recordExternalLogs([log])
+        return log
+      }
       return hookRunner.dryRunHook(req.input, activeGuard?.getRoot() || '')
     }
     case 'hooks:list-logs': {
@@ -1148,6 +1632,39 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
     }
     case 'hooks:clear-logs': {
       hookRunner.clearLogs()
+      return { cleared: true }
+    }
+    case 'ssh:list-hosts': {
+      return sshManager.listHosts()
+    }
+    case 'ssh:save-host': {
+      return sshManager.saveHost(req.input)
+    }
+    case 'ssh:delete-host': {
+      const hosts = await sshManager.deleteHost(req.hostId)
+      return { hosts }
+    }
+    case 'ssh:connect': {
+      return sshManager.connect(req.hostId)
+    }
+    case 'ssh:trust-host-key': {
+      return sshManager.trustHostKey(req.hostId, req.token)
+    }
+    case 'ssh:disconnect': {
+      await sshManager.disconnect(req.hostId)
+      return { disconnected: true }
+    }
+    case 'ssh:ping': {
+      return sshManager.ping(req.hostId)
+    }
+    case 'ssh:list-remote-dirs': {
+      return sshManager.listRemoteDirs(req.hostId, req.targetPath, req.includeHidden)
+    }
+    case 'ssh:list-logs': {
+      return sshManager.listLogs(req.hostId, req.limit)
+    }
+    case 'ssh:clear-logs': {
+      sshManager.clearLogs(req.hostId)
       return { cleared: true }
     }
     default:
@@ -1193,6 +1710,7 @@ if (process.parentPort) {
         .disposeAll()
         .catch(() => undefined)
         .finally(() => {
+          sshManager.disposeAll()
           terminalManager.disposeAll()
           process.exit(0)
         })

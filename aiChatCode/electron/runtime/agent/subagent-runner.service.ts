@@ -9,6 +9,7 @@ import type { CheckpointService } from '../checkpoint/checkpoint.service'
 import type { GitWorktreeService } from '../git/git-worktree.service'
 import type { ILlmProvider } from '../llm/provider.interface'
 import { WorkspaceGuard } from '../security/workspace-guard'
+import type { RemoteWorkspaceDelegate } from '../ssh/remote-workspace.adapter'
 import type { TerminalManagerService } from '../terminal/terminal-manager.service'
 import type { SubagentDelegateInput, SubagentDelegateResult } from '../tools/tool.interface'
 import type { ToolRegistryService } from '../tools/tool-registry.service'
@@ -32,7 +33,8 @@ const WORKER_ALLOWED_TOOLS = new Set([
 
 export interface RunSubagentParams {
   input: SubagentDelegateInput
-  parentGuard: WorkspaceGuard
+  parentGuard?: WorkspaceGuard
+  remoteWorkspace?: RemoteWorkspaceDelegate
   provider: ILlmProvider
   modelId: string
   abortSignal: AbortSignal
@@ -93,18 +95,27 @@ export class SubagentRunnerService {
     }
 
     let executionGuard = params.parentGuard
+    const remoteWorkspace = params.remoteWorkspace
+    if (!executionGuard && !remoteWorkspace) {
+      throw new Error('当前子代理未绑定有效工作区')
+    }
     let worktreeBranch: string | undefined
     let worktreePath: string | undefined
 
     if (mode === 'worker') {
-      if (!this.gitWorktreeService) {
+      if (remoteWorkspace) {
+        throw new Error(
+          'SSH 远程工作区一期暂不支持 worker 隔离写入子代理，请改用 research 只读模式或在主对话直接修改',
+        )
+      }
+      if (!this.gitWorktreeService || !executionGuard) {
         throw new Error('当前运行时未启用 Git Worktree 服务，拒绝执行隔离写子代理')
       }
       const requestedBranch = params.input.worktreeBranch?.trim()
         ? params.input.worktreeBranch.trim()
         : `wt/sub-${sanitizeBranchSlug(role)}-${subagentId.slice(-4)}`
       const created = await this.gitWorktreeService.createWorktree({
-        repoRoot: params.parentGuard.getRoot(),
+        repoRoot: executionGuard.getRoot(),
         branch: requestedBranch,
       })
       worktreeBranch = created.branch
@@ -163,7 +174,7 @@ export class SubagentRunnerService {
         content: buildSubagentSystemPrompt({
           role,
           mode,
-          workspaceRoot: executionGuard.getRoot(),
+          workspaceRoot: remoteWorkspace?.workspaceUri || executionGuard!.getRoot(),
           worktreeBranch,
         }),
       },
@@ -268,14 +279,24 @@ export class SubagentRunnerService {
 
           const startedAt = Date.now()
           try {
-            const res = await tool.execute(parsedArgs, {
-              turnId: `${subagentId}_s${step}`,
-              parentMode: mode === 'worker' ? 'agent' : 'ask',
-              workspaceGuard: executionGuard,
-              checkpointService: this.checkpointService,
-              terminalManager: this.terminalManager,
-              abortSignal: params.abortSignal,
-            })
+            const res = remoteWorkspace
+              ? (
+                  await remoteWorkspace.executeTool({
+                    toolName: call.name,
+                    args: parsedArgs,
+                    turnId: `${subagentId}_s${step}`,
+                    parentMode: 'ask',
+                    abortSignal: params.abortSignal,
+                  })
+                ).result
+              : await tool.execute(parsedArgs, {
+                  turnId: `${subagentId}_s${step}`,
+                  parentMode: mode === 'worker' ? 'agent' : 'ask',
+                  workspaceGuard: executionGuard,
+                  checkpointService: this.checkpointService,
+                  terminalManager: this.terminalManager,
+                  abortSignal: params.abortSignal,
+                })
             childStep.durationMs = Date.now() - startedAt
             childStep.status = res.ok ? 'success' : 'error'
             childStep.summary = res.summary

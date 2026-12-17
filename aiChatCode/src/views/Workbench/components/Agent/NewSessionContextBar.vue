@@ -9,11 +9,17 @@
       <button
         type="button"
         class="ctx-pill is-host"
-        :class="{ 'is-open': envMenuOpen }"
-        title="切换运行环境或新增本地工作区"
+        :class="{ 'is-open': envMenuOpen, 'is-remote-host': isRemoteContext }"
+        title="切换运行环境、SSH 主机或新增本地工作区"
       >
-        <Monitor :size="12.5" :stroke-width="1.6" class="pill-icon" />
-        <span class="pill-label">本机</span>
+        <Server v-if="isRemoteContext" :size="12.5" :stroke-width="1.6" class="pill-icon" />
+        <Monitor v-else :size="12.5" :stroke-width="1.6" class="pill-icon" />
+        <span
+          v-if="isRemoteContext"
+          :class="['env-status-dot', { online: activeHostConnected }]"
+          aria-hidden="true"
+        />
+        <span class="pill-label">{{ isRemoteContext ? activeHostLabel : '本机' }}</span>
         <ChevronDown :size="11" :stroke-width="1.6" class="pill-caret" />
       </button>
 
@@ -21,7 +27,8 @@
         <div class="erj-ctx-panel is-env-panel" @click.stop>
           <button
             type="button"
-            class="ctx-menu-item is-tall is-selected"
+            class="ctx-menu-item is-tall"
+            :class="{ 'is-selected': !isRemoteContext }"
             @click="selectLocalEnvironment"
           >
             <Monitor :size="14" :stroke-width="1.55" class="item-icon" />
@@ -29,7 +36,12 @@
               <span class="item-title">本机</span>
               <span class="item-sub">在当前本机环境中运行</span>
             </div>
-            <Check :size="13" :stroke-width="1.85" class="item-check" />
+            <Check
+              v-if="!isRemoteContext"
+              :size="13"
+              :stroke-width="1.85"
+              class="item-check"
+            />
           </button>
 
           <button
@@ -47,15 +59,49 @@
 
           <div class="ctx-menu-divider" />
 
+          <div class="ctx-panel-head">SSH 远程主机</div>
+
+          <div v-if="sshStore.hosts.length > 0" class="ctx-ssh-list">
+            <button
+              v-for="host in sshStore.hosts.slice(0, 6)"
+              :key="host.config.id"
+              type="button"
+              class="ctx-menu-item"
+              :class="{
+                'is-selected': isRemoteContext && workspaceStore.activeSshHostId === host.config.id,
+              }"
+              @click="handlePickSshHost(host.config.id)"
+            >
+              <span
+                :class="['env-status-dot', `st-${host.status}`]"
+                aria-hidden="true"
+              />
+              <span class="item-title">{{ host.config.label }}</span>
+              <span class="item-tag mono-num">
+                {{ host.status === 'connected' ? '已连接' : '连接' }}
+              </span>
+            </button>
+          </div>
+
           <button
             type="button"
             class="ctx-menu-item"
-            @click="handleSshPlaceholder"
+            @click="openSshManager('browse')"
           >
-            <Terminal :size="13.5" :stroke-width="1.55" class="item-icon" />
-            <span class="item-title">SSH 远程主机</span>
-            <ChevronRight :size="12.5" :stroke-width="1.6" class="item-trailing" />
+            <Server :size="13.5" :stroke-width="1.55" class="item-icon" />
+            <span class="item-title">管理 SSH 主机...</span>
           </button>
+
+          <button
+            type="button"
+            class="ctx-menu-item"
+            @click="openSshManager('config', true)"
+          >
+            <Plus :size="13.5" :stroke-width="1.55" class="item-icon" />
+            <span class="item-title">新增 SSH 主机...</span>
+          </button>
+
+          <div class="ctx-menu-divider" />
 
           <button
             type="button"
@@ -124,63 +170,109 @@
 
           <div class="ctx-menu-divider" />
 
-          <div class="ctx-panel-head">工作区项目</div>
+          <template v-if="isRemoteContext">
+            <div class="ctx-panel-head">远端目录 · {{ activeHostLabel }}</div>
+            <div v-if="activeHostRecentUris.length > 0" class="ctx-scroll-list">
+              <button
+                v-for="item in activeHostRecentUris"
+                :key="item.uri"
+                type="button"
+                class="ctx-menu-item is-tall"
+                :class="{ 'is-selected': !isStandalone && isCurrentProject(item.uri) }"
+                @click="handleSelectProject(item.uri)"
+              >
+                <Folder :size="13.5" :stroke-width="1.55" class="item-icon" />
+                <div class="item-body">
+                  <span class="item-title">{{ item.name }}</span>
+                  <span class="item-sub mono-num">{{ compactPath(item.remotePath) }}</span>
+                </div>
+                <Check
+                  v-if="!isStandalone && isCurrentProject(item.uri)"
+                  :size="13"
+                  :stroke-width="1.85"
+                  class="item-check"
+                />
+              </button>
+            </div>
+            <div v-else class="ctx-empty-hint">暂无历史远端目录</div>
 
-          <div v-if="workspaceStore.knownWorkspaces.length > 0" class="ctx-scroll-list">
+            <div class="ctx-menu-divider" />
+
             <button
-              v-for="proj in workspaceStore.knownWorkspaces"
-              :key="proj.rootPath"
               type="button"
-              class="ctx-menu-item is-tall"
-              :class="{ 'is-selected': !isStandalone && isCurrentProject(proj.rootPath) }"
-              @click="handleSelectProject(proj.rootPath)"
+              class="ctx-menu-item is-action"
+              @click="handleBrowseRemoteDir"
             >
-              <Folder :size="13.5" :stroke-width="1.55" class="item-icon" />
-              <div class="item-body">
-                <span class="item-title">{{ proj.name }}</span>
-                <span class="item-sub">{{ compactPath(proj.rootPath) }}</span>
-              </div>
-              <Check
-                v-if="!isStandalone && isCurrentProject(proj.rootPath)"
-                :size="13"
-                :stroke-width="1.85"
-                class="item-check"
+              <FolderPlus :size="13.5" :stroke-width="1.6" class="item-icon" />
+              <span class="item-title">浏览远程目录...</span>
+            </button>
+          </template>
+
+          <template v-else>
+            <div class="ctx-panel-head">工作区项目</div>
+
+            <div v-if="workspaceStore.knownWorkspaces.length > 0" class="ctx-scroll-list">
+              <button
+                v-for="proj in workspaceStore.knownWorkspaces"
+                :key="proj.rootPath"
+                type="button"
+                class="ctx-menu-item is-tall"
+                :class="{ 'is-selected': !isStandalone && isCurrentProject(proj.rootPath) }"
+                @click="handleSelectProject(proj.rootPath)"
+              >
+                <Server
+                  v-if="isRemotePath(proj.rootPath)"
+                  :size="13.5"
+                  :stroke-width="1.55"
+                  class="item-icon"
+                />
+                <Folder v-else :size="13.5" :stroke-width="1.55" class="item-icon" />
+                <div class="item-body">
+                  <span class="item-title">{{ proj.name }}</span>
+                  <span class="item-sub">{{ compactPath(proj.rootPath) }}</span>
+                </div>
+                <Check
+                  v-if="!isStandalone && isCurrentProject(proj.rootPath)"
+                  :size="13"
+                  :stroke-width="1.85"
+                  class="item-check"
+                />
+              </button>
+            </div>
+            <div v-else class="ctx-empty-hint">尚未打开本地项目目录</div>
+
+            <div class="ctx-menu-divider" />
+
+            <div v-if="showManualPathInput" class="ctx-inline-form">
+              <input
+                ref="manualPathInputRef"
+                v-model="manualWorkspacePath"
+                type="text"
+                class="ctx-inline-input mono-num"
+                placeholder="输入项目路径，如 D:/projects/demo"
+                @keydown.stop
+                @keydown.enter.prevent="submitManualWorkspace"
               />
-            </button>
-          </div>
-          <div v-else class="ctx-empty-hint">尚未打开本地项目目录</div>
+              <button
+                type="button"
+                class="ctx-inline-confirm"
+                :disabled="!manualWorkspacePath.trim()"
+                @click="submitManualWorkspace"
+              >
+                添加
+              </button>
+            </div>
 
-          <div class="ctx-menu-divider" />
-
-          <div v-if="showManualPathInput" class="ctx-inline-form">
-            <input
-              ref="manualPathInputRef"
-              v-model="manualWorkspacePath"
-              type="text"
-              class="ctx-inline-input mono-num"
-              placeholder="输入项目路径，如 D:/projects/demo"
-              @keydown.stop
-              @keydown.enter.prevent="submitManualWorkspace"
-            />
             <button
+              v-else
               type="button"
-              class="ctx-inline-confirm"
-              :disabled="!manualWorkspacePath.trim()"
-              @click="submitManualWorkspace"
+              class="ctx-menu-item is-action"
+              @click="handleAddWorkspace"
             >
-              添加
+              <FolderPlus :size="13.5" :stroke-width="1.6" class="item-icon" />
+              <span class="item-title">打开本地项目目录...</span>
             </button>
-          </div>
-
-          <button
-            v-else
-            type="button"
-            class="ctx-menu-item is-action"
-            @click="handleAddWorkspace"
-          >
-            <FolderPlus :size="13.5" :stroke-width="1.6" class="item-icon" />
-            <span class="item-title">打开本地项目目录...</span>
-          </button>
+          </template>
         </div>
       </template>
     </a-dropdown>
@@ -271,7 +363,7 @@
       </span>
 
       <a-dropdown
-        v-if="workspaceStore.gitSummary.isGitRepo"
+        v-if="workspaceStore.gitSummary.isGitRepo && !workspaceStore.isRemoteWorkspace"
         v-model:open="worktreeMenuOpen"
         :trigger="['click']"
         placement="topLeft"
@@ -380,7 +472,6 @@ import { message } from 'ant-design-vue'
 import {
   Check,
   ChevronDown,
-  ChevronRight,
   Cloud,
   Folder,
   FolderGit2,
@@ -389,14 +480,25 @@ import {
   MessageSquare,
   Monitor,
   Plus,
-  Terminal,
+  Server,
 } from 'lucide-vue-next'
 import type { GitWorktreeInfo } from '../../../../../electron/ipc/protocol'
+import {
+  extractWorkspaceDisplayInfo,
+  formatSshWorkspaceUri,
+  isSshWorkspaceUri,
+  normalizeWorkspaceKey,
+  parseSshWorkspaceUri,
+} from '../../../../../electron/ipc/workspace-uri'
 import { useAgentTaskStore } from '@/stores/agentTask'
+import { useSshStore } from '@/stores/ssh'
+import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
 
 const workspaceStore = useWorkspaceStore()
 const agentStore = useAgentTaskStore()
+const sshStore = useSshStore()
+const layoutStore = useWorkbenchLayoutStore()
 
 const envMenuOpen = ref(false)
 const projectMenuOpen = ref(false)
@@ -417,15 +519,57 @@ const branchBusy = ref(false)
 const branchInputRef = ref<HTMLInputElement | null>(null)
 
 const normalizeKey = (raw: string): string =>
-  raw.trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+  normalizeWorkspaceKey(raw, { caseInsensitiveLocal: true })
+
+const isRemotePath = (raw: string): boolean => isSshWorkspaceUri(raw)
 
 const isStandalone = computed(() => agentStore.isActiveSessionStandalone)
+
+const isRemoteContext = computed(
+  () => workspaceStore.isRemoteWorkspace && !isStandalone.value,
+)
+
+const activeHostLabel = computed(
+  () => sshStore.getHostLabel(workspaceStore.activeSshHostId) || 'SSH',
+)
+
+const activeHostConnected = computed(() =>
+  sshStore.isHostConnected(workspaceStore.activeSshHostId),
+)
+
+const activeHostRecentUris = computed(() => {
+  const hostId = workspaceStore.activeSshHostId
+  if (!hostId) return []
+  const host = sshStore.getHostById(hostId)
+  const paths = [
+    ...(workspaceStore.activeRemotePath ? [workspaceStore.activeRemotePath] : []),
+    ...(host?.config.recentPaths ?? []),
+  ]
+  const seen = new Set<string>()
+  const out: { uri: string; name: string; remotePath: string }[] = []
+  for (const p of paths) {
+    try {
+      const uri = formatSshWorkspaceUri(hostId, p)
+      const key = normalizeKey(uri)
+      if (seen.has(key)) continue
+      seen.add(key)
+      const info = extractWorkspaceDisplayInfo(uri)
+      out.push({ uri, name: info.name, remotePath: info.compactPath })
+    } catch {
+      // 跳过格式异常的历史路径
+    }
+  }
+  return out
+})
 
 const isCurrentProject = (rootPath: string): boolean =>
   normalizeKey(rootPath) === normalizeKey(workspaceStore.workspaceRoot)
 
 const compactPath = (rootPath: string): string => {
-  const norm = rootPath.replace(/\\/g, '/').replace(/\/+$/, '')
+  const info = extractWorkspaceDisplayInfo(rootPath)
+  const norm = info.isRemote && info.hostId
+    ? `${sshStore.getHostLabel(info.hostId)}:${info.compactPath}`
+    : info.compactPath
   return norm.length > 34 ? `...${norm.slice(-31)}` : norm
 }
 
@@ -444,18 +588,41 @@ const canCreateBranch = computed(() => {
   return !workspaceStore.gitBranches.some((b) => b === q)
 })
 
-const selectLocalEnvironment = () => {
+const selectLocalEnvironment = async () => {
   envMenuOpen.value = false
+  if (!workspaceStore.isRemoteWorkspace) return
+  const localRecent = workspaceStore.recentWorkspaces.find((dir) => !isSshWorkspaceUri(dir))
+  if (localRecent) {
+    try {
+      await workspaceStore.switchWorkspaceProject(localRecent)
+      await agentStore.refreshSessions()
+      message.success(`已切换回本机工作区：${workspaceStore.workspaceName}`)
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : '切换回本机工作区失败')
+    }
+    return
+  }
+  await handleAddWorkspace()
 }
 
 const handleRemotePlaceholder = () => {
   envMenuOpen.value = false
-  message.info('远程云端沙箱环境即将开放，当前使用本机工作区运行')
+  message.info('远程云端沙箱环境即将开放，当前支持本机与 SSH 远程主机')
 }
 
-const handleSshPlaceholder = () => {
+const openSshManager = (tab: 'browse' | 'config' | 'logs', create = false) => {
   envMenuOpen.value = false
-  message.info('SSH 远程主机连接即将开放')
+  layoutStore.openSshModal({ tab, create })
+}
+
+const handlePickSshHost = (hostId: string) => {
+  envMenuOpen.value = false
+  layoutStore.openSshModal({ hostId, tab: 'browse' })
+}
+
+const handleBrowseRemoteDir = () => {
+  projectMenuOpen.value = false
+  layoutStore.openSshModal({ hostId: workspaceStore.activeSshHostId, tab: 'browse' })
 }
 
 const openManualWorkspaceInput = async () => {
@@ -509,6 +676,14 @@ const handleSelectProject = async (rootPath: string) => {
   if (isCurrentProject(rootPath)) {
     message.success(`已关联项目：${workspaceStore.workspaceName}`)
     return
+  }
+  if (isSshWorkspaceUri(rootPath)) {
+    const parsed = parseSshWorkspaceUri(rootPath)
+    if (parsed && !sshStore.isHostConnected(parsed.hostId)) {
+      workspaceStore.setPendingRemoteWorkspace(rootPath)
+      await agentStore.refreshSessions().catch(() => undefined)
+      return
+    }
   }
   try {
     await workspaceStore.switchWorkspaceProject(rootPath)
@@ -1005,5 +1180,35 @@ const handleExitWorktree = async () => {
 .ctx-inline-confirm:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+.env-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--erj-ink-subtle);
+}
+
+.env-status-dot.online,
+.env-status-dot.st-connected {
+  background: var(--erj-mint);
+}
+
+.env-status-dot.st-connecting,
+.env-status-dot.st-disconnected {
+  background: var(--erj-amber);
+}
+
+.env-status-dot.st-error {
+  background: var(--erj-coral);
+}
+
+.ctx-ssh-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 180px;
+  overflow-y: auto;
 }
 </style>

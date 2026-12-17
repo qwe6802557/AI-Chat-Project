@@ -44,7 +44,10 @@ import {
 } from '../security/permission-policy'
 import type { WorkspaceGuard } from '../security/workspace-guard'
 import type { SkillRegistryService } from '../skills/skill-registry.service'
+import type { RemoteWorkspaceDelegate } from '../ssh/remote-workspace.adapter'
 import type { TerminalManagerService } from '../terminal/terminal-manager.service'
+import type { HookBatchOutcome, HookRunContext } from '../hooks/hook-runner.service'
+import { isSshWorkspaceUri, parseSshWorkspaceUri } from '../../ipc/workspace-uri'
 import type { ToolRegistryService } from '../tools/tool-registry.service'
 import { compactConversationMessages } from './context-compactor'
 import { DiagnosticsGateService } from './diagnostics-gate.service'
@@ -93,6 +96,7 @@ export interface AgentRunParams {
   mode: AgentExecutionMode
   provider: ILlmProvider
   workspaceGuard?: WorkspaceGuard
+  remoteWorkspace?: RemoteWorkspaceDelegate
   mentionedFiles?: string[]
   contextMentions?: ContextMentionPayload[]
   images?: LocalImageAttachmentInput[]
@@ -161,7 +165,9 @@ export class AgentLoopEngine {
       const ownerSessionId = this.activeWriteRoots.get(rootKey)
       if (ownerSessionId && ownerSessionId !== sessionId) {
         throw new Error(
-          '当前工作目录已有运行中的写入会话。为避免并发写文件冲突，请切换或新建 Worktree 隔离目录后再并行开发',
+          isSshWorkspaceUri(executionWorkspaceRoot)
+            ? '当前 SSH 远程工作目录已有运行中的写入会话，请等待完成或切换至其他远程目录'
+            : '当前工作目录已有运行中的写入会话。为避免并发写文件冲突，请切换或新建 Worktree 隔离目录后再并行开发',
         )
       }
     }
@@ -181,6 +187,47 @@ export class AgentLoopEngine {
       startedAt: run.startedAt,
       hasPendingApproval: run.hasPendingApproval,
     }))
+  }
+
+  /**
+   * 统计指定 SSH 主机上当前运行中的会话数量
+   */
+  countActiveRunsForSshHost(hostId: string): number {
+    const targetLower = hostId.toLowerCase()
+    let count = 0
+    for (const run of this.activeRuns.values()) {
+      if (!isSshWorkspaceUri(run.executionWorkspaceRoot)) continue
+      try {
+        const parsed = parseSshWorkspaceUri(run.executionWorkspaceRoot)
+        if (parsed && parsed.hostId.toLowerCase() === targetLower) count += 1
+      } catch {
+        // 忽略非法 URI
+      }
+    }
+    return count
+  }
+
+  /**
+   * 当 SSH 主机断连时，立即中止归属该主机的全部运行中会话并拒绝待审批挂起
+   */
+  stopRunsForSshHost(hostId: string): number {
+    const targetLower = hostId.toLowerCase()
+    const matchedSessionIds: string[] = []
+    for (const run of this.activeRuns.values()) {
+      if (!isSshWorkspaceUri(run.executionWorkspaceRoot)) continue
+      try {
+        const parsed = parseSshWorkspaceUri(run.executionWorkspaceRoot)
+        if (parsed && parsed.hostId.toLowerCase() === targetLower) {
+          matchedSessionIds.push(run.sessionId)
+        }
+      } catch {
+        // 忽略非法 URI
+      }
+    }
+    for (const sid of matchedSessionIds) {
+      this.stopRun(sid)
+    }
+    return matchedSessionIds.length
   }
 
   /**
@@ -229,9 +276,14 @@ export class AgentLoopEngine {
    * 执行单次用户指令对应的完整 ReAct 闭环
    */
   async executeRun(params: AgentRunParams): Promise<void> {
-    const { sessionId, workspaceGuard, mode } = params
-    const hasWorkspace = Boolean(workspaceGuard)
-    const executionRoot = workspaceGuard?.getRoot() || ''
+    const { sessionId, workspaceGuard, remoteWorkspace, mode } = params
+    const hasWorkspace = Boolean(workspaceGuard || remoteWorkspace)
+    const executionRoot = remoteWorkspace?.workspaceUri || workspaceGuard?.getRoot() || ''
+    const runHooks = (ctx: HookRunContext): Promise<HookBatchOutcome | null> => {
+      if (remoteWorkspace) return remoteWorkspace.runLifecycleHooks(ctx)
+      if (this.hookRunner) return this.hookRunner.runLifecycleEvent(ctx)
+      return Promise.resolve(null)
+    }
     const sessionStorageRoot = hasWorkspace
       ? params.sessionWorkspaceRoot?.trim() || executionRoot
       : ''
@@ -279,6 +331,7 @@ export class AgentLoopEngine {
         : ''
     const richContextBlock = await this.buildContextMentionsBlock(
       workspaceGuard,
+      remoteWorkspace,
       params.contextMentions,
     )
     const activatedSkillBlock = await this.buildActivatedSkillsBlock(
@@ -288,15 +341,13 @@ export class AgentLoopEngine {
     )
 
     // 触发 SessionStart 生命周期 Hook，采集动态环境上下文
-    const sessionStartHookResult = this.hookRunner
-      ? await this.hookRunner.runLifecycleEvent({
-          event: 'SessionStart',
-          sessionId,
-          workspaceRoot: executionRoot || undefined,
-          hasWorkspace,
-          abortSignal: abortController.signal,
-        })
-      : null
+    const sessionStartHookResult = await runHooks({
+      event: 'SessionStart',
+      sessionId,
+      workspaceRoot: executionRoot || undefined,
+      hasWorkspace,
+      abortSignal: abortController.signal,
+    })
     const sessionHookContext = sessionStartHookResult?.additionalContexts.length
       ? `[SessionStart Hook 上下文]\n${sessionStartHookResult.additionalContexts.join('\n\n')}`
       : ''
@@ -406,6 +457,9 @@ export class AgentLoopEngine {
       injectedRuleIds.add(r.id)
     }
 
+    const remoteTopLevel = remoteWorkspace
+      ? await remoteWorkspace.listTopLevelSummary()
+      : undefined
     const systemPrompt = await buildCodingSystemPrompt({
       workspaceRoot: executionRoot || undefined,
       mode,
@@ -413,6 +467,9 @@ export class AgentLoopEngine {
       availableSkills,
       activeRules,
       connectedMcpServers,
+      osLabelOverride: remoteWorkspace?.osLabel,
+      topLevelSummaryOverride: remoteTopLevel,
+      isRemoteWorkspace: Boolean(remoteWorkspace),
     })
 
     if (sessionStartHookResult) {
@@ -599,11 +656,16 @@ export class AgentLoopEngine {
             }
             this.upsertToolStep(assistantMsg, diagStep)
 
-            const diagResult = await this.diagnosticsGate.runPostEditDiagnostics({
-              workspaceRoot: executionRoot,
-              editedRelativePaths: Array.from(editedRelativePaths),
-              abortSignal: abortController.signal,
-            })
+            const diagResult = remoteWorkspace
+              ? await remoteWorkspace.runDiagnostics(
+                  Array.from(editedRelativePaths),
+                  abortController.signal,
+                )
+              : await this.diagnosticsGate.runPostEditDiagnostics({
+                  workspaceRoot: executionRoot,
+                  editedRelativePaths: Array.from(editedRelativePaths),
+                  abortSignal: abortController.signal,
+                })
 
             diagStep.durationMs = diagResult.durationMs
             diagStep.args = {
@@ -712,7 +774,7 @@ export class AgentLoopEngine {
             }
           }
 
-          if (!workspaceGuard && this.toolRegistry.requiresWorkspace(tool)) {
+          if (!hasWorkspace && this.toolRegistry.requiresWorkspace(tool)) {
             stepItem.status = 'rejected'
             stepItem.error =
               '当前会话未关联本地项目工作区，暂不支持调用本地文件或工作区命令工具'
@@ -759,17 +821,17 @@ export class AgentLoopEngine {
           const normalizedTargetPath = rawTargetPath ? normalizePosixPath(rawTargetPath) : undefined
 
           // PreToolUse 生命周期 Hook：位于不可绕过黑名单之后、HITL 审批与工具执行之前
-          if (this.hookRunner) {
-            const preOutcome = await this.hookRunner.runLifecycleEvent({
-              event: 'PreToolUse',
-              sessionId,
-              workspaceRoot: executionRoot || undefined,
-              hasWorkspace,
-              toolName: tool.name,
-              targetPath: normalizedTargetPath,
-              toolArgs: parsedArgs,
-              abortSignal: abortController.signal,
-            })
+          const preOutcome = await runHooks({
+            event: 'PreToolUse',
+            sessionId,
+            workspaceRoot: executionRoot || undefined,
+            hasWorkspace,
+            toolName: tool.name,
+            targetPath: normalizedTargetPath,
+            toolArgs: parsedArgs,
+            abortSignal: abortController.signal,
+          })
+          if (preOutcome) {
             for (const single of preOutcome.outcomes) {
               this.emitHookStepIfNeeded(assistantMsg, single)
             }
@@ -841,48 +903,74 @@ export class AgentLoopEngine {
 
           const startedAt = Date.now()
           try {
-            const toolResult = await tool.execute(parsedArgs, {
-              turnId,
-              parentMode: mode,
-              workspaceGuard,
-              checkpointService: this.checkpointService,
-              terminalManager: this.terminalManager,
-              skillRegistry: this.skillRegistry,
-              abortSignal: abortController.signal,
-              onFileChanged: (diff: FileDiffRecord) => {
-                this.emitEvent({
-                  kind: 'event',
-                  type: 'workspace:file-changed-by-agent',
-                  diff,
-                  sessionId,
-                  workspaceRoot: executionRoot,
-                })
-              },
-              delegateSubagent:
-                this.subagentRunner && workspaceGuard
-                  ? async (input) =>
-                      this.subagentRunner!.runSubagent({
-                        input,
-                        parentGuard: workspaceGuard,
-                        provider: params.provider,
-                        modelId: params.modelId,
-                        abortSignal: abortController.signal,
-                        onSnapshot: (subSnapshot) => {
-                          stepItem.subagent = subSnapshot
-                          stepItem.summary = `${subSnapshot.role} · 第 ${subSnapshot.currentStep}/${subSnapshot.maxSteps} 步`
-                          this.upsertToolStep(assistantMsg, stepItem)
-                          this.emitEvent({
-                            kind: 'event',
-                            type: 'agent:subagent-updated',
-                            sessionId,
-                            messageId: assistantMsg.id,
-                            stepId: stepItem.id,
-                            subagent: subSnapshot,
+            const shouldRunRemotely =
+              Boolean(remoteWorkspace) &&
+              (!tool.source || tool.source === 'builtin') &&
+              tool.name !== 'load_skill' &&
+              tool.name !== 'delegate_subagent'
+            const toolResult = shouldRunRemotely
+              ? await (async () => {
+                  const remoteRes = await remoteWorkspace!.executeTool({
+                    toolName: tool.name,
+                    args: parsedArgs,
+                    turnId,
+                    parentMode: mode,
+                    abortSignal: abortController.signal,
+                  })
+                  for (const diff of remoteRes.diffs) {
+                    this.emitEvent({
+                      kind: 'event',
+                      type: 'workspace:file-changed-by-agent',
+                      diff,
+                      sessionId,
+                      workspaceRoot: executionRoot,
+                    })
+                  }
+                  return remoteRes.result
+                })()
+              : await tool.execute(parsedArgs, {
+                  turnId,
+                  parentMode: mode,
+                  workspaceGuard,
+                  checkpointService: this.checkpointService,
+                  terminalManager: this.terminalManager,
+                  skillRegistry: this.skillRegistry,
+                  abortSignal: abortController.signal,
+                  onFileChanged: (diff: FileDiffRecord) => {
+                    this.emitEvent({
+                      kind: 'event',
+                      type: 'workspace:file-changed-by-agent',
+                      diff,
+                      sessionId,
+                      workspaceRoot: executionRoot,
+                    })
+                  },
+                  delegateSubagent:
+                    this.subagentRunner && (workspaceGuard || remoteWorkspace)
+                      ? async (input) =>
+                          this.subagentRunner!.runSubagent({
+                            input,
+                            parentGuard: workspaceGuard,
+                            remoteWorkspace,
+                            provider: params.provider,
+                            modelId: params.modelId,
+                            abortSignal: abortController.signal,
+                            onSnapshot: (subSnapshot) => {
+                              stepItem.subagent = subSnapshot
+                              stepItem.summary = `${subSnapshot.role} · 第 ${subSnapshot.currentStep}/${subSnapshot.maxSteps} 步`
+                              this.upsertToolStep(assistantMsg, stepItem)
+                              this.emitEvent({
+                                kind: 'event',
+                                type: 'agent:subagent-updated',
+                                sessionId,
+                                messageId: assistantMsg.id,
+                                stepId: stepItem.id,
+                                subagent: subSnapshot,
+                              })
+                            },
                           })
-                        },
-                      })
-                  : undefined,
-            })
+                      : undefined,
+                })
 
             stepItem.durationMs = Date.now() - startedAt
             stepItem.status = toolResult.ok ? 'success' : 'error'
@@ -952,22 +1040,22 @@ export class AgentLoopEngine {
             }
 
             // PostToolUse 生命周期 Hook（写后格式化、审计检查或自定义反馈）
-            if (this.hookRunner) {
-              const postOutcome = await this.hookRunner.runLifecycleEvent({
-                event: 'PostToolUse',
-                sessionId,
-                workspaceRoot: executionRoot || undefined,
-                hasWorkspace,
-                toolName: tool.name,
-                targetPath: toolResult.changedFilePath || normalizedTargetPath,
-                toolArgs: parsedArgs,
-                toolResult: {
-                  ok: toolResult.ok,
-                  summary: toolResult.summary,
-                  changedFilePath: toolResult.changedFilePath,
-                },
-                abortSignal: abortController.signal,
-              })
+            const postOutcome = await runHooks({
+              event: 'PostToolUse',
+              sessionId,
+              workspaceRoot: executionRoot || undefined,
+              hasWorkspace,
+              toolName: tool.name,
+              targetPath: toolResult.changedFilePath || normalizedTargetPath,
+              toolArgs: parsedArgs,
+              toolResult: {
+                ok: toolResult.ok,
+                summary: toolResult.summary,
+                changedFilePath: toolResult.changedFilePath,
+              },
+              abortSignal: abortController.signal,
+            })
+            if (postOutcome) {
               for (const single of postOutcome.outcomes) {
                 this.emitHookStepIfNeeded(assistantMsg, single)
               }
@@ -1112,16 +1200,12 @@ export class AgentLoopEngine {
       await this.sessionStore.saveSession(sessionDetail).catch(() => undefined)
 
       // 回合结束触发 Stop 生命周期 Hook（异常静默隔离，不影响会话收口事件）
-      if (this.hookRunner) {
-        await this.hookRunner
-          .runLifecycleEvent({
-            event: 'Stop',
-            sessionId,
-            workspaceRoot: executionRoot || undefined,
-            hasWorkspace,
-          })
-          .catch(() => undefined)
-      }
+      await runHooks({
+        event: 'Stop',
+        sessionId,
+        workspaceRoot: executionRoot || undefined,
+        hasWorkspace,
+      }).catch(() => undefined)
 
       this.emitEvent({
         kind: 'event',
@@ -1378,28 +1462,36 @@ export class AgentLoopEngine {
    */
   private async buildContextMentionsBlock(
     workspaceGuard: WorkspaceGuard | undefined,
+    remoteWorkspace: RemoteWorkspaceDelegate | undefined,
     mentions?: ContextMentionPayload[],
   ): Promise<string> {
     if (!mentions || mentions.length === 0) return ''
     const blocks: string[] = []
+    const hasWorkspace = Boolean(workspaceGuard || remoteWorkspace)
 
     for (const item of mentions.slice(0, 8)) {
       if (item.kind === 'folder') {
-        if (!workspaceGuard) continue
+        if (!hasWorkspace) continue
         try {
-          const { absolutePath, relativePath } = workspaceGuard.resolveSafePath(item.value)
-          const entries = await fsp.readdir(absolutePath, { withFileTypes: true })
-          const listing = entries
-            .filter((e) => !['.git', 'node_modules', 'dist'].includes(e.name))
-            .slice(0, 40)
-            .map((e) => (e.isDirectory() ? `${e.name}/` : e.name))
-            .join(', ')
-          blocks.push(`[引用目录 @folder:${relativePath}]\n包含项：${listing || '(空目录)'}`)
+          if (remoteWorkspace) {
+            const rel = path.posix.normalize(item.value.replace(/\\/g, '/'))
+            const names = await remoteWorkspace.listDirNames(rel)
+            blocks.push(`[引用目录 @folder:${rel}]\n包含项：${names.join(', ') || '(空目录)'}`)
+          } else if (workspaceGuard) {
+            const { absolutePath, relativePath } = workspaceGuard.resolveSafePath(item.value)
+            const entries = await fsp.readdir(absolutePath, { withFileTypes: true })
+            const listing = entries
+              .filter((e) => !['.git', 'node_modules', 'dist'].includes(e.name))
+              .slice(0, 40)
+              .map((e) => (e.isDirectory() ? `${e.name}/` : e.name))
+              .join(', ')
+            blocks.push(`[引用目录 @folder:${relativePath}]\n包含项：${listing || '(空目录)'}`)
+          }
         } catch {
           // 跳过非法或不存在的目录
         }
       } else if (item.kind === 'symbol') {
-        if (!workspaceGuard) {
+        if (!hasWorkspace) {
           if (item.inlineContent) {
             blocks.push(`[引用符号 ${item.label}]\n${item.inlineContent.slice(0, 1200)}`)
           }
@@ -1408,8 +1500,17 @@ export class AgentLoopEngine {
         const [relFile, lineRaw] = item.value.split(':')
         const lineNum = Number.parseInt(lineRaw || '1', 10) || 1
         try {
-          const { absolutePath, relativePath } = workspaceGuard.resolveSafePath(relFile)
-          const raw = await fsp.readFile(absolutePath, 'utf8')
+          let raw = ''
+          let relativePath = relFile
+          if (remoteWorkspace) {
+            const readRes = await remoteWorkspace.readFile(relFile)
+            raw = readRes.content
+            relativePath = readRes.relativePath
+          } else if (workspaceGuard) {
+            const resolved = workspaceGuard.resolveSafePath(relFile)
+            relativePath = resolved.relativePath
+            raw = await fsp.readFile(resolved.absolutePath, 'utf8')
+          }
           const lines = raw.split(/\r?\n/)
           const start = Math.max(0, lineNum - 4)
           const end = Math.min(lines.length, lineNum + 18)
@@ -1424,21 +1525,23 @@ export class AgentLoopEngine {
           }
         }
       } else if (item.kind === 'diff') {
-        if (!workspaceGuard) continue
-        const diffText = await new Promise<string>((resolve) => {
-          execFile(
-            'git',
-            ['diff', '--stat', '--patch', 'HEAD'],
-            { cwd: workspaceGuard.getRoot(), windowsHide: true, maxBuffer: 2 * 1024 * 1024 },
-            (err, stdout) => {
-              if (err) {
-                resolve(item.inlineContent || '')
-                return
-              }
-              resolve(String(stdout || '').trim() || item.inlineContent || '')
-            },
-          )
-        })
+        if (!hasWorkspace) continue
+        const diffText = remoteWorkspace
+          ? (await remoteWorkspace.getHeadDiff().catch(() => '')) || item.inlineContent || ''
+          : await new Promise<string>((resolve) => {
+              execFile(
+                'git',
+                ['diff', '--stat', '--patch', 'HEAD'],
+                { cwd: workspaceGuard!.getRoot(), windowsHide: true, maxBuffer: 2 * 1024 * 1024 },
+                (err, stdout) => {
+                  if (err) {
+                    resolve(item.inlineContent || '')
+                    return
+                  }
+                  resolve(String(stdout || '').trim() || item.inlineContent || '')
+                },
+              )
+            })
         if (diffText) {
           blocks.push(`[引用未提交 Diff (@diff)]\n${diffText.slice(0, 8000)}`)
         }
@@ -1477,7 +1580,7 @@ export class AgentLoopEngine {
             }
           }
         }
-      } else if (item.kind === 'file' && workspaceGuard) {
+      } else if (item.kind === 'file' && hasWorkspace) {
         blocks.push(`[引用工作区文件]: ${path.posix.normalize(item.value.replace(/\\/g, '/'))}`)
       }
     }

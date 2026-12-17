@@ -175,6 +175,18 @@ const workbenchCommands = computed<WorkbenchCommandItem[]>(() => [
     },
   },
   {
+    id: 'connect-ssh',
+    label: '连接 SSH 远程主机...',
+    keywords: 'ssh remote host connect server 远程 主机 连接',
+    run: () => layoutStore.openSshModal({ tab: 'browse' }),
+  },
+  {
+    id: 'manage-ssh',
+    label: '管理 SSH 主机',
+    keywords: 'ssh remote config manage hosts 管理 远程 主机 配置',
+    run: () => layoutStore.openSshModal({ tab: 'config' }),
+  },
+  {
     id: 'toggle-theme',
     label: appearanceStore.isDark ? '切换为浅色主题' : '切换为深色主题',
     keywords: 'theme dark light 主题 浅色 深色 外观',

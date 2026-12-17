@@ -20,7 +20,10 @@
         >
           <SquareTerminal :size="13" :stroke-width="1.6" />
           <span>集成终端</span>
-          <span v-if="terminalStore.backendLabel" class="backend-tag mono-num">
+          <span v-if="remoteTerminalLabel" class="backend-tag is-ssh mono-num">
+            SSH · {{ remoteTerminalLabel }}
+          </span>
+          <span v-else-if="terminalStore.backendLabel" class="backend-tag mono-num">
             {{ terminalStore.backendLabel }}
           </span>
         </button>
@@ -37,6 +40,14 @@
 
       <div class="dock-tools">
         <template v-if="terminalStore.activeTab === 'terminal'">
+          <button
+            v-if="showReconnectTermBtn"
+            type="button"
+            class="term-reconnect-btn"
+            @click="xtermRef?.restartSession()"
+          >
+            连接已断开 · 重新连接
+          </button>
           <button
             type="button"
             class="dock-icon-btn"
@@ -111,7 +122,7 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import {
   ChevronDown,
@@ -123,12 +134,14 @@ import {
   Sun,
 } from 'lucide-vue-next'
 import { useDiffReviewStore } from '@/stores/diffReview'
+import { useSshStore } from '@/stores/ssh'
 import { useTerminalStore } from '@/stores/terminal'
 import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
 import XtermTerminalPane from './XtermTerminalPane.vue'
 
 const terminalStore = useTerminalStore()
+const sshStore = useSshStore()
 const diffStore = useDiffReviewStore()
 const workspaceStore = useWorkspaceStore()
 const layoutStore = useWorkbenchLayoutStore()
@@ -136,6 +149,16 @@ const layoutStore = useWorkbenchLayoutStore()
 const xtermRef = ref<InstanceType<typeof XtermTerminalPane> | null>(null)
 const hasMountedDock = ref(terminalStore.dockVisible)
 const resizing = ref(false)
+
+const remoteTerminalLabel = computed(() =>
+  terminalStore.sshHostId ? sshStore.getHostLabel(terminalStore.sshHostId) : '',
+)
+
+const showReconnectTermBtn = computed(
+  () =>
+    terminalStore.exited &&
+    Boolean(terminalStore.sshHostId || workspaceStore.isRemoteWorkspace),
+)
 
 watch(
   () => terminalStore.dockVisible,
@@ -269,6 +292,24 @@ const handleRevertFile = async (relativePath: string) => {
   border-radius: 4px;
   background: var(--erj-accent-soft);
   color: var(--erj-accent);
+}
+
+.backend-tag.is-ssh {
+  background: var(--erj-mint-soft);
+  color: var(--erj-mint-ink);
+}
+
+.term-reconnect-btn {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 5px;
+  border: 1px solid var(--erj-amber-border);
+  background: var(--erj-amber-soft);
+  color: var(--erj-amber-ink);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  margin-right: 4px;
 }
 
 .dock-icon-btn {

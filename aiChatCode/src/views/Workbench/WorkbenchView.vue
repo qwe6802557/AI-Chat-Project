@@ -14,6 +14,7 @@
       />
 
       <div class="main-plane">
+        <SshDisconnectBanner />
         <!-- 形态一：全景 Agent 协同 + 右侧单一「概览」面板 -->
         <main v-if="layoutStore.viewMode === 'overview'" class="plane-body overview-body">
           <div class="overview-center-col">
@@ -57,6 +58,7 @@
       @apply-skill="handleApplySkill"
       @attach-context="handleAttachContext"
     />
+    <SshHostModal />
   </div>
 </template>
 
@@ -64,12 +66,14 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import type { ContextMentionPayload } from '../../../electron/ipc/protocol'
+import { isSshWorkspaceUri } from '../../../electron/ipc/workspace-uri'
 import { runtimeBridge } from '@/services/runtime-bridge'
 import { useAgentTaskStore } from '@/stores/agentTask'
 import { useAppearanceStore } from '@/stores/appearance'
 import { useAppUpdateStore } from '@/stores/appUpdate'
 import { useAuthStore } from '@/stores/auth'
 import { useEcosystemStore } from '@/stores/ecosystem'
+import { useSshStore } from '@/stores/ssh'
 import { useTerminalStore } from '@/stores/terminal'
 import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -77,9 +81,11 @@ import AgentTaskPanel from './components/Agent/AgentTaskPanel.vue'
 import BentoMissionDeck from './components/Bento/BentoMissionDeck.vue'
 import ProjectCapabilityHub from './components/Hub/ProjectCapabilityHub.vue'
 import McpSkillsModal from './components/Modals/McpSkillsModal.vue'
+import SshHostModal from './components/Modals/SshHostModal.vue'
 import WorkspaceSearchModal from './components/Modals/WorkspaceSearchModal.vue'
 import SplitReviewStage from './components/SplitStage/SplitReviewStage.vue'
 import BottomDockPanel from './components/Terminal/BottomDockPanel.vue'
+import SshDisconnectBanner from './components/TopBar/SshDisconnectBanner.vue'
 import StageTopHeader from './components/TopBar/StageTopHeader.vue'
 
 type ResizeTarget = 'left' | 'bento' | 'splitAgent'
@@ -89,6 +95,7 @@ const appearanceStore = useAppearanceStore()
 const appUpdateStore = useAppUpdateStore()
 const agentStore = useAgentTaskStore()
 const ecosystemStore = useEcosystemStore()
+const sshStore = useSshStore()
 const workspaceStore = useWorkspaceStore()
 const terminalStore = useTerminalStore()
 const layoutStore = useWorkbenchLayoutStore()
@@ -226,8 +233,19 @@ const handleGlobalKeydown = (e: KeyboardEvent) => {
   }
 }
 
+const handleWindowFocus = () => {
+  if (
+    workspaceStore.isRemoteWorkspace &&
+    workspaceStore.activeSshHostId &&
+    sshStore.isHostConnected(workspaceStore.activeSshHostId)
+  ) {
+    void workspaceStore.refreshRemoteWorkspaceOnFocus()
+  }
+}
+
 onMounted(async () => {
   window.addEventListener('keydown', handleGlobalKeydown)
+  window.addEventListener('focus', handleWindowFocus)
   void layoutStore.syncZoomFactor()
 
   if (authStore.isUiPreviewMode) {
@@ -240,6 +258,7 @@ onMounted(async () => {
   unsubscribeRuntime = runtimeBridge.onEvent((evt) => {
     agentStore.handleRuntimeEvent(evt)
     ecosystemStore.handleRuntimeEvent(evt)
+    sshStore.handleRuntimeEvent(evt)
   })
 
   await agentStore.loadModels().catch(() => undefined)
@@ -247,9 +266,14 @@ onMounted(async () => {
   if (runtimeBridge.isElectronRuntimeAvailable()) {
     await runtimeBridge.ensureConnected().catch(() => undefined)
     void ecosystemStore.syncAll().catch(() => undefined)
+    void sshStore.loadHosts().catch(() => undefined)
     const lastDir = workspaceStore.recentWorkspaces[0]
     if (lastDir && !workspaceStore.workspaceRoot) {
-      await workspaceStore.openWorkspace(lastDir).catch(() => undefined)
+      if (isSshWorkspaceUri(lastDir)) {
+        workspaceStore.setPendingRemoteWorkspace(lastDir)
+      } else {
+        await workspaceStore.openWorkspace(lastDir).catch(() => undefined)
+      }
     }
     // 无论是否打开本地项目，都加载历史会话（含「不关联项目」独立自由对话）与活跃运行快照
     await agentStore.refreshSessions().catch(() => undefined)
@@ -269,6 +293,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   stopResize()
   window.removeEventListener('keydown', handleGlobalKeydown)
+  window.removeEventListener('focus', handleWindowFocus)
   unsubscribeRuntime?.()
   unsubscribeUpdateProgress?.()
   if (silentUpdateTimer) {

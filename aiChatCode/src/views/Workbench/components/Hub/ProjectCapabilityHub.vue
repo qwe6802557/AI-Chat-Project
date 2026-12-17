@@ -116,14 +116,25 @@
         <section class="rail-section">
           <div class="section-head">
             <span class="section-title">项目</span>
-            <button
-              type="button"
-              class="section-plus"
-              title="打开本地项目目录"
-              @click="handlePickWorkspace"
-            >
-              <Plus :size="14" :stroke-width="1.75" />
-            </button>
+            <a-dropdown :trigger="['click']" placement="bottomRight">
+              <button
+                type="button"
+                class="section-plus"
+                title="打开本地项目或连接 SSH 远程主机"
+              >
+                <Plus :size="14" :stroke-width="1.75" />
+              </button>
+              <template #overlay>
+                <a-menu>
+                  <a-menu-item key="local" @click="handlePickWorkspace">
+                    打开本地项目目录...
+                  </a-menu-item>
+                  <a-menu-item key="ssh" @click="handleOpenSshModal">
+                    连接 SSH 远程主机...
+                  </a-menu-item>
+                </a-menu>
+              </template>
+            </a-dropdown>
           </div>
 
           <div
@@ -136,9 +147,26 @@
               class="project-head"
               @click="handleProjectHeadClick(group.workspaceRoot, group.sessions.length > 0)"
             >
-              <Folder :size="15" :stroke-width="1.6" class="folder-icon" />
+              <Server
+                v-if="group.remote"
+                :size="14.5"
+                :stroke-width="1.6"
+                class="folder-icon"
+              />
+              <Folder v-else :size="15" :stroke-width="1.6" class="folder-icon" />
               <span class="project-name" :title="group.workspaceRoot">
                 {{ group.projectName }}
+              </span>
+              <span
+                v-if="group.remote"
+                class="ssh-host-tag mono-num"
+                :title="`SSH 主机：${group.remote.label}（${group.remote.connected ? '已连接' : '未连接'}）`"
+              >
+                <span
+                  :class="['ssh-host-dot', { online: group.remote.connected }]"
+                  aria-hidden="true"
+                />
+                {{ group.remote.label }}
               </span>
             </button>
 
@@ -366,15 +394,22 @@ import {
   PinOff,
   Plus,
   Search,
+  Server,
   Settings,
   Trash2,
 } from 'lucide-vue-next'
 import type { LocalSessionSummary } from '../../../../../electron/ipc/protocol'
+import {
+  isSshWorkspaceUri,
+  normalizeWorkspaceKey as normalizeCanonicalWorkspaceKey,
+  parseSshWorkspaceUri,
+} from '../../../../../electron/ipc/workspace-uri'
 import { DEFAULT_CLOUD_API_BASE, DEFAULT_LOCAL_API_BASE } from '@/api/request'
 import { useAgentTaskStore } from '@/stores/agentTask'
 import { useAppearanceStore } from '@/stores/appearance'
 import { useAuthStore } from '@/stores/auth'
 import { useEcosystemStore } from '@/stores/ecosystem'
+import { useSshStore } from '@/stores/ssh'
 import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
 
@@ -386,6 +421,7 @@ const authStore = useAuthStore()
 const appearanceStore = useAppearanceStore()
 const agentStore = useAgentTaskStore()
 const ecosystemStore = useEcosystemStore()
+const sshStore = useSshStore()
 const workspaceStore = useWorkspaceStore()
 const layoutStore = useWorkbenchLayoutStore()
 
@@ -427,7 +463,22 @@ const toggleGroup = (workspaceRoot: string) => {
 }
 
 const normalizeWorkspaceKey = (raw: string): string =>
-  raw.trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+  normalizeCanonicalWorkspaceKey(raw, { caseInsensitiveLocal: true })
+
+const resolveRemoteMeta = (workspaceRoot: string) => {
+  if (!isSshWorkspaceUri(workspaceRoot)) return null
+  try {
+    const parsed = parseSshWorkspaceUri(workspaceRoot)
+    if (!parsed) return null
+    return {
+      hostId: parsed.hostId,
+      label: sshStore.getHostLabel(parsed.hostId),
+      connected: sshStore.isHostConnected(parsed.hostId),
+    }
+  } catch {
+    return null
+  }
+}
 
 const isCurrentWorkspace = (workspaceRoot: string): boolean => {
   const current = workspaceStore.primaryProjectRoot || workspaceStore.workspaceRoot
@@ -444,6 +495,7 @@ const displayProjectGroups = computed(() => {
     // 已置顶会话固定展示在顶部「已置顶」分区，避免跨区重复与双重高亮
     return {
       ...group,
+      remote: resolveRemoteMeta(group.workspaceRoot),
       sessions: group.sessions.filter((item) => !item.pinned),
     }
   })
@@ -454,6 +506,7 @@ const displayProjectGroups = computed(() => {
     groups.push({
       projectName: ws.name,
       workspaceRoot: ws.rootPath,
+      remote: resolveRemoteMeta(ws.rootPath),
       sessions: [],
     })
   }
@@ -501,6 +554,12 @@ const handleProjectHeadClick = async (workspaceRoot: string, hasSessions: boolea
     agentStore.setActiveSessionStandalone(false)
   }
   if (!isCurrentWorkspace(workspaceRoot)) {
+    const remote = resolveRemoteMeta(workspaceRoot)
+    if (remote && !remote.connected) {
+      workspaceStore.setPendingRemoteWorkspace(workspaceRoot)
+      await agentStore.refreshSessions().catch(() => undefined)
+      return
+    }
     try {
       await workspaceStore.switchWorkspaceProject(workspaceRoot)
       await agentStore.refreshSessions()
@@ -534,6 +593,10 @@ const handleSelectSession = async (item: LocalSessionSummary) => {
   } catch (err) {
     message.error(err instanceof Error ? err.message : '加载任务会话失败')
   }
+}
+
+const handleOpenSshModal = () => {
+  layoutStore.openSshModal({ tab: 'browse' })
 }
 
 const handlePickWorkspace = async () => {
@@ -850,6 +913,36 @@ const handleExitPreview = () => {
 .wt-session-tag.cleaned {
   border-color: var(--erj-border);
   color: var(--erj-ink-subtle);
+}
+
+.ssh-host-tag {
+  max-width: 72px;
+  padding: 0 5px;
+  height: 16px;
+  border-radius: 4px;
+  border: 1px solid var(--erj-border);
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-muted);
+  font-size: 9.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ssh-host-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--erj-ink-subtle);
+  flex-shrink: 0;
+}
+
+.ssh-host-dot.online {
+  background: var(--erj-mint);
 }
 
 .session-live-dot {

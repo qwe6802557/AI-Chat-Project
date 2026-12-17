@@ -237,6 +237,46 @@ export class HookStoreService {
   }
 
   /**
+   * 合并本机全局 Hooks 与 SSH 远端工作区 Hooks 快照（信任指纹统一落盘在本机 trusted-hook-workspaces.json）
+   */
+  async applyRemoteWorkspaceSnapshot(
+    workspaceUri: string,
+    remote: {
+      workspaceHooks: HookDefinition[]
+      configHash: string
+      diagnostics: HookDiagnostic[]
+    },
+    options?: { autoTrust?: boolean },
+  ): Promise<HookCatalogSnapshot> {
+    await this.reload('')
+    this.workspaceRoot = workspaceUri.trim()
+    this.workspaceHooks = remote.workspaceHooks.map((h) => ({ ...h }))
+    this.workspaceConfigHash = remote.configHash || ''
+    for (const diag of remote.diagnostics) {
+      this.diagnostics.push({ ...diag })
+    }
+    if (options?.autoTrust && this.workspaceRoot && this.workspaceConfigHash) {
+      this.trustedHashes[normalizePathKey(this.workspaceRoot)] = this.workspaceConfigHash
+      await this.persistTrustedHashes()
+    }
+    return this.getSnapshot()
+  }
+
+  /**
+   * 仅返回当前已信任且启用的工作区级 Hooks（供 SSH 远程会话使用，避免下发 Windows 本机全局 Hook）
+   */
+  getExecutableWorkspaceHooksOnly(expectedWorkspaceUri?: string): HookDefinition[] {
+    if (!this.workspaceRoot || !this.isWorkspaceTrusted()) return []
+    if (
+      expectedWorkspaceUri &&
+      normalizePathKey(expectedWorkspaceUri) !== normalizePathKey(this.workspaceRoot)
+    ) {
+      return []
+    }
+    return this.workspaceHooks.filter((h) => h.enabled)
+  }
+
+  /**
    * 获取当前允许执行的全部 Hooks（不关联项目或仓库未信任时仅返回全局 Hooks）
    */
   getExecutableHooks(hasWorkspace: boolean): HookDefinition[] {

@@ -28,6 +28,15 @@
       </div>
     </header>
 
+    <!-- SSH 远程工作区作用域说明 -->
+    <div
+      v-if="workspaceStore.isRemoteWorkspace"
+      class="remote-scope-note"
+      role="note"
+    >
+      远程工作区仅执行受信任的远端 <code class="mono-num">.agents/hooks.json</code>，本机全局 Hooks 已自动跳过。
+    </div>
+
     <!-- 仓库级 .agents/hooks.json 供应链安全信任横幅 -->
     <div
       v-if="ecosystemStore.hasUntrustedWorkspaceHooks"
@@ -816,6 +825,16 @@ const handleClearLogs = async () => {
 .trust-confirm-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+.remote-scope-note {
+  padding: 8px 12px;
+  border-radius: var(--erj-radius-md);
+  border: 1px solid var(--erj-accent-border);
+  background: var(--erj-accent-soft);
+  color: var(--erj-ink-secondary);
+  font-size: 12px;
+  line-height: 1.45;
 }
 
 .trust-banner {

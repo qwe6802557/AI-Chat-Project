@@ -103,6 +103,15 @@
                   type="button"
                   class="logo-menu-row"
                   role="menuitem"
+                  @click="handleOpenSshModal"
+                >
+                  <span class="menu-row-label">连接 SSH 远程主机...</span>
+                </button>
+
+                <button
+                  type="button"
+                  class="logo-menu-row"
+                  role="menuitem"
                   @click="handleOpenCommandPalette"
                 >
                   <span class="menu-row-label">打开命令面板</span>
@@ -209,10 +218,73 @@
       </div>
 
       <div class="breadcrumb-line" :title="breadcrumbTitle">
+        <button
+          v-if="showSshCapsule"
+          ref="sshCapsuleRef"
+          type="button"
+          :class="['ssh-capsule', `st-${activeSshStatus}`, { active: sshPopoverOpen }]"
+          :title="`SSH 主机：${activeSshLabel}`"
+          @click="toggleSshPopover"
+        >
+          <span :class="['ssh-capsule-dot', `st-${activeSshStatus}`]" aria-hidden="true" />
+          <span class="ssh-capsule-label mono-num">{{ activeSshLabel }}</span>
+        </button>
         <span class="crumb-root">{{ breadcrumbRootLabel }}</span>
         <span v-if="activeContextLabel" class="crumb-sep">/</span>
         <span v-if="activeContextLabel" class="crumb-leaf">{{ activeContextLabel }}</span>
       </div>
+
+      <Teleport to="body">
+        <div
+          v-if="sshPopoverOpen && showSshCapsule"
+          ref="sshPopoverRef"
+          class="ssh-popover-card"
+          :style="sshPopoverStyle"
+          role="dialog"
+          aria-label="SSH 主机状态"
+        >
+          <div class="ssh-pop-head">
+            <span :class="['ssh-capsule-dot', `st-${activeSshStatus}`]" aria-hidden="true" />
+            <span class="ssh-pop-title">{{ activeSshLabel }}</span>
+            <span class="ssh-pop-state">{{ activeSshStatusText }}</span>
+          </div>
+          <div class="ssh-pop-meta mono-num">
+            <div v-if="activeSshEndpoint">{{ activeSshEndpoint }}</div>
+            <div v-if="workspaceStore.activeRemotePath" :title="workspaceStore.activeRemotePath">
+              {{ workspaceStore.activeRemotePath }}
+            </div>
+            <div v-if="activeSshHost?.nodeVersion">
+              Node {{ activeSshHost.nodeVersion }}
+              <template v-if="typeof activeSshHost.rttMs === 'number'">
+                · RTT {{ activeSshHost.rttMs }} ms
+              </template>
+            </div>
+          </div>
+          <div class="ssh-pop-divider" />
+          <button
+            type="button"
+            class="ssh-pop-row"
+            @click="openActiveSshModal('browse')"
+          >
+            切换远端目录...
+          </button>
+          <button
+            v-if="activeSshHost?.status === 'connected'"
+            type="button"
+            class="ssh-pop-row is-danger"
+            @click="handleDisconnectActiveSsh"
+          >
+            断开连接
+          </button>
+          <button
+            type="button"
+            class="ssh-pop-row"
+            @click="openActiveSshModal('config')"
+          >
+            管理 SSH 主机
+          </button>
+        </div>
+      </Teleport>
     </div>
 
     <div class="header-right">
@@ -305,12 +377,19 @@ import {
   SquareTerminal,
   Sun,
 } from 'lucide-vue-next'
+import {
+  extractWorkspaceDisplayInfo,
+  isSshWorkspaceUri,
+  normalizeWorkspaceKey,
+  parseSshWorkspaceUri,
+} from '../../../../../electron/ipc/workspace-uri'
 import ErjBrandLogo from '@/components/ErjBrandLogo.vue'
 import { useAgentTaskStore } from '@/stores/agentTask'
 import { useAppearanceStore } from '@/stores/appearance'
 import { useAppUpdateStore } from '@/stores/appUpdate'
 import { useAuthStore } from '@/stores/auth'
 import { useDiffReviewStore } from '@/stores/diffReview'
+import { useSshStore } from '@/stores/ssh'
 import { useTerminalStore } from '@/stores/terminal'
 import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -319,6 +398,7 @@ const authStore = useAuthStore()
 const appearanceStore = useAppearanceStore()
 const updateStore = useAppUpdateStore()
 const workspaceStore = useWorkspaceStore()
+const sshStore = useSshStore()
 const agentStore = useAgentTaskStore()
 const diffStore = useDiffReviewStore()
 const terminalStore = useTerminalStore()
@@ -331,6 +411,10 @@ const brandMenuRootRef = ref<HTMLElement | null>(null)
 const brandMenuOpen = ref(false)
 const activeSubmenu = ref<LogoSubmenuKey>(null)
 const menuPos = ref({ top: 40, left: 8 })
+const sshCapsuleRef = ref<HTMLButtonElement | null>(null)
+const sshPopoverRef = ref<HTMLElement | null>(null)
+const sshPopoverOpen = ref(false)
+const sshPopoverPos = ref({ top: 40, left: 160 })
 
 const menuUpdateHint = computed(() => {
   if (updateStore.status === 'downloaded') return '待安装'
@@ -373,15 +457,22 @@ const zoomPercentLabel = computed(() => {
 })
 
 const otherRecentWorkspaces = computed(() => {
-  const activeKey = workspaceStore.workspaceRoot.trim().replace(/\\/g, '/').toLowerCase()
+  const activeKey = normalizeWorkspaceKey(workspaceStore.workspaceRoot, {
+    caseInsensitiveLocal: true,
+  })
   return workspaceStore.recentWorkspaces
-    .filter((dir) => dir.trim().replace(/\\/g, '/').toLowerCase() !== activeKey)
+    .filter(
+      (dir) => normalizeWorkspaceKey(dir, { caseInsensitiveLocal: true }) !== activeKey,
+    )
     .slice(0, 4)
 })
 
 const extractDirName = (dir: string): string => {
-  const clean = dir.trim().replace(/\\/g, '/').replace(/\/+$/, '')
-  return clean.split('/').pop() || clean
+  const info = extractWorkspaceDisplayInfo(dir)
+  if (info.isRemote && info.hostId) {
+    return `${info.name} · ${sshStore.getHostLabel(info.hostId)}`
+  }
+  return info.name
 }
 
 const closeBrandMenu = () => {
@@ -405,22 +496,55 @@ const toggleBrandMenu = () => {
   activeSubmenu.value = 'file'
 }
 
-const handleDocumentPointerDown = (e: PointerEvent) => {
-  if (!brandMenuOpen.value) return
-  const target = e.target as Node | null
-  if (
-    target &&
-    (brandBtnRef.value?.contains(target) || brandMenuRootRef.value?.contains(target))
-  ) {
+const closeSshPopover = () => {
+  sshPopoverOpen.value = false
+}
+
+const toggleSshPopover = () => {
+  if (sshPopoverOpen.value) {
+    closeSshPopover()
     return
   }
-  closeBrandMenu()
+  const rect = sshCapsuleRef.value?.getBoundingClientRect()
+  if (rect) {
+    sshPopoverPos.value = {
+      top: Math.round(rect.bottom + 6),
+      left: Math.round(rect.left),
+    }
+  }
+  sshPopoverOpen.value = true
+}
+
+const handleDocumentPointerDown = (e: PointerEvent) => {
+  const target = e.target as Node | null
+  if (brandMenuOpen.value) {
+    if (
+      !target ||
+      (!brandBtnRef.value?.contains(target) && !brandMenuRootRef.value?.contains(target))
+    ) {
+      closeBrandMenu()
+    }
+  }
+  if (sshPopoverOpen.value) {
+    if (
+      !target ||
+      (!sshCapsuleRef.value?.contains(target) && !sshPopoverRef.value?.contains(target))
+    ) {
+      closeSshPopover()
+    }
+  }
 }
 
 const handleDocumentKeydown = (e: KeyboardEvent) => {
-  if (brandMenuOpen.value && e.key === 'Escape') {
-    e.preventDefault()
-    closeBrandMenu()
+  if (e.key === 'Escape') {
+    if (brandMenuOpen.value) {
+      e.preventDefault()
+      closeBrandMenu()
+    }
+    if (sshPopoverOpen.value) {
+      e.preventDefault()
+      closeSshPopover()
+    }
   }
 }
 
@@ -438,6 +562,38 @@ onBeforeUnmount(() => {
 const activeSession = computed(
   () => agentStore.sessions.find((s) => s.id === agentStore.activeSessionId) || null,
 )
+
+const showSshCapsule = computed(
+  () => workspaceStore.isRemoteWorkspace && !agentStore.isActiveSessionStandalone,
+)
+
+const activeSshHost = computed(() => sshStore.getHostById(workspaceStore.activeSshHostId))
+
+const activeSshLabel = computed(
+  () => sshStore.getHostLabel(workspaceStore.activeSshHostId) || 'SSH',
+)
+
+const activeSshStatus = computed(() => activeSshHost.value?.status || 'disconnected')
+
+const activeSshStatusText = computed(() => {
+  const st = activeSshStatus.value
+  if (st === 'connected') return '已连接'
+  if (st === 'connecting') return '连接中'
+  if (st === 'error') return '异常'
+  return '未连接'
+})
+
+const activeSshEndpoint = computed(() => {
+  const cfg = activeSshHost.value?.config
+  if (!cfg) return ''
+  const prefix = cfg.user ? `${cfg.user}@` : ''
+  return `${prefix}${cfg.hostName}:${cfg.port}`
+})
+
+const sshPopoverStyle = computed(() => ({
+  top: `${sshPopoverPos.value.top}px`,
+  left: `${sshPopoverPos.value.left}px`,
+}))
 
 const breadcrumbRootLabel = computed(() => {
   if (agentStore.isActiveSessionStandalone) {
@@ -576,8 +732,38 @@ const handlePickWorkspace = async () => {
   }
 }
 
+const handleOpenSshModal = () => {
+  closeBrandMenu()
+  layoutStore.openSshModal({ tab: 'browse' })
+}
+
+const openActiveSshModal = (tab: 'browse' | 'config' | 'logs') => {
+  closeSshPopover()
+  layoutStore.openSshModal({ hostId: workspaceStore.activeSshHostId, tab })
+}
+
+const handleDisconnectActiveSsh = async () => {
+  const hostId = workspaceStore.activeSshHostId
+  closeSshPopover()
+  if (!hostId) return
+  try {
+    await sshStore.disconnectHost(hostId)
+    message.info(`已断开与 ${sshStore.getHostLabel(hostId)} 的连接`)
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '断开 SSH 连接失败')
+  }
+}
+
 const handleOpenRecent = async (dir: string) => {
   closeBrandMenu()
+  if (isSshWorkspaceUri(dir)) {
+    const parsed = parseSshWorkspaceUri(dir)
+    if (parsed && !sshStore.isHostConnected(parsed.hostId)) {
+      workspaceStore.setPendingRemoteWorkspace(dir)
+      await agentStore.refreshSessions().catch(() => undefined)
+      return
+    }
+  }
   try {
     await workspaceStore.openWorkspace(dir)
     await agentStore.refreshSessions()
@@ -702,6 +888,56 @@ const handleOpenRecent = async (dir: string) => {
   max-width: min(520px, 46vw);
   font-size: 12px;
   overflow: hidden;
+}
+
+.ssh-capsule {
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid var(--erj-border);
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-primary);
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  max-width: 140px;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.ssh-capsule:hover,
+.ssh-capsule.active {
+  background: var(--erj-pill-active);
+  border-color: var(--erj-border-strong);
+}
+
+.ssh-capsule-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ssh-capsule-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--erj-ink-subtle);
+}
+
+.ssh-capsule-dot.st-connected {
+  background: var(--erj-mint);
+}
+
+.ssh-capsule-dot.st-connecting,
+.ssh-capsule-dot.st-disconnected {
+  background: var(--erj-amber);
+}
+
+.ssh-capsule-dot.st-error {
+  background: var(--erj-coral);
 }
 
 .crumb-root {
@@ -879,5 +1115,81 @@ const handleOpenRecent = async (dir: string) => {
   height: 30px;
   font-size: 12.5px;
   color: var(--erj-ink-secondary);
+}
+
+.ssh-popover-card {
+  position: fixed;
+  z-index: 1040;
+  width: 244px;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--erj-border);
+  background: var(--erj-surface-elevated);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--erj-shadow-floating);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ssh-pop-head {
+  padding: 2px 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ssh-pop-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--erj-ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ssh-pop-state {
+  font-size: 11px;
+  color: var(--erj-ink-muted);
+}
+
+.ssh-pop-meta {
+  padding: 0 4px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  color: var(--erj-ink-muted);
+  word-break: break-all;
+}
+
+.ssh-pop-divider {
+  height: 1px;
+  background: var(--erj-border-hairline);
+  margin: 2px 0;
+}
+
+.ssh-pop-row {
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--erj-ink-primary);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ssh-pop-row:hover {
+  background: var(--erj-surface-subtle);
+}
+
+.ssh-pop-row.is-danger:hover {
+  background: var(--erj-coral-soft);
+  color: var(--erj-diff-del-ink);
 }
 </style>
