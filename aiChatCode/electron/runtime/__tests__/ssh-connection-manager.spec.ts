@@ -333,16 +333,16 @@ setInterval(() => {}, 1000);
       store,
       {
         onAuthPrompt: (prompt) => {
-          // 故意延迟超过 handshakeTimeoutMs (800ms)，验证等待用户输入期间握手超时已暂停
+          // 故意延迟超过 handshakeTimeoutMs (2500ms)，验证等待用户输入期间握手超时已暂停
           setTimeout(() => {
             mgr.respondAuthPrompt(prompt.requestId, 'open-sesame')
-          }, 1100)
+          }, 2900)
         },
       },
       {
         agentBundlePath: bundlePath,
         sshBinary: process.execPath,
-        handshakeTimeoutMs: 800,
+        handshakeTimeoutMs: 2500,
         spawnProcess: (_cmd, args, options) => {
           capturedArgs = args
           capturedAskpassPath = String(options.env?.SSH_ASKPASS || '')
@@ -361,5 +361,5 @@ setInterval(() => {}, 1000);
     } finally {
       mgr.disposeAll()
     }
-  }, 15_000)
+  }, 20_000)
 })

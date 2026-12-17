@@ -47,9 +47,21 @@ describe('SshAskpassBroker 纯内存交互认证中转器', () => {
     const prompts: SshAuthPromptPayload[] = []
     const closed: string[] = []
     const waitingStates: boolean[] = []
+    let nextPromptResolver: ((p: SshAuthPromptPayload) => void) | null = null
+    const waitForPrompt = (expectedCount: number): Promise<SshAuthPromptPayload> => {
+      if (prompts.length >= expectedCount) return Promise.resolve(prompts[expectedCount - 1]!)
+      return new Promise((resolve) => {
+        nextPromptResolver = resolve
+      })
+    }
 
     const broker = new SshAskpassBroker('h1', 'Demo Host', {
-      onPrompt: (p) => prompts.push(p),
+      onPrompt: (p) => {
+        prompts.push(p)
+        const resolver = nextPromptResolver
+        nextPromptResolver = null
+        resolver?.(p)
+      },
       onPromptClosed: (id) => closed.push(id),
       onWaitingChanged: (w) => waitingStates.push(w),
     })
@@ -78,27 +90,27 @@ describe('SshAskpassBroker 纯内存交互认证中转器', () => {
     })
     expect(badStatus).toBe(403)
 
+    const firstPromptPromise = waitForPrompt(1)
     const submitPromise = runWrapper(
       started.wrapperPath,
       "Enter passphrase for key 'id_ed25519':",
       started.env,
     )
-    await new Promise((r) => setTimeout(r, 250))
-    expect(prompts).toHaveLength(1)
-    expect(prompts[0]?.kind).toBe('passphrase')
+    const firstPrompt = await firstPromptPromise
+    expect(firstPrompt.kind).toBe('passphrase')
     expect(waitingStates).toEqual([true])
 
-    expect(broker.respond(prompts[0]!.requestId, 'top-secret-pass')).toBe(true)
+    expect(broker.respond(firstPrompt.requestId, 'top-secret-pass')).toBe(true)
     const submitRes = await submitPromise
     expect(submitRes.code).toBe(0)
     expect(submitRes.stdout.trim()).toBe('top-secret-pass')
-    expect(closed).toContain(prompts[0]!.requestId)
+    expect(closed).toContain(firstPrompt.requestId)
     expect(waitingStates).toEqual([true, false])
 
+    const secondPromptPromise = waitForPrompt(2)
     const cancelPromise = runWrapper(started.wrapperPath, "ubuntu@host's password:", started.env)
-    await new Promise((r) => setTimeout(r, 250))
-    expect(prompts).toHaveLength(2)
-    expect(broker.respond(prompts[1]!.requestId, null)).toBe(true)
+    const secondPrompt = await secondPromptPromise
+    expect(broker.respond(secondPrompt.requestId, null)).toBe(true)
     const cancelRes = await cancelPromise
     expect(cancelRes.code).toBe(1)
     expect(cancelRes.stdout).toBe('')
