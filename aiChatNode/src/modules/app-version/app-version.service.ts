@@ -224,19 +224,20 @@ export class AppVersionService {
   ): AppVersionInfo {
     if (platformKey === 'windows-code') {
       return {
-        latestVersion: '0.2.1',
-        latestVersionCode: 201,
+        latestVersion: '0.2.2',
+        latestVersionCode: 202,
         minSupportedVersion: '0.1.0',
-        fileName: 'ERJ-Code-0.2.1-Setup.exe',
-        downloadUrl: `${baseUrl}/downloads/ERJ-Code-0.2.1-Setup.exe`,
-        packageSize: '88.1 MB',
+        fileName: 'ERJ-Code-0.2.2-Setup.exe',
+        downloadUrl: `${baseUrl}/downloads/ERJ-Code-0.2.2-Setup.exe`,
+        packageSize: '88.2 MB',
         releaseNotes: [
-          '新增 MCP Resources / URI Templates 浏览预览与 Prompts 参数表单渲染，并支持 @mcp-resource 联想与一键引用到对话',
-          '落地四源结构化 MCP 运行日志观测台（连接/调用耗时/协议日志/stderr），支持多维过滤、自动脱敏、复制与 .log/.jsonl 导出',
-          'MCP 服务表单升级为结构化密文键值行（敏感键自动掩码与单行显隐切换），支持内置 SHA-256 强制校验与一键自升级闭环',
+          '新增项目级作用域规则引擎（Rules）与工具生命周期 Hooks 可视化管理，支持 POSIX Glob 增量注入、四阶段钩子阻断与 SHA-256 供应链信任防线',
+          '支持多模态视觉输入闭环（粘贴/拖放/选图/@工作区图片、暗房灯箱与非视觉模型一键切模）及「不关联项目」独立自由会话模式',
+          '落地多会话后台并发、目录级写锁隔离与 Subagent 委派编排（research / worker 最多 3 路并发），侧栏新增运行脉冲与待审批状态指示',
+          '完善 Git 完整交付、提交历史审查与托管 Worktree 隔离回流闭环（squash / merge 合并、冲突自动回滚与终端句柄安全回收）',
         ],
         forceUpdate: false,
-        publishedAt: '2026-12-16T10:25:00.000Z',
+        publishedAt: '2026-12-17T06:55:00.000Z',
       };
     }
 
