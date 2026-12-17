@@ -224,20 +224,20 @@ export class AppVersionService {
   ): AppVersionInfo {
     if (platformKey === 'windows-code') {
       return {
-        latestVersion: '0.2.2',
-        latestVersionCode: 202,
+        latestVersion: '0.2.3',
+        latestVersionCode: 203,
         minSupportedVersion: '0.1.0',
-        fileName: 'ERJ-Code-0.2.2-Setup.exe',
-        downloadUrl: `${baseUrl}/downloads/ERJ-Code-0.2.2-Setup.exe`,
-        packageSize: '88.2 MB',
+        fileName: 'ERJ-Code-0.2.3-Setup.exe',
+        downloadUrl: `${baseUrl}/downloads/ERJ-Code-0.2.3-Setup.exe`,
+        packageSize: '88.3 MB',
         releaseNotes: [
-          '新增项目级作用域规则引擎（Rules）与工具生命周期 Hooks 可视化管理，支持 POSIX Glob 增量注入、四阶段钩子阻断与 SHA-256 供应链信任防线',
-          '支持多模态视觉输入闭环（粘贴/拖放/选图/@工作区图片、暗房灯箱与非视觉模型一键切模）及「不关联项目」独立自由会话模式',
-          '落地多会话后台并发、目录级写锁隔离与 Subagent 委派编排（research / worker 最多 3 路并发），侧栏新增运行脉冲与待审批状态指示',
-          '完善 Git 完整交付、提交历史审查与托管 Worktree 隔离回流闭环（squash / merge 合并、冲突自动回滚与终端句柄安全回收）',
+          '新增 SSH 远程工作区真实接入：复用本机 OpenSSH 与单连接自举上传的远端 Node 代理，支持文件读写、编辑、搜索、Checkpoint 快照回滚、Git 交付与交互式远端终端',
+          '支持只读自动发现 ~/.ssh/config 与应用内主机 CRUD 双源管理，内置 TOFU 首次指纹 SHA-256 确认写入、指纹漂移强阻断与远端 Node 18+ 多路径探测诊断',
+          '新增双主题 SSH 主机管理弹窗、可视化远端目录选择器、顶栏主机状态胶囊与断连/待连接横幅，支持冷启动即恢复本地会话历史与重连保留未保存标签页',
+          '加固发布脚本 PowerShell 5.1 多行清单解析与原子校验，并在远端自动保留最近 3 份代理缓存清理历史残留',
         ],
         forceUpdate: false,
-        publishedAt: '2026-12-17T06:55:00.000Z',
+        publishedAt: '2026-12-17T08:45:00.000Z',
       };
     }
 

@@ -163,6 +163,30 @@ export function buildSshConnectionArgs(
   return { args, target: `${host.user.trim()}@${host.hostName.trim()}` }
 }
 
+export const REMOTE_AGENT_KEEP_COUNT = 3
+
+/**
+ * 构造远端单连接自举命令中的 Node 加载器脚本（读取精确字节、校验 SHA-256、原子落盘并仅保留最近 N 份缓存）
+ */
+export function buildRemoteAgentLoaderJs(keepCount = REMOTE_AGENT_KEEP_COUNT): string {
+  const safeKeep = Math.max(1, Math.floor(keepCount))
+  return [
+    'const fs=require("fs"),c=require("crypto"),u=require("url"),p=require("path");',
+    'const target=process.argv[1],len=Number(process.argv[2]),sha=process.argv[3];',
+    'const dir=p.dirname(target),base=p.basename(target);',
+    'fs.mkdirSync(dir,{recursive:true,mode:0o700});',
+    'const buf=Buffer.allocUnsafe(len);let off=0;',
+    'while(off<len){const n=fs.readSync(0,buf,off,len-off,null);if(n<=0)throw new Error("unexpected EOF during agent upload");off+=n;}',
+    'const actual=c.createHash("sha256").update(buf).digest("hex");',
+    'if(actual!==sha)throw new Error("SHA256 mismatch: "+actual);',
+    'const tmp=target+".tmp."+process.pid;',
+    'fs.writeFileSync(tmp,buf,{mode:0o600});fs.renameSync(tmp,target);',
+    // POSIX unlink 不影响已加载运行的旧代理进程，仅裁剪多余历史版本与残留临时文件
+    `try{const files=[];for(const name of fs.readdirSync(dir)){if(/^remote-runtime-[a-f0-9]+\\.mjs\\.tmp\\./.test(name)){try{fs.unlinkSync(p.join(dir,name))}catch{}}else if(/^remote-runtime-[a-f0-9]+\\.mjs$/.test(name)&&name!==base){try{files.push({name,mt:fs.statSync(p.join(dir,name)).mtimeMs})}catch{}}}files.sort((a,b)=>b.mt-a.mt);for(const stale of files.slice(${safeKeep - 1})){try{fs.unlinkSync(p.join(dir,stale.name))}catch{}}}catch{}`,
+    'import(u.pathToFileURL(target).href).catch(e=>{console.error(e);process.exit(1);});',
+  ].join('')
+}
+
 /**
  * 构造远端单连接自举命令：定位 Node >= 18，命中哈希缓存则直接 exec，否则经 stdin 精确读取并校验 SHA-256 后动态加载
  */
@@ -174,18 +198,7 @@ export function buildRemoteBootstrapCommand(params: {
 }): string {
   const { hash8, fullSha256, byteLength, customNodePath } = params
   const safeCustom = customNodePath?.trim() ? shellQuotePosix(customNodePath.trim()) : "''"
-  const loaderJs = [
-    'const fs=require("fs"),c=require("crypto"),u=require("url"),p=require("path");',
-    'const target=process.argv[1],len=Number(process.argv[2]),sha=process.argv[3];',
-    'fs.mkdirSync(p.dirname(target),{recursive:true,mode:0o700});',
-    'const buf=Buffer.allocUnsafe(len);let off=0;',
-    'while(off<len){const n=fs.readSync(0,buf,off,len-off,null);if(n<=0)throw new Error("unexpected EOF during agent upload");off+=n;}',
-    'const actual=c.createHash("sha256").update(buf).digest("hex");',
-    'if(actual!==sha)throw new Error("SHA256 mismatch: "+actual);',
-    'const tmp=target+".tmp."+process.pid;',
-    'fs.writeFileSync(tmp,buf,{mode:0o600});fs.renameSync(tmp,target);',
-    'import(u.pathToFileURL(target).href).catch(e=>{console.error(e);process.exit(1);});',
-  ].join('')
+  const loaderJs = buildRemoteAgentLoaderJs(REMOTE_AGENT_KEEP_COUNT)
 
   const lines = [
     'set -e',

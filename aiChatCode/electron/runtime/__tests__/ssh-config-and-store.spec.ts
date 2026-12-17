@@ -1,9 +1,12 @@
+import { spawnSync } from 'node:child_process'
+import crypto from 'node:crypto'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parseSshConfigFile } from '../ssh/ssh-config.parser'
 import { SshHostStore } from '../ssh/ssh-host.store'
+import { buildRemoteAgentLoaderJs } from '../ssh/ssh-utils'
 
 const tempDirs: string[] = []
 
@@ -118,5 +121,50 @@ describe('SshConfigParser 与 SshHostStore', () => {
     await expect(
       store.saveHost({ label: 'Bad', hostName: '-oProxyCommand=id', port: 22, user: 'root' }),
     ).rejects.toThrow()
+  })
+
+  it('远端代理加载器原子落盘后仅保留最近 3 份缓存并清理残留 .tmp 文件', async () => {
+    const root = await makeTempDir()
+    const agentsDir = path.join(root, 'agents')
+    await fs.mkdir(agentsDir)
+
+    const nowSec = Math.floor(Date.now() / 1000)
+    const oldNames = [
+      { name: 'remote-runtime-11111111.mjs', offset: -400 },
+      { name: 'remote-runtime-22222222.mjs', offset: -300 },
+      { name: 'remote-runtime-33333333.mjs', offset: -200 },
+      { name: 'remote-runtime-44444444.mjs', offset: -100 },
+    ]
+    for (const item of oldNames) {
+      const file = path.join(agentsDir, item.name)
+      await fs.writeFile(file, 'export const v = 0;\n', 'utf8')
+      const t = new Date((nowSec + item.offset) * 1000)
+      await fs.utimes(file, t, t)
+    }
+    await fs.writeFile(path.join(agentsDir, 'remote-runtime-99999999.mjs.tmp.123'), 'partial', 'utf8')
+    await fs.writeFile(path.join(agentsDir, 'keep-other.txt'), 'note', 'utf8')
+
+    const payload = Buffer.from('console.log("AGENT_LOADED_OK");\n', 'utf8')
+    const sha = crypto.createHash('sha256').update(payload).digest('hex')
+    const target = path.join(agentsDir, `remote-runtime-${sha.slice(0, 8)}.mjs`)
+    const loader = buildRemoteAgentLoaderJs(3)
+
+    const res = spawnSync(
+      process.execPath,
+      ['-e', loader, target, String(payload.byteLength), sha],
+      { input: payload, encoding: 'utf8' },
+    )
+    expect(res.status).toBe(0)
+    expect(res.stdout).toContain('AGENT_LOADED_OK')
+
+    const remaining = (await fs.readdir(agentsDir)).sort()
+    expect(remaining).toEqual(
+      [
+        'keep-other.txt',
+        'remote-runtime-33333333.mjs',
+        'remote-runtime-44444444.mjs',
+        path.basename(target),
+      ].sort(),
+    )
   })
 })
