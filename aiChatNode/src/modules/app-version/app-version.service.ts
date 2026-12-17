@@ -224,20 +224,20 @@ export class AppVersionService {
   ): AppVersionInfo {
     if (platformKey === 'windows-code') {
       return {
-        latestVersion: '0.2.3',
-        latestVersionCode: 203,
+        latestVersion: '0.2.4',
+        latestVersionCode: 204,
         minSupportedVersion: '0.1.0',
-        fileName: 'ERJ-Code-0.2.3-Setup.exe',
-        downloadUrl: `${baseUrl}/downloads/ERJ-Code-0.2.3-Setup.exe`,
+        fileName: 'ERJ-Code-0.2.4-Setup.exe',
+        downloadUrl: `${baseUrl}/downloads/ERJ-Code-0.2.4-Setup.exe`,
         packageSize: '88.3 MB',
         releaseNotes: [
-          '新增 SSH 远程工作区真实接入：复用本机 OpenSSH 与单连接自举上传的远端 Node 代理，支持文件读写、编辑、搜索、Checkpoint 快照回滚、Git 交付与交互式远端终端',
-          '支持只读自动发现 ~/.ssh/config 与应用内主机 CRUD 双源管理，内置 TOFU 首次指纹 SHA-256 确认写入、指纹漂移强阻断与远端 Node 18+ 多路径探测诊断',
-          '新增双主题 SSH 主机管理弹窗、可视化远端目录选择器、顶栏主机状态胶囊与断连/待连接横幅，支持冷启动即恢复本地会话历史与重连保留未保存标签页',
-          '加固发布脚本 PowerShell 5.1 多行清单解析与原子校验，并在远端自动保留最近 3 份代理缓存清理历史残留',
+          '支持 SSH 远程 Git Worktree 隔离工作区全生命周期（创建、切换、Squash/Merge 合并回流与清理），并修复离线点击远程 Worktree 会话误标已清理的隐患',
+          '解除 SSH 远程写权限限制，delegate_subagent(mode="worker") 现可在远端托管 Worktree 内隔离写入并一键进入审阅',
+          '新增基于 OpenSSH SSH_ASKPASS 的纯内存交互式密码、私钥口令与动态验证码认证（127.0.0.1 一次性回环 Broker + 256-bit 随机令牌，绝不落盘或写入日志，且继续严格校验主机指纹）',
+          'SSH 主机表单新增「仅密钥 / 密钥或口令」双段切换，鉴权失败卡片支持一键改用口令重试，远端交互终端在交互模式下支持原生口令提示',
         ],
         forceUpdate: false,
-        publishedAt: '2026-12-17T08:45:00.000Z',
+        publishedAt: '2026-12-17T09:10:00.000Z',
       };
     }
 
