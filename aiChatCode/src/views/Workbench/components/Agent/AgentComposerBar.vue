@@ -567,6 +567,7 @@ import { runtimeBridge } from '@/services/runtime-bridge'
 import { useAgentTaskStore } from '@/stores/agentTask'
 import { useAppearanceStore } from '@/stores/appearance'
 import { useAuthStore } from '@/stores/auth'
+import { useCloudSyncStore } from '@/stores/cloudSync'
 import { useDiffReviewStore } from '@/stores/diffReview'
 import { useEcosystemStore } from '@/stores/ecosystem'
 import { useTerminalStore } from '@/stores/terminal'
@@ -611,6 +612,7 @@ withDefaults(
 const authStore = useAuthStore()
 const appearanceStore = useAppearanceStore()
 const agentStore = useAgentTaskStore()
+const cloudSyncStore = useCloudSyncStore()
 const workspaceStore = useWorkspaceStore()
 const diffStore = useDiffReviewStore()
 const ecosystemStore = useEcosystemStore()
@@ -856,6 +858,9 @@ const activeMentionQuery = computed(() => {
 })
 
 watch(activeMentionQuery, (query) => {
+  if (query !== null && cloudSyncStore.knowledgeBases.length === 0) {
+    void cloudSyncStore.loadKnowledgeBases().catch(() => undefined)
+  }
   if (symbolSearchTimer) {
     clearTimeout(symbolSearchTimer)
     symbolSearchTimer = null
@@ -915,6 +920,8 @@ const resolveMentionIcon = (item: MentionOptionItem) => {
       return Braces
     case 'mcp-resource':
       return Database
+    case 'kb':
+      return item.value.startsWith('kbdoc:') ? FileText : Database
     default:
       return isWorkspaceImagePath(item.value) ? ImageIcon : FileCode2
   }
@@ -925,6 +932,7 @@ const formatMentionName = (item: MentionOptionItem): string => {
   if (item.kind === 'terminal') return 'terminal'
   if (item.kind === 'symbol') return item.label.replace(/^@symbol:/, '')
   if (item.kind === 'mcp-resource') return item.label.replace(/^@mcp:/, '')
+  if (item.kind === 'kb') return item.label.replace(/^KB:/i, '').replace(/^@kb:/i, '')
   if (item.kind === 'folder') {
     const clean = item.value.replace(/\\/g, '/').replace(/\/+$/, '')
     return clean.split('/').pop() || clean
@@ -1034,6 +1042,40 @@ const mentionOptions = computed<MentionOptionItem[]>(() => {
           value: val,
           hint: `${res.serverName} · ${res.uri}`,
         })
+      }
+    }
+  }
+
+  // 云端知识库与文档切片引用：@kb / @kb:<name>
+  if (!q.startsWith('folder:') && !q.startsWith('symbol:') && !q.startsWith('mcp:')) {
+    const kbQuery = q.startsWith('kb:') ? q.slice(3) : q
+    for (const kb of cloudSyncStore.knowledgeBases) {
+      const kbVal = `kb:${kb.id}`
+      if (!alreadyPicked.has(`kb:${kbVal}`)) {
+        const kbHay = `${kb.name} ${kb.description || ''}`.toLowerCase()
+        if (!kbQuery || 'kb'.startsWith(q) || kbHay.includes(kbQuery)) {
+          list.push({
+            kind: 'kb',
+            label: `KB:${kb.name}`,
+            value: kbVal,
+            hint: `知识库 · ${kb.documentCount ?? 0} 文档`,
+          })
+        }
+      }
+      const docs = cloudSyncStore.documentsByKb[kb.id] || []
+      for (const doc of docs) {
+        const docVal = `kbdoc:${kb.id}::${doc.id}`
+        if (alreadyPicked.has(`kb:${docVal}`)) continue
+        const docLabel = doc.title || doc.fileName
+        const docHay = `${kb.name} ${docLabel}`.toLowerCase()
+        if (kbQuery && docHay.includes(kbQuery)) {
+          list.push({
+            kind: 'kb',
+            label: `KB:${docLabel}`,
+            value: docVal,
+            hint: `${kb.name} · 文档`,
+          })
+        }
       }
     }
   }

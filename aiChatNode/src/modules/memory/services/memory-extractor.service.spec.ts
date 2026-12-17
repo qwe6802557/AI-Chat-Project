@@ -91,4 +91,34 @@ describe('MemoryExtractorService', () => {
     ]);
     expect(count).toBe(0);
   });
+
+  it('编码作用域提取时透传 source=code 与 workspaceKey', async () => {
+    memoryLlmMock.completeJson = jest.fn().mockResolvedValue({
+      items: [{ category: 'decision', content: '构建网关采用双进程隔离' }],
+    });
+    embeddingMock.embedDocuments = jest.fn().mockResolvedValue([[0.3]]);
+    vectorStoreMock.upsertDailyMemory = jest
+      .fn()
+      .mockResolvedValue({ action: 'created', item: {} as never });
+
+    const count = await service.extractFromSession(
+      'u-1',
+      'ses_local_1',
+      [
+        { role: 'user', content: '为什么拆分 worker' },
+        { role: 'assistant', content: '为了隔离 PDF 峰值内存' },
+      ],
+      { source: 'code', workspaceKey: 'ws_abc123' },
+    );
+
+    expect(count).toBe(1);
+    expect(vectorStoreMock.upsertDailyMemory).toHaveBeenCalledWith(
+      'u-1',
+      expect.objectContaining({
+        source: 'code',
+        workspaceKey: 'ws_abc123',
+        category: 'decision',
+      }),
+    );
+  });
 });

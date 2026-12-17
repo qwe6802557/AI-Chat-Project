@@ -11,7 +11,8 @@ export type AgentTraceSource =
   | 'web_chat'
   | 'workflow_debug'
   | 'workflow_chat'
-  | 'channel';
+  | 'channel'
+  | 'api_gateway';
 
 export type AgentTraceStatus = 'running' | 'completed' | 'failed' | 'aborted';
 
@@ -27,6 +28,7 @@ const numericTransformer = {
 @Index('idx_agent_traces_user_created', ['userId', 'createdAt'])
 @Index('idx_agent_traces_workflow_created', ['workflowId', 'createdAt'])
 @Index('idx_agent_traces_channel_created', ['channelInstanceId', 'createdAt'])
+@Index('idx_agent_traces_apikey_created', ['apiKeyId', 'createdAt'])
 export class AgentTrace {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -41,10 +43,13 @@ export class AgentTrace {
   userId: string;
 
   /**
-   * 触发来源：web_chat / workflow_debug / workflow_chat / channel
+   * 触发来源：web_chat / workflow_debug / workflow_chat / channel / api_gateway
    */
   @Column({ type: 'varchar', length: 32, default: 'web_chat' })
   source: AgentTraceSource;
+
+  @Column({ type: 'uuid', nullable: true })
+  apiKeyId: string | null;
 
   @Column({ type: 'uuid', nullable: true })
   workflowId: string | null;

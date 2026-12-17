@@ -6,6 +6,16 @@ export type WorkbenchViewMode = 'overview' | 'split'
 export type OverviewDrawerTab = 'none' | 'files' | 'terminal'
 export type SplitRightTab = 'changes' | 'history' | 'files'
 export type SplitCenterMode = 'editor' | 'terminal'
+export type McpModalTab =
+  | 'mcp'
+  | 'resources'
+  | 'logs'
+  | 'skills'
+  | 'rules'
+  | 'hooks'
+  | 'tools'
+  | 'cloud-kb'
+  | 'cloud-memory'
 
 export interface ByokSettingsState extends ByokProviderConfig {
   providerName: string
@@ -87,6 +97,30 @@ export const BUILTIN_RUNTIME_TOOLS: BuiltinToolDescriptor[] = [
     title: '按需加载工程技能',
     category: 'readonly',
     description: '两阶段渐进式读取工作区 .agents/skills SKILL.md 正文与附属参考文档。',
+  },
+  {
+    name: 'search_knowledge_base',
+    title: '云端知识库检索',
+    category: 'readonly',
+    description: '检索当前工作区默认挂载或指定的云端知识库规范与架构文档切片。',
+  },
+  {
+    name: 'read_knowledge_chunk_context',
+    title: '知识库原文上下文阅读',
+    category: 'readonly',
+    description: '按 chunkId 拉取命中切片前后邻接段落，补全完整上下文细节。',
+  },
+  {
+    name: 'recall_cloud_memory',
+    title: '跨会话云端记忆召回',
+    category: 'readonly',
+    description: '按当前项目作用域从云端长期记忆检索历史偏好、架构约束与避坑经验。',
+  },
+  {
+    name: 'save_coding_memory',
+    title: '沉淀工程编码记忆',
+    category: 'write',
+    description: '将脱敏后的高价值开发规范、决策或避坑要点写入云端作用域记忆库。',
   },
 ]
 
@@ -225,6 +259,7 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
   const searchModalOpen = ref(false)
   const searchModalInitialQuery = ref('')
   const mcpModalOpen = ref(false)
+  const mcpModalInitialTab = ref<McpModalTab>('mcp')
   const sshModalOpen = ref(false)
   const sshModalInitialHostId = ref<string | null>(null)
   const sshModalInitialTab = ref<'browse' | 'config' | 'logs'>('browse')
@@ -356,7 +391,8 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
   const zoomOut = (): Promise<number> => applyZoomFactor(zoomFactor.value - 0.1)
   const resetZoom = (): Promise<number> => applyZoomFactor(1)
 
-  const openMcpModal = () => {
+  const openMcpModal = (tab: McpModalTab = 'mcp') => {
+    mcpModalInitialTab.value = tab
     mcpModalOpen.value = true
   }
 
@@ -400,6 +436,7 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
     searchModalOpen,
     searchModalInitialQuery,
     mcpModalOpen,
+    mcpModalInitialTab,
     sshModalOpen,
     sshModalInitialHostId,
     sshModalInitialTab,

@@ -58,12 +58,41 @@ async function waitForCdpReady(cdpUrl: string, timeoutMs = 20_000): Promise<void
  * 启动零外网依赖的本地模拟 ERJ 网关（仅应答账户与模型目录，确保桌面端进入真实鉴权工作台而非离线 UI 沙盒）
  */
 async function startLocalMockGateway(appVersion: string): Promise<LocalMockServer> {
+  const dailyMemoriesStore: Array<{
+    id: string
+    userId: string
+    dateKey: string
+    category: 'fact' | 'preference' | 'decision' | 'todo'
+    source: 'chat' | 'code'
+    workspaceKey: string | null
+    content: string
+  }> = [
+    {
+      id: 'mem-e2e-1',
+      userId: 'e2e-user-01',
+      dateKey: '2026-12-17',
+      category: 'fact',
+      source: 'code',
+      workspaceKey: 'e2e-ws',
+      content: 'aiChatNode 严格禁止开启 synchronize: true，全部表变更必须通过 TypeORM Migration 执行。',
+    },
+  ]
+  let coreProfileSummary =
+    '全栈开发者，注重 TypeScript 类型严格性与极简 Karpathy 外科式重构。'
+  const apiKeysStore: Array<{
+    id: string
+    name: string
+    plainKey: string
+    keyPrefix: string
+    isActive: boolean
+  }> = []
+
   const server: Server = http.createServer((req, res) => {
     const reqOrigin = req.headers.origin || '*'
     res.setHeader('Access-Control-Allow-Origin', reqOrigin)
     res.setHeader('Access-Control-Allow-Credentials', 'true')
     res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type')
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS')
 
     if (req.method === 'OPTIONS') {
       res.writeHead(204)
@@ -72,8 +101,23 @@ async function startLocalMockGateway(appVersion: string): Promise<LocalMockServe
     }
 
     const reqUrl = req.url || '/'
+    const reqPath = reqUrl.split('?')[0]
     console.log(`[E2E MockGW] ${req.method} ${reqUrl}`)
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
+
+    const readJsonBody = (): Promise<Record<string, unknown>> =>
+      new Promise((resolve) => {
+        const chunks: Buffer[] = []
+        req.on('data', (c: Buffer) => chunks.push(c))
+        req.on('end', () => {
+          const raw = Buffer.concat(chunks).toString('utf8')
+          try {
+            resolve((raw ? JSON.parse(raw) : {}) as Record<string, unknown>)
+          } catch {
+            resolve({})
+          }
+        })
+      })
 
     if (reqUrl.startsWith('/user/account')) {
       res.writeHead(200)
@@ -156,6 +200,291 @@ async function startLocalMockGateway(appVersion: string): Promise<LocalMockServe
           },
         }),
       )
+      return
+    }
+
+    if (reqPath === '/knowledge-bases' && req.method === 'GET') {
+      res.writeHead(200)
+      res.end(
+        JSON.stringify({
+          code: 0,
+          message: 'ok',
+          data: [
+            {
+              id: 'e2e-kb-arch',
+              name: 'aiChatProjects 架构规范库',
+              description: 'TypeORM 迁移约束与混合 RAG 契约规范',
+              documentCount: 2,
+              chunkCount: 16,
+              isActive: true,
+            },
+            {
+              id: 'e2e-kb-ui',
+              name: 'Stitch 极简视觉准则',
+              description: 'Light / Dark 双主题与等宽评分排印规范',
+              documentCount: 1,
+              chunkCount: 8,
+              isActive: true,
+            },
+          ],
+        }),
+      )
+      return
+    }
+
+    if (reqPath === '/knowledge-bases/e2e-kb-arch/documents' && req.method === 'GET') {
+      res.writeHead(200)
+      res.end(
+        JSON.stringify({
+          code: 0,
+          message: 'ok',
+          data: [
+            {
+              id: 'e2e-doc-1',
+              knowledgeBaseId: 'e2e-kb-arch',
+              title: 'aiChatNode 混合 RAG 与记忆分层契约.md',
+              fileName: 'hybrid-rag-contract.md',
+              fileType: 'md',
+              status: 'completed',
+              chunkCount: 8,
+            },
+          ],
+        }),
+      )
+      return
+    }
+
+    if (reqPath === '/knowledge-bases/search' && req.method === 'POST') {
+      void readJsonBody().then((body) => {
+        const query = String(body.query || '')
+        res.writeHead(200)
+        res.end(
+          JSON.stringify({
+            code: 0,
+            message: 'ok',
+            data: [
+              {
+                chunkId: 'e2e-chunk-4',
+                documentId: 'e2e-doc-1',
+                knowledgeBaseId: 'e2e-kb-arch',
+                knowledgeBaseName: 'aiChatProjects 架构规范库',
+                documentTitle: 'aiChatNode 混合 RAG 与记忆分层契约.md',
+                content: `命中关键词「${query.slice(0, 32)}」：Prompt Prefix 缓存稳定策略要求首轮温和注入代码作用域记忆，并严禁 TypeORM 开启 synchronize: true。`,
+                chunkIndex: 4,
+                score: 0.934,
+                hitSource: 'hybrid',
+                rerankApplied: true,
+              },
+            ],
+          }),
+        )
+      })
+      return
+    }
+
+    if (reqPath.startsWith('/knowledge-bases/chunks/') && reqPath.endsWith('/context')) {
+      const parts = reqPath.split('/')
+      const chunkId = decodeURIComponent(parts[3] || 'e2e-chunk-4')
+      res.writeHead(200)
+      res.end(
+        JSON.stringify({
+          code: 0,
+          message: 'ok',
+          data: {
+            document: {
+              id: 'e2e-doc-1',
+              knowledgeBaseId: 'e2e-kb-arch',
+              title: 'aiChatNode 混合 RAG 与记忆分层契约.md',
+              fileName: 'hybrid-rag-contract.md',
+              fileType: 'md',
+              chunkCount: 8,
+              charCount: 380,
+            },
+            prevChunks: [
+              {
+                id: 'e2e-chunk-3',
+                knowledgeBaseId: 'e2e-kb-arch',
+                documentId: 'e2e-doc-1',
+                chunkIndex: 3,
+                content: '[前序切片 #3] 1. 本地 WorkspaceCloudPrefsStore 持久化目录位于 userData，不污染工作区 Git 仓库。',
+                charCount: 68,
+                isEnabled: true,
+              },
+            ],
+            targetChunk: {
+              id: chunkId,
+              knowledgeBaseId: 'e2e-kb-arch',
+              documentId: 'e2e-doc-1',
+              chunkIndex: 4,
+              content: '[命中主切片 #4] 2. TypeORM 严禁 synchronize: true，全部结构演进通过显式 Migration 落盘，并与 Hybrid RAG 上下文协同。',
+              charCount: 88,
+              isEnabled: true,
+            },
+            nextChunks: [
+              {
+                id: 'e2e-chunk-5',
+                knowledgeBaseId: 'e2e-kb-arch',
+                documentId: 'e2e-doc-1',
+                chunkIndex: 5,
+                content: '[后续切片 #5] 3. 空闲 180 秒后自动对代码长片段与私钥做本地脱敏并回传至 aiChatNode 队列提炼。',
+                charCount: 72,
+                isEnabled: true,
+              },
+            ],
+            window: 2,
+          },
+        }),
+      )
+      return
+    }
+
+    if (reqPath === '/memory/profile' && (req.method === 'GET' || req.method === 'PUT')) {
+      if (req.method === 'PUT') {
+        void readJsonBody().then((body) => {
+          if (typeof body.rawSummary === 'string') coreProfileSummary = body.rawSummary
+          res.writeHead(200)
+          res.end(
+            JSON.stringify({
+              code: 0,
+              message: 'ok',
+              data: {
+                id: 'e2e-profile-1',
+                userId: 'e2e-user-01',
+                preferences: { language: 'zh-CN' },
+                facts: { orm: 'TypeORM Migration Only' },
+                rawSummary: coreProfileSummary,
+                version: 2,
+              },
+            }),
+          )
+        })
+        return
+      }
+      res.writeHead(200)
+      res.end(
+        JSON.stringify({
+          code: 0,
+          message: 'ok',
+          data: {
+            id: 'e2e-profile-1',
+            userId: 'e2e-user-01',
+            preferences: { language: 'zh-CN' },
+            facts: { orm: 'TypeORM Migration Only' },
+            rawSummary: coreProfileSummary,
+            version: 1,
+          },
+        }),
+      )
+      return
+    }
+
+    if (reqPath === '/memory/daily' && req.method === 'GET') {
+      res.writeHead(200)
+      res.end(
+        JSON.stringify({
+          code: 0,
+          message: 'ok',
+          data: {
+            items: dailyMemoriesStore,
+            total: dailyMemoriesStore.length,
+            page: 1,
+            limit: 20,
+            totalPages: 1,
+          },
+        }),
+      )
+      return
+    }
+
+    if (reqPath === '/memory/daily' && req.method === 'POST') {
+      void readJsonBody().then((body) => {
+        const created = {
+          id: `mem-e2e-${dailyMemoriesStore.length + 1}`,
+          userId: 'e2e-user-01',
+          dateKey: '2026-12-17',
+          category: (body.category as 'fact' | 'preference' | 'decision' | 'todo') || 'fact',
+          source: 'code' as const,
+          workspaceKey: 'e2e-ws',
+          content: String(body.content || ''),
+        }
+        dailyMemoriesStore.unshift(created)
+        res.writeHead(200)
+        res.end(
+          JSON.stringify({
+            code: 0,
+            message: 'ok',
+            data: { item: created, action: 'created' },
+          }),
+        )
+      })
+      return
+    }
+
+    if (reqPath.startsWith('/memory/daily/') && req.method === 'DELETE') {
+      const id = decodeURIComponent(reqPath.slice('/memory/daily/'.length))
+      const idx = dailyMemoriesStore.findIndex((m) => m.id === id)
+      if (idx >= 0) dailyMemoriesStore.splice(idx, 1)
+      res.writeHead(200)
+      res.end(JSON.stringify({ code: 0, message: 'ok', data: { success: true } }))
+      return
+    }
+
+    if (reqPath === '/memory/distill' && req.method === 'POST') {
+      res.writeHead(200)
+      res.end(
+        JSON.stringify({
+          code: 0,
+          message: 'ok',
+          data: {
+            id: 'e2e-profile-1',
+            userId: 'e2e-user-01',
+            preferences: { language: 'zh-CN' },
+            facts: { orm: 'TypeORM Migration Only' },
+            rawSummary: coreProfileSummary,
+            version: 3,
+          },
+        }),
+      )
+      return
+    }
+
+    if (reqPath === '/memory/code/recall' && req.method === 'POST') {
+      res.writeHead(200)
+      res.end(
+        JSON.stringify({
+          code: 0,
+          message: 'ok',
+          data: {
+            promptAddition: '[云端编码长期记忆]\n- aiChatNode 严禁 synchronize: true',
+            recalledMemories: dailyMemoriesStore,
+            hasCoreProfile: true,
+          },
+        }),
+      )
+      return
+    }
+
+    if (reqPath === '/memory/code/extract' && req.method === 'POST') {
+      void readJsonBody().then(() => {
+        const extracted = {
+          id: `mem-e2e-ext-${dailyMemoriesStore.length + 1}`,
+          userId: 'e2e-user-01',
+          dateKey: '2026-12-17',
+          category: 'decision' as const,
+          source: 'code' as const,
+          workspaceKey: 'e2e-ws',
+          content: '实机会话脱敏提炼：已确认 RAG 工具引用支持在分屏中只读查看前序/后续切片',
+        }
+        dailyMemoriesStore.unshift(extracted)
+        res.writeHead(200)
+        res.end(
+          JSON.stringify({
+            code: 0,
+            message: 'ok',
+            data: { queued: false, mode: 'inline', extractedCount: 1 },
+          }),
+        )
+      })
       return
     }
 
@@ -291,7 +620,113 @@ async function startLocalMockGateway(appVersion: string): Promise<LocalMockServe
           return
         }
 
+        if (userText.includes('CLOUD_RAG_E2E')) {
+          if (!hasToolReply) {
+            setTimeout(() => {
+              sendSse({
+                type: 'tool_call_delta',
+                toolCalls: [
+                  {
+                    index: 0,
+                    id: 'cloud_rag_search_1',
+                    function: {
+                      name: 'search_knowledge_base',
+                      arguments: JSON.stringify({ query: 'TypeORM synchronize migration' }),
+                    },
+                  },
+                ],
+              })
+              sendSse({ type: 'done', finishReason: 'tool_calls' })
+              res.end()
+            }, 250)
+          } else {
+            finishWithAnswer(
+              '已结合云端知识库与作用域记忆核验：TypeORM 严禁开启 synchronize: true，全部结构变更通过显式 Migration 执行。',
+              250,
+            )
+          }
+          return
+        }
+
         finishWithAnswer('模拟网关默认响应。', 100)
+      })
+      return
+    }
+
+    if (reqPath === '/api-keys' && req.method === 'POST') {
+      void readJsonBody().then((body) => {
+        const plainKey = `sk-erj-e2e-${crypto.randomBytes(16).toString('hex')}`
+        const keyRecord = {
+          id: `e2e-key-${apiKeysStore.length + 1}`,
+          name: String(body.name || 'ERJ Code BYOK'),
+          plainKey,
+          keyPrefix: `${plainKey.slice(0, 11)}...${plainKey.slice(-4)}`,
+          isActive: true,
+        }
+        apiKeysStore.unshift(keyRecord)
+        res.writeHead(200)
+        res.end(
+          JSON.stringify({
+            code: 0,
+            message: 'ok',
+            data: {
+              plainKey,
+              key: {
+                id: keyRecord.id,
+                name: keyRecord.name,
+                keyPrefix: keyRecord.keyPrefix,
+                isActive: true,
+                revokedAt: null,
+                expiresAt: null,
+                lastUsedAt: null,
+                lastUsedIp: null,
+                allowedModels: null,
+                rpmLimit: 60,
+                creditLimit: null,
+                creditsUsed: 0,
+                requestCount: 0,
+                totalPromptTokens: 0,
+                totalCompletionTokens: 0,
+                createdAt: '2026-12-17T09:00:00.000Z',
+              },
+            },
+          }),
+        )
+      })
+      return
+    }
+
+    if (reqPath === '/v1/chat/completions' && req.method === 'POST') {
+      const authHeader = String(req.headers.authorization || '')
+      const bearerToken = authHeader.replace(/^Bearer\s+/i, '').trim()
+      const matchedKey = apiKeysStore.find(
+        (item) => item.isActive && item.plainKey === bearerToken,
+      )
+      if (!matchedKey) {
+        res.writeHead(401)
+        res.end(JSON.stringify({ error: { message: 'Invalid personal API key' } }))
+        return
+      }
+      void readJsonBody().then((body) => {
+        res.setHeader('Content-Type', 'text/event-stream; charset=utf-8')
+        res.setHeader('Cache-Control', 'no-cache')
+        res.writeHead(200)
+        const modelId = String(body.model || 'glm-4-flash')
+        const replyText = `OPEN_AI_BYOK_VERIFIED：已通过个人密钥 ${matchedKey.keyPrefix} 在模型 ${modelId} 完成 OpenAI /v1 网关流式推理。`
+        const chunk1 = {
+          id: 'chatcmpl-e2e-byok',
+          object: 'chat.completion.chunk',
+          choices: [{ index: 0, delta: { content: replyText }, finish_reason: null }],
+        }
+        const chunk2 = {
+          id: 'chatcmpl-e2e-byok',
+          object: 'chat.completion.chunk',
+          choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 18, completion_tokens: 24, total_tokens: 42 },
+        }
+        res.write(`data: ${JSON.stringify(chunk1)}\n\n`)
+        res.write(`data: ${JSON.stringify(chunk2)}\n\n`)
+        res.end('data: [DONE]\n\n')
       })
       return
     }
@@ -1012,5 +1447,205 @@ test.describe('ERJ Code 真实打包桌面产物 E2E 闭环验证', () => {
     await win.screenshot({ path: path.join(screenshotDir, 'erj_code_packaged_light.png') })
 
     expect(pageErrors).toEqual([])
+  })
+
+  test('云边协同 RAG 检索、@kb 上下文引用、分屏原文预览与作用域长期记忆端到端验证', async () => {
+    expect(harness).not.toBeNull()
+    expect(mockGateway).not.toBeNull()
+    const win = harness!.page
+
+    const pageErrors: string[] = []
+    const consoleErrors: string[] = []
+    win.on('pageerror', (err) => pageErrors.push(err.message))
+    win.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text())
+    })
+
+    const screenshotDir =
+      process.env['ERJ_E2E_SCREENSHOT_DIR'] ||
+      path.join(process.cwd(), 'node_modules', '.cache', 'playwright-screenshots')
+    await fs.mkdir(screenshotDir, { recursive: true })
+
+    // 1. 确保在干净的新建会话视图中并收起集成终端
+    const dock = win.locator('.bottom-dock')
+    if (await dock.isVisible().catch(() => false)) {
+      await win.locator('button[title="显示 / 隐藏集成终端 (Ctrl+J)"]').click()
+      await expect(dock).toBeHidden()
+    }
+    await win.locator('.project-hub .new-session-btn').click()
+    await expect(win.locator('.session-ctx-bar')).toBeVisible()
+
+    // 2. 通过会话胶囊快速勾选默认挂载知识库
+    await win.locator('.ctx-pill.is-cloud-kb').click()
+    await expect(win.locator('.is-cloud-panel')).toContainText('aiChatProjects 架构规范库')
+    await win
+      .locator('.is-cloud-panel .ctx-menu-item', { hasText: 'aiChatProjects 架构规范库' })
+      .click()
+    await expect(win.locator('.ctx-pill.is-cloud-kb')).toContainText('知识库 · 1')
+    await win
+      .locator('.is-cloud-panel .ctx-menu-item.is-action', {
+        hasText: '管理知识库与 RAG 测试',
+      })
+      .click()
+    await expect(win.locator('.is-cloud-panel')).toBeHidden()
+
+    // 3. 在「知识库挂载」面板中浏览文档、运行 Hybrid RAG 沙盒检索并采集浅色弹窗截图
+    await expect(win.locator('.eco-window')).toBeVisible()
+    await expect(win.locator('.eco-window .section-title')).toHaveText('云端知识库挂载')
+    await win.locator('.eco-window .kb-card .row-btn', { hasText: '浏览文档' }).first().click()
+    await expect(win.locator('.eco-window .doc-list')).toContainText(
+      'aiChatNode 混合 RAG 与记忆分层契约.md',
+    )
+    await win.locator('.eco-window .sandbox-form .field-input').fill('Prompt Cache')
+    await win.locator('.eco-window .sandbox-form button[type="submit"]').click()
+    await expect(win.locator('.eco-window .hit-row')).toContainText('0.934')
+    await win.screenshot({ path: path.join(screenshotDir, 'erj_code_cloud_kb_light.png') })
+
+    // 4. 切换至「记忆库管理」面板验证 Layer 3 画像、手工写入记忆与从当前会话一键沉淀
+    await win.locator('.eco-window .rail-item', { hasText: '记忆库管理' }).click()
+    await expect(win.locator('.eco-window .section-title')).toHaveText('跨会话长期记忆')
+    await expect(win.locator('.eco-window .memory-list')).toContainText('synchronize: true')
+    await win.locator('.eco-window .row-btn', { hasText: '记一条' }).click()
+    await win
+      .locator('.eco-window .create-box .field-textarea')
+      .fill('E2E 新增规范：RAG 分数统一采用 tabular-nums 等宽呈现')
+    await win.locator('.eco-window .create-box button[type="submit"]').click()
+    await expect(win.locator('.eco-window .memory-list')).toContainText('tabular-nums')
+    await win.screenshot({ path: path.join(screenshotDir, 'erj_code_cloud_memory_light.png') })
+
+    await win.keyboard.press('Escape')
+    await expect(win.locator('.eco-window')).toBeHidden()
+
+    // 5. 在 Composer 中输入 @kb 附加云端知识库上下文并发起 CLOUD_RAG_E2E 真实运行链路
+    const composer = win.locator('.composer-textarea')
+    await composer.fill('@kb:')
+    await expect(win.locator('.mention-popover .mention-item').first()).toBeVisible()
+    await win
+      .locator('.mention-popover .mention-item', { hasText: 'aiChatProjects 架构规范库' })
+      .first()
+      .dispatchEvent('mousedown')
+    await expect(win.locator('.mentioned-strip')).toContainText('KB:aiChatProjects 架构规范库')
+
+    await composer.fill('CLOUD_RAG_E2E 请结合云端知识库核验数据库迁移规范')
+    await composer.press('Enter')
+
+    await expect(win.locator('.message-list')).toContainText(
+      '已结合云端知识库与作用域记忆核验：TypeORM 严禁开启 synchronize: true',
+      { timeout: 15_000 },
+    )
+
+    // 6. 校验内联 CloudRagTraceDetail 引用卡片，点击「分屏上下文」在 SplitReviewStage 打开邻接切片预览
+    await expect(win.locator('.rag-trace-detail').first()).toBeVisible()
+    await expect(win.locator('.rag-trace-detail').first()).toContainText('Chunk #4')
+    await win.locator('.rag-trace-detail .cit-preview-btn').first().click()
+
+    await expect(win.locator('.kb-preview-root')).toBeVisible()
+    await expect(win.locator('.kb-preview-root')).toContainText('前序切片 · Chunk #3')
+    await expect(win.locator('.kb-preview-root')).toContainText('命中主切片 · Chunk #4')
+    await expect(win.locator('.kb-preview-root')).toContainText('后续切片 · Chunk #5')
+    await win.screenshot({ path: path.join(screenshotDir, 'erj_code_cloud_rag_split_light.png') })
+
+    // 7. 切至深色主题核验 #070708 分屏知识库预览并留存截图
+    await win.locator('button[title*="切换为深色主题"]').click()
+    await expect
+      .poll(async () =>
+        win.evaluate(() => ({
+          theme: document.documentElement.getAttribute('data-theme'),
+          bg: getComputedStyle(document.body).backgroundColor,
+        })),
+      )
+      .toEqual({ theme: 'dark', bg: 'rgb(7, 7, 8)' })
+    await win.waitForTimeout(250)
+    await win.screenshot({ path: path.join(screenshotDir, 'erj_code_cloud_rag_split_dark.png') })
+
+    expect(pageErrors).toEqual([])
+    expect(consoleErrors).toEqual([])
+  })
+
+  test('多租户个人 API Key：Settings BYOK 快捷签发、一次性明文展示、/v1 OpenAI 网关 SSE 闭环与双主题截图', async () => {
+    expect(harness).not.toBeNull()
+    expect(mockGateway).not.toBeNull()
+    const win = harness!.page
+
+    const pageErrors: string[] = []
+    const consoleErrors: string[] = []
+    win.on('pageerror', (err) => pageErrors.push(err.message))
+    win.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text())
+    })
+
+    const screenshotDir =
+      process.env['ERJ_E2E_SCREENSHOT_DIR'] ||
+      path.join(process.cwd(), 'node_modules', '.cache', 'playwright-screenshots')
+    await fs.mkdir(screenshotDir, { recursive: true })
+
+    // 切回浅色主题以确保双主题截图顺序可预测
+    const currentTheme = await win.evaluate(() =>
+      document.documentElement.getAttribute('data-theme'),
+    )
+    if (currentTheme === 'dark') {
+      await win.locator('button[title*="切换为浅色主题"]').click()
+      await expect
+        .poll(async () =>
+          win.evaluate(() => document.documentElement.getAttribute('data-theme')),
+        )
+        .toBe('light')
+    }
+
+    // 等待前序用例的浮层提示消失，以免截图重叠
+    await win
+      .locator('.ant-message-notice')
+      .waitFor({ state: 'hidden', timeout: 6000 })
+      .catch(() => undefined)
+
+    // 1. 打开设置面板 -> 切至「模型」分页，点击「使用当前 ERJ 账号快捷签发」
+    await win.locator('button[aria-label="打开设置"]').click()
+    await expect(win.locator('.settings-window')).toBeVisible()
+    await win.locator('.settings-window .rail-item', { hasText: '模型' }).click()
+    await expect(win.locator('.quick-issue-byok-btn')).toBeVisible()
+    await win.locator('.quick-issue-byok-btn').click()
+
+    await expect(win.locator('.issued-key-banner')).toBeVisible({ timeout: 10_000 })
+    await win.locator('.issued-key-banner').scrollIntoViewIfNeeded()
+    await win.waitForTimeout(220)
+    const issuedPlain = (await win.locator('.issued-key-plain').textContent())?.trim() || ''
+    expect(issuedPlain).toMatch(/^sk-erj-e2e-/)
+
+    const byokInputs = win.locator('.byok-input')
+    await expect(byokInputs.nth(0)).toHaveValue(/\/v1$/)
+    await expect(byokInputs.nth(1)).toHaveValue(issuedPlain)
+    await win.screenshot({ path: path.join(screenshotDir, 'erj_code_byok_quick_issue_light.png') })
+
+    // 2. 切至深色主题截图验证设置弹窗无视觉瑕疵
+    await win.locator('.settings-window .close-btn').click()
+    await expect(win.locator('.settings-window')).toBeHidden()
+    await win.locator('button[title*="切换为深色主题"]').click()
+    await expect
+      .poll(async () =>
+        win.evaluate(() => document.documentElement.getAttribute('data-theme')),
+      )
+      .toBe('dark')
+    await win.locator('button[aria-label="打开设置"]').click()
+    await expect(win.locator('.settings-window')).toBeVisible()
+    await win.locator('.settings-window .rail-item', { hasText: '模型' }).click()
+    await expect(win.locator('.issued-key-banner')).toBeVisible()
+    await win.locator('.issued-key-banner').scrollIntoViewIfNeeded()
+    await win.waitForTimeout(220)
+    await win.screenshot({ path: path.join(screenshotDir, 'erj_code_byok_quick_issue_dark.png') })
+    await win.keyboard.press('Escape')
+    await expect(win.locator('.settings-window')).toBeHidden()
+
+    // 3. 在 Composer 发起对话，验证 Electron 主引擎真实携 sk-erj-* 请求 POST /v1/chat/completions
+    await win.locator('.project-hub .new-session-btn').click()
+    const composer = win.locator('.composer-textarea')
+    await composer.fill('BYOK_GATEWAY_E2E 请通过已签发的 ERJ /v1 个人密钥完成对话')
+    await composer.press('Enter')
+
+    await expect(win.locator('.message-list')).toContainText('OPEN_AI_BYOK_VERIFIED', {
+      timeout: 15_000,
+    })
+
+    expect(pageErrors).toEqual([])
+    expect(consoleErrors).toEqual([])
   })
 })

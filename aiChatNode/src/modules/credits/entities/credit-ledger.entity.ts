@@ -4,10 +4,7 @@ import {
   PrimaryGeneratedColumn,
   CreateDateColumn,
 } from 'typeorm';
-import {
-  CreditBusinessType,
-  CreditLedgerType,
-} from '../types/credits.types';
+import { CreditBusinessType, CreditLedgerType } from '../types/credits.types';
 
 /**
  * 积分流水
@@ -60,4 +57,3 @@ export class CreditLedger {
   @CreateDateColumn()
   createdAt: Date;
 }
-

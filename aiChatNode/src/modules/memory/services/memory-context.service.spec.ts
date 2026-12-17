@@ -220,4 +220,116 @@ describe('MemoryContextService', () => {
     expect(buildMemoryProviders('worker')).toContain(MemoryExtractProcessor);
     expect(buildMemoryProviders('all')).toContain(MemoryExtractProcessor);
   });
+
+  it('buildCodeMemoryRecall 在无 query 温启动与语义检索下按编码作用域隔离返回', async () => {
+    dailyMemoryRepoMock.find = jest.fn().mockResolvedValue([
+      {
+        id: 'dm-code-1',
+        userId: 'user_1',
+        sessionId: null,
+        dateKey: '2026-12-17',
+        category: 'fact',
+        source: 'code',
+        workspaceKey: 'ws_1234',
+        content: '仓库统一使用 tokens.css 令牌',
+        isArchived: false,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    ]);
+
+    const warmup = await service.buildCodeMemoryRecall({
+      userId: 'user_1',
+      workspaceKey: 'ws_1234',
+      limit: 5,
+    });
+    expect(warmup.hasCoreProfile).toBe(true);
+    expect(warmup.promptAddition).toContain('<coding_workspace_memory>');
+    expect(warmup.recalledMemories[0]?.workspaceKey).toBe('ws_1234');
+
+    await service.buildCodeMemoryRecall({
+      userId: 'user_1',
+      query: '主题色令牌',
+      workspaceKey: 'ws_1234',
+      limit: 4,
+    });
+    expect(vectorStoreMock.searchDailyMemories).toHaveBeenCalledWith(
+      'user_1',
+      '主题色令牌',
+      {
+        source: 'code',
+        workspaceKey: 'ws_1234',
+        limit: 4,
+        forAutoRecall: true,
+      },
+    );
+  });
+
+  it('recordCodeSessionActivity 与 MemoryExtractProcessor 支持编码端脱敏消息异步提取', async () => {
+    const addJobMock = jest.fn().mockResolvedValue({ id: 'job-code-1' });
+    const queueMock = {
+      getJob: jest.fn().mockResolvedValue(null),
+      add: addJobMock,
+    } as unknown as Queue<MemoryExtractJobData>;
+
+    const queuedService = new MemoryContextService(
+      coreProfileRepoMock as Repository<AgentCoreProfile>,
+      dailyMemoryRepoMock as Repository<AgentDailyMemory>,
+      extractorServiceMock as MemoryExtractorService,
+      distillerServiceMock as MemoryDistillerService,
+      vectorStoreMock as MemoryVectorStoreService,
+      undefined,
+      queueMock,
+    );
+
+    const queuedRes = queuedService.recordCodeSessionActivity({
+      userId: 'user_1',
+      sessionId: 'ses_abc',
+      workspaceKey: 'ws_1234',
+      messages: [
+        { role: 'user', content: '确认认证边界' },
+        { role: 'assistant', content: '采用 JWT 鉴权' },
+      ],
+    });
+    await new Promise((r) => setImmediate(r));
+
+    expect(queuedRes.queued).toBe(true);
+    expect(addJobMock).toHaveBeenCalledWith(
+      'extract-session',
+      expect.objectContaining({
+        userId: 'user_1',
+        sessionId: 'ses_abc',
+        source: 'code',
+        workspaceKey: 'ws_1234',
+      }),
+      expect.any(Object),
+    );
+
+    const chatFindMock = jest.fn();
+    const chatRepoMock = {
+      find: chatFindMock,
+    } as unknown as Repository<ChatMessage>;
+    const processor = new MemoryExtractProcessor(chatRepoMock, queuedService);
+    const procRes = await processor.process({
+      data: {
+        userId: 'user_1',
+        sessionId: 'ses_abc',
+        source: 'code',
+        workspaceKey: 'ws_1234',
+        fallbackMessages: [
+          { role: 'user', content: '确认认证边界' },
+          { role: 'assistant', content: '采用 JWT 鉴权' },
+        ],
+      },
+    } as Job<MemoryExtractJobData>);
+
+    expect(procRes.extractedCount).toBe(1);
+    expect(chatFindMock).not.toHaveBeenCalled();
+    expect(extractorServiceMock.extractFromSession).toHaveBeenCalledWith(
+      'user_1',
+      'ses_abc',
+      expect.any(Array),
+      { source: 'code', workspaceKey: 'ws_1234' },
+    );
+  });
 });

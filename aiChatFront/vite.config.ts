@@ -14,7 +14,8 @@ export default defineConfig(() => ({
   resolve: {
     dedupe: ['vue', 'pinia', 'vue-router'],
     alias: {
-      '@': fileURLToPath(new URL('./src', import.meta.url))
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
+      '@erj/shared': fileURLToPath(new URL('../packages/erj-shared/src', import.meta.url)),
     },
   },
   // 开发服务器配置

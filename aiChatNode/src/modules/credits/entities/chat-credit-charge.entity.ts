@@ -13,9 +13,13 @@ import { ChatCreditChargeStatus } from '../types/credits.types';
  * - 记录一次聊天请求的积分状态流转
  * - 通过 userId + clientRequestId 保证幂等
  */
-@Index('idx_chat_credit_charges_user_client_request_id', ['userId', 'clientRequestId'], {
-  unique: true,
-})
+@Index(
+  'idx_chat_credit_charges_user_client_request_id',
+  ['userId', 'clientRequestId'],
+  {
+    unique: true,
+  },
+)
 @Index('idx_chat_credit_charges_user_status', ['userId', 'status'])
 @Entity('chat_credit_charges')
 export class ChatCreditCharge {

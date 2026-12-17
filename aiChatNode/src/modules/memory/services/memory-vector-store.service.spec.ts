@@ -170,4 +170,47 @@ describe('MemoryVectorStoreService', () => {
     expect(sparseSql).toContain('EXISTS (');
     expect(sparseSql).not.toContain('ILIKE ANY(');
   });
+
+  it('作用域隔离：coding 记忆按 source 与 workspaceKey 去重且非 UUID sessionId 安全回退为 null', async () => {
+    queryMock
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        {
+          id: 'dm-code-1',
+          userId: 'u-1',
+          sessionId: null,
+          dateKey: '2026-12-17',
+          category: 'decision',
+          source: 'code',
+          workspaceKey: 'repo_hash_1234',
+          content: '测试仓库采用 Vitest 与 pnpm',
+          isArchived: false,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      ]);
+
+    const res = await service.upsertDailyMemory('u-1', {
+      sessionId: 'ses_local_non_uuid',
+      category: 'decision',
+      source: 'code',
+      workspaceKey: 'repo_hash_1234',
+      content: '测试仓库采用 Vitest 与 pnpm',
+      embedding: vector1024,
+    });
+
+    expect(res.action).toBe('created');
+    expect(res.item.source).toBe('code');
+    expect(String(queryMock.mock.calls[2]?.[0])).toContain('AND "source" = $3');
+    expect(queryMock.mock.calls[2]?.[1]).toEqual([
+      'u-1',
+      expect.any(String),
+      'code',
+      'repo_hash_1234',
+    ]);
+    // 非 UUID 本地会话 ID 必须规范化为 null 防止 PG uuid 列报错
+    expect(queryMock.mock.calls[3]?.[1]?.[1]).toBeNull();
+  });
 });

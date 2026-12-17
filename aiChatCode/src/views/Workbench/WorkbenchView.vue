@@ -63,7 +63,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import type { ContextMentionPayload } from '../../../electron/ipc/protocol'
 import { isSshWorkspaceUri } from '../../../electron/ipc/workspace-uri'
@@ -72,6 +72,7 @@ import { useAgentTaskStore } from '@/stores/agentTask'
 import { useAppearanceStore } from '@/stores/appearance'
 import { useAppUpdateStore } from '@/stores/appUpdate'
 import { useAuthStore } from '@/stores/auth'
+import { useCloudSyncStore } from '@/stores/cloudSync'
 import { useEcosystemStore } from '@/stores/ecosystem'
 import { useSshStore } from '@/stores/ssh'
 import { useTerminalStore } from '@/stores/terminal'
@@ -80,13 +81,16 @@ import { useWorkspaceStore } from '@/stores/workspace'
 import AgentTaskPanel from './components/Agent/AgentTaskPanel.vue'
 import BentoMissionDeck from './components/Bento/BentoMissionDeck.vue'
 import ProjectCapabilityHub from './components/Hub/ProjectCapabilityHub.vue'
-import McpSkillsModal from './components/Modals/McpSkillsModal.vue'
-import SshHostModal from './components/Modals/SshHostModal.vue'
-import WorkspaceSearchModal from './components/Modals/WorkspaceSearchModal.vue'
 import SplitReviewStage from './components/SplitStage/SplitReviewStage.vue'
 import BottomDockPanel from './components/Terminal/BottomDockPanel.vue'
 import SshDisconnectBanner from './components/TopBar/SshDisconnectBanner.vue'
 import StageTopHeader from './components/TopBar/StageTopHeader.vue'
+
+const McpSkillsModal = defineAsyncComponent(() => import('./components/Modals/McpSkillsModal.vue'))
+const SshHostModal = defineAsyncComponent(() => import('./components/Modals/SshHostModal.vue'))
+const WorkspaceSearchModal = defineAsyncComponent(
+  () => import('./components/Modals/WorkspaceSearchModal.vue'),
+)
 
 type ResizeTarget = 'left' | 'bento' | 'splitAgent'
 
@@ -94,6 +98,7 @@ const authStore = useAuthStore()
 const appearanceStore = useAppearanceStore()
 const appUpdateStore = useAppUpdateStore()
 const agentStore = useAgentTaskStore()
+const cloudSyncStore = useCloudSyncStore()
 const ecosystemStore = useEcosystemStore()
 const sshStore = useSshStore()
 const workspaceStore = useWorkspaceStore()
@@ -252,6 +257,21 @@ const handleWindowFocus = () => {
   }
 }
 
+watch(
+  () => [
+    authStore.token,
+    workspaceStore.primaryProjectRoot,
+    agentStore.isActiveSessionStandalone,
+  ],
+  () => {
+    if (!authStore.isUiPreviewMode && runtimeBridge.isElectronRuntimeAvailable()) {
+      void cloudSyncStore.syncAuth().then(() =>
+        cloudSyncStore.loadWorkspacePrefs().catch(() => undefined),
+      )
+    }
+  },
+)
+
 onMounted(async () => {
   window.addEventListener('keydown', handleGlobalKeydown)
   window.addEventListener('focus', handleWindowFocus)
@@ -261,6 +281,7 @@ onMounted(async () => {
     workspaceStore.hydratePreviewWorkspace()
     agentStore.hydratePreviewSession()
     ecosystemStore.hydratePreviewEcosystem()
+    cloudSyncStore.hydratePreviewCloud()
     return
   }
 
@@ -268,6 +289,7 @@ onMounted(async () => {
     agentStore.handleRuntimeEvent(evt)
     ecosystemStore.handleRuntimeEvent(evt)
     sshStore.handleRuntimeEvent(evt)
+    cloudSyncStore.handleRuntimeEvent(evt)
   })
 
   await agentStore.loadModels().catch(() => undefined)
@@ -275,6 +297,7 @@ onMounted(async () => {
   if (runtimeBridge.isElectronRuntimeAvailable()) {
     await runtimeBridge.ensureConnected().catch(() => undefined)
     void ecosystemStore.syncAll().catch(() => undefined)
+    void cloudSyncStore.syncAll().catch(() => undefined)
     void sshStore.loadHosts().catch(() => undefined)
     const lastDir = workspaceStore.recentWorkspaces[0]
     if (lastDir && !workspaceStore.workspaceRoot) {

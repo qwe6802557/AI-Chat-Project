@@ -37,6 +37,8 @@ export default defineConfig({
                 },
                 build: {
                   outDir: 'dist-electron',
+                  target: false,
+                  minify: false,
                   rollupOptions: {
                     external: nativeExternals,
                     output: {
@@ -62,6 +64,8 @@ export default defineConfig({
                 },
                 build: {
                   outDir: 'dist-electron',
+                  target: false,
+                  minify: false,
                   rollupOptions: {
                     external: nativeExternals,
                     output: {
@@ -87,6 +91,8 @@ export default defineConfig({
                 },
                 build: {
                   outDir: 'dist-electron',
+                  target: false,
+                  minify: false,
                   rollupOptions: {
                     external: nativeExternals,
                     output: {
@@ -106,6 +112,8 @@ export default defineConfig({
               vite: {
                 build: {
                   outDir: 'dist-electron',
+                  target: false,
+                  minify: false,
                   rollupOptions: {
                     input: 'electron/preload.ts',
                     external: ['electron'],
@@ -152,12 +160,25 @@ export default defineConfig({
           if (norm.includes('ant-design-vue') || norm.includes('@ant-design')) {
             return 'antdv-vendor'
           }
-          if (
-            norm.includes('@codemirror') ||
-            norm.includes('/codemirror/') ||
-            norm.includes('@lezer')
-          ) {
+          if (norm.includes('@lezer')) {
+            return 'lezer-vendor'
+          }
+          if (norm.includes('@codemirror/lang-')) {
+            return 'codemirror-lang-vendor'
+          }
+          if (norm.includes('@codemirror') || norm.includes('/codemirror/')) {
             return 'codemirror-vendor'
+          }
+          if (
+            norm.includes('/dayjs/') ||
+            norm.includes('/lodash') ||
+            norm.includes('/async-validator/') ||
+            norm.includes('/@ctrl/tinycolor/') ||
+            norm.includes('/@babel/runtime/') ||
+            norm.includes('/vue-types/') ||
+            norm.includes('/resize-observer-polyfill/')
+          ) {
+            return 'utils-vendor'
           }
           if (norm.includes('@xterm')) return 'xterm-vendor'
           if (norm.includes('highlight.js')) return 'hljs-vendor'

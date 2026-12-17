@@ -6,7 +6,9 @@
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.app.tsbuildinfo",
 
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@erj/shared": ["../packages/erj-shared/src/index.ts"],
+      "@erj/shared/*": ["../packages/erj-shared/src/*"]
     }
   }
 }

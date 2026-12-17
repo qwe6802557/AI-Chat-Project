@@ -3,7 +3,12 @@
  */
 import request, { type ResponseData } from '@/utils/request'
 
-export type AgentTraceSource = 'web_chat' | 'workflow_debug' | 'workflow_chat' | 'channel'
+export type AgentTraceSource =
+  | 'web_chat'
+  | 'workflow_debug'
+  | 'workflow_chat'
+  | 'channel'
+  | 'api_gateway'
 
 export type AgentTraceStatus = 'running' | 'completed' | 'failed' | 'aborted'
 
@@ -27,6 +32,7 @@ export interface AgentTraceItem {
   workflowId?: string | null
   sessionId?: string | null
   channelInstanceId?: string | null
+  apiKeyId?: string | null
   roleId?: string | null
   title?: string | null
   status: AgentTraceStatus
@@ -88,6 +94,7 @@ export function getTraceList(params?: {
   status?: AgentTraceStatus
   workflowId?: string
   channelInstanceId?: string
+  apiKeyId?: string
   traceId?: string
   days?: number
   page?: number

@@ -1,4 +1,12 @@
-import { IsOptional, IsString, IsIn, IsInt, Min, Max } from 'class-validator';
+import {
+  IsOptional,
+  IsString,
+  IsIn,
+  IsInt,
+  Min,
+  Max,
+  Matches,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 
 /**
@@ -12,6 +20,15 @@ export class QueryDailyMemoryDto {
   @IsOptional()
   @IsIn(['fact', 'preference', 'decision', 'todo'])
   category?: string;
+
+  @IsOptional()
+  @IsIn(['chat', 'code'])
+  source?: 'chat' | 'code';
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^[a-z0-9_-]{4,64}$/i)
+  workspaceKey?: string;
 
   @IsOptional()
   @IsString()

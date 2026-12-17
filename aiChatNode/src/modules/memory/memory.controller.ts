@@ -22,9 +22,12 @@ import {
 } from './entities/agent-daily-memory.entity';
 import {
   CreateDailyMemoryDto,
+  ExtractCodeMemoryDto,
   QueryDailyMemoryDto,
+  RecallCodeMemoryDto,
   UpdateCoreProfileDto,
 } from './dto';
+import { MemoryContextService } from './services/memory-context.service';
 import { MemoryDistillerService } from './services/memory-distiller.service';
 import { MemoryVectorStoreService } from './services/memory-vector-store.service';
 
@@ -43,6 +46,7 @@ export class MemoryController {
     private readonly dailyMemoryRepo: Repository<AgentDailyMemory>,
     private readonly distillerService: MemoryDistillerService,
     private readonly memoryVectorStore: MemoryVectorStoreService,
+    private readonly memoryContextService: MemoryContextService,
   ) {}
 
   /**
@@ -110,6 +114,9 @@ export class MemoryController {
       return this.memoryVectorStore.searchDailyMemories(userId, keyword, {
         dateKey: query.dateKey,
         category: query.category,
+        source: query.source,
+        workspaceKey: query.workspaceKey,
+        strictWorkspaceOnly: Boolean(query.workspaceKey),
         page,
         limit,
       });
@@ -123,6 +130,12 @@ export class MemoryController {
     if (query.category) {
       where.category = query.category as MemoryCategory;
     }
+    if (query.source) {
+      where.source = query.source;
+    }
+    if (query.workspaceKey) {
+      where.workspaceKey = query.workspaceKey;
+    }
 
     const [items, total] = await this.dailyMemoryRepo.findAndCount({
       where,
@@ -135,6 +148,8 @@ export class MemoryController {
         'sessionId',
         'dateKey',
         'category',
+        'source',
+        'workspaceKey',
         'content',
         'isArchived',
         'createdAt',
@@ -160,7 +175,12 @@ export class MemoryController {
     @CurrentUser('id') userId: string,
     @Body() dto: CreateDailyMemoryDto,
   ) {
-    return this.memoryVectorStore.createManualDailyMemory(userId, dto);
+    return this.memoryVectorStore.createManualDailyMemory(userId, {
+      category: dto.category,
+      content: dto.content,
+      source: dto.source,
+      workspaceKey: dto.workspaceKey,
+    });
   }
 
   /**
@@ -193,5 +213,57 @@ export class MemoryController {
   @Post('distill')
   async triggerDistill(@CurrentUser('id') userId: string) {
     return this.distillerService.distillCoreProfile(userId, true);
+  }
+
+  /**
+   * 编码工作台专用：首轮温启动与语义按需召回分层记忆
+   */
+  @ApiOperation({ summary: '编码工作台召回核心画像与作用域工程记忆' })
+  @Post('code/recall')
+  async recallCodeMemories(
+    @CurrentUser('id') userId: string,
+    @Body() dto: RecallCodeMemoryDto,
+  ) {
+    return this.memoryContextService.buildCodeMemoryRecall({
+      userId,
+      query: dto.query,
+      workspaceKey: dto.workspaceKey,
+      includeCoreProfile: dto.includeCoreProfile,
+      includeGlobalChatMemory: dto.includeGlobalChatMemory,
+      limit: dto.limit,
+    });
+  }
+
+  /**
+   * 编码工作台专用：投递已脱敏会话摘要进入提取队列或立即沉淀
+   */
+  @ApiOperation({ summary: '编码工作台投递脱敏会话摘要沉淀工程记忆' })
+  @Post('code/extract')
+  async extractCodeMemories(
+    @CurrentUser('id') userId: string,
+    @Body() dto: ExtractCodeMemoryDto,
+  ) {
+    const workspaceKey = dto.workspaceKey?.trim() || null;
+    if (dto.immediate) {
+      const extractedCount =
+        await this.memoryContextService.triggerImmediateSessionExtract(
+          userId,
+          dto.sessionId,
+          dto.messages,
+          { source: 'code', workspaceKey },
+        );
+      return {
+        queued: false,
+        mode: 'immediate' as const,
+        extractedCount,
+      };
+    }
+
+    return this.memoryContextService.recordCodeSessionActivity({
+      userId,
+      sessionId: dto.sessionId,
+      workspaceKey,
+      messages: dto.messages,
+    });
   }
 }

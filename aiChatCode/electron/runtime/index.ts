@@ -31,6 +31,10 @@ import { AgentLoopEngine } from './agent/agent-loop.engine'
 import { compactSessionHistory } from './agent/context-compactor'
 import { SubagentRunnerService } from './agent/subagent-runner.service'
 import { CheckpointService } from './checkpoint/checkpoint.service'
+import { CloudSyncClient } from './cloud/cloud-sync.client'
+import { buildSanitizedMemoryDigestMessages } from './cloud/coding-memory.sanitizer'
+import { WorkspaceCloudPrefsStore } from './cloud/workspace-cloud-prefs.store'
+import { resolveAnonymousWorkspaceKey } from './cloud/workspace-scope.util'
 import { normalizePathKey } from './git/git-exec'
 import { GitWorkspaceService } from './git/git-workspace.service'
 import { GitWorktreeService } from './git/git-worktree.service'
@@ -88,6 +92,8 @@ const hookStore = new HookStoreService(storageBaseDir)
 const gitWorkspaceService = new GitWorkspaceService()
 const gitWorktreeService = new GitWorktreeService(storageBaseDir)
 const sshHostStore = new SshHostStore(storageBaseDir)
+const cloudSyncClient = new CloudSyncClient()
+const workspaceCloudPrefsStore = new WorkspaceCloudPrefsStore(storageBaseDir)
 const remoteTurnCheckpoints = new Map<string, string>()
 const remoteTerminalHosts = new Map<string, string>()
 const subagentRunner = new SubagentRunnerService(
@@ -156,6 +162,8 @@ const agentEngine = new AgentLoopEngine(
   subagentRunner,
   ruleRegistry,
   hookRunner,
+  cloudSyncClient,
+  workspaceCloudPrefsStore,
 )
 
 const sshManager = new SshConnectionManager(sshHostStore, {
@@ -1246,6 +1254,12 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
         }
       }
       agentEngine.assertCanStartRun(req.sessionId, executionIdentifier, req.mode)
+      if (req.apiBaseUrl && req.jwtToken) {
+        cloudSyncClient.setAuthContext({
+          apiBaseUrl: req.apiBaseUrl,
+          jwtToken: req.jwtToken,
+        })
+      }
       const useByok = Boolean(req.byokConfig?.enabled)
       const provider = useByok
         ? new OpenAiByokProvider(
@@ -1819,6 +1833,143 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       sshManager.clearLogs(req.hostId)
       return { cleared: true }
     }
+    case 'cloud:set-auth': {
+      cloudSyncClient.setAuthContext({
+        apiBaseUrl: req.apiBaseUrl,
+        jwtToken: req.jwtToken,
+      })
+      return { authenticated: cloudSyncClient.hasCredentials() }
+    }
+    case 'cloud:get-workspace-prefs': {
+      const targetRoot =
+        req.workspaceRoot !== undefined
+          ? req.workspaceRoot
+          : getActiveWorkspaceIdentifier()
+      return workspaceCloudPrefsStore.getPrefs(targetRoot)
+    }
+    case 'cloud:update-workspace-prefs': {
+      const targetRoot =
+        req.workspaceRoot !== undefined
+          ? req.workspaceRoot
+          : getActiveWorkspaceIdentifier()
+      return workspaceCloudPrefsStore.updatePrefs(targetRoot, req.patch)
+    }
+    case 'cloud:list-knowledge-bases': {
+      return cloudSyncClient.listKnowledgeBases()
+    }
+    case 'cloud:list-knowledge-documents': {
+      return cloudSyncClient.listKnowledgeDocuments(req.kbId)
+    }
+    case 'cloud:search-knowledge-bases': {
+      const [kbList, hits] = await Promise.all([
+        cloudSyncClient.listKnowledgeBases().catch(() => []),
+        cloudSyncClient.searchKnowledgeBases({
+          query: req.query,
+          knowledgeBaseIds: req.knowledgeBaseIds,
+          documentIds: req.documentIds,
+          limit: req.limit,
+          mode: req.mode,
+          enableRerank: true,
+        }),
+      ])
+      const kbMap = new Map(kbList.map((k) => [k.id, k.name]))
+      return hits.map((hit) => ({
+        ...hit,
+        knowledgeBaseName:
+          hit.knowledgeBaseName || kbMap.get(hit.knowledgeBaseId) || '云端知识库',
+      }))
+    }
+    case 'cloud:get-chunk-context': {
+      return cloudSyncClient.getKnowledgeChunkContext(req.chunkId, req.window ?? 2)
+    }
+    case 'cloud:get-memory-profile': {
+      return cloudSyncClient.getCoreProfile()
+    }
+    case 'cloud:update-memory-profile': {
+      return cloudSyncClient.updateCoreProfile({
+        rawSummary: req.rawSummary,
+        preferences: req.preferences,
+        facts: req.facts,
+      })
+    }
+    case 'cloud:list-daily-memories': {
+      const scopeMode = req.scopeMode || 'workspace'
+      let workspaceKey: string | undefined
+      if (scopeMode === 'workspace') {
+        const targetRoot =
+          req.workspaceRoot !== undefined
+            ? req.workspaceRoot
+            : getActiveWorkspaceIdentifier()
+        const resolved = await resolveAnonymousWorkspaceKey({
+          workspaceRoot: targetRoot,
+          standalone: Boolean(req.standalone) || !targetRoot,
+        })
+        workspaceKey = resolved === 'standalone' ? undefined : resolved
+      }
+      return cloudSyncClient.listDailyMemories({
+        keyword: req.keyword,
+        category: req.category,
+        source: scopeMode === 'all' ? undefined : 'code',
+        workspaceKey: scopeMode === 'workspace' ? workspaceKey : undefined,
+        page: req.page,
+        limit: req.limit,
+      })
+    }
+    case 'cloud:create-daily-memory': {
+      const source = req.source ?? 'code'
+      const targetRoot =
+        req.workspaceRoot !== undefined
+          ? req.workspaceRoot
+          : getActiveWorkspaceIdentifier()
+      const workspaceKey =
+        source === 'code'
+          ? await resolveAnonymousWorkspaceKey({
+              workspaceRoot: targetRoot,
+              standalone: Boolean(req.standalone) || !targetRoot,
+            })
+          : null
+      return cloudSyncClient.createDailyMemory({
+        category: req.category,
+        content: req.content,
+        source,
+        workspaceKey: workspaceKey === 'standalone' ? null : workspaceKey,
+      })
+    }
+    case 'cloud:delete-daily-memory': {
+      return cloudSyncClient.deleteDailyMemory(req.memoryId)
+    }
+    case 'cloud:distill-memory': {
+      return cloudSyncClient.distillCoreProfile()
+    }
+    case 'cloud:extract-session-memory': {
+      const storageRoot = resolveSessionStorageRoot(req.workspaceRoot)
+      const session = await sessionStore.loadSession(storageRoot, req.sessionId)
+      if (!session) {
+        throw new Error('未找到指定会话，无法沉淀记忆')
+      }
+      const digest = buildSanitizedMemoryDigestMessages(session.messages)
+      if (digest.length < 2) {
+        throw new Error('当前会话有效对话不足，暂无可提炼的工程记忆')
+      }
+      const workspaceKey = await resolveAnonymousWorkspaceKey({
+        workspaceRoot: storageRoot,
+        standalone: Boolean(req.standalone) || !storageRoot,
+      })
+      const result = await cloudSyncClient.extractCodeMemories({
+        sessionId: req.sessionId,
+        workspaceKey: workspaceKey === 'standalone' ? null : workspaceKey,
+        messages: digest,
+        immediate: req.immediate ?? true,
+      })
+      emitEvent({
+        kind: 'event',
+        type: 'cloud:memory-extracted',
+        sessionId: req.sessionId,
+        queued: result.queued,
+        extractedCount: result.extractedCount,
+      })
+      return result
+    }
     default:
       throw new Error('不支持的 Runtime 请求类型')
   }
@@ -1862,6 +2013,7 @@ if (process.parentPort) {
         .disposeAll()
         .catch(() => undefined)
         .finally(() => {
+          agentEngine.disposeCloudTimers()
           sshManager.disposeAll()
           terminalManager.disposeAll()
           process.exit(0)

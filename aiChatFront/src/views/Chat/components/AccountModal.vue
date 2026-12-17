@@ -215,10 +215,30 @@
         </section>
 
         <section class="page-ledger-card">
-          <div class="ledger-card-heading">
-            <h3>近期积分变动明细</h3>
+          <div class="ledger-card-heading page-card-tab-head">
+            <div class="page-card-tab-group" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                :aria-selected="pageRightTab === 'ledger'"
+                :class="['page-card-tab-btn', { active: pageRightTab === 'ledger' }]"
+                @click="pageRightTab = 'ledger'"
+              >
+                近期积分变动明细
+              </button>
+              <button
+                type="button"
+                role="tab"
+                :aria-selected="pageRightTab === 'api-keys'"
+                :class="['page-card-tab-btn', { active: pageRightTab === 'api-keys' }]"
+                @click="pageRightTab = 'api-keys'"
+              >
+                API 密钥与开放网关
+              </button>
+            </div>
           </div>
           <CreditLedgerPanel
+            v-if="pageRightTab === 'ledger'"
             :items="recentCreditLedger"
             :loading="ledgerLoading"
             :total="ledgerTotal"
@@ -226,6 +246,11 @@
             :page-size="ledgerPageSize"
             variant="swiss"
             @page-change="handleLedgerPageChange"
+          />
+          <ApiKeyManagerPanel
+            v-else
+            :visible="isPageLayout && pageRightTab === 'api-keys'"
+            @keys-changed="fetchAccountDetails(ledgerPage)"
           />
         </section>
       </div>
@@ -482,6 +507,14 @@
             </div>
           </div>
         </section>
+
+        <!-- Tab 4: 多租户个人 API 密钥管理 -->
+        <section v-show="activeTab === 'api-keys'" class="surface-card api-keys-tab-card">
+          <ApiKeyManagerPanel
+            :visible="isVisible && !isPageLayout && activeTab === 'api-keys'"
+            @keys-changed="fetchAccountDetails(ledgerPage)"
+          />
+        </section>
       </div>
     </div>
   </component>
@@ -505,6 +538,7 @@ import MiniSparkline from '@/components/common/MiniSparkline.vue'
 import AvatarUploader from './AvatarUploader.vue'
 import ChatStatsPanel from './ChatStatsPanel.vue'
 import CreditLedgerPanel from './CreditLedgerPanel.vue'
+import ApiKeyManagerPanel from './ApiKeyManagerPanel.vue'
 import { buildSevenDayCreditTrend, computeRemainingCreditPercent } from '../utils/creditTrend'
 import { getCurrentUserAccount } from '@/api/user'
 import { useConversationStore } from '@/stores'
@@ -522,21 +556,27 @@ defineOptions({
   name: 'AccountModal',
 })
 
+type AccountTabKey = 'overview' | 'ledger' | 'api-keys' | 'profile'
+
 const props = defineProps<{
   open?: boolean
   inline?: boolean
   layoutMode?: 'modal' | 'page'
+  initialTab?: AccountTabKey
 }>()
 
 const emit = defineEmits<{
   'update:open': [value: boolean]
 }>()
 
-type AccountTabKey = 'overview' | 'ledger' | 'profile'
-const activeTab = ref<AccountTabKey>('overview')
+const activeTab = ref<AccountTabKey>(props.initialTab ?? 'overview')
+const pageRightTab = ref<'ledger' | 'api-keys'>(
+  props.initialTab === 'api-keys' ? 'api-keys' : 'ledger',
+)
 const tabOptions = [
   { label: '用量与概览', value: 'overview' },
   { label: '积分流水', value: 'ledger' },
+  { label: 'API 密钥', value: 'api-keys' },
   { label: '账号资料与安全', value: 'profile' },
 ]
 
@@ -563,6 +603,7 @@ const containerProps = computed(() => {
     closable: true,
     centered: true,
     destroyOnClose: true,
+    wrapClassName: 'erj-ceramic-modal',
     width: '920px',
   }
 })
@@ -751,10 +792,21 @@ const handleModalOpenChange = (nextOpen: boolean) => {
 }
 
 watch(
+  () => props.initialTab,
+  (nextTab) => {
+    if (!nextTab) return
+    activeTab.value = nextTab
+    pageRightTab.value = nextTab === 'api-keys' ? 'api-keys' : 'ledger'
+  },
+)
+
+watch(
   isVisible,
   (newValue) => {
     if (newValue) {
-      activeTab.value = 'overview'
+      const preferredTab = props.initialTab ?? 'overview'
+      activeTab.value = preferredTab
+      pageRightTab.value = preferredTab === 'api-keys' ? 'api-keys' : 'ledger'
       ledgerPage.value = 1
       ledgerTotal.value = 0
       recentCreditLedger.value = []
@@ -1248,6 +1300,46 @@ watch(
     font-size: 14.5px;
     font-weight: 700;
     color: var(--erj-ink-primary);
+  }
+}
+
+.page-card-tab-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.page-card-tab-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--erj-canvas);
+  border: 1px solid var(--erj-border);
+}
+
+.page-card-tab-btn {
+  padding: 6px 14px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  font-family: var(--erj-font-display);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--erj-ink-muted);
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+
+  &:hover {
+    color: var(--erj-ink-primary);
+  }
+
+  &.active {
+    background: var(--erj-surface);
+    color: var(--erj-ink-primary);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
   }
 }
 

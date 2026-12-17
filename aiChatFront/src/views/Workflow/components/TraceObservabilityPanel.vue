@@ -111,6 +111,7 @@
           <a-select-option value="workflow_chat">工作流对话</a-select-option>
           <a-select-option value="workflow_debug">工作流调试</a-select-option>
           <a-select-option value="channel">外部接入通道</a-select-option>
+          <a-select-option value="api_gateway">API 网关</a-select-option>
         </a-select>
 
         <a-select
@@ -465,6 +466,8 @@ const getSourceText = (source: AgentTraceSource) => {
       return '画板调试'
     case 'channel':
       return '接入通道'
+    case 'api_gateway':
+      return 'API 网关'
     default:
       return source
   }

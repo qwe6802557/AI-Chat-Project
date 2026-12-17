@@ -35,4 +35,3 @@ export class UserCreditAccount {
   @UpdateDateColumn()
   updatedAt: Date;
 }
-

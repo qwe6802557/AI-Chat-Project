@@ -7,7 +7,11 @@ import { grepSearchTool } from './grep-search.tool'
 import { listDirTool } from './list-dir.tool'
 import { loadSkillTool } from './load-skill.tool'
 import { readFileTool } from './read-file.tool'
+import { readKnowledgeChunkContextTool } from './read-knowledge-chunk-context.tool'
+import { recallCloudMemoryTool } from './recall-cloud-memory.tool'
 import { runCommandTool } from './run-command.tool'
+import { saveCodingMemoryTool } from './save-coding-memory.tool'
+import { searchKnowledgeBaseTool } from './search-knowledge-base.tool'
 import type { ILocalTool } from './tool.interface'
 import { writeFileTool } from './write-file.tool'
 
@@ -29,6 +33,10 @@ export class ToolRegistryService {
       gitInspectTool,
       loadSkillTool,
       delegateSubagentTool,
+      searchKnowledgeBaseTool,
+      readKnowledgeChunkContextTool,
+      recallCloudMemoryTool,
+      saveCodingMemoryTool,
     ]
     for (const tool of builtIns) {
       this.builtinTools.set(tool.name, tool)
@@ -69,23 +77,25 @@ export class ToolRegistryService {
    * 判断工具是否依赖本地项目工作区（load_skill 与外部 MCP 工具可在不关联项目的独立会话中使用）
    */
   requiresWorkspace(tool: ILocalTool): boolean {
-    if (tool.source === 'mcp') return false
+    if (tool.source === 'mcp' || tool.source === 'cloud') return false
     if (tool.name === 'load_skill') return false
     return true
   }
 
   /**
    * 按运行模式与工作区绑定状态导出工具 Schema
-   * - Plan / Ask 仅暴露只读工具；无技能不注入 load_skill；无工作区时隐藏所有本地项目文件/终端/Git/子代理工具
+   * - Plan / Ask 仅暴露只读工具；无技能不注入 load_skill；无工作区时隐藏所有本地项目文件/终端/Git/子代理工具；未登录云端账号时隐藏云端 RAG/记忆工具
    */
   getToolDefinitions(
     mode: AgentExecutionMode,
-    options?: { hasSkills?: boolean; hasWorkspace?: boolean },
+    options?: { hasSkills?: boolean; hasWorkspace?: boolean; hasCloudAuth?: boolean },
   ): CodeToolDefinition[] {
     const includeLoadSkill = options?.hasSkills === true
     const hasWorkspace = options?.hasWorkspace !== false
+    const hasCloudAuth = options?.hasCloudAuth === true
     const builtins = Array.from(this.builtinTools.values()).filter((tool) => {
       if (tool.name === 'load_skill') return includeLoadSkill
+      if (tool.source === 'cloud' && !hasCloudAuth) return false
       if (!hasWorkspace && this.requiresWorkspace(tool)) return false
       return true
     })

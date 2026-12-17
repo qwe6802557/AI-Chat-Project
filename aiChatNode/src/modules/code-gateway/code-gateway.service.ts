@@ -9,6 +9,10 @@ import {
   calculateActualChargeCredits,
   calculateReserveCredits,
 } from '../chat/utils/chat-pricing.util';
+import {
+  GATEWAY_PAYLOAD_LIMITS,
+  inspectGatewayMessagesPayload,
+} from '../chat/utils/gateway-payload.util';
 import { resolveEffectiveSupportsVision } from '../chat/utils/vision-profile.util';
 import { CreditsService } from '../credits/credits.service';
 import { DEFAULT_CHAT_MODEL_CREDIT_COST } from '../credits/types/credits.types';
@@ -45,113 +49,12 @@ export class CodeGatewayService {
   private readonly logger = new Logger(CodeGatewayService.name);
   private static readonly MAX_DEFAULT_OUTPUT_TOKENS = 16384;
   private static readonly FALLBACK_OUTPUT_TOKENS = 8192;
-  /** 单次编码推理请求最多允许携带的图片块数量（当前轮 + 历史保留轮） */
-  private static readonly MAX_IMAGES_PER_REQUEST = 8;
-  /** 单张图片 Base64 字符串长度上限（约对应 1.5MB 原始文件） */
-  private static readonly MAX_SINGLE_IMAGE_BASE64_CHARS = 2 * 1024 * 1024;
-  /** 单次请求全部图片 Base64 总长度上限（为文本与工具 Schema 预留 5MB 请求体余量） */
-  private static readonly MAX_TOTAL_IMAGE_BASE64_CHARS = 4.2 * 1024 * 1024;
-  /** 单张图像预占估算 Token 预算，避免将 Base64 字符误按文本计费导致预占虚高 */
-  private static readonly ESTIMATED_TOKENS_PER_IMAGE = 1200;
-  private static readonly ALLOWED_IMAGE_DATA_URI_RE =
-    /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i;
 
   constructor(
     private readonly aiModelService: AiModelService,
     private readonly aiClientService: AIClientService,
     private readonly creditsService: CreditsService,
   ) {}
-
-  /**
-   * 校验消息中的视觉图像块并分离统计纯文本字符量与图片张数
-   */
-  private inspectMessagesPayload(
-    messages: ChatMessage[],
-    tools?: Array<Record<string, unknown>>,
-  ): {
-    textChars: number;
-    imageCount: number;
-    totalImageBase64Chars: number;
-  } {
-    let textChars = tools ? JSON.stringify(tools).length : 0;
-    let imageCount = 0;
-    let totalImageBase64Chars = 0;
-
-    for (const msg of messages) {
-      if (msg.tool_calls) {
-        textChars += JSON.stringify(msg.tool_calls).length;
-      }
-
-      if (typeof msg.content === 'string') {
-        textChars += msg.content.length;
-        continue;
-      }
-
-      if (!Array.isArray(msg.content)) {
-        continue;
-      }
-
-      for (const rawPart of msg.content) {
-        if (!rawPart || typeof rawPart !== 'object') {
-          continue;
-        }
-        const part = rawPart as unknown as Record<string, unknown>;
-        if (part.type === 'text' && typeof part.text === 'string') {
-          textChars += part.text.length;
-          continue;
-        }
-        if (part.type === 'image_url') {
-          const imageObj = part.image_url as
-            | { url?: unknown; detail?: unknown }
-            | undefined;
-          const url = typeof imageObj?.url === 'string' ? imageObj.url.trim() : '';
-          if (!url) {
-            throw new BadRequestException('图片消息块缺少有效的 image_url.url');
-          }
-
-          imageCount += 1;
-          if (imageCount > CodeGatewayService.MAX_IMAGES_PER_REQUEST) {
-            throw new BadRequestException(
-              `单次编码推理最多支持携带 ${CodeGatewayService.MAX_IMAGES_PER_REQUEST} 张图片`,
-            );
-          }
-
-          if (url.startsWith('data:')) {
-            if (!CodeGatewayService.ALLOWED_IMAGE_DATA_URI_RE.test(url)) {
-              throw new BadRequestException(
-                '仅支持 PNG、JPEG、WebP 或 GIF 格式的 Base64 图片输入',
-              );
-            }
-            if (url.length > CodeGatewayService.MAX_SINGLE_IMAGE_BASE64_CHARS) {
-              throw new BadRequestException(
-                '单张图片体积超过网关限制，请压缩后再发送',
-              );
-            }
-            totalImageBase64Chars += url.length;
-            if (
-              totalImageBase64Chars >
-              CodeGatewayService.MAX_TOTAL_IMAGE_BASE64_CHARS
-            ) {
-              throw new BadRequestException(
-                '本次携带的图片总体积超过网关限制，请减少张数或压缩后再发送',
-              );
-            }
-          } else if (!/^https?:\/\//i.test(url)) {
-            throw new BadRequestException('不支持的图片地址协议，仅允许 Data URI 或 HTTP(S)');
-          }
-          continue;
-        }
-
-        textChars += JSON.stringify(part).length;
-      }
-    }
-
-    return {
-      textChars,
-      imageCount,
-      totalImageBase64Chars,
-    };
-  }
 
   /**
    * 执行单轮编码推理流并完成积分预占与最终结算/释放
@@ -185,7 +88,7 @@ export class CodeGatewayService {
       ...(m.tool_calls ? { tool_calls: m.tool_calls } : {}),
     }));
 
-    const payloadStats = this.inspectMessagesPayload(messages, dto.tools);
+    const payloadStats = inspectGatewayMessagesPayload(messages, dto.tools);
 
     if (payloadStats.imageCount > 0) {
       const canSeeImages = resolveEffectiveSupportsVision({
@@ -214,7 +117,8 @@ export class CodeGatewayService {
     const estimatedPromptTokens = Math.max(
       1,
       Math.ceil(payloadStats.textChars / 3.5) +
-        payloadStats.imageCount * CodeGatewayService.ESTIMATED_TOKENS_PER_IMAGE,
+        payloadStats.imageCount *
+          GATEWAY_PAYLOAD_LIMITS.ESTIMATED_TOKENS_PER_IMAGE,
     );
 
     const billingMode = model.billingMode || 'flat_per_request';
@@ -371,7 +275,8 @@ export class CodeGatewayService {
         emittedReasoningChars > 0;
 
       if (!hasValidOutput) {
-        const released = await releaseSafely('上游未返回有效内容，返还预占积分');
+        const released =
+          await releaseSafely('上游未返回有效内容，返还预占积分');
         onEvent({
           type: 'error',
           error: '模型未返回有效回复或工具指令，预占积分已全额退还',
@@ -388,7 +293,9 @@ export class CodeGatewayService {
         completionTokens: Math.max(
           1,
           Math.ceil(
-            (emittedAnswerChars + emittedReasoningChars + emittedToolCallChars) /
+            (emittedAnswerChars +
+              emittedReasoningChars +
+              emittedToolCallChars) /
               3.5,
           ),
         ),

@@ -19,7 +19,7 @@ export interface PolicyOptions {
 }
 
 export interface ToolPolicyMetadata {
-  source?: 'builtin' | 'mcp' | 'skill' | 'subagent'
+  source?: 'builtin' | 'mcp' | 'skill' | 'subagent' | 'cloud'
   mcpMeta?: BridgedMcpToolMeta
 }
 
@@ -29,6 +29,9 @@ const READONLY_TOOLS = new Set([
   'grep_search',
   'git_inspect',
   'load_skill',
+  'search_knowledge_base',
+  'read_knowledge_chunk_context',
+  'recall_cloud_memory',
 ])
 
 const EDIT_TOOLS = new Set(['edit_file', 'write_file'])
@@ -77,6 +80,21 @@ export class PermissionPolicyEngine {
     }
 
     const mode = options.permissionMode
+
+    if (toolName === 'save_coding_memory') {
+      if (mode === 'turbo') {
+        return {
+          level: 'low',
+          decision: 'auto',
+          reason: '完全访问模式已自动放行云端工程记忆沉淀',
+        }
+      }
+      return {
+        level: 'low',
+        decision: 'ask',
+        reason: '向云端长期记忆库写入工程决策，请确认同步内容不含敏感信息',
+      }
+    }
 
     if (toolName === 'delegate_subagent') {
       const subMode = args.mode === 'worker' ? 'worker' : 'research'

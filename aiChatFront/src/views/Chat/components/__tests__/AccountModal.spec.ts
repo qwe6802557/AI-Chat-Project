@@ -5,6 +5,24 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mockGetCurrentUserAccount = vi.fn()
 
+const { mockListApiKeysInAccount, mockGetActiveModelsInAccount } = vi.hoisted(() => ({
+  mockListApiKeysInAccount: vi.fn().mockResolvedValue({ code: 0, data: [], message: 'ok' }),
+  mockGetActiveModelsInAccount: vi.fn().mockResolvedValue({ code: 0, data: [], message: 'ok' }),
+}))
+
+vi.mock('@/api/api-keys', () => ({
+  listApiKeys: mockListApiKeysInAccount,
+  createApiKey: vi.fn(),
+  updateApiKey: vi.fn(),
+  revokeApiKey: vi.fn(),
+  deleteApiKey: vi.fn(),
+  getApiKeyStats: vi.fn(),
+}))
+
+vi.mock('@/api/model', () => ({
+  getActiveModels: mockGetActiveModelsInAccount,
+}))
+
 vi.mock('@/api/user', () => ({
   getCurrentUserAccount: mockGetCurrentUserAccount,
 }))
@@ -147,6 +165,7 @@ const mountAccountModal = async (initialOpen = false) => {
         },
         'a-progress': true,
         'a-input': true,
+        'a-select': true,
         'a-button': {
           props: ['loading', 'disabled'],
           emits: ['click'],
@@ -187,6 +206,8 @@ describe('AccountModal', () => {
     vi.clearAllMocks()
     localStorage.clear()
     setActivePinia(createPinia())
+    mockListApiKeysInAccount.mockResolvedValue({ code: 0, data: [], message: 'ok' })
+    mockGetActiveModelsInAccount.mockResolvedValue({ code: 0, data: [], message: 'ok' })
   })
 
   it('loads summary and renders credit ledger preview when opened', async () => {
@@ -373,5 +394,10 @@ describe('AccountModal', () => {
     expect(wrapper.find('.profile-tab-card').text()).toContain('tester@example.com')
     expect(wrapper.find('.profile-tab-card').text()).toContain('138****8000')
     expect(wrapper.find('.profile-tab-card').text()).toContain('user-1234567890-tail')
+
+    await wrapper.find('.seg-api-keys').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.api-keys-tab-card').attributes('style') ?? '').not.toContain('display: none')
+    expect(mockListApiKeysInAccount).toHaveBeenCalledTimes(1)
   }, 30000)
 })

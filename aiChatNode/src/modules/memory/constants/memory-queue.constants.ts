@@ -14,6 +14,8 @@ export const MEMORY_FALLBACK_MAX_CHARS = 1500;
 export interface MemoryExtractJobData {
   userId: string;
   sessionId: string;
+  source?: 'chat' | 'code';
+  workspaceKey?: string | null;
   fallbackMessages?: Array<{ role: string; content: string }>;
 }
 
@@ -30,8 +32,12 @@ export function isUuidIdentifier(value: string): boolean {
 export function buildMemoryExtractJobId(
   userId: string,
   sessionId: string,
+  source: 'chat' | 'code' = 'chat',
 ): string {
   const safeUser = userId.trim().replace(/:/g, '_');
   const safeSession = sessionId.trim().replace(/:/g, '_');
+  if (source === 'code') {
+    return `mem-extract__code__${safeUser}__${safeSession}`;
+  }
   return `mem-extract__${safeUser}__${safeSession}`;
 }

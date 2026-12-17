@@ -84,6 +84,28 @@
               </span>
             </button>
 
+            <div class="rail-group-label">云端协同</div>
+            <button
+              type="button"
+              :class="['rail-item', { active: activeTab === 'cloud-kb' }]"
+              @click="activeTab = 'cloud-kb'"
+            >
+              <span>知识库挂载</span>
+              <span class="rail-count mono-num">
+                {{ cloudSyncStore.boundKbIds.length }}
+              </span>
+            </button>
+            <button
+              type="button"
+              :class="['rail-item', { active: activeTab === 'cloud-memory' }]"
+              @click="activeTab = 'cloud-memory'"
+            >
+              <span>记忆库管理</span>
+              <span class="rail-count mono-num">
+                {{ cloudSyncStore.memoryTotal }}
+              </span>
+            </button>
+
             <div class="rail-group-label">运行底座</div>
             <button
               type="button"
@@ -136,6 +158,13 @@
 
               <HooksManagerPanel v-else-if="activeTab === 'hooks'" />
 
+              <CloudKnowledgePanel
+                v-else-if="activeTab === 'cloud-kb'"
+                @attach-context="handleAttachCloudContext"
+              />
+
+              <CloudMemoryPanel v-else-if="activeTab === 'cloud-memory'" />
+
               <section v-else class="builtin-panel">
                 <header class="section-header">
                   <h2 class="section-title">内置工具</h2>
@@ -180,13 +209,17 @@ import type {
   DiscoveredSkillSummary,
 } from '../../../../../electron/ipc/protocol'
 import { useAgentTaskStore } from '@/stores/agentTask'
+import { useCloudSyncStore } from '@/stores/cloudSync'
 import { useEcosystemStore } from '@/stores/ecosystem'
 import {
   BUILTIN_RUNTIME_TOOLS,
   BUILTIN_SLASH_SKILLS,
+  type McpModalTab,
   type SlashSkillItem,
   useWorkbenchLayoutStore,
 } from '@/stores/workbenchLayout'
+import CloudKnowledgePanel from './CloudKnowledgePanel.vue'
+import CloudMemoryPanel from './CloudMemoryPanel.vue'
 import HooksManagerPanel from './HooksManagerPanel.vue'
 import McpLogsPanel from './McpLogsPanel.vue'
 import McpResourcesPromptsPanel from './McpResourcesPromptsPanel.vue'
@@ -202,8 +235,9 @@ const emit = defineEmits<{
 const layoutStore = useWorkbenchLayoutStore()
 const agentStore = useAgentTaskStore()
 const ecosystemStore = useEcosystemStore()
+const cloudSyncStore = useCloudSyncStore()
 
-const activeTab = ref<'mcp' | 'resources' | 'logs' | 'skills' | 'rules' | 'hooks' | 'tools'>('mcp')
+const activeTab = ref<McpModalTab>('mcp')
 const focusedServerId = ref<string>('all')
 
 const categoryLabel = (cat: 'readonly' | 'write' | 'terminal') => {
@@ -236,6 +270,10 @@ const handleAttachResource = (mention: ContextMentionPayload) => {
   message.success(`已将 MCP 资源 ${mention.label} 引用到当前对话`)
 }
 
+const handleAttachCloudContext = (mention: ContextMentionPayload) => {
+  emit('attach-context', mention)
+}
+
 const handleApplyMcpPrompt = (promptText: string, promptName: string) => {
   emit('apply-skill', promptText)
   layoutStore.closeMcpModal()
@@ -262,7 +300,9 @@ watch(
   () => layoutStore.mcpModalOpen,
   (open) => {
     if (open) {
+      activeTab.value = layoutStore.mcpModalInitialTab || 'mcp'
       void ecosystemStore.syncAll().catch(() => undefined)
+      void cloudSyncStore.syncAll().catch(() => undefined)
     }
   },
 )
@@ -280,7 +320,7 @@ onBeforeUnmount(() => {
 .eco-overlay {
   position: fixed;
   inset: 0;
-  z-index: 1050;
+  z-index: 1200;
   background: var(--erj-modal-backdrop);
   backdrop-filter: blur(8px);
   display: flex;

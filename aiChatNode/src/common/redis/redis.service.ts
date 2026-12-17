@@ -178,7 +178,22 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     return Boolean(res);
   }
 
-  async hIncrBy(key: string, field: string, increment: number): Promise<number> {
+  /**
+   * 原子自增并在首次写入时设置过期时间（用于分布式网关限流窗口）
+   */
+  async incrWithTtl(key: string, ttlSeconds: number): Promise<number> {
+    const count = await this.client.incr(key);
+    if (count === 1 && ttlSeconds > 0) {
+      await this.client.expire(key, ttlSeconds);
+    }
+    return count;
+  }
+
+  async hIncrBy(
+    key: string,
+    field: string,
+    increment: number,
+  ): Promise<number> {
     return this.client.hIncrBy(key, field, increment);
   }
 

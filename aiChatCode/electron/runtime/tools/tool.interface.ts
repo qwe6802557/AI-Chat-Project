@@ -1,11 +1,13 @@
 import type { CodeToolDefinition } from '@erj/shared'
 import type {
   AgentExecutionMode,
+  CloudRagCitationItem,
   FileDiffRecord,
   SubagentExecutionSnapshot,
   SubagentMode,
 } from '../../ipc/protocol'
 import type { CheckpointService } from '../checkpoint/checkpoint.service'
+import type { CloudSyncClient } from '../cloud/cloud-sync.client'
 import type { WorkspaceGuard } from '../security/workspace-guard'
 import type { SkillRegistryService } from '../skills/skill-registry.service'
 import type { TerminalManagerService } from '../terminal/terminal-manager.service'
@@ -41,6 +43,12 @@ export interface LocalToolContext {
   checkpointService: CheckpointService
   terminalManager: TerminalManagerService
   skillRegistry?: SkillRegistryService
+  cloudSyncClient?: CloudSyncClient
+  boundKnowledgeBaseIds?: string[]
+  explicitMentionKbIds?: string[]
+  explicitMentionDocIds?: string[]
+  workspaceKey?: string
+  includeGlobalChatMemory?: boolean
   abortSignal: AbortSignal
   onFileChanged?: (diff: FileDiffRecord) => void
   onCommandOutput?: (chunk: string) => void
@@ -68,6 +76,7 @@ export interface LocalToolResult {
   additions?: number
   deletions?: number
   subagent?: SubagentExecutionSnapshot
+  cloudCitations?: CloudRagCitationItem[]
 }
 
 /**
@@ -89,7 +98,7 @@ export interface ILocalTool {
   readonly name: string
   readonly title: string
   readonly readonly: boolean
-  readonly source?: 'builtin' | 'mcp' | 'skill' | 'subagent'
+  readonly source?: 'builtin' | 'mcp' | 'skill' | 'subagent' | 'cloud'
   readonly mcpMeta?: BridgedMcpToolMeta
   readonly definition: CodeToolDefinition
   execute: (

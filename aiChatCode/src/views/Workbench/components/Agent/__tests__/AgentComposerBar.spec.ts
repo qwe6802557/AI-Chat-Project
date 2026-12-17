@@ -2,6 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { useAgentTaskStore } from '@/stores/agentTask'
+import { useCloudSyncStore } from '@/stores/cloudSync'
 import { useEcosystemStore } from '@/stores/ecosystem'
 import { useWorkspaceStore } from '@/stores/workspace'
 import AgentComposerBar from '../AgentComposerBar.vue'
@@ -251,5 +252,37 @@ describe('AgentComposerBar', () => {
     expect(agentStore.effectiveModelId).toBe('anthropic/claude-sonnet-4')
     expect(wrapper.find('.vision-gate-banner').exists()).toBe(false)
     expect((wrapper.find('.circle-send-btn').element as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('键入 @kb 时过滤云端知识库并支持插入 kb: 上下文引用标签', async () => {
+    const cloudStore = useCloudSyncStore()
+    cloudStore.hydratePreviewCloud()
+
+    const wrapper = mount(AgentComposerBar, {
+      global: {
+        stubs: {
+          'a-dropdown': { template: '<div><slot /><slot name="overlay" /></div>' },
+          'a-menu': { template: '<div><slot /></div>' },
+          'a-menu-item': { template: '<div><slot /></div>' },
+          'a-menu-divider': { template: '<hr />' },
+          NewSessionContextBar: { template: '<div />' },
+          ContextRingMeter: { template: '<div />' },
+          ImageLightboxModal: { template: '<div />' },
+        },
+      },
+    })
+
+    const textarea = wrapper.find('.composer-textarea')
+    await textarea.setValue('@kb:')
+    await wrapper.vm.$nextTick()
+
+    const rows = wrapper.findAll('.mention-popover .mention-item')
+    expect(rows.some((r) => r.text().includes('aiChatProjects 架构规范库'))).toBe(true)
+
+    const targetRow = rows.find((r) => r.text().includes('aiChatProjects 架构规范库'))
+    await targetRow!.trigger('mousedown')
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.find('.mentioned-strip').text()).toContain('KB:aiChatProjects 架构规范库')
   })
 })

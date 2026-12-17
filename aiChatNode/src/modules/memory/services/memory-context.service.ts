@@ -2,9 +2,12 @@ import { Injectable, Logger, OnModuleDestroy, Optional } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Queue } from 'bullmq';
-import { Repository } from 'typeorm';
+import { IsNull, Repository, type FindOptionsWhere } from 'typeorm';
 import { AgentCoreProfile } from '../entities/agent-core-profile.entity';
-import { AgentDailyMemory } from '../entities/agent-daily-memory.entity';
+import {
+  AgentDailyMemory,
+  type MemorySource,
+} from '../entities/agent-daily-memory.entity';
 import {
   MEMORY_EXTRACT_QUEUE,
   MEMORY_FALLBACK_MAX_CHARS,
@@ -25,12 +28,23 @@ export interface RecalledMemoryItem {
   content: string;
   dateKey: string;
   score: number;
+  source?: MemorySource;
+  workspaceKey?: string | null;
 }
 
 export interface MemoryInjectionResult {
   promptAddition: string;
   recalledMemories: RecalledMemoryItem[];
   hasCoreProfile: boolean;
+}
+
+export interface CodeMemoryRecallParams {
+  userId: string;
+  query?: string;
+  workspaceKey?: string | null;
+  includeCoreProfile?: boolean;
+  includeGlobalChatMemory?: boolean;
+  limit?: number;
 }
 
 /**
@@ -171,6 +185,234 @@ export class MemoryContextService implements OnModuleDestroy {
   }
 
   /**
+   * 编码工作台专用的项目作用域记忆召回（支持首轮无 Query 温启动与语义按需检索）
+   */
+  async buildCodeMemoryRecall(
+    params: CodeMemoryRecallParams,
+  ): Promise<MemoryInjectionResult> {
+    const limit = Math.max(1, Math.min(20, params.limit ?? 6));
+    const trimmedQuery = params.query?.trim() ?? '';
+    const workspaceKey = params.workspaceKey?.trim() || null;
+    const includeCoreProfile = params.includeCoreProfile !== false;
+    const includeGlobalChatMemory = Boolean(params.includeGlobalChatMemory);
+
+    let hasCoreProfile = false;
+    let profileSection: string | null = null;
+    const recalledMemories: RecalledMemoryItem[] = [];
+
+    const loadProfile = async (): Promise<void> => {
+      if (!includeCoreProfile) return;
+      try {
+        const profile = await this.coreProfileRepo.findOne({
+          where: { userId: params.userId },
+        });
+        if (profile && profile.rawSummary.trim()) {
+          hasCoreProfile = true;
+          profileSection = `<user_core_profile>\n# 用户核心长期画像与工作规则（跨会话生效）：\n${profile.rawSummary.trim()}\n</user_core_profile>`;
+        }
+      } catch (err: unknown) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        this.logger.warn(`读取编码核心画像失败: ${errMsg}`);
+      }
+    };
+
+    const loadScopedMemories = async (): Promise<void> => {
+      try {
+        if (trimmedQuery.length >= 2) {
+          const codeRes = await this.memoryVectorStore.searchDailyMemories(
+            params.userId,
+            trimmedQuery,
+            {
+              source: 'code',
+              workspaceKey,
+              limit,
+              forAutoRecall: true,
+            },
+          );
+          for (const item of codeRes.items) {
+            recalledMemories.push({
+              id: item.id,
+              category: item.category,
+              content: item.content,
+              dateKey: item.dateKey,
+              score: item.score ?? 0,
+              source: item.source ?? 'code',
+              workspaceKey: item.workspaceKey ?? null,
+            });
+          }
+
+          if (includeGlobalChatMemory && recalledMemories.length < limit) {
+            const chatRes = await this.memoryVectorStore.searchDailyMemories(
+              params.userId,
+              trimmedQuery,
+              {
+                source: 'chat',
+                limit: Math.max(1, limit - recalledMemories.length),
+                forAutoRecall: true,
+              },
+            );
+            for (const item of chatRes.items) {
+              if (!recalledMemories.some((m) => m.id === item.id)) {
+                recalledMemories.push({
+                  id: item.id,
+                  category: item.category,
+                  content: item.content,
+                  dateKey: item.dateKey,
+                  score: item.score ?? 0,
+                  source: 'chat',
+                  workspaceKey: null,
+                });
+              }
+            }
+          }
+          return;
+        }
+
+        const whereClauses: Array<FindOptionsWhere<AgentDailyMemory>> =
+          workspaceKey
+            ? [
+                {
+                  userId: params.userId,
+                  source: 'code',
+                  workspaceKey,
+                  isArchived: false,
+                },
+                {
+                  userId: params.userId,
+                  source: 'code',
+                  workspaceKey: IsNull(),
+                  isArchived: false,
+                },
+              ]
+            : [
+                {
+                  userId: params.userId,
+                  source: 'code',
+                  workspaceKey: IsNull(),
+                  isArchived: false,
+                },
+              ];
+
+        if (includeGlobalChatMemory) {
+          whereClauses.push({
+            userId: params.userId,
+            source: 'chat',
+            isArchived: false,
+          });
+        }
+
+        const rows = await this.dailyMemoryRepo.find({
+          where: whereClauses,
+          order: { updatedAt: 'DESC' },
+          take: limit,
+        });
+
+        for (const row of rows) {
+          recalledMemories.push({
+            id: row.id,
+            category: row.category,
+            content: row.content,
+            dateKey: row.dateKey,
+            score: workspaceKey && row.workspaceKey === workspaceKey ? 1 : 0.85,
+            source: row.source ?? 'code',
+            workspaceKey: row.workspaceKey ?? null,
+          });
+        }
+      } catch (err: unknown) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        this.logger.warn(`读取编码作用域记忆失败: ${errMsg}`);
+      }
+    };
+
+    await Promise.all([loadProfile(), loadScopedMemories()]);
+
+    const parts: string[] = [];
+    if (profileSection) {
+      parts.push(profileSection);
+    }
+    if (recalledMemories.length > 0) {
+      const lines = recalledMemories
+        .slice(0, limit)
+        .map((m) => {
+          const scopeTag =
+            m.source === 'chat'
+              ? '主站记忆'
+              : m.workspaceKey
+                ? '当前项目'
+                : '通用工程';
+          return `- [${m.dateKey} · ${scopeTag} · ${m.category}] ${m.content}`;
+        })
+        .join('\n');
+      parts.push(
+        `<coding_workspace_memory>\n# 关联项目工程决策与历史经验（按需参考）：\n${lines}\n</coding_workspace_memory>`,
+      );
+    }
+
+    return {
+      promptAddition: parts.join('\n\n'),
+      recalledMemories: recalledMemories.slice(0, limit),
+      hasCoreProfile,
+    };
+  }
+
+  /**
+   * 投递编码工作台已脱敏会话摘要进 BullMQ 延迟提取队列
+   */
+  recordCodeSessionActivity(params: {
+    userId: string;
+    sessionId: string;
+    workspaceKey?: string | null;
+    messages: Array<{ role: string; content: string }>;
+  }): { queued: boolean; mode: 'delayed' | 'fallback_timer' } {
+    const cleanMessages = params.messages
+      .filter((m) => m.role === 'user' || m.role === 'assistant')
+      .slice(-MEMORY_FALLBACK_MAX_MESSAGES)
+      .map((m) => ({
+        role: m.role,
+        content: m.content.trim().slice(0, MEMORY_FALLBACK_MAX_CHARS),
+      }))
+      .filter((m) => m.content.length > 0);
+
+    if (cleanMessages.length < 2) {
+      return { queued: false, mode: 'delayed' };
+    }
+
+    const scopeOptions = {
+      source: 'code' as MemorySource,
+      workspaceKey: params.workspaceKey?.trim() || null,
+    };
+
+    if (this.memoryQueue) {
+      void this.enqueueDelayedExtraction(
+        params.userId,
+        params.sessionId,
+        cleanMessages,
+        scopeOptions,
+      ).catch((err: unknown) => {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        this.logger.warn(
+          `投递 BullMQ 编码记忆任务失败，回退进程内防抖定时器: ${errMsg}`,
+        );
+        this.scheduleFallbackTimer(
+          params.userId,
+          params.sessionId,
+          cleanMessages,
+          scopeOptions,
+        );
+      });
+      return { queued: true, mode: 'delayed' };
+    }
+
+    this.scheduleFallbackTimer(
+      params.userId,
+      params.sessionId,
+      cleanMessages,
+      scopeOptions,
+    );
+    return { queued: true, mode: 'fallback_timer' };
+  }
+
+  /**
    * 记录会话活动并投递/防抖刷新 BullMQ 3 分钟延迟提取任务（无队列时平滑回退本地 unref 定时器）
    */
   recordSessionActivity(
@@ -224,10 +466,12 @@ export class MemoryContextService implements OnModuleDestroy {
     userId: string,
     sessionId: string,
     fallbackMessages?: Array<{ role: string; content: string }>,
+    options?: { source?: MemorySource; workspaceKey?: string | null },
   ): Promise<void> {
     if (!this.memoryQueue) return;
 
-    const baseJobId = buildMemoryExtractJobId(userId, sessionId);
+    const source: MemorySource = options?.source === 'code' ? 'code' : 'chat';
+    const baseJobId = buildMemoryExtractJobId(userId, sessionId, source);
     const existingJob = await this.memoryQueue.getJob(baseJobId);
     let targetJobId = baseJobId;
 
@@ -248,9 +492,17 @@ export class MemoryContextService implements OnModuleDestroy {
       }
     }
 
-    const payload: MemoryExtractJobData = fallbackMessages
-      ? { userId, sessionId, fallbackMessages }
-      : { userId, sessionId };
+    const payload: MemoryExtractJobData = {
+      userId,
+      sessionId,
+      ...(source === 'code'
+        ? {
+            source,
+            workspaceKey: options?.workspaceKey?.trim() || null,
+          }
+        : {}),
+      ...(fallbackMessages ? { fallbackMessages } : {}),
+    };
 
     await this.memoryQueue.add('extract-session', payload, {
       jobId: targetJobId,
@@ -264,8 +516,10 @@ export class MemoryContextService implements OnModuleDestroy {
     userId: string,
     sessionId: string,
     messages: Array<{ role: string; content: string }>,
+    options?: { source?: MemorySource; workspaceKey?: string | null },
   ): void {
-    const key = `${userId}:${sessionId}`;
+    const source: MemorySource = options?.source === 'code' ? 'code' : 'chat';
+    const key = `${source}:${userId}:${sessionId}`;
     const existing = this.idleTimers.get(key);
     if (existing) {
       clearTimeout(existing);
@@ -278,7 +532,7 @@ export class MemoryContextService implements OnModuleDestroy {
 
     const timer = setTimeout(() => {
       this.idleTimers.delete(key);
-      void this.runIdleExtraction(userId, sessionId, snapshot);
+      void this.runIdleExtraction(userId, sessionId, snapshot, options);
     }, MEMORY_IDLE_DELAY_MS);
 
     if (typeof timer.unref === 'function') {
@@ -294,13 +548,22 @@ export class MemoryContextService implements OnModuleDestroy {
     userId: string,
     sessionId: string,
     messages: Array<{ role: string; content: string }>,
+    options?: { source?: MemorySource; workspaceKey?: string | null },
   ): Promise<number> {
     try {
-      const extractedCount = await this.extractorService.extractFromSession(
-        userId,
-        sessionId,
-        messages,
-      );
+      const extractedCount =
+        options?.source === 'code'
+          ? await this.extractorService.extractFromSession(
+              userId,
+              sessionId,
+              messages,
+              options,
+            )
+          : await this.extractorService.extractFromSession(
+              userId,
+              sessionId,
+              messages,
+            );
       if (extractedCount > 0) {
         const unarchivedCount = await this.dailyMemoryRepo.count({
           where: { userId, isArchived: false },
@@ -324,12 +587,21 @@ export class MemoryContextService implements OnModuleDestroy {
     userId: string,
     sessionId: string,
     messages: Array<{ role: string; content: string }>,
+    options?: { source?: MemorySource; workspaceKey?: string | null },
   ): Promise<number> {
-    const count = await this.extractorService.extractFromSession(
-      userId,
-      sessionId,
-      messages,
-    );
+    const count =
+      options?.source === 'code'
+        ? await this.extractorService.extractFromSession(
+            userId,
+            sessionId,
+            messages,
+            options,
+          )
+        : await this.extractorService.extractFromSession(
+            userId,
+            sessionId,
+            messages,
+          );
     if (count > 0) {
       await this.distillerService.distillCoreProfile(userId);
     }

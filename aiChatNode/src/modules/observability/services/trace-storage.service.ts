@@ -27,6 +27,7 @@ export interface CreateTraceInput {
   workflowId?: string | null;
   sessionId?: string | null;
   channelInstanceId?: string | null;
+  apiKeyId?: string | null;
   roleId?: string | null;
   title?: string | null;
 }
@@ -66,6 +67,7 @@ export interface ListTracesQuery {
   status?: AgentTraceStatus;
   workflowId?: string;
   channelInstanceId?: string;
+  apiKeyId?: string;
   traceId?: string;
   days?: number;
   page?: number;
@@ -141,6 +143,7 @@ export class TraceStorageService implements OnModuleInit, OnModuleDestroy {
         workflowId: input.workflowId ?? null,
         sessionId: input.sessionId ?? null,
         channelInstanceId: input.channelInstanceId ?? null,
+        apiKeyId: input.apiKeyId ?? null,
         roleId: input.roleId ?? null,
         title: input.title ? summarizeTracePayload(input.title, 150) : null,
         status: 'running',
@@ -287,6 +290,11 @@ export class TraceStorageService implements OnModuleInit, OnModuleDestroy {
     if (query.channelInstanceId) {
       qb.andWhere('trace.channelInstanceId = :channelInstanceId', {
         channelInstanceId: query.channelInstanceId,
+      });
+    }
+    if (query.apiKeyId) {
+      qb.andWhere('trace.apiKeyId = :apiKeyId', {
+        apiKeyId: query.apiKeyId,
       });
     }
     if (query.traceId?.trim()) {

@@ -15,6 +15,7 @@ import {
 import type {
   ActiveAgentRunSnapshot,
   AgentExecutionMode,
+  CloudRagCitationItem,
   ContextMentionPayload,
   ExecutionPermissionMode,
   FileDiffRecord,
@@ -29,6 +30,10 @@ import type {
   SessionWorktreeBinding,
 } from '../../ipc/protocol'
 import type { CheckpointService } from '../checkpoint/checkpoint.service'
+import type { CloudSyncClient } from '../cloud/cloud-sync.client'
+import { buildSanitizedMemoryDigestMessages } from '../cloud/coding-memory.sanitizer'
+import type { WorkspaceCloudPrefsStore } from '../cloud/workspace-cloud-prefs.store'
+import { resolveAnonymousWorkspaceKey } from '../cloud/workspace-scope.util'
 import { normalizePathKey } from '../git/git-exec'
 import type {
   HookRunnerService,
@@ -63,6 +68,8 @@ const MAX_PARALLEL_SUBAGENTS = 3
 const MAX_RETAINED_VISION_TURNS = 2
 /** 多轮汇总携带给 LLM 的图像 Data URI 字符总预算，避免触发网关 5MB 请求体限制 */
 const MAX_VISION_PAYLOAD_CHARS = 3.6 * 1024 * 1024
+/** 会话结束后触发脱敏工程记忆异步提取的空闲防抖延迟（3 分钟） */
+const CLOUD_MEMORY_IDLE_EXTRACT_MS = 180_000
 
 interface PendingApprovalEntry {
   resolve: (decision: {
@@ -119,6 +126,7 @@ export class AgentLoopEngine {
   private readonly activeRuns = new Map<string, ActiveRunState>()
   private readonly activeWriteRoots = new Map<string, string>()
   private readonly pendingApprovals = new Map<string, PendingApprovalEntry>()
+  private readonly memoryExtractTimers = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly permissionPolicy = new PermissionPolicyEngine()
   private readonly diagnosticsGate: DiagnosticsGateService
 
@@ -141,8 +149,17 @@ export class AgentLoopEngine {
     private readonly subagentRunner?: SubagentRunnerService,
     private readonly ruleRegistry?: RuleRegistryService,
     private readonly hookRunner?: HookRunnerService,
+    private readonly cloudSyncClient?: CloudSyncClient,
+    private readonly workspacePrefsStore?: WorkspaceCloudPrefsStore,
   ) {
     this.diagnosticsGate = diagnosticsGate ?? new DiagnosticsGateService()
+  }
+
+  disposeCloudTimers(): void {
+    for (const timer of this.memoryExtractTimers.values()) {
+      clearTimeout(timer)
+    }
+    this.memoryExtractTimers.clear()
   }
 
   isRunning(sessionId: string): boolean {
@@ -317,6 +334,12 @@ export class AgentLoopEngine {
       this.activeWriteRoots.set(writeRootKey, sessionId)
     }
 
+    const pendingTimer = this.memoryExtractTimers.get(sessionId)
+    if (pendingTimer) {
+      clearTimeout(pendingTimer)
+      this.memoryExtractTimers.delete(sessionId)
+    }
+
     const existingSession = await this.sessionStore.loadSession(
       sessionStorageRoot,
       sessionId,
@@ -325,20 +348,62 @@ export class AgentLoopEngine {
       ? [...existingSession.messages]
       : []
 
+    const hasCloudAuth = Boolean(this.cloudSyncClient?.hasCredentials())
+    const cloudPrefs = this.workspacePrefsStore
+      ? await this.workspacePrefsStore.getPrefs(sessionStorageRoot || '')
+      : undefined
+    const workspaceKey = hasCloudAuth
+      ? await resolveAnonymousWorkspaceKey({
+          workspaceRoot: sessionStorageRoot || executionRoot,
+          standalone: !hasWorkspace,
+        })
+      : undefined
+
     const mentionedBlock =
       hasWorkspace && params.mentionedFiles && params.mentionedFiles.length > 0
         ? `\n\n[用户引用的工作区文件]: ${params.mentionedFiles.join(', ')}`
         : ''
-    const richContextBlock = await this.buildContextMentionsBlock(
+    const mentionResolution = await this.buildContextMentionsBlock(
       workspaceGuard,
       remoteWorkspace,
       params.contextMentions,
+      params.prompt,
+      abortController.signal,
     )
+    const richContextBlock = mentionResolution.textBlock
     const activatedSkillBlock = await this.buildActivatedSkillsBlock(
       params.prompt,
       params.activatedSkills,
       !hasWorkspace,
     )
+
+    // 仅在会话首轮温和注入云端长期记忆（保护多轮工具调用间的 System Prompt Prefix 缓存）
+    let cloudMemoryContextBlock = ''
+    if (
+      historyMessages.length === 0 &&
+      hasCloudAuth &&
+      cloudPrefs?.memoryAutoRecall !== false &&
+      this.cloudSyncClient
+    ) {
+      try {
+        const recallRes = await this.cloudSyncClient.recallCodeMemories(
+          {
+            query: params.prompt.trim().slice(0, 300),
+            workspaceKey: workspaceKey === 'standalone' ? undefined : workspaceKey,
+            includeCoreProfile: true,
+            includeGlobalChatMemory: Boolean(cloudPrefs?.includeGlobalChatMemory),
+            limit: 6,
+          },
+          undefined,
+          abortController.signal,
+        )
+        if (recallRes.promptAddition.trim()) {
+          cloudMemoryContextBlock = recallRes.promptAddition.trim()
+        }
+      } catch {
+        // 云端记忆拉取异常不阻断本地编码任务
+      }
+    }
 
     // 触发 SessionStart 生命周期 Hook，采集动态环境上下文
     const sessionStartHookResult = await runHooks({
@@ -353,6 +418,7 @@ export class AgentLoopEngine {
       : ''
 
     const combinedExtraContext = [
+      cloudMemoryContextBlock,
       richContextBlock,
       activatedSkillBlock,
       sessionHookContext,
@@ -460,6 +526,26 @@ export class AgentLoopEngine {
     const remoteTopLevel = remoteWorkspace
       ? await remoteWorkspace.listTopLevelSummary()
       : undefined
+    let boundKbNames: string[] = []
+    if (
+      hasCloudAuth &&
+      cloudPrefs &&
+      cloudPrefs.boundKnowledgeBaseIds.length > 0 &&
+      this.cloudSyncClient
+    ) {
+      try {
+        const kbList = await this.cloudSyncClient.listKnowledgeBases(
+          undefined,
+          abortController.signal,
+        )
+        const kbMap = new Map(kbList.map((k) => [k.id, k.name]))
+        boundKbNames = cloudPrefs.boundKnowledgeBaseIds
+          .map((id) => kbMap.get(id))
+          .filter((name): name is string => Boolean(name))
+      } catch {
+        // 忽略列表展示异常，保留系统提示词降级说明
+      }
+    }
     const systemPrompt = await buildCodingSystemPrompt({
       workspaceRoot: executionRoot || undefined,
       mode,
@@ -470,7 +556,26 @@ export class AgentLoopEngine {
       osLabelOverride: remoteWorkspace?.osLabel,
       topLevelSummaryOverride: remoteTopLevel,
       isRemoteWorkspace: Boolean(remoteWorkspace),
+      cloudCapabilities: hasCloudAuth
+        ? { hasAuth: true, boundKnowledgeBaseNames: boundKbNames }
+        : undefined,
     })
+
+    if (mentionResolution.kbCitations.length > 0) {
+      this.upsertToolStep(assistantMsg, {
+        id: `kb_ctx_${turnId}`,
+        name: 'kb_context_attach',
+        title: '云端知识库 · @kb 引用检索',
+        status: 'success',
+        source: 'cloud',
+        args: {
+          knowledgeBaseIds: mentionResolution.mentionKbIds,
+          documentIds: mentionResolution.mentionDocIds,
+        },
+        summary: `命中 ${mentionResolution.kbCitations.length} 条切片`,
+        cloudCitations: mentionResolution.kbCitations,
+      })
+    }
 
     if (sessionStartHookResult) {
       for (const outcome of sessionStartHookResult.outcomes) {
@@ -532,6 +637,7 @@ export class AgentLoopEngine {
         const tools = this.toolRegistry.getToolDefinitions(mode, {
           hasSkills: availableSkills.length > 0,
           hasWorkspace,
+          hasCloudAuth,
         })
         // 严格遵守 chat_credit_charges.clientRequestId <= 64 字符约束
         const clientRequestId = `cg_${runUuidCompact}_s${step}`
@@ -935,6 +1041,12 @@ export class AgentLoopEngine {
                   checkpointService: this.checkpointService,
                   terminalManager: this.terminalManager,
                   skillRegistry: this.skillRegistry,
+                  cloudSyncClient: this.cloudSyncClient,
+                  boundKnowledgeBaseIds: cloudPrefs?.boundKnowledgeBaseIds,
+                  explicitMentionKbIds: mentionResolution.mentionKbIds,
+                  explicitMentionDocIds: mentionResolution.mentionDocIds,
+                  workspaceKey,
+                  includeGlobalChatMemory: cloudPrefs?.includeGlobalChatMemory,
                   abortSignal: abortController.signal,
                   onFileChanged: (diff: FileDiffRecord) => {
                     this.emitEvent({
@@ -981,6 +1093,9 @@ export class AgentLoopEngine {
             stepItem.deletions = toolResult.deletions
             if (toolResult.subagent) {
               stepItem.subagent = toolResult.subagent
+            }
+            if (toolResult.cloudCitations) {
+              stepItem.cloudCitations = toolResult.cloudCitations
             }
             if (toolResult.ok && toolResult.changedFilePath) {
               editRevision += 1
@@ -1219,7 +1334,63 @@ export class AgentLoopEngine {
         cleanedContent: cleanedPlanContent,
         segments: assistantMsg.segments,
       })
+
+      if (
+        finalStatus === 'done' &&
+        assistantMsg.content.trim().length > 0 &&
+        hasCloudAuth &&
+        cloudPrefs?.memoryAutoExtract !== false &&
+        this.cloudSyncClient
+      ) {
+        this.scheduleIdleMemoryExtract({
+          sessionId,
+          workspaceKey: workspaceKey === 'standalone' ? null : workspaceKey,
+          messages: historyMessages,
+        })
+      }
     }
+  }
+
+  private scheduleIdleMemoryExtract(params: {
+    sessionId: string
+    workspaceKey?: string | null
+    messages: LocalAgentMessage[]
+  }): void {
+    const existingTimer = this.memoryExtractTimers.get(params.sessionId)
+    if (existingTimer) {
+      clearTimeout(existingTimer)
+    }
+
+    const digest = buildSanitizedMemoryDigestMessages(params.messages)
+    if (digest.length < 2 || !this.cloudSyncClient) return
+
+    const client = this.cloudSyncClient
+    const timer = setTimeout(() => {
+      this.memoryExtractTimers.delete(params.sessionId)
+      if (!client.hasCredentials()) return
+      void client
+        .extractCodeMemories({
+          sessionId: params.sessionId,
+          workspaceKey: params.workspaceKey ?? null,
+          messages: digest,
+          immediate: false,
+        })
+        .then((res) => {
+          this.emitEvent({
+            kind: 'event',
+            type: 'cloud:memory-extracted',
+            sessionId: params.sessionId,
+            queued: res.queued,
+            extractedCount: res.extractedCount,
+          })
+        })
+        .catch(() => undefined)
+    }, CLOUD_MEMORY_IDLE_EXTRACT_MS)
+
+    if (typeof timer.unref === 'function') {
+      timer.unref()
+    }
+    this.memoryExtractTimers.set(params.sessionId, timer)
   }
 
   /**
@@ -1458,15 +1629,27 @@ export class AgentLoopEngine {
   }
 
   /**
-   * 组装 @folder / @symbol / @diff / @terminal 多维引用上下文块
+   * 组装 @folder / @symbol / @diff / @terminal / @mcp-resource / @kb 多维引用上下文块
    */
   private async buildContextMentionsBlock(
     workspaceGuard: WorkspaceGuard | undefined,
     remoteWorkspace: RemoteWorkspaceDelegate | undefined,
     mentions?: ContextMentionPayload[],
-  ): Promise<string> {
-    if (!mentions || mentions.length === 0) return ''
+    userPrompt = '',
+    abortSignal?: AbortSignal,
+  ): Promise<{
+    textBlock: string
+    kbCitations: CloudRagCitationItem[]
+    mentionKbIds: string[]
+    mentionDocIds: string[]
+  }> {
+    if (!mentions || mentions.length === 0) {
+      return { textBlock: '', kbCitations: [], mentionKbIds: [], mentionDocIds: [] }
+    }
     const blocks: string[] = []
+    const kbCitations: CloudRagCitationItem[] = []
+    const mentionKbIds: string[] = []
+    const mentionDocIds: string[] = []
     const hasWorkspace = Boolean(workspaceGuard || remoteWorkspace)
 
     for (const item of mentions.slice(0, 8)) {
@@ -1580,12 +1763,87 @@ export class AgentLoopEngine {
             }
           }
         }
+      } else if (item.kind === 'kb') {
+        const rawVal = item.value.trim()
+        let kbId = ''
+        let docId = ''
+        if (rawVal.startsWith('kbdoc:')) {
+          const rest = rawVal.slice(6)
+          const sep = rest.indexOf('::')
+          if (sep > 0) {
+            kbId = rest.slice(0, sep)
+            docId = rest.slice(sep + 2)
+          }
+        } else if (rawVal.startsWith('kb:')) {
+          kbId = rawVal.slice(3)
+        } else {
+          kbId = rawVal
+        }
+        if (kbId && !mentionKbIds.includes(kbId)) mentionKbIds.push(kbId)
+        if (docId && !mentionDocIds.includes(docId)) mentionDocIds.push(docId)
       } else if (item.kind === 'file' && hasWorkspace) {
         blocks.push(`[引用工作区文件]: ${path.posix.normalize(item.value.replace(/\\/g, '/'))}`)
       }
     }
 
-    return blocks.join('\n\n')
+    if (
+      (mentionKbIds.length > 0 || mentionDocIds.length > 0) &&
+      this.cloudSyncClient?.hasCredentials()
+    ) {
+      const searchQuery = userPrompt.trim().slice(0, 300) || '架构规范与核心设计'
+      try {
+        const [kbList, hits] = await Promise.all([
+          this.cloudSyncClient.listKnowledgeBases(undefined, abortSignal).catch(() => []),
+          this.cloudSyncClient.searchKnowledgeBases(
+            {
+              query: searchQuery,
+              knowledgeBaseIds: mentionKbIds.length > 0 ? mentionKbIds : undefined,
+              documentIds: mentionDocIds.length > 0 ? mentionDocIds : undefined,
+              limit: 5,
+              mode: 'hybrid',
+              enableRerank: true,
+            },
+            undefined,
+            abortSignal,
+          ),
+        ])
+        const kbNameMap = new Map(kbList.map((k) => [k.id, k.name]))
+        if (hits.length > 0) {
+          const mapped: CloudRagCitationItem[] = hits.map((hit) => ({
+            chunkId: hit.chunkId,
+            documentId: hit.documentId,
+            documentTitle: hit.documentTitle || '未命名文档',
+            knowledgeBaseId: hit.knowledgeBaseId,
+            knowledgeBaseName:
+              hit.knowledgeBaseName || kbNameMap.get(hit.knowledgeBaseId) || '云端知识库',
+            chunkIndex: hit.chunkIndex,
+            content: hit.content,
+            score: Number(hit.score ?? 0),
+            hitSource: hit.hitSource || 'hybrid',
+            highlights: hit.highlights,
+            pageNumber: hit.pageNumber ?? null,
+          }))
+          kbCitations.push(...mapped)
+          const formattedHits = mapped
+            .map(
+              (c, idx) =>
+                `- [云端引用 #${idx + 1} · ${c.knowledgeBaseName} / ${c.documentTitle} #${c.chunkIndex}, chunkId=${c.chunkId}, 相关度=${c.score.toFixed(3)}]\n${c.content}`,
+            )
+            .join('\n\n')
+          blocks.push(`[引用云端知识库 @kb 检索上下文]\n${formattedHits}`)
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err)
+        blocks.push(`[引用云端知识库 @kb 检索失败]: ${msg}`)
+      }
+    }
+
+    return {
+      textBlock: blocks.join('\n\n'),
+      kbCitations,
+      mentionKbIds,
+      mentionDocIds,
+    }
   }
 
   /**

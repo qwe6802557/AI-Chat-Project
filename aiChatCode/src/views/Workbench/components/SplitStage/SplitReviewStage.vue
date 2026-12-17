@@ -186,7 +186,14 @@
           </div>
 
           <div class="code-viewport">
-            <template v-if="activeCommitDiff">
+            <template v-if="cloudSyncStore.activeKnowledgePreview">
+              <KnowledgeChunkPreviewPane
+                :preview="cloudSyncStore.activeKnowledgePreview"
+                @close="cloudSyncStore.clearKnowledgePreview()"
+              />
+            </template>
+
+            <template v-else-if="activeCommitDiff">
               <div
                 v-if="activeCommitDiff.isBinary || activeCommitDiff.tooLarge"
                 class="code-empty"
@@ -371,6 +378,7 @@ import type {
   GitWorktreeMergeStrategy,
 } from '../../../../../electron/ipc/protocol'
 import { useAgentTaskStore } from '@/stores/agentTask'
+import { useCloudSyncStore } from '@/stores/cloudSync'
 import { useDiffReviewStore } from '@/stores/diffReview'
 import { useTerminalStore } from '@/stores/terminal'
 import {
@@ -386,6 +394,7 @@ import XtermTerminalPane from '../Terminal/XtermTerminalPane.vue'
 import GitChangesSidebar from './GitChangesSidebar.vue'
 import GitHistorySidebar from './GitHistorySidebar.vue'
 import GitSyncToolbar from './GitSyncToolbar.vue'
+import KnowledgeChunkPreviewPane from './KnowledgeChunkPreviewPane.vue'
 import WorktreeMergeModal from './WorktreeMergeModal.vue'
 
 const workspaceStore = useWorkspaceStore()
@@ -393,6 +402,7 @@ const diffStore = useDiffReviewStore()
 const agentStore = useAgentTaskStore()
 const terminalStore = useTerminalStore()
 const layoutStore = useWorkbenchLayoutStore()
+const cloudSyncStore = useCloudSyncStore()
 
 const rightColumnOpen = ref(true)
 const filterOpen = ref(false)
@@ -513,6 +523,19 @@ watch(
   },
 )
 
+watch(
+  () => [
+    workspaceStore.activeTabPath,
+    workspaceStore.activeCommitDiff,
+    workspaceStore.pendingReveal?.seq,
+  ],
+  () => {
+    if (cloudSyncStore.activeKnowledgePreview) {
+      cloudSyncStore.clearKnowledgePreview()
+    }
+  },
+)
+
 const toggleFilterBox = () => {
   if (!rightColumnOpen.value || layoutStore.splitRightTab !== 'changes') {
     rightColumnOpen.value = true
@@ -525,12 +548,14 @@ const toggleFilterBox = () => {
 }
 
 const selectEditorTab = (relPath: string) => {
+  cloudSyncStore.clearKnowledgePreview()
   workspaceStore.clearActiveCommitDiff()
   layoutStore.splitCenterMode = 'editor'
   workspaceStore.activeTabPath = relPath
 }
 
 const openChangedPath = async (relPath: string, scope: GitDiffScope = 'head') => {
+  cloudSyncStore.clearKnowledgePreview()
   layoutStore.splitCenterMode = 'editor'
   try {
     if (workspaceStore.gitSummary.isGitRepo) {

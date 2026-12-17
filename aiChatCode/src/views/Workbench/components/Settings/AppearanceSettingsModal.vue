@@ -697,7 +697,7 @@
                     <div class="setting-row">
                       <div class="row-copy">
                         <div class="row-title">推理路由</div>
-                        <div class="row-desc">开启后本地运行引擎将直连你填写的 OpenAI 兼容接口（如 DeepSeek / OpenAI / OpenRouter）。</div>
+                        <div class="row-desc">开启后本地运行引擎将直连你填写的 OpenAI 兼容接口（外部 Key 不耗云端积分；ERJ <code>sk-erj-*</code> 密钥按账户积分计费）。</div>
                       </div>
                       <div class="seg-pill-group">
                         <button
@@ -766,6 +766,46 @@
                           })
                         "
                       />
+                    </div>
+                    <div class="setting-row">
+                      <div class="row-copy">
+                        <div class="row-title">ERJ 个人密钥快捷签发</div>
+                        <div class="row-desc">使用当前登录 ERJ 账号直接签发个人 sk-erj-* 密钥并自动回填到 BYOK 配置，便于验证开放网关或复制给外部工具。</div>
+                      </div>
+                      <button
+                        type="button"
+                        class="token-pill clickable quick-issue-byok-btn"
+                        :disabled="issuingByokKey"
+                        @click="handleQuickIssueByokKey"
+                      >
+                        <KeyRound :size="12.5" :stroke-width="1.6" />
+                        <span>{{ issuingByokKey ? '签发中...' : '使用当前 ERJ 账号快捷签发' }}</span>
+                      </button>
+                    </div>
+                    <div v-if="issuedByokNotice" ref="issuedBannerRef" class="issued-key-banner">
+                      <div class="issued-key-copy">
+                        <div class="issued-key-title">
+                          已签发密钥 <code>{{ issuedByokNotice.keyPrefix }}</code>（仅显示这一次明文）
+                        </div>
+                        <code class="issued-key-plain mono-num">{{ issuedByokNotice.plainKey }}</code>
+                      </div>
+                      <div class="issued-key-actions">
+                        <button
+                          type="button"
+                          class="token-pill clickable"
+                          @click="handleCopyIssuedByokKey"
+                        >
+                          <Copy :size="12" :stroke-width="1.6" />
+                          <span>复制</span>
+                        </button>
+                        <button
+                          type="button"
+                          class="token-pill clickable"
+                          @click="issuedByokNotice = null"
+                        >
+                          关闭
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -937,10 +977,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
-import { ChevronDown, ChevronRight, Search, X } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight, Copy, KeyRound, Search, X } from 'lucide-vue-next'
 import type { ExecutionPermissionMode } from '../../../../../electron/ipc/protocol'
+import { quickCreatePersonalApiKey } from '@/api/apiKeys'
 import { DEFAULT_CLOUD_API_BASE, DEFAULT_LOCAL_API_BASE } from '@/api/request'
 import ThemeModeSegment from '@/components/ThemeModeSegment.vue'
 import { useAgentTaskStore } from '@/stores/agentTask'
@@ -977,6 +1018,9 @@ const searchKeyword = ref('')
 const showLightPreview = ref(false)
 const showDarkPreview = ref(false)
 const openMenu = ref<SettingsPopoverKey | null>(null)
+const issuingByokKey = ref(false)
+const issuedByokNotice = ref<{ keyPrefix: string; plainKey: string } | null>(null)
+const issuedBannerRef = ref<HTMLElement | null>(null)
 
 const versionStatusText = computed(() => {
   if (updateStore.status === 'error' && updateStore.error) {
@@ -1120,6 +1164,49 @@ const handleSwitchGatewayNode = async (url: string, label: string) => {
   ])
 }
 
+const handleQuickIssueByokKey = async () => {
+  if (!authStore.isAuthenticated) {
+    message.warning('请先登录 ERJ 云端账号后再快捷签发个人 API Key')
+    return
+  }
+  issuingByokKey.value = true
+  try {
+    const res = await quickCreatePersonalApiKey({ name: 'ERJ Code BYOK' })
+    const apiBase = (authStore.apiBaseUrl || DEFAULT_CLOUD_API_BASE).replace(/\/+$/, '')
+    const fallbackModelId = layoutStore.byokConfig.modelId.trim() || agentStore.selectedModelId || 'glm-4-flash'
+    layoutStore.updateByokConfig({
+      enabled: true,
+      baseUrl: `${apiBase}/v1`,
+      apiKey: res.data.plainKey,
+      modelId: fallbackModelId,
+    })
+    issuedByokNotice.value = {
+      keyPrefix: res.data.key.keyPrefix,
+      plainKey: res.data.plainKey,
+    }
+    message.success({
+      content: '已签发个人 API Key 并回填至 BYOK 配置',
+      key: 'byok-quick-issue',
+    })
+    await nextTick()
+    issuedBannerRef.value?.scrollIntoView({ block: 'center', behavior: 'instant' })
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '签发个人 API Key 失败')
+  } finally {
+    issuingByokKey.value = false
+  }
+}
+
+const handleCopyIssuedByokKey = async () => {
+  if (!issuedByokNotice.value) return
+  try {
+    await navigator.clipboard.writeText(issuedByokNotice.value.plainKey)
+    message.success('已复制明文 API Key')
+  } catch {
+    message.info(`明文密钥：${issuedByokNotice.value.plainKey}`)
+  }
+}
+
 const handleWindowPointerDown = (e: PointerEvent) => {
   if (!openMenu.value) return
   const target = e.target as HTMLElement | null
@@ -1129,8 +1216,12 @@ const handleWindowPointerDown = (e: PointerEvent) => {
 
 watch(
   () => [appearanceStore.settingsOpen, appearanceStore.activeSettingsSection],
-  () => {
+  async ([, section]) => {
     openMenu.value = null
+    if (section === 'models' && issuedByokNotice.value) {
+      await nextTick()
+      issuedBannerRef.value?.scrollIntoView({ block: 'center', behavior: 'instant' })
+    }
   },
 )
 
@@ -1323,6 +1414,12 @@ onBeforeUnmount(() => {
   background: var(--erj-pill-active);
   color: var(--erj-ink-primary);
   font-weight: 500;
+}
+
+:root[data-theme='dark'] .rail-item.active {
+  background: rgba(255, 255, 255, 0.14);
+  color: #eceef2;
+  font-weight: 600;
 }
 
 .rail-project-item {
@@ -1738,6 +1835,42 @@ onBeforeUnmount(() => {
   font-size: 12px;
   line-height: 1.5;
   color: var(--erj-ink-muted);
+}
+
+.issued-key-banner {
+  padding: 10px 14px;
+  border-top: 1px solid var(--erj-border-hairline);
+  background: var(--erj-surface-code);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.issued-key-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.issued-key-title {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--erj-mint, #059669);
+}
+
+.issued-key-plain {
+  font-size: 12px;
+  color: var(--erj-ink-primary);
+  word-break: break-all;
+}
+
+.issued-key-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .swatch-pair {

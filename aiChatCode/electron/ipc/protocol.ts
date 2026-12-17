@@ -1,8 +1,31 @@
 import type {
   ChatCreditChargeSummary,
   CodeCompletionUsage,
+  SharedCodeMemoryRecallResponse,
+  SharedCoreProfile,
+  SharedDailyMemoryPage,
+  SharedKnowledgeBaseSummary,
+  SharedKnowledgeChunkContext,
+  SharedKnowledgeDocumentSummary,
+  SharedMemoryCategory,
+  SharedMemoryItem,
+  SharedMemorySource,
+  SharedRagChunkHit,
   UserCreditsSnapshot,
 } from '@erj/shared'
+
+export type {
+  SharedCodeMemoryRecallResponse,
+  SharedCoreProfile,
+  SharedDailyMemoryPage,
+  SharedKnowledgeBaseSummary,
+  SharedKnowledgeChunkContext,
+  SharedKnowledgeDocumentSummary,
+  SharedMemoryCategory,
+  SharedMemoryItem,
+  SharedMemorySource,
+  SharedRagChunkHit,
+}
 
 /**
  * 工作区目录树节点
@@ -192,7 +215,7 @@ export interface ProposedExecutionPlan {
 }
 
 /**
- * 扩展上下文引用载荷（支持 @file / @folder / @symbol / @diff / @terminal / @mcp-resource）
+ * 扩展上下文引用载荷（支持 @file / @folder / @symbol / @diff / @terminal / @mcp-resource / @kb）
  */
 export type ContextMentionKind =
   | 'file'
@@ -201,12 +224,42 @@ export type ContextMentionKind =
   | 'diff'
   | 'terminal'
   | 'mcp-resource'
+  | 'kb'
 
 export interface ContextMentionPayload {
   kind: ContextMentionKind
   label: string
   value: string
   inlineContent?: string
+}
+
+/**
+ * 工作区级云端知识库绑定与记忆策略配置（存于 <userData>/workspace-cloud-prefs.json）
+ */
+export interface WorkspaceCloudPrefs {
+  workspaceRoot: string
+  boundKnowledgeBaseIds: string[]
+  memoryAutoRecall: boolean
+  memoryAutoExtract: boolean
+  includeGlobalChatMemory: boolean
+  updatedAt: number
+}
+
+/**
+ * 对话流内联溯源与分屏预览使用的云端 RAG 命中切片结构
+ */
+export interface CloudRagCitationItem {
+  chunkId: string
+  documentId: string
+  documentTitle: string
+  knowledgeBaseId: string
+  knowledgeBaseName: string
+  chunkIndex: number
+  content: string
+  score: number
+  hitSource: string
+  highlights?: Array<{ start: number; end: number }>
+  pageNumber?: number | null
 }
 
 /**
@@ -657,12 +710,13 @@ export interface LocalToolStep {
   changedFilePath?: string
   additions?: number
   deletions?: number
-  source?: 'builtin' | 'mcp' | 'skill' | 'subagent' | 'hook'
+  source?: 'builtin' | 'mcp' | 'skill' | 'subagent' | 'hook' | 'cloud'
   serverId?: string
   serverName?: string
   originalToolName?: string
   mcpReadOnlyHint?: boolean
   subagent?: SubagentExecutionSnapshot
+  cloudCitations?: CloudRagCitationItem[]
 }
 
 /**
@@ -1166,6 +1220,64 @@ export type RuntimeRequest =
     }
   | { id: string; type: 'ssh:list-logs'; hostId?: string; limit?: number }
   | { id: string; type: 'ssh:clear-logs'; hostId?: string }
+  | { id: string; type: 'cloud:set-auth'; apiBaseUrl: string; jwtToken: string }
+  | { id: string; type: 'cloud:get-workspace-prefs'; workspaceRoot?: string }
+  | {
+      id: string
+      type: 'cloud:update-workspace-prefs'
+      workspaceRoot?: string
+      patch: Partial<Omit<WorkspaceCloudPrefs, 'workspaceRoot' | 'updatedAt'>>
+    }
+  | { id: string; type: 'cloud:list-knowledge-bases' }
+  | { id: string; type: 'cloud:list-knowledge-documents'; kbId: string }
+  | {
+      id: string
+      type: 'cloud:search-knowledge-bases'
+      query: string
+      knowledgeBaseIds?: string[]
+      documentIds?: string[]
+      limit?: number
+      mode?: 'hybrid' | 'dense' | 'sparse'
+    }
+  | { id: string; type: 'cloud:get-chunk-context'; chunkId: string; window?: number }
+  | { id: string; type: 'cloud:get-memory-profile' }
+  | {
+      id: string
+      type: 'cloud:update-memory-profile'
+      rawSummary?: string
+      preferences?: Record<string, unknown>
+      facts?: Record<string, unknown>
+    }
+  | {
+      id: string
+      type: 'cloud:list-daily-memories'
+      workspaceRoot?: string
+      standalone?: boolean
+      scopeMode?: 'workspace' | 'code' | 'all'
+      keyword?: string
+      category?: SharedMemoryCategory
+      page?: number
+      limit?: number
+    }
+  | {
+      id: string
+      type: 'cloud:create-daily-memory'
+      workspaceRoot?: string
+      standalone?: boolean
+      category: SharedMemoryCategory
+      content: string
+      source?: SharedMemorySource
+    }
+  | { id: string; type: 'cloud:delete-daily-memory'; memoryId: string }
+  | { id: string; type: 'cloud:distill-memory' }
+  | {
+      id: string
+      type: 'cloud:extract-session-memory'
+      sessionId: string
+      workspaceRoot?: string
+      standalone?: boolean
+      immediate?: boolean
+    }
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
   ? Omit<T, K>
@@ -1333,6 +1445,13 @@ export type RuntimeEvent =
       kind: 'event'
       type: 'ssh:auth-prompt-closed'
       requestId: string
+    }
+  | {
+      kind: 'event'
+      type: 'cloud:memory-extracted'
+      sessionId: string
+      queued: boolean
+      extractedCount?: number
     }
 
 export type RuntimeOutgoingMessage = RuntimeResponse | RuntimeEvent

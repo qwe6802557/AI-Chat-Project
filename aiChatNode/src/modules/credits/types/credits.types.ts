@@ -32,6 +32,7 @@ export enum CreditBusinessType {
   VOICE_STT = 'voice_stt',
   VIDEO_GENERATION = 'video_generation',
   PPT_GENERATION = 'ppt_generation',
+  API_GATEWAY = 'api_gateway',
   MANUAL = 'manual',
   SYSTEM = 'system',
 }

@@ -99,7 +99,7 @@
         <span class="credits-value">{{ formattedCredits }} 积分</span>
       </div>
 
-      <a-dropdown placement="bottomRight">
+      <a-dropdown v-model:open="userMenuOpen" placement="bottomRight">
         <div class="user-profile-badge">
           <a-avatar :size="24" class="user-avatar">
             {{ userInitial }}
@@ -126,12 +126,16 @@
                 <User class="menu-lucide-icon" :size="15" :stroke-width="1.5" />
                 <span class="menu-item-label">个人账户</span>
               </a-menu-item>
-              <a-menu-item v-if="isAdmin" key="model-manage" @click="showModelManageModal = true">
+              <a-menu-item key="api-keys" @click="handleOpenApiKeys">
+                <KeyRound class="menu-lucide-icon" :size="15" :stroke-width="1.5" />
+                <span class="menu-item-label">API 密钥</span>
+              </a-menu-item>
+              <a-menu-item v-if="isAdmin" key="model-manage" @click="userMenuOpen = false; showModelManageModal = true">
                 <SlidersHorizontal class="menu-lucide-icon" :size="15" :stroke-width="1.5" />
                 <span class="menu-item-label">模型管理</span>
                 <span class="menu-role-pill">超管</span>
               </a-menu-item>
-              <a-menu-item key="smart-assistant" @click="showAssistantModal = true">
+              <a-menu-item key="smart-assistant" @click="userMenuOpen = false; showAssistantModal = true">
                 <Bot class="menu-lucide-icon" :size="15" :stroke-width="1.5" />
                 <span class="menu-item-label">智能助理</span>
               </a-menu-item>
@@ -159,7 +163,7 @@
     </div>
 
     <!-- 个人账户中心弹窗 -->
-    <AccountModal v-model:open="showAccountModal" />
+    <AccountModal v-model:open="showAccountModal" :initial-tab="accountModalInitialTab" />
 
     <!-- 模型管理控制台弹窗 (超管) -->
     <ModelManageModal v-if="isAdmin" v-model:open="showModelManageModal" />
@@ -179,6 +183,7 @@ import { Modal, message } from 'ant-design-vue'
 import {
   Bot,
   HelpCircle,
+  KeyRound,
   LogOut,
   Menu,
   SlidersHorizontal,
@@ -215,6 +220,8 @@ const authStore = useAuthStore()
 const conversationStore = useConversationStore()
 const modelPreferencesStore = useModelPreferencesStore()
 const showAccountModal = ref(false)
+const userMenuOpen = ref(false)
+const accountModalInitialTab = ref<'overview' | 'ledger' | 'api-keys' | 'profile'>('overview')
 const showAboutModal = ref(false)
 const showModelManageModal = ref(false)
 const showAssistantModal = ref(false)
@@ -326,6 +333,14 @@ const handleSwitchMode = (mode: WorkbenchRouteMode) => {
 }
 
 const handleOpenAccount = () => {
+  userMenuOpen.value = false
+  accountModalInitialTab.value = 'overview'
+  showAccountModal.value = true
+}
+
+const handleOpenApiKeys = () => {
+  userMenuOpen.value = false
+  accountModalInitialTab.value = 'api-keys'
   showAccountModal.value = true
 }
 

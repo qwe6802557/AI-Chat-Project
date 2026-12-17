@@ -4,7 +4,9 @@ import { EntityManager, Repository } from 'typeorm';
 import {
   AgentDailyMemory,
   type MemoryCategory,
+  type MemorySource,
 } from '../entities/agent-daily-memory.entity';
+import { isUuidIdentifier } from '../constants/memory-queue.constants';
 import { EmbeddingService } from '../../knowledge-base/services/embedding.service';
 import { extractSearchTerms } from '../../knowledge-base/utils/chunk-highlight.util';
 import {
@@ -18,6 +20,8 @@ export interface DailyMemoryRow {
   sessionId: string | null;
   dateKey: string;
   category: MemoryCategory;
+  source?: MemorySource;
+  workspaceKey?: string | null;
   content: string;
   isArchived: boolean;
   createdAt: Date;
@@ -33,6 +37,8 @@ export interface UpsertDailyMemoryInput {
   category: MemoryCategory;
   dateKey?: string;
   sessionId?: string | null;
+  source?: MemorySource;
+  workspaceKey?: string | null;
   embedding?: number[] | null;
 }
 
@@ -45,6 +51,9 @@ export interface UpsertDailyMemoryResult {
 export interface SearchDailyMemoriesOptions {
   category?: string;
   dateKey?: string;
+  source?: MemorySource;
+  workspaceKey?: string | null;
+  strictWorkspaceOnly?: boolean;
   page?: number;
   limit?: number;
   forAutoRecall?: boolean;
@@ -78,7 +87,7 @@ export class MemoryVectorStoreService {
   private static readonly MIN_AUTO_RECALL_TRGM_SCORE = 0.35;
   private static readonly TIME_DECAY_HALF_LIFE_DAYS = 30;
   private static readonly RETURNING_COLUMNS =
-    '"id", "userId", "sessionId", "dateKey", "category", "content", "isArchived", "createdAt", "updatedAt"';
+    '"id", "userId", "sessionId", "dateKey", "category", "source", "workspaceKey", "content", "isArchived", "createdAt", "updatedAt"';
 
   constructor(
     @InjectRepository(AgentDailyMemory)
@@ -95,6 +104,12 @@ export class MemoryVectorStoreService {
   ): Promise<UpsertDailyMemoryResult> {
     const cleanContent = input.content.trim();
     const dateKey = input.dateKey || new Date().toISOString().slice(0, 10);
+    const source: MemorySource = input.source === 'code' ? 'code' : 'chat';
+    const workspaceKey = input.workspaceKey?.trim() || null;
+    const normalizedSessionId =
+      input.sessionId && isUuidIdentifier(input.sessionId)
+        ? input.sessionId.trim()
+        : null;
     const hasValidVector =
       Array.isArray(input.embedding) &&
       input.embedding.length === EmbeddingService.VECTOR_DIMENSION;
@@ -116,10 +131,12 @@ export class MemoryVectorStoreService {
             FROM "agent_daily_memories"
             WHERE "userId" = $1
               AND "embedding" IS NOT NULL
+              AND "source" = $3
+              AND COALESCE("workspaceKey", '') = $4
             ORDER BY "embedding" <=> $2::vector(1024) ASC
             LIMIT 1
           `,
-            [userId, vectorLiteral],
+            [userId, vectorLiteral, source, workspaceKey ?? ''],
           );
 
           const nearest = nearestRows[0];
@@ -136,7 +153,9 @@ export class MemoryVectorStoreService {
                 "category" = $3,
                 "dateKey" = $4,
                 "sessionId" = COALESCE($5, "sessionId"),
-                "embedding" = $6::vector(1024),
+                "source" = $6,
+                "workspaceKey" = $7,
+                "embedding" = $8::vector(1024),
                 "isArchived" = false,
                 "updatedAt" = NOW()
               WHERE "id" = $1
@@ -147,7 +166,9 @@ export class MemoryVectorStoreService {
                 cleanContent,
                 input.category,
                 dateKey,
-                input.sessionId ?? null,
+                normalizedSessionId,
+                source,
+                workspaceKey,
                 vectorLiteral,
               ],
             );
@@ -162,16 +183,18 @@ export class MemoryVectorStoreService {
           const insertedRows = await em.query<DailyMemoryRow[]>(
             `
             INSERT INTO "agent_daily_memories" (
-              "userId", "sessionId", "dateKey", "category", "content", "embedding", "isArchived"
+              "userId", "sessionId", "dateKey", "category", "source", "workspaceKey", "content", "embedding", "isArchived"
             )
-            VALUES ($1, $2, $3, $4, $5, $6::vector(1024), false)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8::vector(1024), false)
             RETURNING ${MemoryVectorStoreService.RETURNING_COLUMNS}
           `,
             [
               userId,
-              input.sessionId ?? null,
+              normalizedSessionId,
               dateKey,
               input.category,
+              source,
+              workspaceKey,
               cleanContent,
               vectorLiteral,
             ],
@@ -186,16 +209,18 @@ export class MemoryVectorStoreService {
         const insertedRows = await em.query<DailyMemoryRow[]>(
           `
           INSERT INTO "agent_daily_memories" (
-            "userId", "sessionId", "dateKey", "category", "content", "embedding", "isArchived"
+            "userId", "sessionId", "dateKey", "category", "source", "workspaceKey", "content", "embedding", "isArchived"
           )
-          VALUES ($1, $2, $3, $4, $5, NULL, false)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, false)
           RETURNING ${MemoryVectorStoreService.RETURNING_COLUMNS}
         `,
           [
             userId,
-            input.sessionId ?? null,
+            normalizedSessionId,
             dateKey,
             input.category,
+            source,
+            workspaceKey,
             cleanContent,
           ],
         );
@@ -213,13 +238,20 @@ export class MemoryVectorStoreService {
    */
   async createManualDailyMemory(
     userId: string,
-    input: { category: MemoryCategory; content: string },
+    input: {
+      category: MemoryCategory;
+      content: string;
+      source?: MemorySource;
+      workspaceKey?: string | null;
+    },
   ): Promise<UpsertDailyMemoryResult> {
     const cleanContent = input.content.trim();
     const embedding = await this.embeddingService.embedQuery(cleanContent);
     return this.upsertDailyMemory(userId, {
       category: input.category,
       content: cleanContent,
+      source: input.source,
+      workspaceKey: input.workspaceKey,
       embedding,
     });
   }
@@ -323,6 +355,7 @@ export class MemoryVectorStoreService {
       page,
       limit,
       forAutoRecall: Boolean(options?.forAutoRecall),
+      preferredWorkspaceKey: options?.workspaceKey?.trim() || null,
     });
   }
 
@@ -339,6 +372,21 @@ export class MemoryVectorStoreService {
       queryParams.push(options.dateKey);
       clauses.push(`AND "dateKey" = $${queryParams.length}`);
     }
+    if (options?.source) {
+      queryParams.push(options.source);
+      clauses.push(`AND "source" = $${queryParams.length}`);
+    }
+    const workspaceKey = options?.workspaceKey?.trim();
+    if (workspaceKey) {
+      queryParams.push(workspaceKey);
+      if (options?.strictWorkspaceOnly) {
+        clauses.push(`AND "workspaceKey" = $${queryParams.length}`);
+      } else {
+        clauses.push(
+          `AND ("workspaceKey" = $${queryParams.length} OR "workspaceKey" IS NULL)`,
+        );
+      }
+    }
     return clauses.join(' ');
   }
 
@@ -349,6 +397,7 @@ export class MemoryVectorStoreService {
     page: number;
     limit: number;
     forAutoRecall: boolean;
+    preferredWorkspaceKey?: string | null;
   }): DailyMemoryPageResult {
     const rowMap = new Map<string, DailyMemoryRow>();
     const denseRankMap = new Map<string, number>();
@@ -434,6 +483,12 @@ export class MemoryVectorStoreService {
         continue;
       }
 
+      const scopeBoost =
+        params.preferredWorkspaceKey &&
+        row.workspaceKey === params.preferredWorkspaceKey
+          ? 1.15
+          : 1;
+
       ranked.push({
         item: {
           id: row.id,
@@ -441,13 +496,15 @@ export class MemoryVectorStoreService {
           sessionId: row.sessionId,
           dateKey: row.dateKey,
           category: row.category,
+          source: row.source ?? 'chat',
+          workspaceKey: row.workspaceKey ?? null,
           content: row.content,
           isArchived: row.isArchived,
           createdAt: row.createdAt,
           updatedAt: row.updatedAt,
           score: displayScore,
         },
-        rankScore: rrf * recencyFactor + displayScore * 0.01,
+        rankScore: (rrf * recencyFactor + displayScore * 0.01) * scopeBoost,
       });
     }
 

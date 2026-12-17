@@ -9,6 +9,7 @@ import {
   isUuidIdentifier,
   type MemoryExtractJobData,
 } from '../constants/memory-queue.constants';
+import type { MemorySource } from '../entities/agent-daily-memory.entity';
 import { MemoryContextService } from '../services/memory-context.service';
 
 /**
@@ -32,10 +33,12 @@ export class MemoryExtractProcessor extends WorkerHost {
   async process(
     job: Job<MemoryExtractJobData>,
   ): Promise<{ extractedCount: number }> {
-    const { userId, sessionId, fallbackMessages } = job.data;
+    const { userId, sessionId, source, workspaceKey, fallbackMessages } =
+      job.data;
     const messages = await this.resolveSessionMessages(
       userId,
       sessionId,
+      source,
       fallbackMessages,
     );
 
@@ -47,6 +50,7 @@ export class MemoryExtractProcessor extends WorkerHost {
       userId,
       sessionId,
       messages,
+      source === 'code' ? { source, workspaceKey } : undefined,
     );
     this.logger.debug(
       `[MemoryQueue] 会话记忆提取完成: session=${sessionId}, extracted=${extractedCount}`,
@@ -57,9 +61,14 @@ export class MemoryExtractProcessor extends WorkerHost {
   private async resolveSessionMessages(
     userId: string,
     sessionId: string,
+    source?: MemorySource,
     fallbackMessages?: Array<{ role: string; content: string }>,
   ): Promise<Array<{ role: string; content: string }>> {
-    if (isUuidIdentifier(userId) && isUuidIdentifier(sessionId)) {
+    if (
+      source !== 'code' &&
+      isUuidIdentifier(userId) &&
+      isUuidIdentifier(sessionId)
+    ) {
       const rows = await this.chatMessageRepo.find({
         where: { userId, sessionId },
         select: ['id', 'userMessage', 'aiMessage', 'createdAt'],

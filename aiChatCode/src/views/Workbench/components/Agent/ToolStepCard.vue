@@ -12,6 +12,12 @@
         Hook
       </span>
       <span
+        v-else-if="step.source === 'cloud'"
+        class="mcp-origin is-cloud mono-num"
+      >
+        云端
+      </span>
+      <span
         v-else-if="step.subagent"
         :class="['mcp-origin', 'mono-num', { 'is-worker': step.subagent.mode === 'worker' }]"
       >
@@ -47,8 +53,14 @@
         :subagent="step.subagent"
         @open-worktree="handleOpenSubagentWorktree"
       />
-      <pre v-else class="detail-pre mono-num">{{ formattedArgs }}</pre>
-      <pre v-if="step.outputPreview" class="detail-pre mono-num">{{ step.outputPreview }}</pre>
+      <CloudRagTraceDetail
+        v-else-if="step.cloudCitations && step.cloudCitations.length > 0"
+        :citations="step.cloudCitations"
+      />
+      <template v-else>
+        <pre class="detail-pre mono-num">{{ formattedArgs }}</pre>
+        <pre v-if="step.outputPreview" class="detail-pre mono-num">{{ step.outputPreview }}</pre>
+      </template>
       <div v-if="step.error" class="detail-error">{{ step.error }}</div>
     </div>
   </div>
@@ -61,6 +73,7 @@ import {
   BookOpen,
   Bot,
   ChevronRight,
+  Database,
   FileCode2,
   FilePenLine,
   FolderSearch,
@@ -68,6 +81,7 @@ import {
   Plug,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Terminal,
   Wrench,
   Zap,
@@ -79,6 +93,7 @@ import { useAppearanceStore } from '@/stores/appearance'
 import { useSshStore } from '@/stores/ssh'
 import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
+import CloudRagTraceDetail from './CloudRagTraceDetail.vue'
 import SubagentTraceDetail from './SubagentTraceDetail.vue'
 
 const props = defineProps<{
@@ -94,7 +109,16 @@ const workspaceStore = useWorkspaceStore()
 const agentStore = useAgentTaskStore()
 const layoutStore = useWorkbenchLayoutStore()
 const expanded = ref(
-  appearanceStore.sessionDetailMode === 'detailed' || Boolean(props.step.subagent),
+  appearanceStore.sessionDetailMode === 'detailed' ||
+    Boolean(props.step.subagent) ||
+    Boolean(props.step.cloudCitations?.length),
+)
+
+watch(
+  () => props.step.cloudCitations?.length ?? 0,
+  (len) => {
+    if (len > 0) expanded.value = true
+  },
 )
 
 const displayTitle = computed(() => {
@@ -150,6 +174,15 @@ const stepIcon = computed(() => {
   }
   if (props.step.source === 'mcp' || props.step.name.startsWith('mcp__')) {
     return Plug
+  }
+  if (props.step.source === 'cloud') {
+    if (
+      props.step.name === 'recall_cloud_memory' ||
+      props.step.name === 'save_coding_memory'
+    ) {
+      return Sparkles
+    }
+    return Database
   }
   switch (props.step.name) {
     case 'read_file':
@@ -267,6 +300,11 @@ const formattedArgs = computed(() => {
   flex-shrink: 0;
 }
 
+.mcp-origin.is-cloud {
+  background: var(--erj-accent-soft);
+  color: var(--erj-accent);
+}
+
 .mcp-origin.is-worker {
   color: var(--erj-accent);
 }
@@ -356,7 +394,8 @@ const formattedArgs = computed(() => {
   max-height: 150px;
   overflow: auto;
   white-space: pre-wrap;
-  word-break: break-all;
+  word-break: normal;
+  overflow-wrap: anywhere;
 }
 
 .detail-error {

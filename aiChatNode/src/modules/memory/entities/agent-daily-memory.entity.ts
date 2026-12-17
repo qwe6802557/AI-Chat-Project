@@ -8,6 +8,7 @@ import {
 } from 'typeorm';
 
 export type MemoryCategory = 'fact' | 'preference' | 'decision' | 'todo';
+export type MemorySource = 'chat' | 'code';
 
 /**
  * 跨会话日常工作情境记忆实体（Layer 2）
@@ -18,6 +19,11 @@ export type MemoryCategory = 'fact' | 'preference' | 'decision' | 'todo';
 @Index('idx_agent_daily_memories_date_key', ['dateKey'])
 @Index('idx_agent_daily_memories_category', ['category'])
 @Index('idx_agent_daily_memories_session_id', ['sessionId'])
+@Index('idx_agent_daily_memories_user_source_scope', [
+  'userId',
+  'source',
+  'workspaceKey',
+])
 export class AgentDailyMemory {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -33,6 +39,12 @@ export class AgentDailyMemory {
 
   @Column({ type: 'varchar', length: 32, default: 'fact' })
   category: MemoryCategory;
+
+  @Column({ type: 'varchar', length: 16, default: 'chat' })
+  source: MemorySource;
+
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  workspaceKey: string | null;
 
   @Column({ type: 'text' })
   content: string;

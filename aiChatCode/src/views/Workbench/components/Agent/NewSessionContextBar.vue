@@ -463,16 +463,176 @@
         </template>
       </a-dropdown>
     </template>
+
+    <!-- 5. 云端知识库快速挂载与状态胶囊 -->
+    <a-dropdown
+      v-model:open="kbMenuOpen"
+      :trigger="['click']"
+      placement="topLeft"
+      destroy-popup-on-hide
+      @open-change="onKbMenuOpenChange"
+    >
+      <button
+        type="button"
+        class="ctx-pill is-cloud-kb"
+        :class="{
+          'is-open': kbMenuOpen,
+          'is-active-cloud': cloudSyncStore.boundKbIds.length > 0,
+        }"
+        title="配置当前作用域默认检索的云端知识库"
+      >
+        <Database :size="12.5" :stroke-width="1.55" class="pill-icon" />
+        <span class="pill-label">
+          {{
+            cloudSyncStore.boundKbIds.length > 0
+              ? `知识库 · ${cloudSyncStore.boundKbIds.length}`
+              : '知识库'
+          }}
+        </span>
+        <ChevronDown :size="11" :stroke-width="1.6" class="pill-caret" />
+      </button>
+
+      <template #overlay>
+        <div class="erj-ctx-panel is-cloud-panel" @click.stop>
+          <div class="ctx-panel-head">默认挂载云端知识库</div>
+
+          <div v-if="cloudSyncStore.knowledgeBases.length === 0" class="ctx-empty-hint">
+            {{
+              cloudSyncStore.loadingKnowledgeBases
+                ? '正在同步云端目录...'
+                : '暂无可用知识库（可在「知识库挂载」面板同步）'
+            }}
+          </div>
+
+          <div v-else class="ctx-scroll-list">
+            <button
+              v-for="kb in cloudSyncStore.knowledgeBases.slice(0, 8)"
+              :key="kb.id"
+              type="button"
+              class="ctx-menu-item"
+              :class="{ 'is-selected': cloudSyncStore.boundKbIds.includes(kb.id) }"
+              @click="handleToggleKb(kb.id)"
+            >
+              <Database :size="12.5" :stroke-width="1.55" class="item-icon" />
+              <span class="item-title">{{ kb.name }}</span>
+              <Check
+                v-if="cloudSyncStore.boundKbIds.includes(kb.id)"
+                :size="13"
+                :stroke-width="1.85"
+                class="item-check"
+              />
+            </button>
+          </div>
+
+          <div class="ctx-menu-divider" />
+
+          <button type="button" class="ctx-menu-item is-action" @click="openCloudModal('cloud-kb')">
+            <Database :size="13" :stroke-width="1.6" class="item-icon" />
+            <span class="item-title">管理知识库与 RAG 测试...</span>
+          </button>
+        </div>
+      </template>
+    </a-dropdown>
+
+    <!-- 6. 跨会话长期记忆开关与一键沉淀胶囊 -->
+    <a-dropdown
+      v-model:open="memoryMenuOpen"
+      :trigger="['click']"
+      placement="topLeft"
+      destroy-popup-on-hide
+      @open-change="onMemoryMenuOpenChange"
+    >
+      <button
+        type="button"
+        class="ctx-pill is-cloud-memory"
+        :class="{
+          'is-open': memoryMenuOpen,
+          'is-active-cloud': cloudSyncStore.workspacePrefs.memoryAutoRecall,
+        }"
+        title="配置云端跨会话记忆召回与脱敏提炼策略"
+      >
+        <Sparkles :size="12.5" :stroke-width="1.55" class="pill-icon" />
+        <span class="pill-label">
+          {{
+            cloudSyncStore.workspacePrefs.memoryAutoRecall ? '记忆 · 自动' : '记忆 · 关闭'
+          }}
+        </span>
+        <ChevronDown :size="11" :stroke-width="1.6" class="pill-caret" />
+      </button>
+
+      <template #overlay>
+        <div class="erj-ctx-panel is-cloud-panel" @click.stop>
+          <div class="ctx-panel-head">跨会话编码记忆策略</div>
+
+          <button
+            type="button"
+            class="ctx-menu-item"
+            :class="{ 'is-selected': cloudSyncStore.workspacePrefs.memoryAutoRecall }"
+            @click="toggleMemoryPref('memoryAutoRecall')"
+          >
+            <Sparkles :size="12.5" :stroke-width="1.55" class="item-icon" />
+            <span class="item-title">首轮自动召回历史编码记忆</span>
+            <Check
+              v-if="cloudSyncStore.workspacePrefs.memoryAutoRecall"
+              :size="13"
+              :stroke-width="1.85"
+              class="item-check"
+            />
+          </button>
+
+          <button
+            type="button"
+            class="ctx-menu-item"
+            :class="{ 'is-selected': cloudSyncStore.workspacePrefs.memoryAutoExtract }"
+            @click="toggleMemoryPref('memoryAutoExtract')"
+          >
+            <Cloud :size="12.5" :stroke-width="1.55" class="item-icon" />
+            <span class="item-title">空闲 180s 自动脱敏沉淀记忆</span>
+            <Check
+              v-if="cloudSyncStore.workspacePrefs.memoryAutoExtract"
+              :size="13"
+              :stroke-width="1.85"
+              class="item-check"
+            />
+          </button>
+
+          <div class="ctx-menu-divider" />
+
+          <button
+            v-if="agentStore.activeSessionId"
+            type="button"
+            class="ctx-menu-item"
+            :disabled="cloudSyncStore.extractingSession"
+            @click="handleExtractSessionNow"
+          >
+            <Sparkles :size="13" :stroke-width="1.6" class="item-icon" />
+            <span class="item-title">
+              {{ cloudSyncStore.extractingSession ? '正在沉淀当前会话...' : '立即沉淀当前会话记忆' }}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            class="ctx-menu-item is-action"
+            @click="openCloudModal('cloud-memory')"
+          >
+            <Sparkles :size="13" :stroke-width="1.6" class="item-icon" />
+            <span class="item-title">管理记忆档案与作用域条目...</span>
+          </button>
+        </div>
+      </template>
+    </a-dropdown>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import {
   Check,
   ChevronDown,
   Cloud,
+  Database,
   Folder,
   FolderGit2,
   FolderPlus,
@@ -481,6 +641,7 @@ import {
   Monitor,
   Plus,
   Server,
+  Sparkles,
 } from 'lucide-vue-next'
 import type { GitWorktreeInfo } from '../../../../../electron/ipc/protocol'
 import {
@@ -491,12 +652,14 @@ import {
   parseSshWorkspaceUri,
 } from '../../../../../electron/ipc/workspace-uri'
 import { useAgentTaskStore } from '@/stores/agentTask'
+import { useCloudSyncStore } from '@/stores/cloudSync'
 import { useSshStore } from '@/stores/ssh'
-import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
+import { type McpModalTab, useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
 
 const workspaceStore = useWorkspaceStore()
 const agentStore = useAgentTaskStore()
+const cloudSyncStore = useCloudSyncStore()
 const sshStore = useSshStore()
 const layoutStore = useWorkbenchLayoutStore()
 
@@ -504,6 +667,8 @@ const envMenuOpen = ref(false)
 const projectMenuOpen = ref(false)
 const branchMenuOpen = ref(false)
 const worktreeMenuOpen = ref(false)
+const kbMenuOpen = ref(false)
+const memoryMenuOpen = ref(false)
 
 const wtBranchInput = ref('')
 const wtCopyEnv = ref(false)
@@ -829,6 +994,70 @@ const handleExitWorktree = async () => {
     worktreeBusy.value = false
   }
 }
+
+const onKbMenuOpenChange = (open: boolean) => {
+  if (!open) return
+  void cloudSyncStore.loadWorkspacePrefs().catch(() => undefined)
+  void cloudSyncStore.loadKnowledgeBases().catch(() => undefined)
+}
+
+const onMemoryMenuOpenChange = (open: boolean) => {
+  if (!open) return
+  void cloudSyncStore.loadWorkspacePrefs().catch(() => undefined)
+}
+
+const handleToggleKb = async (kbId: string) => {
+  try {
+    await cloudSyncStore.toggleBoundKb(kbId)
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '切换默认知识库失败')
+  }
+}
+
+const toggleMemoryPref = async (
+  key: 'memoryAutoRecall' | 'memoryAutoExtract',
+) => {
+  try {
+    await cloudSyncStore.updateWorkspacePrefs({
+      [key]: !cloudSyncStore.workspacePrefs[key],
+    })
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '更新云端记忆策略失败')
+  }
+}
+
+const handleExtractSessionNow = async () => {
+  memoryMenuOpen.value = false
+  try {
+    const res = await cloudSyncStore.extractActiveSessionMemory(true)
+    if (res.queued) {
+      message.success('已提交脱敏记忆沉淀任务')
+    } else {
+      message.success(`已沉淀 ${res.extractedCount ?? 0} 条云端编码记忆`)
+    }
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '沉淀会话记忆失败')
+  }
+}
+
+const openCloudModal = (tab: McpModalTab) => {
+  kbMenuOpen.value = false
+  memoryMenuOpen.value = false
+  layoutStore.openMcpModal(tab)
+}
+
+watch(
+  () => layoutStore.mcpModalOpen,
+  (open) => {
+    if (!open) return
+    kbMenuOpen.value = false
+    memoryMenuOpen.value = false
+    envMenuOpen.value = false
+    projectMenuOpen.value = false
+    branchMenuOpen.value = false
+    worktreeMenuOpen.value = false
+  },
+)
 </script>
 
 <style scoped>
@@ -899,6 +1128,10 @@ const handleExitWorktree = async () => {
   color: var(--erj-accent);
 }
 
+.ctx-pill.is-active-cloud {
+  color: var(--erj-accent);
+}
+
 .pill-icon {
   flex-shrink: 0;
   opacity: 0.85;
@@ -928,6 +1161,11 @@ const handleExitWorktree = async () => {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.erj-ctx-panel.is-cloud-panel {
+  min-width: 252px;
+  max-width: 312px;
 }
 
 .erj-ctx-panel.is-project-panel {

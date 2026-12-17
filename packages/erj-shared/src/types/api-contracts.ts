@@ -174,3 +174,182 @@ export type CodeCompletionStreamEvent =
       error: string
       creditsSnapshot?: UserCreditsSnapshot | null
     }
+
+export interface SharedKnowledgeBaseSummary {
+  id: string
+  name: string
+  description?: string | null
+  documentCount?: number
+  chunkCount?: number
+  isActive?: boolean
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface SharedKnowledgeDocumentSummary {
+  id: string
+  knowledgeBaseId: string
+  title?: string
+  fileName: string
+  fileType?: string
+  status: 'pending' | 'processing' | 'completed' | 'failed' | string
+  stage?: string | null
+  chunkCount?: number
+  charCount?: number
+  errorMessage?: string | null
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface SharedRagHighlightSpan {
+  start: number
+  end: number
+}
+
+export interface SharedRagChunkHit {
+  chunkId: string
+  documentId: string
+  knowledgeBaseId: string
+  knowledgeBaseName?: string
+  documentTitle: string
+  content: string
+  chunkIndex: number
+  score: number
+  charCount?: number
+  hitSource: 'hybrid' | 'dense' | 'sparse' | string
+  rerankApplied?: boolean
+  matchedTerms?: string[]
+  highlights?: SharedRagHighlightSpan[]
+  chunkType?: 'text' | 'visual'
+  assetId?: string | null
+  visualAssetUrl?: string | null
+  pageNumber?: number | null
+}
+
+export interface SharedKnowledgeChunkSummary {
+  id: string
+  knowledgeBaseId: string
+  documentId: string
+  chunkIndex: number
+  content: string
+  charCount: number
+  isEnabled: boolean
+  chunkType?: 'text' | 'visual'
+  pageNumber?: number | null
+  visualAssetUrl?: string | null
+}
+
+export interface SharedKnowledgeChunkContext {
+  document: {
+    id: string
+    knowledgeBaseId: string
+    title: string
+    fileName: string
+    fileType: string
+    chunkCount: number
+    charCount: number
+  }
+  targetChunk: SharedKnowledgeChunkSummary
+  prevChunks: SharedKnowledgeChunkSummary[]
+  nextChunks: SharedKnowledgeChunkSummary[]
+  window: number
+}
+
+export type SharedMemoryCategory = 'fact' | 'preference' | 'decision' | 'todo'
+export type SharedMemorySource = 'chat' | 'code'
+
+export interface SharedMemoryItem {
+  id: string
+  userId?: string
+  sessionId?: string | null
+  dateKey: string
+  category: SharedMemoryCategory
+  source?: SharedMemorySource
+  workspaceKey?: string | null
+  content: string
+  score?: number
+  isArchived?: boolean
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface SharedDailyMemoryPage {
+  items: SharedMemoryItem[]
+  total: number
+  page: number
+  limit: number
+  totalPages: number
+}
+
+export interface SharedCoreProfile {
+  id: string
+  userId: string
+  preferences: Record<string, unknown>
+  facts: Record<string, unknown>
+  rawSummary: string
+  version: number
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface SharedCodeMemoryRecallResponse {
+  promptAddition: string
+  recalledMemories: SharedMemoryItem[]
+  hasCoreProfile: boolean
+}
+
+export interface SharedCodeMemoryExtractPayload {
+  sessionId: string
+  workspaceKey?: string | null
+  messages: Array<{ role: 'user' | 'assistant'; content: string }>
+  immediate?: boolean
+}
+
+export interface SharedApiKeySummary {
+  id: string
+  name: string
+  keyPrefix: string
+  isActive: boolean
+  expiresAt: string | null
+  allowedModels: string[] | null
+  rpmLimit: number
+  creditLimit: number | null
+  creditsUsed: number
+  totalPromptTokens: number
+  totalCompletionTokens: number
+  requestCount: number
+  lastUsedAt: string | null
+  lastUsedIp: string | null
+  revokedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface SharedCreateApiKeyPayload {
+  name: string
+  expiresAt?: string | null
+  allowedModels?: string[] | null
+  rpmLimit?: number
+  creditLimit?: number | null
+}
+
+export interface SharedUpdateApiKeyPayload {
+  name?: string
+  isActive?: boolean
+  expiresAt?: string | null
+  allowedModels?: string[] | null
+  rpmLimit?: number
+  creditLimit?: number | null
+}
+
+export interface SharedCreateApiKeyResult {
+  key: SharedApiKeySummary
+  plainKey: string
+}
+
+export interface SharedGatewayUsageResponse {
+  key: SharedApiKeySummary | null
+  isLegacyKey: boolean
+  credits: UserCreditsSnapshot
+  allowedModels: string[] | null
+}

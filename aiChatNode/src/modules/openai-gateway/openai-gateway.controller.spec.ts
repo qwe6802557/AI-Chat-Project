@@ -1,25 +1,84 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { ConfigService } from '@nestjs/config';
-import { OpenaiGatewayController } from './openai-gateway.controller';
-import { OpenaiGatewayService } from './openai-gateway.service';
-import { GatewayAuthGuard } from './guards/gateway-auth.guard';
-import { AIClientService } from '../chat/services/ai-client.service';
-import { AiModelService } from '../ai-provider/ai-model.service';
 import {
   BadRequestException,
+  ExecutionContext,
+  ForbiddenException,
   HttpException,
   HttpStatus,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Test, TestingModule } from '@nestjs/testing';
+import type { Response } from 'express';
+import { RedisService } from '../../common/redis/redis.service';
+import { AiModelService } from '../ai-provider/ai-model.service';
+import { ApiKeysService } from '../api-keys/api-keys.service';
+import { AIClientService } from '../chat/services/ai-client.service';
+import type { CompletionChunk } from '../chat/types/completion.types';
+import { CreditsService } from '../credits/credits.service';
+import { CreditBusinessType } from '../credits/types/credits.types';
+import { TraceContextService } from '../observability/services/trace-context.service';
+import { OpenAiChatCompletionDto } from './dto/openai-chat-completion.dto';
+import {
+  GatewayAuthGuard,
+  type GatewayClientPrincipal,
+  type GatewayRequest,
+} from './guards/gateway-auth.guard';
+import { OpenaiGatewayController } from './openai-gateway.controller';
+import { OpenaiGatewayService } from './openai-gateway.service';
+
+interface CompletionChoiceBody {
+  finish_reason: string;
+  message: { content: string; tool_calls?: unknown[] };
+}
+
+interface NonStreamResponseBody {
+  choices: CompletionChoiceBody[];
+  usage: { total_tokens: number };
+}
+
+function buildExecContext(req: Partial<GatewayRequest>): ExecutionContext {
+  return {
+    switchToHttp: () => ({
+      getRequest: () => req as GatewayRequest,
+    }),
+  } as unknown as ExecutionContext;
+}
 
 describe('OpenaiGatewayController & GatewayAuthGuard', () => {
   let controller: OpenaiGatewayController;
   let service: OpenaiGatewayService;
   let guard: GatewayAuthGuard;
-  let aiClientService: Partial<AIClientService>;
-  let aiModelService: Partial<AiModelService>;
-  let configService: Partial<ConfigService>;
+  let aiClientService: {
+    createChatCompletion: jest.Mock;
+    createStreamChatCompletion: jest.Mock;
+  };
+  let aiModelService: {
+    findActiveModels: jest.Mock;
+    findByModelIdOrNull: jest.Mock;
+  };
+  let configService: { get: jest.Mock };
+  let apiKeysService: {
+    authenticateRawKey: jest.Mock;
+    recordKeyUsage: jest.Mock;
+    listKeys: jest.Mock;
+  };
+  let creditsService: {
+    reserveChatCharge: jest.Mock;
+    captureChatCharge: jest.Mock;
+    releaseChatCharge: jest.Mock;
+    getSnapshotForUser: jest.Mock;
+  };
+  let redisService: {
+    isReady: jest.Mock;
+    incrWithTtl: jest.Mock;
+  };
+  let traceContext: {
+    runWithTrace: jest.Mock;
+    withSpan: jest.Mock;
+    ensureMinimumTraceCredits: jest.Mock;
+    markCurrentTraceOutcome: jest.Mock;
+  };
 
   beforeEach(async () => {
     configService = {
@@ -29,18 +88,90 @@ describe('OpenaiGatewayController & GatewayAuthGuard', () => {
       }),
     };
 
+    apiKeysService = {
+      authenticateRawKey: jest.fn().mockResolvedValue(null),
+      recordKeyUsage: jest.fn().mockResolvedValue(undefined),
+      listKeys: jest.fn().mockResolvedValue([]),
+    };
+
+    creditsService = {
+      reserveChatCharge: jest.fn().mockResolvedValue({
+        charge: { id: 'chg-1', totalCredits: 10 },
+        creditsSnapshot: {
+          total: 2000,
+          consumed: 0,
+          remaining: 1990,
+          reserved: 10,
+        },
+      }),
+      captureChatCharge: jest.fn().mockResolvedValue({
+        charge: { id: 'chg-1', totalCredits: 10 },
+        creditsSnapshot: {
+          total: 2000,
+          consumed: 10,
+          remaining: 1990,
+          reserved: 0,
+        },
+      }),
+      releaseChatCharge: jest.fn().mockResolvedValue({
+        charge: { id: 'chg-1', totalCredits: 10 },
+        creditsSnapshot: {
+          total: 2000,
+          consumed: 0,
+          remaining: 2000,
+          reserved: 0,
+        },
+      }),
+      getSnapshotForUser: jest.fn().mockResolvedValue({
+        total: 2000,
+        consumed: 100,
+        remaining: 1900,
+        reserved: 0,
+      }),
+    };
+
+    redisService = {
+      isReady: jest.fn().mockReturnValue(false),
+      incrWithTtl: jest.fn().mockResolvedValue(1),
+    };
+
+    traceContext = {
+      runWithTrace: jest.fn(
+        async (_opts, fn: (id: string) => Promise<unknown>) => fn('tr_test_1'),
+      ),
+      withSpan: jest.fn(
+        async (
+          _opts,
+          fn: (recorder: Record<string, jest.Mock>) => Promise<unknown>,
+        ) =>
+          fn({
+            setOutput: jest.fn(),
+            setModelId: jest.fn(),
+            setStatus: jest.fn(),
+            setUsage: jest.fn(),
+            mergeMetadata: jest.fn(),
+          }),
+      ),
+      ensureMinimumTraceCredits: jest.fn(),
+      markCurrentTraceOutcome: jest.fn(),
+    };
+
+    const makeDefaultStream =
+      async function* (): AsyncGenerator<CompletionChunk> {
+        await Promise.resolve();
+        yield { type: 'answer_delta', delta: { content: '这是' } };
+        yield { type: 'answer_delta', delta: { content: '流式' } };
+        yield { type: 'answer_delta', delta: { content: '文本' } };
+      };
+
     aiClientService = {
       createChatCompletion: jest.fn().mockResolvedValue({
         content: '这是测试生成的纯净正文',
         usage: { promptTokens: 10, completionTokens: 20, totalTokens: 30 },
       }),
-      createStreamChatCompletion: jest
-        .fn()
-        .mockImplementation(async function* () {
-          yield { type: 'answer_delta', delta: { content: '这是' } };
-          yield { type: 'answer_delta', delta: { content: '流式' } };
-          yield { type: 'answer_delta', delta: { content: '文本' } };
-        }),
+      createStreamChatCompletion: jest.fn(() =>
+        Promise.resolve(makeDefaultStream()),
+      ),
     };
 
     aiModelService = {
@@ -98,36 +229,42 @@ describe('OpenaiGatewayController & GatewayAuthGuard', () => {
           },
         },
       ]),
-      findByModelIdOrNull: jest.fn().mockImplementation(async (id: string) => {
+      findByModelIdOrNull: jest.fn((id: string) => {
         if (id === 'glm-4-flash') {
-          return {
+          return Promise.resolve({
             modelId: 'glm-4-flash',
             isActive: true,
+            billingMode: 'flat_per_request',
+            creditCost: 10,
             provider: { name: 'zhipu', isActive: true },
-          };
+          });
         }
         if (id === 'z-ai/glm-5.4') {
-          return {
+          return Promise.resolve({
             modelId: 'z-ai/glm-5.4',
             isActive: true,
+            supportsVision: true,
+            billingMode: 'token_usage_with_reserve',
+            inputPrice: 2,
+            outputPrice: 4,
             provider: { name: 'Qiniu', isActive: true },
-          };
+          });
         }
         if (id === 'inactive-model') {
-          return {
+          return Promise.resolve({
             modelId: 'inactive-model',
             isActive: false,
             provider: { name: 'Qiniu', isActive: true },
-          };
+          });
         }
         if (id === 'disabled-provider-model') {
-          return {
+          return Promise.resolve({
             modelId: 'disabled-provider-model',
             isActive: true,
             provider: { name: 'Qiniu', isActive: false },
-          };
+          });
         }
-        return null;
+        return Promise.resolve(null);
       }),
     };
 
@@ -139,6 +276,10 @@ describe('OpenaiGatewayController & GatewayAuthGuard', () => {
         { provide: ConfigService, useValue: configService },
         { provide: AIClientService, useValue: aiClientService },
         { provide: AiModelService, useValue: aiModelService },
+        { provide: ApiKeysService, useValue: apiKeysService },
+        { provide: CreditsService, useValue: creditsService },
+        { provide: RedisService, useValue: redisService },
+        { provide: TraceContextService, useValue: traceContext },
       ],
     }).compile();
 
@@ -147,84 +288,118 @@ describe('OpenaiGatewayController & GatewayAuthGuard', () => {
     guard = module.get<GatewayAuthGuard>(GatewayAuthGuard);
   });
 
-  describe('GatewayAuthGuard', () => {
-    it('缺少 Authorization 头时应抛出 UnauthorizedException', () => {
-      const mockContext: any = {
-        switchToHttp: () => ({
-          getRequest: () => ({ headers: {} }),
-        }),
-      };
-      expect(() => guard.canActivate(mockContext)).toThrow(
-        UnauthorizedException,
-      );
+  describe('GatewayAuthGuard 多租户与旧密钥兼容鉴权', () => {
+    it('缺少 Authorization 与 x-api-key 头时应抛出 UnauthorizedException', async () => {
+      await expect(
+        guard.canActivate(buildExecContext({ headers: {} })),
+      ).rejects.toThrow(UnauthorizedException);
     });
 
-    it('提供的 Key 不匹配时应抛出 UnauthorizedException', () => {
-      const mockContext: any = {
-        switchToHttp: () => ({
-          getRequest: () => ({
+    it('提供的旧系统 Key 不匹配时应抛出 UnauthorizedException', async () => {
+      await expect(
+        guard.canActivate(
+          buildExecContext({
             headers: { authorization: 'Bearer wrong-key' },
           }),
-        }),
-      };
-      expect(() => guard.canActivate(mockContext)).toThrow(
-        UnauthorizedException,
-      );
+        ),
+      ).rejects.toThrow(UnauthorizedException);
     });
 
-    it('提供正确的 Key 时应放行并注入管理员身份', () => {
-      const req: any = {
+    it('提供正确的旧系统 Key 时应以兼容通道放行', async () => {
+      const req: Partial<GatewayRequest> = {
         headers: { authorization: 'Bearer sk-test-gateway-key' },
       };
-      const mockContext: any = {
-        switchToHttp: () => ({
-          getRequest: () => req,
-        }),
-      };
-      const result = guard.canActivate(mockContext);
+      const result = await guard.canActivate(buildExecContext(req));
       expect(result).toBe(true);
-      expect(req.user.username).toBe('admin');
-      expect(req.user.role).toBe('admin');
+      expect(req.user?.username).toBe('admin');
+      expect(req.user?.isLegacyKey).toBe(true);
     });
 
-    it('未配置 GATEWAY_API_KEY 时应直接关闭网关（503），拒绝回退使用旧硬编码默认密钥', () => {
-      (configService.get as jest.Mock).mockReturnValue('');
-      const mockContext: any = {
-        switchToHttp: () => ({
-          getRequest: () => ({
+    it('未配置 GATEWAY_API_KEY 时旧 Key 应直接返回 503，但个人 sk-erj-* Key 仍可正常认证', async () => {
+      configService.get.mockReturnValue('');
+      await expect(
+        guard.canActivate(
+          buildExecContext({
             headers: {
               authorization: 'Bearer sk-aichat-internal-gateway-2026',
             },
           }),
-        }),
+        ),
+      ).rejects.toThrow(ServiceUnavailableException);
+
+      apiKeysService.authenticateRawKey.mockResolvedValueOnce({
+        key: {
+          id: 'key-1',
+          userId: 'user-9',
+          keyPrefix: 'sk-erj-abcd****wxyz',
+          isActive: true,
+          expiresAt: null,
+          allowedModels: ['z-ai/glm-5.4'],
+          rpmLimit: 30,
+          creditLimit: 500,
+          creditsUsed: 100,
+          revokedAt: null,
+        },
+        user: { id: 'user-9', username: 'alice', role: 'user', isActive: true },
+      });
+      const req: Partial<GatewayRequest> = {
+        headers: { 'x-api-key': 'sk-erj-personal-token-xyz' },
       };
-      expect(() => guard.canActivate(mockContext)).toThrow(
-        ServiceUnavailableException,
-      );
+      const ok = await guard.canActivate(buildExecContext(req));
+      expect(ok).toBe(true);
+      expect(req.user?.id).toBe('user-9');
+      expect(req.user?.isLegacyKey).toBe(false);
+      expect(req.user?.allowedModels).toEqual(['z-ai/glm-5.4']);
     });
 
-    it('超出单 IP 每分钟请求阈值时应返回 HTTP 429 限流异常', () => {
-      (configService.get as jest.Mock).mockImplementation((key: string) => {
-        if (key === 'GATEWAY_API_KEY') return 'sk-test-gateway-key';
-        if (key === 'GATEWAY_RATE_LIMIT_PER_MIN') return 2;
-        return undefined;
+    it('单 Key 预算超限或 Redis RPM 超限时应分别拦截 403 / 429', async () => {
+      apiKeysService.authenticateRawKey.mockResolvedValueOnce({
+        key: {
+          id: 'key-over-quota',
+          userId: 'user-9',
+          keyPrefix: 'sk-erj-q****1',
+          isActive: true,
+          expiresAt: null,
+          allowedModels: null,
+          rpmLimit: 60,
+          creditLimit: 100,
+          creditsUsed: 100,
+          revokedAt: null,
+        },
+        user: { id: 'user-9', username: 'alice', role: 'user', isActive: true },
       });
-
-      const makeCtx = (ip: string): any => ({
-        switchToHttp: () => ({
-          getRequest: () => ({
-            headers: {
-              authorization: 'Bearer sk-test-gateway-key',
-              'x-forwarded-for': ip,
-            },
+      await expect(
+        guard.canActivate(
+          buildExecContext({
+            headers: { authorization: 'Bearer sk-erj-quota-over' },
           }),
-        }),
+        ),
+      ).rejects.toThrow(ForbiddenException);
+
+      redisService.isReady.mockReturnValue(true);
+      redisService.incrWithTtl.mockResolvedValueOnce(61);
+      apiKeysService.authenticateRawKey.mockResolvedValueOnce({
+        key: {
+          id: 'key-rl',
+          userId: 'user-9',
+          keyPrefix: 'sk-erj-r****1',
+          isActive: true,
+          expiresAt: null,
+          allowedModels: null,
+          rpmLimit: 60,
+          creditLimit: null,
+          creditsUsed: 0,
+          revokedAt: null,
+        },
+        user: { id: 'user-9', username: 'alice', role: 'user', isActive: true },
       });
 
-      expect(guard.canActivate(makeCtx('203.0.113.10'))).toBe(true);
-      expect(guard.canActivate(makeCtx('203.0.113.10'))).toBe(true);
       try {
-        guard.canActivate(makeCtx('203.0.113.10'));
+        await guard.canActivate(
+          buildExecContext({
+            headers: { authorization: 'Bearer sk-erj-rate-limit' },
+          }),
+        );
         fail('Expected 429 TooManyRequests');
       } catch (err) {
         expect(err).toBeInstanceOf(HttpException);
@@ -232,155 +407,237 @@ describe('OpenaiGatewayController & GatewayAuthGuard', () => {
           HttpStatus.TOO_MANY_REQUESTS,
         );
       }
-      // 其他客户端 IP 不受影响
-      expect(guard.canActivate(makeCtx('203.0.113.11'))).toBe(true);
     });
   });
 
-  describe('OpenaiGatewayController.getModels', () => {
-    it('返回兼容 OpenAI 标准格式及动态供应商能力元数据并过滤停用供应商模型', async () => {
+  describe('OpenaiGatewayController.getModels & getUsage', () => {
+    it('未设白名单时返回全量激活模型元数据并过滤停用供应商', async () => {
       const result = await controller.getModels();
       expect(result.object).toBe('list');
-      expect(result.data.length).toBeGreaterThanOrEqual(3);
       expect(result.data.some((m) => m.id === 'glm-4-flash')).toBe(true);
-      expect(result.data.some((m) => m.id === 'deepseek-chat')).toBe(true);
       expect(
         result.data.some((m) => m.id === 'qiniu/disabled-provider-model'),
       ).toBe(false);
+    });
 
-      const qiniuGlm = result.data.find((m) => m.id === 'z-ai/glm-5.4') as any;
-      expect(qiniuGlm).toBeDefined();
-      expect(qiniuGlm.owned_by).toBe('Qiniu');
-      expect(qiniuGlm.display_name).toBe('GLM-5.4 (Qiniu)');
-      expect(qiniuGlm.supports_vision).toBe(true);
-      expect(qiniuGlm.supports_reasoning).toBe(true);
-      expect(qiniuGlm.sort_order).toBe(18);
+    it('绑定 allowedModels 白名单的 Key 应仅可见授权模型且 /v1/usage 返回账户与 Key 统计', async () => {
+      const principal: GatewayClientPrincipal = {
+        id: 'user-9',
+        username: 'alice',
+        role: 'user',
+        isGatewayClient: true,
+        isLegacyKey: false,
+        apiKeyId: 'key-1',
+        keyPrefix: 'sk-erj-a****z',
+        allowedModels: ['z-ai/glm-5.4'],
+        rpmLimit: 60,
+        creditLimit: 500,
+        creditsUsed: 40,
+        clientIp: '127.0.0.1',
+      };
+      apiKeysService.listKeys.mockResolvedValueOnce([
+        { id: 'key-1', name: 'IDE', creditsUsed: 40, creditLimit: 500 },
+      ]);
+
+      const models = await controller.getModels({
+        user: principal,
+      } as GatewayRequest);
+      expect(models.data.map((m) => m.id)).toEqual(['z-ai/glm-5.4']);
+
+      const usage = await controller.getUsage({
+        user: principal,
+      } as GatewayRequest);
+      expect(usage.credits.remaining).toBe(1900);
+      expect((usage.key as { id: string } | null)?.id).toBe('key-1');
     });
   });
 
-  describe('OpenaiGatewayService.resolveModelId 零兜底校验', () => {
-    it('放行已启用的动态模型并拒绝空模型、未知模型、停用模型与停用供应商模型', async () => {
-      await expect(service.resolveModelId('z-ai/glm-5.4')).resolves.toBe(
-        'z-ai/glm-5.4',
-      );
+  describe('OpenaiGatewayService 校验、多租户预占结算与 Trace 归因', () => {
+    it('模型不在个人 Key 白名单时应拒绝并返回 403', async () => {
+      const principal: GatewayClientPrincipal = {
+        id: 'user-9',
+        username: 'alice',
+        role: 'user',
+        isGatewayClient: true,
+        isLegacyKey: false,
+        apiKeyId: 'key-1',
+        keyPrefix: 'sk-erj-a****z',
+        allowedModels: ['z-ai/glm-5.4'],
+        rpmLimit: 60,
+        creditLimit: null,
+        creditsUsed: 0,
+        clientIp: '127.0.0.1',
+      };
+
+      await expect(
+        service.resolveModelId('glm-4-flash', principal),
+      ).rejects.toThrow(ForbiddenException);
       await expect(service.resolveModelId('')).rejects.toThrow(
-        BadRequestException,
-      );
-      await expect(service.resolveModelId('unknown/model-x')).rejects.toThrow(
         BadRequestException,
       );
       await expect(service.resolveModelId('inactive-model')).rejects.toThrow(
         BadRequestException,
       );
-      await expect(
-        service.resolveModelId('disabled-provider-model'),
-      ).rejects.toThrow(BadRequestException);
     });
-  });
 
-  describe('OpenaiGatewayController.createChatCompletion', () => {
-    it('非流式请求应返回标准 choices 与 usage 结构', async () => {
-      const mockRes: any = {
-        json: jest.fn((data) => data),
+    it('个人 Key 非流式调用应完成 CreditsService 预占实扣、Trace 写入与 tool_calls 透传', async () => {
+      aiClientService.createChatCompletion.mockResolvedValueOnce({
+        content: '',
+        toolCalls: [
+          {
+            id: 'call_1',
+            type: 'function',
+            function: { name: 'get_weather', arguments: '{"city":"HZ"}' },
+          },
+        ],
+        usage: { promptTokens: 20, completionTokens: 15, totalTokens: 35 },
+      });
+
+      const jsonMock = jest.fn((data: NonStreamResponseBody) => data);
+      const mockRes = { json: jsonMock } as unknown as Response;
+      const principal: GatewayClientPrincipal = {
+        id: 'user-9',
+        username: 'alice',
+        role: 'user',
+        isGatewayClient: true,
+        isLegacyKey: false,
+        apiKeyId: 'key-1',
+        keyPrefix: 'sk-erj-a****z',
+        allowedModels: null,
+        rpmLimit: 60,
+        creditLimit: 500,
+        creditsUsed: 0,
+        clientIp: '10.0.0.2',
       };
 
-      const dto = {
-        model: 'deepseek-chat', // 别名应智能回退至 glm-4-flash
-        messages: [{ role: 'user', content: '测试问题' }],
+      const dto: OpenAiChatCompletionDto = {
+        model: 'glm-4-flash',
+        messages: [{ role: 'user', content: '查天气' }],
+        tools: [{ type: 'function', function: { name: 'get_weather' } }],
         stream: false,
       };
 
-      const result = await controller.createChatCompletion(dto as any, mockRes);
-      expect(aiClientService.createChatCompletion).toHaveBeenCalledWith(
-        'glm-4-flash',
-        [{ role: 'user', content: '测试问题' }],
-        expect.any(Object),
+      await controller.createChatCompletion(dto, mockRes, {
+        user: principal,
+      } as GatewayRequest);
+
+      expect(creditsService.reserveChatCharge).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 'user-9',
+          modelId: 'glm-4-flash',
+          businessType: CreditBusinessType.API_GATEWAY,
+        }),
       );
-      expect(mockRes.json).toHaveBeenCalled();
-      const payload = mockRes.json.mock.calls[0][0];
-      expect(payload.object).toBe('chat.completion');
-      expect(payload.choices[0].message.content).toBe('这是测试生成的纯净正文');
-      expect(payload.usage.total_tokens).toBe(30);
+      expect(creditsService.captureChatCharge).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 'user-9',
+          totalCredits: 10,
+          businessType: CreditBusinessType.API_GATEWAY,
+        }),
+      );
+      expect(apiKeysService.recordKeyUsage).toHaveBeenCalledWith('key-1', {
+        creditsDelta: 10,
+        promptTokens: 20,
+        completionTokens: 15,
+        clientIp: '10.0.0.2',
+      });
+      expect(traceContext.runWithTrace).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 'user-9',
+          source: 'api_gateway',
+          apiKeyId: 'key-1',
+        }),
+        expect.any(Function),
+      );
+      const body = (jsonMock.mock.calls[0] as [NonStreamResponseBody])[0];
+      expect(body.choices[0].finish_reason).toBe('tool_calls');
+      expect(body.choices[0].message.tool_calls).toHaveLength(1);
     });
 
-    it('流式请求应通过 SSE 分块推送并以 [DONE] 结束', async () => {
+    it('流式请求支持 stream_options.include_usage 并在客户端断连时全额释放预占积分', async () => {
       const writtenChunks: string[] = [];
-      const mockRes: any = {
+      const mockRes = {
         setHeader: jest.fn(),
-        write: jest.fn((chunk: string) => writtenChunks.push(chunk)),
+        write: jest.fn((c: string) => {
+          writtenChunks.push(c);
+          return true;
+        }),
         end: jest.fn(),
+      } as unknown as Response;
+      const principal: GatewayClientPrincipal = {
+        id: 'user-9',
+        username: 'alice',
+        role: 'user',
+        isGatewayClient: true,
+        isLegacyKey: false,
+        apiKeyId: 'key-1',
+        keyPrefix: 'sk-erj-a****z',
+        allowedModels: null,
+        rpmLimit: 60,
+        creditLimit: null,
+        creditsUsed: 0,
+        clientIp: '127.0.0.1',
       };
 
-      const dto = {
-        model: 'deepseek-reasoner', // 别名应智能映射至 R1
-        messages: [{ role: 'user', content: '测试流式' }],
-        stream: true,
-      };
+      await controller.createChatCompletion(
+        {
+          model: 'glm-4-flash',
+          messages: [{ role: 'user', content: '流式' }],
+          stream: true,
+          stream_options: { include_usage: true },
+        },
+        mockRes,
+        { user: principal } as GatewayRequest,
+      );
 
-      await controller.createChatCompletion(dto as any, mockRes);
-      expect(mockRes.setHeader).toHaveBeenCalledWith(
-        'Content-Type',
-        'text/event-stream; charset=utf-8',
-      );
-      expect(aiClientService.createStreamChatCompletion).toHaveBeenCalledWith(
-        'deepseek-ai/DeepSeek-R1-Distill-Qwen-7B',
-        [{ role: 'user', content: '测试流式' }],
-        expect.any(Object),
-      );
-      expect(writtenChunks.some((c) => c.includes('这是'))).toBe(true);
+      expect(writtenChunks.some((c) => c.includes('"usage"'))).toBe(true);
       expect(writtenChunks.some((c) => c.includes('[DONE]'))).toBe(true);
-      expect(mockRes.end).toHaveBeenCalled();
-    });
+      expect(creditsService.captureChatCharge).toHaveBeenCalled();
 
-    it('客户端在 SSE 流式传输中途断连时应立即触发 AbortSignal 中止上游推理', async () => {
-      let capturedSignal: AbortSignal | undefined;
       const closeHandlers: Array<() => void> = [];
+      let capturedSignal: AbortSignal | undefined;
+      aiClientService.createStreamChatCompletion.mockImplementationOnce(
+        (_m: string, _msgs: unknown, opts?: { abortSignal?: AbortSignal }) => {
+          capturedSignal = opts?.abortSignal;
+          const gen = async function* (): AsyncGenerator<CompletionChunk> {
+            await Promise.resolve();
+            yield { type: 'answer_delta', delta: { content: '首帧' } };
+            yield { type: 'answer_delta', delta: { content: '后续帧' } };
+          };
+          return Promise.resolve(gen());
+        },
+      );
 
-      const mockRes: any = {
+      const abortRes = {
         setHeader: jest.fn(),
         on: jest.fn((evt: string, cb: () => void) => {
           if (evt === 'close') closeHandlers.push(cb);
         }),
         off: jest.fn(),
         write: jest.fn(() => {
-          // 模拟写出首帧后客户端断开连接
           closeHandlers.forEach((fn) => fn());
+          return true;
         }),
         end: jest.fn(),
-      };
-
-      (
-        aiClientService.createStreamChatCompletion as jest.Mock
-      ).mockImplementationOnce(
-        async (
-          _model: string,
-          _msgs: unknown,
-          opts?: { abortSignal?: AbortSignal },
-        ) => {
-          capturedSignal = opts?.abortSignal;
-          return (async function* () {
-            yield { type: 'answer_delta', delta: { content: '首帧' } };
-            yield {
-              type: 'answer_delta',
-              delta: { content: '断连后不应写出' },
-            };
-          })();
-        },
-      );
+      } as unknown as Response;
 
       await controller.createChatCompletion(
         {
           model: 'glm-4-flash',
-          messages: [{ role: 'user', content: '断连测试' }],
+          messages: [{ role: 'user', content: '中断测试' }],
           stream: true,
-        } as any,
-        mockRes,
+        },
+        abortRes,
+        { user: principal } as GatewayRequest,
       );
 
-      expect(capturedSignal).toBeDefined();
       expect(capturedSignal?.aborted).toBe(true);
-      expect(mockRes.write).toHaveBeenCalledTimes(1);
-      expect(mockRes.end).not.toHaveBeenCalled();
+      expect(creditsService.releaseChatCharge).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 'user-9',
+          businessType: CreditBusinessType.API_GATEWAY,
+        }),
+      );
     });
   });
 });

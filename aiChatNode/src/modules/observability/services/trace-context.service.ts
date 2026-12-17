@@ -43,6 +43,7 @@ export interface StartRootTraceOptions {
   workflowId?: string | null;
   sessionId?: string | null;
   channelInstanceId?: string | null;
+  apiKeyId?: string | null;
   roleId?: string | null;
   title?: string | null;
 }
@@ -194,6 +195,7 @@ export class TraceContextService {
       workflowId: options.workflowId ?? null,
       sessionId: options.sessionId ?? null,
       channelInstanceId: options.channelInstanceId ?? null,
+      apiKeyId: options.apiKeyId ?? null,
       roleId: options.roleId ?? null,
       title: options.title ?? null,
     });

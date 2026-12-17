@@ -23,7 +23,7 @@
           <span class="crumb-sep">/</span>
           <span class="crumb-current">账号与积分</span>
         </nav>
-        <AccountModal inline layout-mode="page" />
+        <AccountModal inline layout-mode="page" :initial-tab="initialTab" />
         <SiteIcpFooter />
       </div>
     </main>
@@ -46,6 +46,7 @@ const BACK_TARGET_STORAGE_KEY = 'accountPageBackTarget'
 
 const router = useRouter()
 const route = useRoute()
+const initialTab = computed(() => (route.query.tab === 'api-keys' ? 'api-keys' : 'overview'))
 
 const resolveBackTarget = (): string => {
   const fromQuery = typeof route.query.from === 'string' ? route.query.from : ''

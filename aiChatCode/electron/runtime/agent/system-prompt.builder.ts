@@ -33,6 +33,10 @@ export async function buildCodingSystemPrompt(params: {
   osLabelOverride?: string
   topLevelSummaryOverride?: string
   isRemoteWorkspace?: boolean
+  cloudCapabilities?: {
+    hasAuth: boolean
+    boundKnowledgeBaseNames?: string[]
+  }
 }): Promise<string> {
   const {
     workspaceRoot,
@@ -44,6 +48,7 @@ export async function buildCodingSystemPrompt(params: {
     osLabelOverride,
     topLevelSummaryOverride,
     isRemoteWorkspace,
+    cloudCapabilities,
   } = params
   const normalizedRoot = workspaceRoot?.trim() || ''
   const osLabel =
@@ -74,6 +79,16 @@ export async function buildCodingSystemPrompt(params: {
       : ''
 
   const rulesBlock = formatActiveRulesBlock(activeRules)
+  const cloudGuideBlock = cloudCapabilities?.hasAuth
+    ? [
+        '\n## 云端知识库与长期记忆协同',
+        cloudCapabilities.boundKnowledgeBaseNames?.length
+          ? `- 当前项目已绑定知识库：${cloudCapabilities.boundKnowledgeBaseNames.join('、')}`
+          : '- 当前项目暂未绑定默认知识库；如需查阅云端规范或文档，可先调用 `search_knowledge_base` 获取可用知识库清单，切勿猜测内容。',
+        '- 需要查阅切片完整上下文时调用 `read_knowledge_chunk_context`；需要追溯跨会话工程决策或排障经验时调用 `recall_cloud_memory`。',
+        '- 仅在达成重要跨会话技术决策、项目约定或用户明确要求记住规范时调用 `save_coding_memory`（严禁写入源码片段或密钥）。',
+      ].join('\n')
+    : ''
 
   // 未关联本地项目工作区时，切换为纯净的自由对话 / 视觉分析 / 全局能力提示词
   if (!normalizedRoot) {
@@ -96,6 +111,7 @@ export async function buildCodingSystemPrompt(params: {
       rulesBlock,
       skillsIndexBlock,
       mcpSummaryBlock,
+      cloudGuideBlock,
     ]
       .filter(Boolean)
       .join('\n')
@@ -180,6 +196,7 @@ export async function buildCodingSystemPrompt(params: {
     projectGuide,
     skillsIndexBlock,
     mcpSummaryBlock,
+    cloudGuideBlock,
     approvedPlanBlock,
   ]
     .filter(Boolean)
