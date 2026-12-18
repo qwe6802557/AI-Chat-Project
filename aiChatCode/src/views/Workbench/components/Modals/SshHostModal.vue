@@ -1213,7 +1213,7 @@ onBeforeUnmount(() => {
   inset: 0;
   z-index: 1060;
   background: var(--erj-modal-backdrop);
-  backdrop-filter: blur(8px);
+  backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1224,8 +1224,8 @@ onBeforeUnmount(() => {
   width: min(760px, 100%);
   height: min(540px, 86vh);
   border-radius: var(--erj-radius-lg);
-  border: 1px solid var(--erj-border);
-  background: var(--erj-stage-bg);
+  border: 1px solid var(--erj-border-strong);
+  background: var(--erj-bg-canvas);
   box-shadow: var(--erj-shadow-modal);
   display: flex;
   overflow: hidden;
@@ -1234,8 +1234,8 @@ onBeforeUnmount(() => {
 .ssh-rail {
   width: 220px;
   flex-shrink: 0;
-  background: var(--erj-rail-bg);
-  border-right: 1px solid var(--erj-border-hairline);
+  background: var(--erj-bg-chrome);
+  border-right: 1px solid var(--erj-border-subtle);
   display: flex;
   flex-direction: column;
   padding: 12px 0;

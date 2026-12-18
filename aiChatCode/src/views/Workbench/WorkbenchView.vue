@@ -107,9 +107,9 @@ const layoutStore = useWorkbenchLayoutStore()
 
 const agentPanelRef = ref<InstanceType<typeof AgentTaskPanel> | null>(null)
 
-const leftHubWidth = ref(192)
-const bentoDeckWidth = ref(224)
-const splitAgentWidth = ref(430)
+const leftHubWidth = ref(236)
+const bentoDeckWidth = ref(252)
+const splitAgentWidth = ref(360)
 const terminalMounted = ref(terminalStore.dockVisible)
 const resizingSide = ref<ResizeTarget | null>(null)
 
@@ -136,7 +136,7 @@ let silentUpdateTimer: ReturnType<typeof setTimeout> | null = null
 
 const effectiveLeftWidth = computed(() =>
   layoutStore.viewMode === 'split'
-    ? Math.min(leftHubWidth.value, 184)
+    ? Math.min(leftHubWidth.value, 188)
     : leftHubWidth.value,
 )
 
@@ -146,9 +146,9 @@ const onPointerMove = (e: PointerEvent) => {
   if (!resizingSide.value) return
   const delta = e.clientX - resizeStartX
   if (resizingSide.value === 'left') {
-    leftHubWidth.value = clamp(resizeInitialWidth + delta, 172, 280)
+    leftHubWidth.value = clamp(resizeInitialWidth + delta, 200, 320)
   } else if (resizingSide.value === 'bento') {
-    bentoDeckWidth.value = clamp(resizeInitialWidth - delta, 204, 320)
+    bentoDeckWidth.value = clamp(resizeInitialWidth - delta, 220, 340)
   } else {
     splitAgentWidth.value = clamp(resizeInitialWidth + delta, 320, 560)
   }
@@ -342,7 +342,7 @@ onBeforeUnmount(() => {
   max-height: 100dvh;
   display: flex;
   flex-direction: column;
-  background: var(--erj-stage-bg);
+  background: var(--erj-bg-chrome);
   overflow: hidden;
 }
 
@@ -364,7 +364,7 @@ onBeforeUnmount(() => {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: var(--erj-stage-bg);
+  background: var(--erj-bg-canvas);
   overflow: hidden;
 }
 

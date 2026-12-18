@@ -46,35 +46,37 @@
     <div class="plan-footer">
       <div class="executor-row">
         <span class="exec-label">执行模型</span>
-        <a-dropdown
+        <ErjPopover
           v-if="plan.status === 'pending' && modelOptions.length > 0"
-          :trigger="['click']"
-          placement="topLeft"
+          placement="top-start"
+          :min-width="196"
+          :max-height="260"
         >
-          <button type="button" class="exec-model-btn mono-num">
-            <span>{{ activeExecutorLabel }}</span>
-            <ChevronDown :size="11" :stroke-width="1.6" />
-          </button>
-          <template #overlay>
-            <a-menu class="erj-composer-pop-menu erj-model-scroll-menu">
-              <a-menu-item
-                v-for="m in modelOptions"
-                :key="m.value"
-                @click="selectedExecutorId = m.value"
-              >
-                <div class="erj-pop-row">
-                  <span class="erj-pop-title">{{ m.label }}</span>
-                  <Check
-                    v-if="effectiveExecutorId === m.value"
-                    :size="12"
-                    :stroke-width="1.8"
-                    class="erj-pop-check"
-                  />
-                </div>
-              </a-menu-item>
-            </a-menu>
+          <template #trigger>
+            <button type="button" class="exec-model-btn mono-num">
+              <span>{{ activeExecutorLabel }}</span>
+              <ChevronDown :size="11" :stroke-width="1.5" />
+            </button>
           </template>
-        </a-dropdown>
+          <button
+            v-for="m in modelOptions"
+            :key="m.value"
+            type="button"
+            :class="['erj-pop-item', { 'is-active': effectiveExecutorId === m.value }]"
+            role="menuitem"
+            @click="selectedExecutorId = m.value"
+          >
+            <span class="erj-pop-row erj-pop-row-full">
+              <span class="erj-pop-title">{{ m.label }}</span>
+              <Check
+                v-if="effectiveExecutorId === m.value"
+                :size="12.5"
+                :stroke-width="1.5"
+                class="erj-pop-check"
+              />
+            </span>
+          </button>
+        </ErjPopover>
         <span v-else class="exec-model-static mono-num">{{ activeExecutorLabel }}</span>
       </div>
 
@@ -112,6 +114,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Check, ChevronDown, Compass, FileCode2, Terminal } from 'lucide-vue-next'
+import ErjPopover from '@/components/ErjPopover.vue'
 import type { ProposedExecutionPlan } from '../../../../../electron/ipc/protocol'
 
 export interface PlanModelOption {
@@ -158,19 +161,29 @@ const shortFileName = (relPath: string): string => {
 
 <style scoped>
 .plan-card {
+  position: relative;
+  overflow: hidden;
   margin-top: 2px;
-  padding: 11px 14px 10px 13px;
-  border-radius: 10px;
-  background: var(--erj-rail-bg);
-  border: 1px solid var(--erj-border);
-  border-left: 3px solid var(--erj-accent);
+  padding: 11px 14px 10px 15px;
+  border-radius: var(--erj-radius-md);
+  background: var(--erj-bg-elevated);
+  border: 1px solid var(--erj-border-default);
+  box-shadow: var(--erj-shadow-subtle);
   display: flex;
   flex-direction: column;
   gap: 9px;
 }
 
-.plan-card.plan-completed {
-  border-left-color: var(--erj-mint);
+.plan-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--erj-accent);
+}
+
+.plan-card.plan-completed::before {
+  background: var(--erj-mint);
 }
 
 .plan-head {
@@ -381,7 +394,7 @@ const shortFileName = (relPath: string): string => {
 .plan-btn.primary {
   border: none;
   background: var(--erj-accent);
-  color: #ffffff;
+  color: var(--erj-on-accent);
 }
 
 .plan-btn.primary:hover:not(:disabled) {

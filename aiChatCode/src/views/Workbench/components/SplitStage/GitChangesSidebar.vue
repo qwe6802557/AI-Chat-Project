@@ -362,19 +362,15 @@ const confirmDiscard = (relPath: string) => {
 }
 
 .file-short {
-  flex-shrink: 0;
-  max-width: 112px;
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .file-dir {
-  font-size: 10.5px;
-  color: var(--erj-ink-subtle);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: none;
 }
 
 .file-delta {

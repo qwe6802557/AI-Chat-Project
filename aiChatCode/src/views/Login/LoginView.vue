@@ -1,47 +1,17 @@
 <template>
-  <div class="login-stage">
-    <LoginBrandGallery />
+  <div class="login-stage erj-dot-grid">
+    <div class="login-theme-corner">
+      <ThemeModeSegment tooltip-placement="bottom" />
+    </div>
 
-    <section class="login-form-pane">
-      <div class="login-theme-corner">
-        <ThemeModeSegment tooltip-placement="bottom" />
-      </div>
-      <div class="login-card">
-        <div class="card-head">
-          <div>
-            <h2 class="card-title">登录 ERJ 账号</h2>
-            <p class="card-sub">与 ERJ Chat 共享账号体系与可用积分余额</p>
-          </div>
-          <div class="node-switcher" role="group" aria-label="后端服务节点">
-            <button
-              type="button"
-              :class="['node-pill', { active: isCloudNode }]"
-              @click="selectPresetNode(DEFAULT_CLOUD_API_BASE)"
-            >
-              线上云端
-            </button>
-            <button
-              type="button"
-              :class="['node-pill', { active: isLocalNode }]"
-              @click="selectPresetNode(DEFAULT_LOCAL_API_BASE)"
-            >
-              本地 :3000
-            </button>
-          </div>
-        </div>
+    <main class="login-portal">
+      <header class="portal-head">
+        <ErjBrandLogo size="md" />
+        <p class="portal-sub">本地与远端工程智能体工作台 · 与 ERJ Chat 共享账户与透明积分</p>
+      </header>
 
+      <section class="login-card">
         <form class="form-body" @submit.prevent="handleSubmit">
-          <label class="field-group">
-            <span class="field-label">服务节点地址</span>
-            <input
-              v-model="apiNodeInput"
-              type="text"
-              class="ceramic-input mono-num"
-              placeholder="https://aichat.yanggenbwebsite.site"
-              @blur="applyCustomNode"
-            />
-          </label>
-
           <label class="field-group">
             <span class="field-label">用户名 / 邮箱</span>
             <input
@@ -90,7 +60,7 @@
                   class="captcha-img"
                 />
                 <span v-else-if="captchaSvg" class="captcha-svg" v-html="captchaSvg" />
-                <RefreshCw v-else :size="16" :stroke-width="1.5" />
+                <RefreshCw v-else :size="15" :stroke-width="1.5" />
               </button>
             </div>
           </label>
@@ -98,37 +68,81 @@
           <div v-if="errorMsg" class="error-banner" role="alert">{{ errorMsg }}</div>
 
           <button type="submit" class="primary-cta" :disabled="submitting">
-            <span>{{ submitting ? '正在验证身份...' : '进入研发工作台' }}</span>
-            <ArrowRight :size="16" :stroke-width="1.6" />
+            <span>{{ submitting ? '正在验证身份...' : '登录工作台' }}</span>
+            <ArrowRight :size="15" :stroke-width="1.5" />
           </button>
         </form>
 
-        <div class="preview-divider">
-          <span>离线界面检视</span>
-        </div>
+        <footer class="card-foot">
+          <button
+            type="button"
+            class="adv-toggle"
+            :aria-expanded="advancedOpen"
+            @click="advancedOpen = !advancedOpen"
+          >
+            <SlidersHorizontal :size="12.5" :stroke-width="1.5" />
+            <span>连接节点 · {{ activeNodeBadge }}</span>
+            <ChevronDown
+              :size="12"
+              :stroke-width="1.5"
+              :class="['adv-caret', { rotated: advancedOpen }]"
+            />
+          </button>
 
-        <button
-          type="button"
-          class="preview-sandbox-btn"
-          @click="handleEnterPreview"
-        >
-          <LayoutPanelLeft :size="15" :stroke-width="1.6" />
-          <span>预览工作台界面（离线 UI 沙盒）</span>
-        </button>
-      </div>
-    </section>
+          <div v-if="advancedOpen" class="adv-drawer">
+            <div class="node-switcher" role="group" aria-label="后端服务节点">
+              <button
+                type="button"
+                :class="['node-pill', { active: isCloudNode }]"
+                @click="selectPresetNode(DEFAULT_CLOUD_API_BASE)"
+              >
+                线上云端
+              </button>
+              <button
+                type="button"
+                :class="['node-pill', { active: isLocalNode }]"
+                @click="selectPresetNode(DEFAULT_LOCAL_API_BASE)"
+              >
+                本地 :3000
+              </button>
+            </div>
+
+            <label class="field-group">
+              <span class="field-label">自定义服务节点地址</span>
+              <input
+                v-model="apiNodeInput"
+                type="text"
+                class="ceramic-input mono-num is-compact"
+                placeholder="https://aichat.yanggenbwebsite.site"
+                @blur="applyCustomNode"
+              />
+            </label>
+
+            <button
+              v-if="!isDesktopRuntime"
+              type="button"
+              class="preview-sandbox-btn"
+              @click="handleEnterPreview"
+            >
+              进入离线 UI 沙盒预览
+            </button>
+          </div>
+        </footer>
+      </section>
+    </main>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { ArrowRight, LayoutPanelLeft, RefreshCw } from 'lucide-vue-next'
+import { ArrowRight, ChevronDown, RefreshCw, SlidersHorizontal } from 'lucide-vue-next'
 import DOMPurify from 'dompurify'
 import { getCaptcha } from '@/api/auth'
 import { DEFAULT_CLOUD_API_BASE, DEFAULT_LOCAL_API_BASE } from '@/api/request'
-import { useAuthStore } from '@/stores/auth'
+import ErjBrandLogo from '@/components/ErjBrandLogo.vue'
 import ThemeModeSegment from '@/components/ThemeModeSegment.vue'
-import LoginBrandGallery from './components/LoginBrandGallery.vue'
+import { runtimeBridge } from '@/services/runtime-bridge'
+import { useAuthStore } from '@/stores/auth'
 
 const authStore = useAuthStore()
 
@@ -141,13 +155,21 @@ const captchaImage = ref('')
 const captchaSvg = ref('')
 const submitting = ref(false)
 const errorMsg = ref('')
+const advancedOpen = ref(false)
 
+const isDesktopRuntime = computed(() => runtimeBridge.isElectronRuntimeAvailable())
 const isCloudNode = computed(() => authStore.apiBaseUrl === DEFAULT_CLOUD_API_BASE)
 const isLocalNode = computed(() => authStore.apiBaseUrl === DEFAULT_LOCAL_API_BASE)
 
+const activeNodeBadge = computed(() => {
+  if (isCloudNode.value) return '线上云端'
+  if (isLocalNode.value) return '本地 :3000'
+  return '自定义节点'
+})
+
 /**
  * 拉取图形验证码
- * @param options.preserveError 登录失败自动刷新验证码时保留既有错误提示，避免吞错
+ * @param options.preserveError 登录失败自动刷新验证码时保留既有错误提示
  */
 const loadCaptcha = async (options?: { preserveError?: boolean }) => {
   if (!options?.preserveError) {
@@ -219,137 +241,110 @@ onMounted(() => {
 
 <style scoped>
 .login-stage {
+  position: relative;
   width: 100%;
   height: 100%;
-  display: grid;
-  grid-template-columns: 1.08fr 1fr;
-  background: var(--erj-canvas-skylight), var(--erj-canvas);
-}
-
-.login-form-pane {
-  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 40px;
+  padding: 24px;
+  background-color: var(--erj-bg-chrome);
+  overflow-y: auto;
 }
 
 .login-theme-corner {
-  position: absolute;
-  top: 20px;
-  right: 24px;
+  position: fixed;
+  top: 16px;
+  right: 20px;
+  z-index: 10;
+}
+
+.login-portal {
+  width: 100%;
+  max-width: 392px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.portal-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+}
+
+.portal-sub {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--erj-ink-muted);
+  line-height: 1.5;
 }
 
 .login-card {
-  width: 100%;
-  max-width: 468px;
-  padding: 28px 30px;
-  border-radius: 18px;
-  background: var(--erj-surface);
-  border: 1px solid var(--erj-border);
-  box-shadow: var(--erj-shadow-floating), var(--erj-highlight-inset);
-}
-
-.card-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 14px;
-  margin-bottom: 22px;
-}
-
-.card-title {
-  margin: 0;
-  font-family: var(--erj-font-display);
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-}
-
-.card-sub {
-  margin: 4px 0 0;
-  font-size: 12px;
-  color: var(--erj-ink-muted);
-  white-space: nowrap;
-}
-
-.node-switcher {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-  padding: 3px;
-  border-radius: 9999px;
-  background: var(--erj-surface-subtle);
-  border: 1px solid var(--erj-border);
-}
-
-.node-pill {
-  border: none;
-  background: transparent;
-  padding: 4px 10px;
-  border-radius: 9999px;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--erj-ink-muted);
-  white-space: nowrap;
-  flex-shrink: 0;
-  cursor: pointer;
-  transition: background-color 0.16s ease, color 0.16s ease;
-}
-
-.node-pill.active {
-  background: var(--erj-surface);
-  color: var(--erj-link-ink);
-  box-shadow: var(--erj-shadow-subtle);
+  padding: 22px 24px 18px;
+  border-radius: var(--erj-radius-lg);
+  background: var(--erj-bg-elevated);
+  border: 1px solid var(--erj-border-default);
+  box-shadow: var(--erj-shadow-card);
 }
 
 .form-body {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 13px;
 }
 
 .field-group {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
 
 .field-label {
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--erj-ink-secondary);
 }
 
 .ceramic-input {
-  height: 38px;
-  padding: 0 12px;
-  border-radius: 9px;
-  border: 1px solid var(--erj-border);
-  background: var(--erj-surface-code);
+  height: 36px;
+  padding: 0 11px;
+  border-radius: var(--erj-radius-sm);
+  border: 1px solid var(--erj-border-default);
+  background: var(--erj-bg-well);
   color: var(--erj-ink-primary);
   font-size: 13px;
   outline: none;
-  transition: border-color 0.16s ease, background-color 0.16s ease;
+  transition:
+    border-color 0.12s var(--erj-ease-fast),
+    background-color 0.12s var(--erj-ease-fast),
+    box-shadow 0.12s var(--erj-ease-fast);
+}
+
+.ceramic-input.is-compact {
+  height: 32px;
+  font-size: 12px;
 }
 
 .ceramic-input:focus {
   border-color: var(--erj-accent);
-  background: var(--erj-surface);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+  background: var(--erj-bg-canvas);
+  box-shadow: 0 0 0 3px var(--erj-accent-soft);
 }
 
 .captcha-row {
   display: grid;
-  grid-template-columns: 1fr 124px;
-  gap: 10px;
+  grid-template-columns: 1fr 116px;
+  gap: 8px;
 }
 
 .captcha-box {
-  height: 38px;
-  border-radius: 9px;
-  border: 1px solid var(--erj-border);
-  background: var(--erj-surface-code);
+  height: 36px;
+  border-radius: var(--erj-radius-sm);
+  border: 1px solid var(--erj-border-default);
+  background: var(--erj-bg-well);
   padding: 0;
   cursor: pointer;
   display: flex;
@@ -366,99 +361,153 @@ onMounted(() => {
   display: block;
 }
 
-:root[data-theme='dark'] .captcha-img {
-  filter: invert(0.92) hue-rotate(180deg) contrast(1.06);
+.captcha-svg {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .captcha-svg :deep(svg) {
-  width: 120px;
-  height: 36px;
+  width: 100%;
+  height: 100%;
   display: block;
 }
 
+:root[data-theme='dark'] .captcha-box {
+  background: #e8edf4;
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+:root[data-theme='dark'] .captcha-img,
+:root[data-theme='dark'] .captcha-svg :deep(svg) {
+  filter: brightness(0.92) contrast(1.06);
+}
+
 .error-banner {
-  padding: 9px 12px;
-  border-radius: 8px;
+  padding: 8px 11px;
+  border-radius: var(--erj-radius-sm);
   background: var(--erj-coral-soft);
   border: 1px solid var(--erj-coral-border);
+  border-left: 3px solid var(--erj-coral);
   color: var(--erj-coral);
   font-size: 12px;
 }
 
 .primary-cta {
   margin-top: 4px;
-  height: 40px;
+  height: 38px;
   border: none;
-  border-radius: 10px;
+  border-radius: var(--erj-radius-sm);
   background: var(--erj-accent);
-  color: #ffffff;
+  color: var(--erj-on-accent);
   font-size: 13px;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  cursor: pointer;
-  box-shadow: var(--erj-shadow-cta);
-  transition: transform 0.15s var(--erj-ease-spring), background-color 0.15s ease;
-}
-
-.primary-cta:hover:not(:disabled) {
-  background: var(--erj-accent-hover);
-  transform: translateY(-1px);
-}
-
-.primary-cta:disabled {
-  opacity: 0.65;
-  cursor: not-allowed;
-}
-
-.preview-divider {
-  position: relative;
-  margin: 18px 0 12px;
-  text-align: center;
-}
-
-.preview-divider::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 50%;
-  height: 1px;
-  background: var(--erj-border-hairline);
-}
-
-.preview-divider span {
-  position: relative;
-  padding: 0 10px;
-  background: var(--erj-surface);
-  font-size: 11px;
-  color: var(--erj-ink-subtle);
-}
-
-.preview-sandbox-btn {
-  width: 100%;
-  height: 36px;
-  border-radius: 9px;
-  border: 1px solid var(--erj-border);
-  background: var(--erj-surface);
-  color: var(--erj-ink-secondary);
-  font-size: 12.5px;
-  font-weight: 500;
+  font-weight: 550;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
   cursor: pointer;
-  box-shadow: var(--erj-shadow-ceramic-btn);
-  transition: border-color 0.15s ease, color 0.15s ease, transform 0.15s var(--erj-ease-spring);
+  box-shadow: var(--erj-shadow-cta);
+  transition: background-color 0.12s var(--erj-ease-fast);
+}
+
+.primary-cta:hover:not(:disabled) {
+  background: var(--erj-accent-hover);
+}
+
+.primary-cta:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.card-foot {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--erj-border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.adv-toggle {
+  width: 100%;
+  height: 26px;
+  border: none;
+  border-radius: var(--erj-radius-sm);
+  background: transparent;
+  color: var(--erj-ink-muted);
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: background-color 0.11s var(--erj-ease-fast), color 0.11s var(--erj-ease-fast);
+}
+
+.adv-toggle:hover {
+  background: var(--erj-bg-hover);
+  color: var(--erj-ink-primary);
+}
+
+.adv-caret {
+  transition: transform 0.14s var(--erj-ease-fast);
+}
+
+.adv-caret.rotated {
+  transform: rotate(180deg);
+}
+
+.adv-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.node-switcher {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--erj-radius-sm);
+  background: var(--erj-bg-well);
+  border: 1px solid var(--erj-border-subtle);
+}
+
+.node-pill {
+  height: 26px;
+  border: none;
+  border-radius: var(--erj-radius-xs);
+  background: transparent;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--erj-ink-muted);
+  cursor: pointer;
+  transition: background-color 0.11s var(--erj-ease-fast), color 0.11s var(--erj-ease-fast);
+}
+
+.node-pill.active {
+  background: var(--erj-bg-elevated);
+  color: var(--erj-link-ink);
+  box-shadow: var(--erj-shadow-subtle);
+}
+
+.preview-sandbox-btn {
+  height: 30px;
+  border: 1px dashed var(--erj-border-default);
+  border-radius: var(--erj-radius-sm);
+  background: transparent;
+  color: var(--erj-ink-muted);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: border-color 0.11s var(--erj-ease-fast), color 0.11s var(--erj-ease-fast);
 }
 
 .preview-sandbox-btn:hover {
-  border-color: var(--erj-accent-border);
-  color: var(--erj-link-ink);
-  background: var(--erj-accent-soft);
-  transform: translateY(-1px);
+  border-color: var(--erj-border-strong);
+  color: var(--erj-ink-primary);
 }
 </style>

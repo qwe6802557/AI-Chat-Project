@@ -204,16 +204,7 @@
           title="下一个会话"
           @click="stepSession(1)"
         >
-          <ArrowRight :size="13.5" :stroke-width="1.5" />
-        </button>
-
-        <button
-          type="button"
-          class="ghost-icon-btn"
-          title="工作区全局检索 (Ctrl+K)"
-          @click="layoutStore.openSearchModal()"
-        >
-          <Search :size="13.5" :stroke-width="1.5" />
+          <ArrowRight :size="14" :stroke-width="1.5" />
         </button>
       </div>
 
@@ -287,6 +278,19 @@
       </Teleport>
     </div>
 
+    <div class="header-center">
+      <button
+        type="button"
+        class="command-trigger"
+        title="工作区文件检索与命令面板 (Ctrl+K)"
+        @click="layoutStore.openSearchModal()"
+      >
+        <Search :size="13" :stroke-width="1.5" class="command-trigger-icon" />
+        <span class="command-trigger-text">检索文件或输入 &gt; 命令</span>
+        <kbd class="command-trigger-kbd mono-num">Ctrl+K</kbd>
+      </button>
+    </div>
+
     <div class="header-right">
       <button
         v-if="topBarUpdatePillText"
@@ -340,10 +344,18 @@
         v-if="layoutStore.viewMode === 'overview'"
         type="button"
         :class="['ghost-icon-btn', { active: layoutStore.rightOverviewVisible }]"
-        title="显示 / 隐藏右侧概览栏"
+        title="显示 / 隐藏上下文检查器"
         @click="layoutStore.toggleRightOverview()"
       >
         <PanelRight :size="14" :stroke-width="1.5" />
+        <span
+          v-if="
+            !layoutStore.rightOverviewVisible &&
+            (diffStore.changedFiles.length > 0 || agentStore.concurrentMissions.length > 0)
+          "
+          class="icon-dot"
+          aria-hidden="true"
+        />
       </button>
 
       <button
@@ -352,8 +364,8 @@
         :title="appearanceStore.isDark ? '切换为浅色主题（系统设置 Ctrl+,）' : '切换为深色主题（系统设置 Ctrl+,）'"
         @click="toggleQuickTheme"
       >
-        <Sun v-if="appearanceStore.isDark" :size="13.5" :stroke-width="1.55" />
-        <Moon v-else :size="13.5" :stroke-width="1.55" />
+        <Sun v-if="appearanceStore.isDark" :size="14" :stroke-width="1.5" />
+        <Moon v-else :size="14" :stroke-width="1.5" />
       </button>
     </div>
   </header>
@@ -776,26 +788,81 @@ const handleOpenRecent = async (dir: string) => {
 <style scoped>
 .stage-top-header {
   width: 100%;
-  height: 36px;
+  height: 38px;
   padding: 0 10px 0 8px;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
-  background: var(--erj-stage-bg);
-  border-bottom: 1px solid var(--erj-border-hairline);
+  background: var(--erj-bg-chrome);
+  border-bottom: 1px solid var(--erj-border-subtle);
   flex-shrink: 0;
   overflow: hidden;
   user-select: none;
 }
 
 .header-left {
-  flex: 1;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 10px;
   overflow: hidden;
+}
+
+.header-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.command-trigger {
+  height: 26px;
+  width: clamp(200px, 26vw, 320px);
+  padding: 0 8px 0 10px;
+  border: 1px solid var(--erj-border-default);
+  border-radius: var(--erj-radius-sm);
+  background: var(--erj-bg-well);
+  color: var(--erj-ink-muted);
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  transition:
+    background-color 0.11s var(--erj-ease-fast),
+    border-color 0.11s var(--erj-ease-fast),
+    color 0.11s var(--erj-ease-fast);
+}
+
+.command-trigger:hover {
+  background: var(--erj-bg-elevated);
+  border-color: var(--erj-border-strong);
+  color: var(--erj-ink-primary);
+}
+
+.command-trigger-icon {
+  color: var(--erj-ink-subtle);
+  flex-shrink: 0;
+}
+
+.command-trigger-text {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.command-trigger-kbd {
+  padding: 1px 5px;
+  border-radius: var(--erj-radius-xs);
+  border: 1px solid var(--erj-border-subtle);
+  background: var(--erj-bg-chrome);
+  color: var(--erj-ink-subtle);
+  font-size: 10.5px;
+  line-height: 1.3;
+  flex-shrink: 0;
 }
 
 .nav-cluster {
@@ -962,6 +1029,7 @@ const handleOpenRecent = async (dir: string) => {
 }
 
 .header-right {
+  justify-self: end;
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -1021,11 +1089,10 @@ const handleOpenRecent = async (dir: string) => {
 
 .logo-menu-card {
   padding: 5px;
-  border-radius: 12px;
-  border: 1px solid var(--erj-border);
-  background: var(--erj-surface-elevated);
-  box-shadow: var(--erj-shadow-modal);
-  backdrop-filter: blur(14px);
+  border-radius: var(--erj-radius-md);
+  border: 1px solid var(--erj-border-strong);
+  background: var(--erj-bg-elevated);
+  box-shadow: var(--erj-shadow-popover);
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -1047,21 +1114,21 @@ const handleOpenRecent = async (dir: string) => {
 
 .logo-menu-row {
   width: 100%;
-  height: 34px;
-  padding: 0 11px;
+  height: 30px;
+  padding: 0 9px;
   border: none;
-  border-radius: 7px;
+  border-radius: var(--erj-radius-sm);
   background: transparent;
   color: var(--erj-ink-primary);
-  font-size: 13.5px;
+  font-size: 12.5px;
   font-weight: 450;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 18px;
+  gap: 16px;
   text-align: left;
   cursor: pointer;
-  transition: background-color 0.12s ease, color 0.12s ease;
+  transition: background-color 0.11s var(--erj-ease-fast), color 0.11s var(--erj-ease-fast);
 }
 
 .logo-menu-row:hover:not(:disabled),
@@ -1119,14 +1186,13 @@ const handleOpenRecent = async (dir: string) => {
 
 .ssh-popover-card {
   position: fixed;
-  z-index: 1040;
-  width: 244px;
+  z-index: 1080;
+  width: 248px;
   padding: 8px;
-  border-radius: 10px;
-  border: 1px solid var(--erj-border);
-  background: var(--erj-surface-elevated);
-  backdrop-filter: blur(12px);
-  box-shadow: var(--erj-shadow-floating);
+  border-radius: var(--erj-radius-md);
+  border: 1px solid var(--erj-border-strong);
+  background: var(--erj-bg-elevated);
+  box-shadow: var(--erj-shadow-popover);
   display: flex;
   flex-direction: column;
   gap: 4px;

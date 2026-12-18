@@ -18,16 +18,14 @@ describe('AgentComposerBar', () => {
     const wrapper = mount(AgentComposerBar, {
       global: {
         stubs: {
-          'a-dropdown': { template: '<div><slot /><slot name="overlay" /></div>' },
-          'a-menu': { template: '<div><slot /></div>' },
-          'a-menu-item': { template: '<div><slot /></div>' },
-          'a-menu-divider': { template: '<hr />' },
+          teleport: true,
           NewSessionContextBar: { template: '<div />' },
           ContextRingMeter: { template: '<div />' },
         },
       },
     })
 
+    await wrapper.find('.ghost-mode-btn').trigger('click')
     const modeMenu = wrapper.find('.erj-stacked-menu.is-mode-menu')
     expect(modeMenu.exists()).toBe(true)
     expect(modeMenu.find('.erj-sm-head').text()).toBe('执行模式')
@@ -39,6 +37,7 @@ describe('AgentComposerBar', () => {
     await modeItems[1].trigger('click')
     expect(agentStore.mode).toBe('plan')
 
+    await wrapper.find('.ghost-policy-btn').trigger('click')
     const policyMenu = wrapper.find('.erj-stacked-menu.is-policy-menu')
     expect(policyMenu.exists()).toBe(true)
     expect(policyMenu.find('.erj-sm-head').text()).toBe('本地权限')
@@ -214,10 +213,7 @@ describe('AgentComposerBar', () => {
     const wrapper = mount(AgentComposerBar, {
       global: {
         stubs: {
-          'a-dropdown': { template: '<div><slot /><slot name="overlay" /></div>' },
-          'a-menu': { template: '<div><slot /></div>' },
-          'a-menu-item': { template: '<div><slot /></div>' },
-          'a-menu-divider': { template: '<hr />' },
+          teleport: true,
           NewSessionContextBar: { template: '<div />' },
           ContextRingMeter: { template: '<div />' },
           ImageLightboxModal: { template: '<div />' },
@@ -225,8 +221,10 @@ describe('AgentComposerBar', () => {
       },
     })
 
-    // 模型菜单中应为支持视觉的模型标注视觉微标
+    // 打开模型菜单校验支持视觉的模型标注视觉微标
+    await wrapper.find('.ghost-model-btn').trigger('click')
     expect(wrapper.findAll('.erj-pop-vision')).toHaveLength(1)
+    await wrapper.find('.ghost-model-btn').trigger('click')
 
     // 通过隐藏文件选择器模拟添加合法 1×1 PNG 截图
     const pngBase64 =

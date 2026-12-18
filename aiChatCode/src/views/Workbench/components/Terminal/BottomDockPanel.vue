@@ -51,15 +51,6 @@
           <button
             type="button"
             class="dock-icon-btn"
-            :title="terminalStore.themeMode === 'ceramic-light' ? '切换深色终端配色' : '切换浅色终端配色'"
-            @click="terminalStore.toggleTheme"
-          >
-            <Moon v-if="terminalStore.themeMode === 'ceramic-light'" :size="13" :stroke-width="1.5" />
-            <Sun v-else :size="13" :stroke-width="1.5" />
-          </button>
-          <button
-            type="button"
-            class="dock-icon-btn"
             title="清屏"
             @click="xtermRef?.clearTerminal()"
           >
@@ -128,10 +119,8 @@ import {
   ChevronDown,
   Eraser,
   GitCompare,
-  Moon,
   RotateCw,
   SquareTerminal,
-  Sun,
 } from 'lucide-vue-next'
 import { useDiffReviewStore } from '@/stores/diffReview'
 import { useSshStore } from '@/stores/ssh'
@@ -250,13 +239,13 @@ const handleRevertFile = async (relativePath: string) => {
 }
 
 .dock-header {
-  height: 34px;
+  height: 32px;
   padding: 0 10px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border-bottom: 1px solid var(--erj-border-hairline);
-  background: var(--erj-surface);
+  border-bottom: 1px solid var(--erj-border-subtle);
+  background: var(--erj-bg-chrome);
 }
 
 .dock-tabs,
@@ -350,9 +339,9 @@ const handleRevertFile = async (relativePath: string) => {
 
 .change-row {
   padding: 6px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--erj-border);
-  background: var(--erj-surface-code);
+  border-radius: var(--erj-radius-sm);
+  border: 1px solid var(--erj-border-subtle);
+  background: var(--erj-bg-well);
   display: flex;
   align-items: center;
   gap: 10px;

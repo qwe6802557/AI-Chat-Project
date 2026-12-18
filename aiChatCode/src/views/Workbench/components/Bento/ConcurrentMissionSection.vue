@@ -36,7 +36,7 @@
           title="中止该后台任务"
           @click.stop="emit('stop-session', item.sessionId)"
         >
-          <Square :size="10.5" :stroke-width="1.8" />
+          <Square :size="10.5" :stroke-width="1.5" />
         </button>
       </div>
     </div>
@@ -97,12 +97,12 @@ const dotClassOf = (item: ConcurrentSessionMissionItem): string => {
 .mission-row {
   min-height: 36px;
   padding: 5px 7px;
-  border-radius: 7px;
+  border-radius: var(--erj-radius-sm);
   display: flex;
   align-items: center;
   gap: 8px;
   cursor: pointer;
-  transition: background-color 0.13s ease;
+  transition: background-color 0.11s var(--erj-ease-fast);
 }
 
 .mission-row:hover {
@@ -188,7 +188,7 @@ const dotClassOf = (item: ConcurrentSessionMissionItem): string => {
   height: 22px;
   padding: 0;
   border: none;
-  border-radius: 5px;
+  border-radius: var(--erj-radius-xs);
   background: transparent;
   color: var(--erj-ink-subtle);
   display: inline-flex;

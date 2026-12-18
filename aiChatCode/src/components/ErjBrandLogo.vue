@@ -45,10 +45,11 @@ withDefaults(
 .brand-glyph {
   width: 24px;
   height: 24px;
-  border-radius: 6px;
+  border-radius: var(--erj-radius-sm);
   overflow: hidden;
-  background: #070708;
-  border: 1px solid var(--erj-border);
+  background: #14171D;
+  border: 1px solid var(--erj-border-default);
+  box-shadow: var(--erj-shadow-subtle);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -56,10 +57,11 @@ withDefaults(
 }
 
 .is-compact .brand-glyph {
-  width: 19px;
-  height: 19px;
-  border-radius: 5px;
-  border-color: transparent;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--erj-radius-xs);
+  border-color: var(--erj-border-subtle);
+  box-shadow: none;
 }
 
 .brand-logo-img {
@@ -115,7 +117,7 @@ withDefaults(
 .size-md .brand-glyph {
   width: 34px;
   height: 34px;
-  border-radius: 10px;
+  border-radius: var(--erj-radius-md);
 }
 
 .size-md .brand-wordmark {

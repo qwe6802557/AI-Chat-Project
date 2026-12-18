@@ -104,9 +104,9 @@ const handleRollback = async () => {
 
 <style scoped>
 .inline-diff-card {
-  border-radius: 10px;
-  border: 1px solid var(--erj-border);
-  background: var(--erj-bento-card-bg);
+  border-radius: var(--erj-radius-md);
+  border: 1px solid var(--erj-border-default);
+  background: var(--erj-bg-elevated);
   overflow: hidden;
 }
 
@@ -161,7 +161,7 @@ const handleRollback = async () => {
 
 .diff-preview-body {
   padding: 6px 0;
-  background: var(--erj-surface-code);
+  background: var(--erj-bg-well);
   font-size: calc(var(--erj-code-font-size, 14px) - 1.5px);
   line-height: 1.55;
   overflow-x: auto;

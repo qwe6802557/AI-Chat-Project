@@ -8,11 +8,12 @@
       <button
         type="button"
         :class="['new-session-btn', { 'is-active': agentStore.messages.length === 0 }]"
-        :title="layoutStore.leftHubCollapsed ? '新建会话' : undefined"
+        :title="layoutStore.leftHubCollapsed ? '新建会话 (Ctrl+N)' : undefined"
         @click="handleNewTask"
       >
-        <Plus :size="15" :stroke-width="1.7" />
-        <span v-if="!layoutStore.leftHubCollapsed">新建会话</span>
+        <Plus :size="14" :stroke-width="1.5" />
+        <span v-if="!layoutStore.leftHubCollapsed" class="new-session-label">新建会话</span>
+        <kbd v-if="!layoutStore.leftHubCollapsed" class="new-session-kbd mono-num">Ctrl+N</kbd>
       </button>
     </div>
 
@@ -21,21 +22,11 @@
         <button
           type="button"
           class="nav-row"
-          :title="layoutStore.leftHubCollapsed ? '文件检索 (Ctrl+K)' : undefined"
-          @click="layoutStore.openSearchModal()"
-        >
-          <Search :size="15" :stroke-width="1.6" class="nav-icon" />
-          <span v-if="!layoutStore.leftHubCollapsed" class="nav-label">文件检索</span>
-        </button>
-
-        <button
-          type="button"
-          class="nav-row"
-          :title="layoutStore.leftHubCollapsed ? '插件与技能' : undefined"
+          :title="layoutStore.leftHubCollapsed ? '插件与能力治理' : undefined"
           @click="layoutStore.openMcpModal()"
         >
-          <Blocks :size="15" :stroke-width="1.6" class="nav-icon" />
-          <span v-if="!layoutStore.leftHubCollapsed" class="nav-label">插件</span>
+          <Blocks :size="14" :stroke-width="1.5" class="nav-icon" />
+          <span v-if="!layoutStore.leftHubCollapsed" class="nav-label">插件与能力</span>
           <span
             v-if="!layoutStore.leftHubCollapsed && ecosystemStore.activeEcosystemCount > 0"
             class="eco-count mono-num"
@@ -50,8 +41,8 @@
           :title="layoutStore.leftHubCollapsed ? '模型与自有 Key' : undefined"
           @click="appearanceStore.openSettings('models')"
         >
-          <KeyRound :size="15" :stroke-width="1.6" class="nav-icon" />
-          <span v-if="!layoutStore.leftHubCollapsed" class="nav-label">模型</span>
+          <KeyRound :size="14" :stroke-width="1.5" class="nav-icon" />
+          <span v-if="!layoutStore.leftHubCollapsed" class="nav-label">模型配置</span>
           <span
             v-if="!layoutStore.leftHubCollapsed && layoutStore.isByokActive"
             class="byok-inline mono-num"
@@ -116,25 +107,35 @@
         <section class="rail-section">
           <div class="section-head">
             <span class="section-title">项目</span>
-            <a-dropdown :trigger="['click']" placement="bottomRight">
+            <ErjPopover placement="bottom-end" :min-width="196">
+              <template #trigger>
+                <button
+                  type="button"
+                  class="section-plus"
+                  title="打开本地项目或连接 SSH 远程主机"
+                >
+                  <Plus :size="14" :stroke-width="1.5" />
+                </button>
+              </template>
               <button
                 type="button"
-                class="section-plus"
-                title="打开本地项目或连接 SSH 远程主机"
+                class="erj-pop-item"
+                role="menuitem"
+                @click="handlePickWorkspace"
               >
-                <Plus :size="14" :stroke-width="1.75" />
+                <Folder :size="13.5" :stroke-width="1.5" class="nav-icon" />
+                <span>打开本地项目目录...</span>
               </button>
-              <template #overlay>
-                <a-menu>
-                  <a-menu-item key="local" @click="handlePickWorkspace">
-                    打开本地项目目录...
-                  </a-menu-item>
-                  <a-menu-item key="ssh" @click="handleOpenSshModal">
-                    连接 SSH 远程主机...
-                  </a-menu-item>
-                </a-menu>
-              </template>
-            </a-dropdown>
+              <button
+                type="button"
+                class="erj-pop-item"
+                role="menuitem"
+                @click="handleOpenSshModal"
+              >
+                <Server :size="13.5" :stroke-width="1.5" class="nav-icon" />
+                <span>连接 SSH 远程主机...</span>
+              </button>
+            </ErjPopover>
           </div>
 
           <div
@@ -328,44 +329,65 @@
       </button>
 
       <div v-if="!layoutStore.leftHubCollapsed" class="footer-right">
-        <a-dropdown :trigger="['click']" placement="topRight">
+        <ErjPopover placement="top-end" :min-width="216">
+          <template #trigger>
+            <button
+              type="button"
+              class="credits-ghost mono-num"
+              :title="`账户 ${authStore.user?.username || 'developer'} · 可用积分 ${formattedCredits} · 点击切换节点或刷新余额`"
+            >
+              <span class="account-dot" aria-hidden="true">{{ accountInitial }}</span>
+              <span>{{ compactCredits }} cr</span>
+            </button>
+          </template>
+          <div class="erj-pop-section-label">
+            {{ authStore.user?.username || 'developer' }} · {{ formattedCredits }} 积分
+          </div>
           <button
             type="button"
-            class="credits-ghost mono-num"
-            :title="`账户 ${authStore.user?.username || 'developer'} · 可用积分 ${formattedCredits} · 点击切换节点或刷新余额`"
+            :class="['erj-pop-item', { 'is-active': isCloud }]"
+            role="menuitem"
+            @click="switchNode(DEFAULT_CLOUD_API_BASE)"
           >
-            <Coins :size="12" :stroke-width="1.6" class="credits-icon" />
-            <span>{{ compactCredits }}</span>
+            <span>节点：线上云端</span>
           </button>
-          <template #overlay>
-            <a-menu>
-              <a-menu-item key="cloud" @click="switchNode(DEFAULT_CLOUD_API_BASE)">
-                节点：线上云端 {{ isCloud ? '(当前)' : '' }}
-              </a-menu-item>
-              <a-menu-item key="local" @click="switchNode(DEFAULT_LOCAL_API_BASE)">
-                节点：本地 :3000 {{ isLocal ? '(当前)' : '' }}
-              </a-menu-item>
-              <a-menu-divider />
-              <a-menu-item
-                v-if="!authStore.isUiPreviewMode"
-                key="refresh"
-                @click="authStore.refreshAccount()"
-              >
-                刷新账户余额（{{ formattedCredits }} 积分）
-              </a-menu-item>
-              <a-menu-item
-                v-if="authStore.isUiPreviewMode"
-                key="exit-preview"
-                @click="handleExitPreview"
-              >
-                退出离线预览，返回登录
-              </a-menu-item>
-              <a-menu-item v-else key="logout" danger @click="authStore.logout()">
-                退出登录
-              </a-menu-item>
-            </a-menu>
-          </template>
-        </a-dropdown>
+          <button
+            type="button"
+            :class="['erj-pop-item', { 'is-active': isLocal }]"
+            role="menuitem"
+            @click="switchNode(DEFAULT_LOCAL_API_BASE)"
+          >
+            <span>节点：本地 :3000</span>
+          </button>
+          <div class="erj-pop-divider" />
+          <button
+            v-if="!authStore.isUiPreviewMode"
+            type="button"
+            class="erj-pop-item"
+            role="menuitem"
+            @click="authStore.refreshAccount()"
+          >
+            <span>刷新账户余额</span>
+          </button>
+          <button
+            v-if="authStore.isUiPreviewMode"
+            type="button"
+            class="erj-pop-item"
+            role="menuitem"
+            @click="handleExitPreview"
+          >
+            <span>退出离线预览，返回登录</span>
+          </button>
+          <button
+            v-else
+            type="button"
+            class="erj-pop-item is-danger"
+            role="menuitem"
+            @click="authStore.logout()"
+          >
+            <span>退出登录</span>
+          </button>
+        </ErjPopover>
 
         <button
           v-if="authStore.isUiPreviewMode"
@@ -374,7 +396,7 @@
           title="退出离线预览返回登录"
           @click="handleExitPreview"
         >
-          <LogOut :size="14" :stroke-width="1.6" />
+          <LogOut :size="14" :stroke-width="1.5" />
         </button>
       </div>
     </footer>
@@ -386,18 +408,17 @@ import { computed, reactive, ref } from 'vue'
 import { message } from 'ant-design-vue'
 import {
   Blocks,
-  Coins,
   Folder,
   KeyRound,
   LogOut,
   Pin,
   PinOff,
   Plus,
-  Search,
   Server,
   Settings,
   Trash2,
 } from 'lucide-vue-next'
+import ErjPopover from '@/components/ErjPopover.vue'
 import type { LocalSessionSummary } from '../../../../../electron/ipc/protocol'
 import {
   isSshWorkspaceUri,
@@ -431,9 +452,14 @@ const expandedGroups = reactive<Record<string, boolean>>({})
 const standaloneExpanded = ref(false)
 
 const panelStyle = computed(() => {
-  if (layoutStore.leftHubCollapsed) return { width: '50px' }
+  if (layoutStore.leftHubCollapsed) return { width: '48px' }
   if (props.width) return { width: `${props.width}px` }
   return undefined
+})
+
+const accountInitial = computed(() => {
+  const name = (authStore.user?.username || 'ERJ').trim()
+  return name.charAt(0).toUpperCase() || 'E'
 })
 
 const isCloud = computed(() => authStore.apiBaseUrl === DEFAULT_CLOUD_API_BASE)
@@ -629,44 +655,59 @@ const handleExitPreview = () => {
 
 <style scoped>
 .project-hub {
-  width: 192px;
-  min-width: 172px;
+  width: 236px;
+  min-width: 200px;
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: var(--erj-rail-bg);
-  border-right: 1px solid var(--erj-border-hairline);
+  background: var(--erj-bg-chrome);
+  border-right: 1px solid var(--erj-border-subtle);
   flex-shrink: 0;
-  transition: width 0.16s var(--erj-ease-spring);
+  transition: width 0.15s var(--erj-ease-fast);
   overflow: hidden;
 }
 
 .project-hub.is-collapsed {
-  min-width: 50px;
+  min-width: 48px;
 }
 
 .hub-new-wrap {
-  padding: 8px 8px 6px;
+  padding: 10px 10px 6px;
   flex-shrink: 0;
 }
 
 .new-session-btn {
   width: 100%;
-  min-height: 32px;
-  padding: 5px 9px;
-  border: none;
-  border-radius: 7px;
-  background: var(--erj-surface-subtle);
+  height: 32px;
+  padding: 0 9px;
+  border: 1px solid var(--erj-border-default);
+  border-radius: var(--erj-radius-sm);
+  background: var(--erj-bg-elevated);
+  box-shadow: var(--erj-shadow-subtle);
   color: var(--erj-ink-primary);
   font-family: var(--erj-font-body);
-  font-size: var(--erj-font-size, 14px);
+  font-size: 13px;
   font-weight: 500;
   display: inline-flex;
   align-items: center;
   justify-content: flex-start;
   gap: 7px;
   cursor: pointer;
-  transition: background-color 0.14s ease;
+  transition:
+    background-color 0.11s var(--erj-ease-fast),
+    border-color 0.11s var(--erj-ease-fast);
+}
+
+.new-session-label {
+  flex: 1;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.new-session-kbd {
+  font-size: 10.5px;
+  color: var(--erj-ink-subtle);
+  flex-shrink: 0;
 }
 
 .project-hub.is-collapsed .new-session-btn {
@@ -676,7 +717,8 @@ const handleExitPreview = () => {
 
 .new-session-btn:hover:not(:disabled),
 .new-session-btn.is-active {
-  background: var(--erj-pill-active);
+  border-color: var(--erj-border-strong);
+  background: var(--erj-bg-elevated);
 }
 
 .new-session-btn.is-active {
@@ -774,8 +816,9 @@ const handleExitPreview = () => {
 
 .section-title {
   font-family: var(--erj-font-body);
-  font-size: var(--erj-font-size, 14px);
-  font-weight: 500;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
   line-height: 1.4;
   color: var(--erj-ink-subtle);
 }
@@ -1048,8 +1091,9 @@ const handleExitPreview = () => {
 }
 
 .hub-footer {
-  height: 36px;
-  padding: 0 8px 4px;
+  height: 40px;
+  padding: 0 10px;
+  border-top: 1px solid var(--erj-border-subtle);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1093,27 +1137,39 @@ const handleExitPreview = () => {
 }
 
 .credits-ghost {
-  height: 24px;
-  padding: 0 6px;
-  border: none;
-  border-radius: 5px;
+  height: 26px;
+  padding: 0 7px 0 4px;
+  border: 1px solid transparent;
+  border-radius: var(--erj-radius-sm);
   background: transparent;
   color: var(--erj-ink-muted);
-  font-size: 12px;
+  font-size: 11.5px;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   cursor: pointer;
   white-space: nowrap;
+  transition: background-color 0.11s var(--erj-ease-fast), color 0.11s var(--erj-ease-fast);
 }
 
-.credits-icon {
+.account-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: var(--erj-radius-pill);
+  background: var(--erj-accent-soft);
+  border: 1px solid var(--erj-accent-border);
+  color: var(--erj-link-ink);
+  font-family: var(--erj-font-display);
+  font-size: 10px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
-  opacity: 0.78;
 }
 
 .credits-ghost:hover {
-  background: var(--erj-surface-subtle);
+  background: var(--erj-bg-hover);
   color: var(--erj-ink-primary);
 }
 

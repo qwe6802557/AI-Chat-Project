@@ -327,7 +327,7 @@
                 :disabled="loadingKey === `${prompt.serverId}::${prompt.name}`"
                 @click="handleRenderPrompt(prompt, true)"
               >
-                <Sparkles :size="12" :stroke-width="1.6" />
+                <CornerDownLeft :size="12" :stroke-width="1.5" />
                 <span>{{
                   loadingKey === `${prompt.serverId}::${prompt.name}` ? '渲染中...' : '载入输入框'
                 }}</span>
@@ -420,7 +420,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
-import { AtSign, Copy, Eye, RefreshCw, Search, Sparkles } from 'lucide-vue-next'
+import { AtSign, Copy, CornerDownLeft, Eye, RefreshCw, Search } from 'lucide-vue-next'
 import type {
   ContextMentionPayload,
   McpPromptDescriptor,

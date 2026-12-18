@@ -1,97 +1,121 @@
-/* ERJ 家族全局设计令牌（Swiss Optical Ceramic v2.5 瑞士光学微立体陶瓷规范） */
+/* ERJ 全局双主题光学设计令牌（Light 瑞士光学陶瓷 × Dark 精密曜石石墨 v4） */
 :root {
   color-scheme: light;
-  --erj-canvas: #FFFFFF;
-  --erj-stage-bg: #FFFFFF;
-  --erj-island-bg: #FFFFFF;
-  --erj-bento-card-bg: #F8F9FA;
-  --erj-island-radius: 12px;
+
+  /* 4 层光学表面明度阶梯 */
+  --erj-bg-chrome: #F4F6F9;
+  --erj-bg-canvas: #FFFFFF;
+  --erj-bg-elevated: #FFFFFF;
+  --erj-bg-well: #F7F9FC;
+  --erj-bg-hover: rgba(11, 18, 32, 0.045);
+  --erj-bg-active: rgba(11, 18, 32, 0.08);
+
+  /* 3 阶发丝边框体系 */
+  --erj-border-subtle: rgba(15, 23, 42, 0.07);
+  --erj-border-default: #DCE3EC;
+  --erj-border-strong: #C5D0DF;
+
+  /* 兼容既有组件与 aiChatFront 的语义别名映射 */
+  --erj-canvas: var(--erj-bg-canvas);
+  --erj-stage-bg: var(--erj-bg-canvas);
+  --erj-island-bg: var(--erj-bg-canvas);
+  --erj-rail-bg: var(--erj-bg-chrome);
+  --erj-bento-card-bg: var(--erj-bg-elevated);
+  --erj-surface: var(--erj-bg-elevated);
+  --erj-surface-subtle: var(--erj-bg-hover);
+  --erj-pill-active: var(--erj-bg-active);
+  --erj-surface-code: var(--erj-bg-well);
+  --erj-surface-elevated: rgba(255, 255, 255, 0.96);
+  --erj-border: var(--erj-border-default);
+  --erj-border-hairline: var(--erj-border-subtle);
+  --erj-island-radius: var(--erj-radius-lg);
   --erj-island-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  --erj-rail-bg: #F7F8FA;
   --erj-canvas-skylight: radial-gradient(
-    ellipse 68% 36% at 50% 0%,
-    rgba(59, 130, 246, 0.085) 0%,
-    rgba(56, 189, 248, 0.04) 42%,
-    rgba(244, 247, 250, 0) 74%
+    ellipse 64% 34% at 50% 0%,
+    rgba(37, 99, 235, 0.055) 0%,
+    rgba(37, 99, 235, 0.015) 45%,
+    rgba(244, 246, 249, 0) 76%
   );
   --erj-canvas-skylight-strong: radial-gradient(
-    ellipse 74% 42% at 50% 0%,
-    rgba(147, 197, 253, 0.24) 0%,
-    rgba(186, 230, 253, 0.11) 44%,
-    rgba(244, 247, 250, 0) 76%
+    ellipse 72% 40% at 50% 0%,
+    rgba(37, 99, 235, 0.1) 0%,
+    rgba(56, 189, 248, 0.04) 45%,
+    rgba(244, 246, 249, 0) 76%
   );
-  --erj-grid-dot: rgba(148, 163, 184, 0.32);
-  --erj-surface: #FFFFFF;
-  --erj-surface-subtle: rgba(15, 23, 42, 0.045);
-  --erj-pill-active: rgba(15, 23, 42, 0.068);
-  --erj-surface-code: #F6F8FA;
-  --erj-surface-elevated: rgba(255, 255, 255, 0.92);
-  --erj-border: rgba(15, 23, 42, 0.09);
-  --erj-border-hairline: rgba(15, 23, 42, 0.055);
-  --erj-border-strong: rgba(15, 23, 42, 0.16);
+  --erj-grid-dot: rgba(148, 163, 184, 0.24);
 
-  --erj-ink-primary: #111318;
+  /* 4 阶墨色体系（禁用纯黑） */
+  --erj-ink-primary: #0B1220;
   --erj-ink-secondary: #334155;
   --erj-ink-muted: #64748B;
   --erj-ink-subtle: #94A3B8;
 
-  --erj-accent: #2F75C3;
-  --erj-accent-hover: #2563EB;
+  /* 单一皇家钴蓝主强调色与 color-mix 自动派生阶梯 */
+  --erj-accent: #2563EB;
+  --erj-accent-hover: color-mix(in srgb, var(--erj-accent) 88%, #0B1220);
   --erj-on-accent: #FFFFFF;
-  --erj-accent-soft: #EFF6FF;
-  --erj-accent-border: #BFDBFE;
-  --erj-cyan: #38BDF8;
-  --erj-teal: #2DD4BF;
+  --erj-accent-soft: color-mix(in srgb, var(--erj-accent) 9%, transparent);
+  --erj-accent-border: color-mix(in srgb, var(--erj-accent) 28%, transparent);
+  --erj-link-ink: color-mix(in srgb, var(--erj-accent) 86%, #0B1220);
+  --erj-focus-ring: color-mix(in srgb, var(--erj-accent) 34%, transparent);
+  --erj-cyan: #0284C7;
+  --erj-teal: #0D9488;
 
+  /* 低饱和工程语义色 */
   --erj-mint: #059669;
   --erj-mint-bright: #10B981;
-  --erj-mint-soft: #ECFDF5;
-  --erj-mint-border: #A7F3D0;
+  --erj-mint-soft: rgba(16, 185, 129, 0.09);
+  --erj-mint-border: rgba(5, 150, 105, 0.28);
   --erj-mint-ink: #065F46;
+  --erj-emerald-rail: #10B981;
+
   --erj-amber: #D97706;
-  --erj-amber-soft: #FFFBEB;
-  --erj-amber-border: #FDE68A;
+  --erj-amber-soft: rgba(217, 119, 6, 0.09);
+  --erj-amber-border: rgba(217, 119, 6, 0.28);
   --erj-amber-ink: #92400E;
+
   --erj-coral: #DC2626;
-  --erj-coral-soft: #FEF2F2;
-  --erj-coral-border: #FECACA;
-  --erj-error: #BA1A1A;
+  --erj-coral-soft: rgba(220, 38, 38, 0.08);
+  --erj-coral-border: rgba(220, 38, 38, 0.26);
+  --erj-coral-rail: #F43F5E;
+  --erj-error: #DC2626;
 
-  /* 光学微立体多层漫反射阴影与顶部镜面高光 */
-  --erj-shadow-subtle: 0 1px 2px rgba(15, 23, 42, 0.04);
-  --erj-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -6px rgba(15, 23, 42, 0.06);
-  --erj-shadow-card-hover: 0 2px 6px rgba(15, 23, 42, 0.05), 0 14px 32px -8px rgba(15, 23, 42, 0.09);
-  --erj-shadow-floating: 0 2px 6px rgba(15, 23, 42, 0.04), 0 16px 38px -10px rgba(15, 23, 42, 0.11);
-  --erj-shadow-stage: 0 4px 12px rgba(15, 23, 42, 0.04), 0 28px 64px -16px rgba(15, 23, 42, 0.13);
-  --erj-shadow-modal: 0 24px 60px -12px rgba(15, 23, 42, 0.14), 0 4px 16px -4px rgba(15, 23, 42, 0.06);
-  --erj-shadow-cta: 0 1px 2px rgba(29, 78, 216, 0.22), 0 6px 18px -4px rgba(37, 99, 235, 0.34);
-  --erj-shadow-cta-hover: 0 2px 4px rgba(29, 78, 216, 0.28), 0 10px 24px -4px rgba(37, 99, 235, 0.42);
-  --erj-shadow-ceramic-btn: 0 1px 2px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.96);
-  --erj-shadow-ceramic-btn-hover: 0 4px 12px -2px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 1);
+  /* 2 阶收敛光学投影体系 */
+  --erj-shadow-subtle: 0 1px 2px rgba(11, 18, 32, 0.04);
+  --erj-shadow-card: 0 1px 2px rgba(11, 18, 32, 0.04), 0 6px 18px -6px rgba(11, 18, 32, 0.06);
+  --erj-shadow-card-hover: 0 2px 6px rgba(11, 18, 32, 0.05), 0 12px 26px -8px rgba(11, 18, 32, 0.09);
+  --erj-shadow-popover: 0 4px 16px -2px rgba(11, 18, 32, 0.11), 0 1px 3px rgba(11, 18, 32, 0.08);
+  --erj-shadow-floating: var(--erj-shadow-popover);
+  --erj-shadow-stage: 0 4px 12px rgba(11, 18, 32, 0.04), 0 20px 48px -14px rgba(11, 18, 32, 0.11);
+  --erj-shadow-modal: 0 20px 50px -12px rgba(11, 18, 32, 0.18), 0 4px 14px -4px rgba(11, 18, 32, 0.06);
+  --erj-shadow-cta: 0 1px 2px color-mix(in srgb, var(--erj-accent) 26%, transparent), 0 4px 12px -4px color-mix(in srgb, var(--erj-accent) 34%, transparent);
+  --erj-shadow-cta-hover: 0 2px 4px color-mix(in srgb, var(--erj-accent) 32%, transparent), 0 8px 18px -4px color-mix(in srgb, var(--erj-accent) 42%, transparent);
+  --erj-shadow-ceramic-btn: 0 1px 2px rgba(11, 18, 32, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.96);
+  --erj-shadow-ceramic-btn-hover: 0 3px 10px -2px rgba(11, 18, 32, 0.08), inset 0 1px 0 #FFFFFF;
   --erj-highlight-inset: inset 0 1px 0 rgba(255, 255, 255, 0.92);
-  --erj-modal-backdrop: rgba(241, 245, 249, 0.56);
+  --erj-modal-backdrop: rgba(11, 18, 32, 0.34);
 
-  /* ERJ Code 编辑器 / Diff / 终端专用语义令牌 */
-  --erj-diff-add-bg: #ECFDF5;
-  --erj-diff-add-border: #A7F3D0;
+  /* 编辑器 / Diff / 终端与 Markdown 代码高亮语义 */
+  --erj-diff-add-bg: rgba(16, 185, 129, 0.08);
+  --erj-diff-add-border: rgba(5, 150, 105, 0.28);
   --erj-diff-add-ink: #065F46;
-  --erj-diff-del-bg: #FEF2F2;
-  --erj-diff-del-border: #FECACA;
+  --erj-diff-del-bg: rgba(220, 38, 38, 0.07);
+  --erj-diff-del-border: rgba(220, 38, 38, 0.26);
   --erj-diff-del-ink: #991B1B;
-  --erj-term-light-bg: #F8FAFC;
-  --erj-term-light-fg: #0A0A0C;
-  --erj-term-dark-bg: #0B0B0E;
-  --erj-term-dark-fg: #E4E4E7;
-  --erj-inline-code-bg: rgba(15, 23, 42, 0.06);
+  --erj-term-light-bg: #F7F9FC;
+  --erj-term-light-fg: #0B1220;
+  --erj-term-dark-bg: #101318;
+  --erj-term-dark-fg: #EDF0F5;
+  --erj-inline-code-bg: rgba(15, 23, 42, 0.055);
   --erj-inline-code-ink: #1E293B;
-  --erj-link-ink: #1D63B8;
-  --erj-hljs-comment: #6E7781;
-  --erj-hljs-keyword: #CF222E;
-  --erj-hljs-string: #0A3069;
-  --erj-hljs-number: #0550AE;
-  --erj-hljs-title: #8250DF;
-  --erj-hljs-type: #953800;
-  --erj-hljs-attr: #116329;
+  --erj-hljs-comment: #64748B;
+  --erj-hljs-keyword: #1D4ED8;
+  --erj-hljs-string: #059669;
+  --erj-hljs-number: #B45309;
+  --erj-hljs-title: #0F172A;
+  --erj-hljs-type: #0369A1;
+  --erj-hljs-attr: #475569;
+
   --erj-font-size: 14px;
   --erj-font-size-sm: 12.5px;
   --erj-code-font-size: 14px;
@@ -106,121 +130,136 @@
   --erj-space-lg: 24px;
   --erj-space-xl: 32px;
 
+  /* 严格 4 阶几何圆角体系 */
+  --erj-radius-xs: 4px;
   --erj-radius-sm: 6px;
   --erj-radius-md: 8px;
   --erj-radius-lg: 12px;
-  --erj-radius-xl: 16px;
+  --erj-radius-xl: 12px;
   --erj-radius-full: 9999px;
+  --erj-radius-pill: 9999px;
 
-  --erj-ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
+  /* 机械阻尼动效曲线 */
+  --erj-ease-fast: cubic-bezier(0.2, 0, 0, 1);
+  --erj-ease-spring: cubic-bezier(0.2, 0, 0, 1);
 }
 
-/* ERJ Code V3 原生极简曜石深色令牌（#070708 一体平面 + #0C0C0E 边栏 + #131316 概览/输入舱） */
+/* 精密曜石石墨深色体系（Obsidian Graphite v4：拒绝死黑 #070708，建立 4 层温润石墨深度） */
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --erj-canvas: #070708;
-  --erj-stage-bg: #070708;
-  --erj-island-bg: #070708;
-  --erj-bento-card-bg: #14161D;
-  --erj-island-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.045);
-  --erj-rail-bg: #101218;
+
+  --erj-bg-chrome: #0F1115;
+  --erj-bg-canvas: #14171D;
+  --erj-bg-elevated: #1B1F27;
+  --erj-bg-well: #101318;
+  --erj-bg-hover: rgba(255, 255, 255, 0.055);
+  --erj-bg-active: rgba(255, 255, 255, 0.095);
+
+  --erj-border-subtle: rgba(255, 255, 255, 0.065);
+  --erj-border-default: rgba(255, 255, 255, 0.11);
+  --erj-border-strong: rgba(255, 255, 255, 0.20);
+
+  --erj-surface-elevated: rgba(27, 31, 39, 0.96);
+  --erj-island-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.05);
   --erj-canvas-skylight: radial-gradient(
-    ellipse 68% 36% at 50% 0%,
-    rgba(47, 113, 227, 0.12) 0%,
-    rgba(56, 189, 248, 0.04) 44%,
-    rgba(7, 7, 8, 0) 76%
+    ellipse 64% 34% at 50% 0%,
+    rgba(59, 130, 246, 0.08) 0%,
+    rgba(56, 189, 248, 0.025) 45%,
+    rgba(15, 17, 21, 0) 76%
   );
   --erj-canvas-skylight-strong: radial-gradient(
-    ellipse 74% 42% at 50% 0%,
-    rgba(47, 113, 227, 0.18) 0%,
-    rgba(56, 189, 248, 0.06) 44%,
-    rgba(7, 7, 8, 0) 78%
+    ellipse 72% 40% at 50% 0%,
+    rgba(59, 130, 246, 0.13) 0%,
+    rgba(56, 189, 248, 0.04) 45%,
+    rgba(15, 17, 21, 0) 76%
   );
-  --erj-grid-dot: rgba(148, 163, 184, 0.12);
-  --erj-surface: #14151A;
-  --erj-surface-subtle: rgba(255, 255, 255, 0.065);
-  --erj-pill-active: rgba(255, 255, 255, 0.095);
-  --erj-surface-code: #0E1016;
-  --erj-surface-elevated: rgba(20, 21, 26, 0.94);
-  --erj-border: rgba(255, 255, 255, 0.1);
-  --erj-border-hairline: rgba(255, 255, 255, 0.075);
-  --erj-border-strong: rgba(255, 255, 255, 0.18);
+  --erj-grid-dot: rgba(148, 163, 184, 0.11);
 
-  --erj-ink-primary: #ECEEF2;
-  --erj-ink-secondary: #C8CDD6;
-  --erj-ink-muted: #8E95A2;
-  --erj-ink-subtle: #686E7A;
+  --erj-ink-primary: #EDF0F5;
+  --erj-ink-secondary: #B8C2D1;
+  --erj-ink-muted: #96A2B5;
+  --erj-ink-subtle: #7C879B;
 
-  --erj-accent: #2F71E3;
-  --erj-accent-hover: #3B82F6;
+  --erj-accent: #3B82F6;
+  --erj-accent-hover: color-mix(in srgb, var(--erj-accent) 88%, #FFFFFF);
   --erj-on-accent: #FFFFFF;
-  --erj-accent-soft: rgba(47, 113, 227, 0.16);
-  --erj-accent-border: rgba(47, 113, 227, 0.38);
+  --erj-accent-soft: color-mix(in srgb, var(--erj-accent) 16%, transparent);
+  --erj-accent-border: color-mix(in srgb, var(--erj-accent) 38%, transparent);
+  --erj-link-ink: color-mix(in srgb, var(--erj-accent) 68%, #FFFFFF);
+  --erj-focus-ring: color-mix(in srgb, var(--erj-accent) 44%, transparent);
+  --erj-cyan: #38BDF8;
+  --erj-teal: #2DD4BF;
 
-  --erj-mint: #10B981;
+  --erj-mint: #34D399;
   --erj-mint-bright: #34D399;
-  --erj-mint-soft: rgba(16, 185, 129, 0.14);
-  --erj-mint-border: rgba(16, 185, 129, 0.32);
+  --erj-mint-soft: rgba(52, 211, 153, 0.12);
+  --erj-mint-border: rgba(52, 211, 153, 0.30);
   --erj-mint-ink: #6EE7B7;
-  --erj-amber: #F59E0B;
-  --erj-amber-soft: rgba(245, 158, 11, 0.14);
-  --erj-amber-border: rgba(245, 158, 11, 0.34);
-  --erj-amber-ink: #FCD34D;
+  --erj-emerald-rail: #34D399;
+
+  --erj-amber: #FBBF24;
+  --erj-amber-soft: rgba(251, 191, 36, 0.12);
+  --erj-amber-border: rgba(251, 191, 36, 0.32);
+  --erj-amber-ink: #FDE68A;
+
   --erj-coral: #F87171;
-  --erj-coral-soft: rgba(239, 68, 68, 0.14);
-  --erj-coral-border: rgba(239, 68, 68, 0.34);
+  --erj-coral-soft: rgba(248, 113, 113, 0.12);
+  --erj-coral-border: rgba(248, 113, 113, 0.32);
+  --erj-coral-rail: #F87171;
   --erj-error: #F87171;
 
-  --erj-diff-add-bg: rgba(16, 185, 129, 0.1);
-  --erj-diff-add-border: rgba(16, 185, 129, 0.32);
+  --erj-diff-add-bg: rgba(52, 211, 153, 0.10);
+  --erj-diff-add-border: rgba(52, 211, 153, 0.30);
   --erj-diff-add-ink: #6EE7B7;
-  --erj-diff-del-bg: rgba(244, 63, 94, 0.1);
-  --erj-diff-del-border: rgba(244, 63, 94, 0.34);
-  --erj-diff-del-ink: #FDA4AF;
-  --erj-inline-code-bg: rgba(255, 255, 255, 0.088);
+  --erj-diff-del-bg: rgba(248, 113, 113, 0.10);
+  --erj-diff-del-border: rgba(248, 113, 113, 0.32);
+  --erj-diff-del-ink: #FCA5A5;
+  --erj-inline-code-bg: rgba(255, 255, 255, 0.08);
   --erj-inline-code-ink: #E2E8F0;
-  --erj-link-ink: #79B8FF;
-  --erj-hljs-comment: #7F8794;
-  --erj-hljs-keyword: #C678DD;
-  --erj-hljs-string: #98C379;
-  --erj-hljs-number: #D19A66;
-  --erj-hljs-title: #61AFEF;
-  --erj-hljs-type: #E5C07B;
-  --erj-hljs-attr: #56B6C2;
 
-  --erj-shadow-subtle: 0 1px 2px rgba(0, 0, 0, 0.35);
-  --erj-shadow-card: 0 2px 6px rgba(0, 0, 0, 0.35), 0 12px 28px -8px rgba(0, 0, 0, 0.55);
-  --erj-shadow-card-hover: 0 4px 10px rgba(0, 0, 0, 0.42), 0 16px 36px -8px rgba(0, 0, 0, 0.65);
-  --erj-shadow-floating: 0 4px 12px rgba(0, 0, 0, 0.42), 0 20px 44px -10px rgba(0, 0, 0, 0.68);
-  --erj-shadow-stage: 0 6px 16px rgba(0, 0, 0, 0.45), 0 28px 64px -16px rgba(0, 0, 0, 0.72);
-  --erj-shadow-modal: 0 28px 64px -12px rgba(0, 0, 0, 0.76), 0 4px 16px -4px rgba(0, 0, 0, 0.52);
-  --erj-shadow-cta: 0 1px 2px rgba(0, 0, 0, 0.45), 0 6px 18px -4px rgba(47, 113, 227, 0.38);
-  --erj-shadow-cta-hover: 0 2px 6px rgba(0, 0, 0, 0.5), 0 10px 24px -4px rgba(47, 113, 227, 0.5);
-  --erj-shadow-ceramic-btn: 0 1px 2px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --erj-shadow-ceramic-btn-hover: 0 4px 12px -2px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  /* 柔和北欧美学深色语法高亮（与 CodeMirror 6 保持同源） */
+  --erj-hljs-comment: #8E9AB2;
+  --erj-hljs-keyword: #7AA2F7;
+  --erj-hljs-string: #73DACA;
+  --erj-hljs-number: #E0AF68;
+  --erj-hljs-title: #E2E8F0;
+  --erj-hljs-type: #7DCFFF;
+  --erj-hljs-attr: #9AA5CE;
+
+  --erj-shadow-subtle: 0 1px 2px rgba(0, 0, 0, 0.32);
+  --erj-shadow-card: 0 2px 6px rgba(0, 0, 0, 0.34), 0 10px 24px -8px rgba(0, 0, 0, 0.48);
+  --erj-shadow-card-hover: 0 4px 10px rgba(0, 0, 0, 0.40), 0 14px 30px -8px rgba(0, 0, 0, 0.56);
+  --erj-shadow-popover: 0 4px 12px rgba(0, 0, 0, 0.42), 0 16px 36px -8px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --erj-shadow-floating: var(--erj-shadow-popover);
+  --erj-shadow-stage: 0 6px 16px rgba(0, 0, 0, 0.42), 0 24px 56px -14px rgba(0, 0, 0, 0.64);
+  --erj-shadow-modal: 0 24px 64px -12px rgba(0, 0, 0, 0.72), 0 4px 16px -4px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --erj-shadow-cta: 0 1px 2px rgba(0, 0, 0, 0.42), 0 6px 16px -4px color-mix(in srgb, var(--erj-accent) 36%, transparent);
+  --erj-shadow-cta-hover: 0 2px 6px rgba(0, 0, 0, 0.48), 0 10px 22px -4px color-mix(in srgb, var(--erj-accent) 48%, transparent);
+  --erj-shadow-ceramic-btn: 0 1px 2px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --erj-shadow-ceramic-btn-hover: 0 4px 12px -2px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.1);
   --erj-highlight-inset: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  --erj-modal-backdrop: rgba(0, 0, 0, 0.68);
+  --erj-modal-backdrop: rgba(0, 0, 0, 0.58);
 }
 
-/* 高对比度辅助增强（双主题均生效） */
+/* 高对比度辅助增强（保持 4 层表面秩序，强化边框与弱字明度） */
 :root[data-contrast='high'] {
-  --erj-border: #94A3B8;
-  --erj-border-hairline: #CBD5E1;
+  --erj-border-subtle: #CBD5E1;
+  --erj-border-default: #94A3B8;
   --erj-border-strong: #475569;
   --erj-ink-muted: #334155;
   --erj-ink-subtle: #475569;
-  --erj-accent-border: #2563EB;
+  --erj-accent-border: var(--erj-accent);
   --erj-amber-border: #D97706;
   --erj-coral-border: #DC2626;
 }
 
 :root[data-theme='dark'][data-contrast='high'] {
-  --erj-border: #3F3F46;
-  --erj-border-hairline: #2E2E34;
-  --erj-border-strong: #71717A;
-  --erj-ink-muted: #B4B4BC;
-  --erj-ink-subtle: #9A9AA6;
-  --erj-accent-border: #60A5FA;
-  --erj-amber-border: #F59E0B;
+  --erj-border-subtle: rgba(255, 255, 255, 0.16);
+  --erj-border-default: rgba(255, 255, 255, 0.28);
+  --erj-border-strong: rgba(255, 255, 255, 0.44);
+  --erj-ink-muted: #A0AABB;
+  --erj-ink-subtle: #8893A6;
+  --erj-accent-border: var(--erj-link-ink);
+  --erj-amber-border: #FBBF24;
   --erj-coral-border: #F87171;
 }

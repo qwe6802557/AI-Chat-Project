@@ -18,8 +18,8 @@
             class="bar-input"
             :placeholder="
               isCommandMode
-                ? '输入命令关键字，例如 新建会话、主题、终端、缩放（Esc 关闭）...'
-                : '输入文件名或代码关键字，键入 > 打开命令面板（Esc 关闭）...'
+                ? '输入命令关键字，例如 新建会话、主题、终端、缩放'
+                : '输入文件名或代码关键字，键入 > 打开命令面板'
             "
             @keydown.enter.prevent="openFirstResult"
           />
@@ -42,10 +42,10 @@
             </div>
 
             <button
-              v-for="cmd in filteredCommands"
+              v-for="(cmd, idx) in filteredCommands"
               :key="cmd.id"
               type="button"
-              class="result-row"
+              :class="['result-row', { 'is-active': idx === 0 }]"
               @click="runCommand(cmd)"
             >
               <Command :size="13.5" :stroke-width="1.6" class="row-icon" />
@@ -66,10 +66,10 @@
               </div>
 
               <button
-                v-for="file in matchedFiles"
+                v-for="(file, idx) in matchedFiles"
                 :key="file"
                 type="button"
-                class="result-row"
+                :class="['result-row', { 'is-active': idx === 0 }]"
                 @click="openFileResult(file)"
               >
                 <FileCode2 :size="13.5" :stroke-width="1.6" class="row-icon" />
@@ -107,6 +107,12 @@
             </section>
           </template>
         </div>
+
+        <footer class="search-foot mono-num">
+          <span><kbd>Enter</kbd> 打开首项</span>
+          <span><kbd>&gt;</kbd> 命令模式</span>
+          <span><kbd>Esc</kbd> 关闭</span>
+        </footer>
       </div>
     </div>
   </Teleport>
@@ -395,19 +401,19 @@ const openFirstResult = () => {
   inset: 0;
   z-index: 1050;
   background: var(--erj-modal-backdrop);
-  backdrop-filter: blur(8px);
+  backdrop-filter: blur(4px);
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: 72px 24px 24px;
+  padding: 13vh 20px 24px;
 }
 
 .search-dialog {
-  width: min(680px, 100%);
-  max-height: min(560px, 80vh);
-  border-radius: 16px;
-  border: 1px solid var(--erj-border);
-  background: var(--erj-stage-bg);
+  width: min(640px, 100%);
+  max-height: min(540px, 74vh);
+  border-radius: var(--erj-radius-lg);
+  border: 1px solid var(--erj-border-strong);
+  background: var(--erj-bg-elevated);
   box-shadow: var(--erj-shadow-modal);
   display: flex;
   flex-direction: column;
@@ -415,9 +421,9 @@ const openFirstResult = () => {
 }
 
 .search-bar {
-  height: 48px;
+  height: 46px;
   padding: 0 14px;
-  border-bottom: 1px solid var(--erj-border-hairline);
+  border-bottom: 1px solid var(--erj-border-subtle);
   display: flex;
   align-items: center;
   gap: 10px;
@@ -447,7 +453,7 @@ const openFirstResult = () => {
   width: 26px;
   height: 26px;
   border: none;
-  border-radius: 7px;
+  border-radius: var(--erj-radius-sm);
   background: transparent;
   color: var(--erj-ink-muted);
   display: inline-flex;
@@ -491,7 +497,7 @@ const openFirstResult = () => {
   width: 100%;
   padding: 7px 10px;
   border: 1px solid transparent;
-  border-radius: 9px;
+  border-radius: var(--erj-radius-sm);
   background: transparent;
   color: var(--erj-ink-primary);
   display: flex;
@@ -507,9 +513,10 @@ const openFirstResult = () => {
   gap: 3px;
 }
 
-.result-row:hover {
-  background: var(--erj-surface-subtle);
-  border-color: var(--erj-border);
+.result-row:hover,
+.result-row.is-active {
+  background: var(--erj-bg-hover);
+  border-color: var(--erj-border-subtle);
 }
 
 .row-icon {
@@ -557,5 +564,29 @@ const openFirstResult = () => {
   padding: 10px 8px;
   font-size: 12px;
   color: var(--erj-ink-subtle);
+}
+
+.search-foot {
+  height: 30px;
+  padding: 0 14px;
+  border-top: 1px solid var(--erj-border-subtle);
+  background: var(--erj-bg-chrome);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 11px;
+  color: var(--erj-ink-subtle);
+  flex-shrink: 0;
+}
+
+.search-foot kbd {
+  padding: 1px 4px;
+  margin-right: 4px;
+  border-radius: var(--erj-radius-xs);
+  border: 1px solid var(--erj-border-default);
+  background: var(--erj-bg-elevated);
+  color: var(--erj-ink-muted);
+  font-family: inherit;
+  font-size: 10px;
 }
 </style>

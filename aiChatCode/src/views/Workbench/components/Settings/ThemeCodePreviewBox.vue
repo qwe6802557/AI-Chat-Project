@@ -6,7 +6,7 @@
     <div class="preview-header mono-num">
       <span>code-gateway.service.ts</span>
       <span class="preview-accent-pill" :style="{ color: accentColor }">
-        {{ previewMode === 'dark' ? '曜石深色' : '默认浅色' }}
+        {{ previewMode === 'dark' ? '曜石石墨' : '光学陶瓷' }}
       </span>
     </div>
     <div class="preview-body mono-num">
@@ -38,7 +38,7 @@ const appearanceStore = useAppearanceStore()
 
 const accentColor = computed(() =>
   props.previewMode === 'dark'
-    ? appearanceStore.darkAccent
+    ? `color-mix(in srgb, ${appearanceStore.darkAccent} 72%, #FFFFFF)`
     : appearanceStore.lightAccent,
 )
 </script>
@@ -46,21 +46,21 @@ const accentColor = computed(() =>
 <style scoped>
 .preview-code-box {
   margin: 8px 16px 14px;
-  border-radius: 10px;
+  border-radius: var(--erj-radius-md);
   overflow: hidden;
   line-height: 1.6;
 }
 
 .mode-light {
   background: #ffffff;
-  border: 1px solid #e5e7eb;
-  color: #111318;
+  border: 1px solid #dce3ec;
+  color: #0b1220;
 }
 
 .mode-dark {
-  background: #070708;
-  border: 1px solid #222226;
-  color: #eceef2;
+  background: #14171d;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  color: #edf0f5;
 }
 
 .preview-header {
@@ -73,15 +73,15 @@ const accentColor = computed(() =>
 }
 
 .mode-light .preview-header {
-  background: #f8fafc;
-  border-bottom: 1px solid #eef0f4;
+  background: #f4f6f9;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.07);
   color: #64748b;
 }
 
 .mode-dark .preview-header {
-  background: #0e0e10;
-  border-bottom: 1px solid #1b1b1f;
-  color: #8e8e93;
+  background: #0f1115;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.065);
+  color: #7e8899;
 }
 
 .preview-accent-pill {
@@ -105,44 +105,48 @@ const accentColor = computed(() =>
   width: 18px;
   text-align: right;
   flex-shrink: 0;
-  opacity: 0.45;
+  opacity: 0.48;
 }
 
 .mode-light .kw {
-  color: #2f75c3;
+  color: #1d4ed8;
   font-weight: 500;
 }
 
 .mode-dark .kw {
-  color: #60a5fa;
+  color: #7aa2f7;
   font-weight: 500;
 }
 
 .mode-light .num {
-  color: #d97706;
+  color: #b45309;
 }
 
 .mode-dark .num {
-  color: #fbbf24;
+  color: #e0af68;
 }
 
 .mode-light .is-del {
-  background: #fef2f2;
+  background: rgba(220, 38, 38, 0.07);
+  box-shadow: inset 3px 0 0 #f43f5e;
   color: #991b1b;
 }
 
 .mode-light .is-add {
-  background: #ecfdf5;
+  background: rgba(16, 185, 129, 0.08);
+  box-shadow: inset 3px 0 0 #10b981;
   color: #065f46;
 }
 
 .mode-dark .is-del {
-  background: rgba(239, 68, 68, 0.14);
+  background: rgba(248, 113, 113, 0.1);
+  box-shadow: inset 3px 0 0 #f87171;
   color: #fca5a5;
 }
 
 .mode-dark .is-add {
-  background: rgba(16, 185, 129, 0.14);
+  background: rgba(52, 211, 153, 0.1);
+  box-shadow: inset 3px 0 0 #34d399;
   color: #6ee7b7;
 }
 </style>

@@ -2,52 +2,43 @@
   <div ref="scrollRef" class="message-list" :class="{ 'is-centered': centered }">
     <div class="message-track">
       <div v-if="messages.length === 0" class="empty-agent-state">
-        <!-- 纯矢量几何无限符号标识（无位图灰晕，深浅双主题锐利自适应） -->
-        <svg
-          class="watermark-svg"
-          viewBox="0 0 96 56"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          aria-hidden="true"
-        >
-          <path
-            d="M31 15C21.6 15 14 21 14 28.5C14 36 21.6 42 31 42C41.2 42 46.2 33.4 49 28.5C51.8 23.6 56.8 15 67 15C75.8 15 82 21 82 28.5C82 36 75.8 42 67 42C61.8 42 57.6 39.8 54.4 36.2"
-            stroke="currentColor"
-            stroke-width="1.65"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-          <path
-            d="M67 42L73.5 47.5L72.2 40.4"
-            stroke="currentColor"
-            stroke-width="1.5"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-          <circle cx="31" cy="28.5" r="2.2" fill="currentColor" opacity="0.65" />
-          <circle cx="66.5" cy="28.5" r="2.2" fill="currentColor" opacity="0.65" />
-        </svg>
+        <div class="launch-emblem" aria-hidden="true">
+          <svg
+            class="watermark-svg"
+            viewBox="0 0 96 56"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <path
+              d="M31 15C21.6 15 14 21 14 28.5C14 36 21.6 42 31 42C41.2 42 46.2 33.4 49 28.5C51.8 23.6 56.8 15 67 15C75.8 15 82 21 82 28.5C82 36 75.8 42 67 42C61.8 42 57.6 39.8 54.4 36.2"
+              stroke="currentColor"
+              stroke-width="1.65"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+            <path
+              d="M67 42L73.5 47.5L72.2 40.4"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+            <circle cx="31" cy="28.5" r="2.2" fill="currentColor" opacity="0.7" />
+            <circle cx="66.5" cy="28.5" r="2.2" fill="currentColor" opacity="0.7" />
+          </svg>
+        </div>
 
-        <p class="empty-greeting">
-          很高兴见到你，{{ greetingName }}。接下来做什么？
-        </p>
-
-        <div class="empty-shortcuts mono-num">
-          <template v-if="standalone">
-            <span><kbd>Ctrl+V</kbd> 粘贴截图</span>
-            <span class="dot">·</span>
-            <span><kbd>/</kbd> 全局技能</span>
-            <span class="dot">·</span>
-            <span>随时可顶部关联项目</span>
-          </template>
-          <template v-else>
-            <span><kbd>Ctrl+K</kbd> 检索文件</span>
-            <span class="dot">·</span>
-            <span><kbd>@</kbd> 引用代码</span>
-            <span class="dot">·</span>
-            <span><kbd>/</kbd> 技能指令</span>
+        <div class="launch-context-meta mono-num">
+          <span class="ctx-repo">{{ launchContextLabel }}</span>
+          <template v-if="launchBranchLabel">
+            <span class="ctx-sep">·</span>
+            <span class="ctx-branch">{{ launchBranchLabel }}</span>
           </template>
         </div>
+
+        <h1 class="empty-heading">
+          {{ standalone ? '新自由会话' : '派发编码任务' }}
+        </h1>
 
         <div class="starter-list">
           <button
@@ -57,9 +48,24 @@
             class="starter-row"
             @click="emit('pick-prompt', item)"
           >
-            <ArrowUpRight :size="12.5" :stroke-width="1.5" class="starter-arrow" />
+            <ArrowUpRight :size="13" :stroke-width="1.5" class="starter-arrow" />
             <span>{{ item }}</span>
           </button>
+        </div>
+
+        <div class="empty-shortcuts mono-num">
+          <template v-if="standalone">
+            <span><kbd>Ctrl+V</kbd> 截图</span>
+            <span class="dot">·</span>
+            <span><kbd>/</kbd> 技能</span>
+          </template>
+          <template v-else>
+            <span><kbd>Ctrl+K</kbd> 命令与文件</span>
+            <span class="dot">·</span>
+            <span><kbd>@</kbd> 引用代码</span>
+            <span class="dot">·</span>
+            <span><kbd>/</kbd> 技能</span>
+          </template>
         </div>
       </div>
 
@@ -210,8 +216,8 @@ import type {
   ProposedExecutionPlan,
 } from '../../../../../electron/ipc/protocol'
 import { useAppearanceStore } from '@/stores/appearance'
-import { useAuthStore } from '@/stores/auth'
 import { useDiffReviewStore } from '@/stores/diffReview'
+import { useWorkspaceStore } from '@/stores/workspace'
 import { renderSafeMarkdown } from '@/utils/markdown'
 import InlineDiffPreviewCard from './InlineDiffPreviewCard.vue'
 import ImageLightboxModal from './ImageLightboxModal.vue'
@@ -278,8 +284,8 @@ const emit = defineEmits<{
 }>()
 
 const appearanceStore = useAppearanceStore()
-const authStore = useAuthStore()
 const diffStore = useDiffReviewStore()
+const workspaceStore = useWorkspaceStore()
 const scrollRef = ref<HTMLElement | null>(null)
 const runStartedAt = ref<number>(0)
 const elapsedMs = ref<number>(0)
@@ -569,7 +575,17 @@ const getStreamingCueText = (msg: LocalAgentMessage): string => {
   return '正在生成回复...'
 }
 
-const greetingName = computed(() => authStore.user?.username || '开发者')
+const launchContextLabel = computed(() => {
+  if (props.standalone) return '自由对话 · 未绑定项目'
+  return workspaceStore.workspaceName || '未打开工作区'
+})
+
+const launchBranchLabel = computed(() => {
+  if (props.standalone || !workspaceStore.gitSummary.isGitRepo) return ''
+  const branch = workspaceStore.gitSummary.branch || 'HEAD'
+  const dirty = workspaceStore.gitSummary.dirtyCount
+  return dirty > 0 ? `${branch} · ${dirty} 处变更` : branch
+})
 
 const getInlineDiffsForMessage = (msg: LocalAgentMessage): FileDiffRecord[] => {
   if (!props.showInlineDiff || !msg.toolSteps?.length) return []
@@ -621,46 +637,76 @@ watch(
   min-height: 0;
   width: 100%;
   overflow-y: auto;
-  padding: 18px 24px 20px;
+  padding: 20px 28px 24px;
 }
 
 .message-track {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 18px;
   width: 100%;
   min-height: 100%;
 }
 
 .message-list.is-centered .message-track {
-  max-width: 720px;
+  max-width: 740px;
   margin: 0 auto;
 }
 
 .empty-agent-state {
   margin: auto;
-  max-width: 400px;
-  padding: 28px 12px;
+  width: 100%;
+  max-width: 440px;
+  padding: 24px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   text-align: center;
 }
 
+.launch-emblem {
+  margin-bottom: 10px;
+}
+
 .watermark-svg {
-  width: 68px;
+  width: 48px;
   height: auto;
   display: block;
-  margin: 0 auto 12px;
   color: var(--erj-ink-primary);
-  opacity: 0.24;
+  opacity: 0.28;
   user-select: none;
   pointer-events: none;
 }
 
-.empty-greeting {
-  margin: 0 0 12px;
-  font-size: calc(var(--erj-font-size, 14px) + 1.5px);
-  font-weight: 500;
+.launch-context-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  margin-bottom: 10px;
+  border-radius: var(--erj-radius-sm);
+  border: 1px solid var(--erj-border-subtle);
+  background: var(--erj-bg-well);
+  font-size: 11.5px;
+  color: var(--erj-ink-muted);
+}
+
+.ctx-repo {
   color: var(--erj-ink-secondary);
-  letter-spacing: -0.01em;
+  font-weight: 500;
+}
+
+.ctx-sep {
+  opacity: 0.45;
+}
+
+.empty-heading {
+  margin: 0 0 18px;
+  font-family: var(--erj-font-display);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--erj-ink-primary);
 }
 
 .empty-shortcuts {
@@ -668,52 +714,57 @@ watch(
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 18px;
-  font-size: calc(var(--erj-font-size-sm, 12.5px) - 0.5px);
+  gap: 7px;
+  margin-top: 16px;
+  font-size: 11.5px;
   color: var(--erj-ink-subtle);
 }
 
 .empty-shortcuts kbd {
   padding: 1px 5px;
-  border-radius: 4px;
-  border: 1px solid var(--erj-border);
-  background: var(--erj-surface-subtle);
+  border-radius: var(--erj-radius-xs);
+  border: 1px solid var(--erj-border-default);
+  background: var(--erj-bg-well);
   color: var(--erj-ink-muted);
   font-family: inherit;
   font-size: 10.5px;
 }
 
 .empty-shortcuts .dot {
-  opacity: 0.5;
+  opacity: 0.45;
 }
 
 .starter-list {
+  width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   text-align: left;
 }
 
 .starter-row {
   width: 100%;
-  padding: 7px 9px;
-  border-radius: 7px;
-  border: none;
-  background: transparent;
-  color: var(--erj-ink-muted);
-  font-size: var(--erj-font-size-sm, 12.5px);
+  padding: 8px 10px;
+  border-radius: var(--erj-radius-sm);
+  border: 1px solid var(--erj-border-subtle);
+  background: var(--erj-bg-well);
+  color: var(--erj-ink-secondary);
+  font-size: 12.5px;
   line-height: 1.45;
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   text-align: left;
   cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease;
+  transition:
+    background-color 0.11s var(--erj-ease-fast),
+    border-color 0.11s var(--erj-ease-fast),
+    color 0.11s var(--erj-ease-fast);
 }
 
 .starter-row:hover {
-  background: var(--erj-surface-subtle);
+  background: var(--erj-bg-elevated);
+  border-color: var(--erj-border-default);
   color: var(--erj-ink-primary);
 }
 
@@ -729,13 +780,13 @@ watch(
 
 .user-prompt-block {
   width: 100%;
-  padding: 9px 13px;
-  border-radius: 10px;
-  background: var(--erj-surface-subtle);
-  border: 1px solid var(--erj-border-hairline);
+  padding: 10px 14px;
+  border-radius: var(--erj-radius-md);
+  background: var(--erj-bg-well);
+  border: 1px solid var(--erj-border-subtle);
   color: var(--erj-ink-primary);
   font-size: var(--erj-font-size, 14px);
-  line-height: 1.6;
+  line-height: 1.62;
   word-break: break-word;
 }
 
@@ -763,19 +814,22 @@ watch(
   align-items: center;
   gap: 6px;
   max-width: 100%;
-  padding: 4px 9px 4px 6px;
-  border-radius: 7px;
-  border: 1px solid var(--erj-border-hairline);
-  background: var(--erj-surface-subtle);
-  color: var(--erj-ink-secondary);
-  font-size: var(--erj-font-size-sm, 13px);
+  padding: 3px 8px 3px 5px;
+  margin-left: -5px;
+  border-radius: var(--erj-radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--erj-ink-muted);
+  font-size: 12.5px;
   line-height: 1.4;
   cursor: pointer;
-  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  transition:
+    background-color 0.11s var(--erj-ease-fast),
+    color 0.11s var(--erj-ease-fast);
 }
 
 .tool-group-toggle:hover {
-  border-color: var(--erj-border);
+  background: var(--erj-bg-hover);
   color: var(--erj-ink-primary);
 }
 
@@ -912,8 +966,8 @@ watch(
   margin: 12px 0;
   width: 100%;
   overflow-x: auto;
-  border-radius: 9px;
-  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-md);
+  border: 1px solid var(--erj-border-default);
   background: transparent;
 }
 
@@ -960,20 +1014,20 @@ watch(
 
 .markdown-body :deep(.erj-md-code-block) {
   margin: 12px 0;
-  border-radius: 10px;
-  border: 1px solid var(--erj-border);
-  background: var(--erj-surface-code);
+  border-radius: var(--erj-radius-md);
+  border: 1px solid var(--erj-border-default);
+  background: var(--erj-bg-well);
   overflow: hidden;
 }
 
 .markdown-body :deep(.erj-code-head) {
-  height: 32px;
-  padding: 0 10px 0 13px;
+  height: 30px;
+  padding: 0 10px 0 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border-bottom: 1px solid var(--erj-border-hairline);
-  background: var(--erj-bento-card-bg);
+  border-bottom: 1px solid var(--erj-border-subtle);
+  background: var(--erj-bg-chrome);
   user-select: none;
 }
 
@@ -1019,9 +1073,9 @@ watch(
 
 /* 轻量化无边框行内代码：消除中文混排中大量代码块造成的视觉割裂 */
 .markdown-body :deep(code:not(.hljs)) {
-  padding: 1.5px 5.5px;
+  padding: 1.5px 5px;
   margin: 0 1.5px;
-  border-radius: 5px;
+  border-radius: var(--erj-radius-xs);
   border: none;
   background: var(--erj-inline-code-bg);
   color: var(--erj-inline-code-ink);

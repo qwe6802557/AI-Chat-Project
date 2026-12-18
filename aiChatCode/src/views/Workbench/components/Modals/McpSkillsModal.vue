@@ -322,7 +322,7 @@ onBeforeUnmount(() => {
   inset: 0;
   z-index: 1200;
   background: var(--erj-modal-backdrop);
-  backdrop-filter: blur(8px);
+  backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -332,26 +332,23 @@ onBeforeUnmount(() => {
 .eco-window {
   width: min(920px, 100%);
   height: min(680px, 88vh);
-  border-radius: 12px;
-  border: 1px solid var(--erj-border);
-  background: var(--erj-stage-bg);
+  border-radius: var(--erj-radius-lg);
+  border: 1px solid var(--erj-border-strong);
+  background: var(--erj-bg-canvas);
   box-shadow: var(--erj-shadow-modal);
   display: flex;
   overflow: hidden;
 }
 
 .eco-rail {
-  width: 188px;
+  width: 196px;
   flex-shrink: 0;
-  background: var(--erj-rail-bg);
+  background: var(--erj-bg-chrome);
+  border-right: 1px solid var(--erj-border-subtle);
   display: flex;
   flex-direction: column;
   padding: 16px 0 12px;
   gap: 8px;
-}
-
-:root[data-theme='dark'] .eco-rail {
-  border-right: 1px solid var(--erj-border-hairline);
 }
 
 .rail-header {
@@ -373,10 +370,10 @@ onBeforeUnmount(() => {
 }
 
 .rail-item {
-  min-height: 32px;
+  min-height: 30px;
   padding: 4px 10px;
   border: none;
-  border-radius: 7px;
+  border-radius: var(--erj-radius-sm);
   background: transparent;
   color: var(--erj-ink-secondary);
   font-size: calc(var(--erj-font-size, 14px) - 0.5px);
@@ -384,7 +381,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease;
+  transition: background-color 0.11s var(--erj-ease-fast), color 0.11s var(--erj-ease-fast);
 }
 
 .rail-item:hover {

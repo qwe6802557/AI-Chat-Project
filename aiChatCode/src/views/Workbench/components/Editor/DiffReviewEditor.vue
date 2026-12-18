@@ -167,10 +167,11 @@ const mountMergeView = () => {
         '$ unchanged lines': '已折叠 $ 行未改动代码',
         '$ more lines': '展开其余 $ 行',
       }),
+      EditorView.lineWrapping,
       unifiedMergeView({
         original: props.diff.beforeContent,
         highlightChanges: true,
-        gutter: true,
+        gutter: false,
         mergeControls: !isReadonlyView.value,
         collapseUnchanged: { margin: 3, minSize: 4 },
       }),

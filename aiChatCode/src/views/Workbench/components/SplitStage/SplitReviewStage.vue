@@ -830,9 +830,10 @@ const handleCommitSubmit = async () => {
 }
 
 .split-top-bar {
-  height: 33px;
+  height: 34px;
   padding: 0 8px;
-  border-bottom: 1px solid var(--erj-border-hairline);
+  background: var(--erj-bg-chrome);
+  border-bottom: 1px solid var(--erj-border-subtle);
   display: flex;
   align-items: center;
   flex-shrink: 0;
@@ -883,9 +884,10 @@ const handleCommitSubmit = async () => {
 }
 
 .stage-tab.active {
-  background: var(--erj-pill-active);
+  background: var(--erj-bg-canvas);
   color: var(--erj-ink-primary);
   font-weight: 500;
+  box-shadow: var(--erj-shadow-subtle);
 }
 
 .dirty-dot {

@@ -206,9 +206,9 @@ const handleContinue = async () => {
 .resume-bar {
   margin: 0 12px 6px;
   padding: 8px 12px;
-  border-radius: 10px;
-  background: var(--erj-bento-card-bg);
-  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-md);
+  background: var(--erj-bg-elevated);
+  border: 1px solid var(--erj-border-default);
   color: var(--erj-ink-secondary);
   font-size: 12px;
   display: flex;
@@ -227,9 +227,9 @@ const handleContinue = async () => {
   height: 24px;
   padding: 0 10px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--erj-radius-sm);
   background: var(--erj-accent);
-  color: #ffffff;
+  color: var(--erj-on-accent);
   font-size: 11.5px;
   font-weight: 500;
   cursor: pointer;

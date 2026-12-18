@@ -8,7 +8,7 @@ body,
   margin: 0;
   padding: 0;
   overflow: hidden;
-  background-color: var(--erj-canvas);
+  background-color: var(--erj-bg-chrome);
   color: var(--erj-ink-primary);
   font-family: var(--erj-font-body);
   font-size: var(--erj-font-size, 14px);
@@ -27,7 +27,7 @@ textarea {
   font-family: inherit;
 }
 
-/* 清零 Chromium 默认 1px 6px 按钮内边距，避免定宽图标按钮内容区被挤压 */
+/* 清零 Chromium 默认按钮内边距，确保定宽图标按钮内容居中对齐 */
 button {
   padding: 0;
 }
@@ -36,7 +36,7 @@ button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: 2px solid rgba(37, 99, 235, 0.35);
+  outline: 2px solid var(--erj-focus-ring);
   outline-offset: 1px;
 }
 
@@ -50,9 +50,36 @@ textarea:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
+/* 静默脉冲呼吸动效：替代旋转 Loader2，表达运行中与同步态 */
+@keyframes erj-breathe {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.erj-breathe-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--erj-radius-pill);
+  background: var(--erj-accent);
+  flex-shrink: 0;
+  animation: erj-breathe 1.6s ease-in-out infinite;
+}
+
+.erj-pulse-icon {
+  animation: erj-breathe 1.3s ease-in-out infinite;
+}
+
 ::-webkit-scrollbar {
-  width: 9px;
-  height: 9px;
+  width: 7px;
+  height: 7px;
 }
 
 ::-webkit-scrollbar-track {
@@ -60,26 +87,37 @@ textarea:focus-visible {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(15, 23, 42, 0.22);
+  background: rgba(15, 23, 42, 0.16);
   border: 2px solid transparent;
   background-clip: content-box;
-  border-radius: 9999px;
+  border-radius: var(--erj-radius-pill);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(15, 23, 42, 0.38);
+  background: rgba(15, 23, 42, 0.32);
   border: 2px solid transparent;
   background-clip: content-box;
 }
 
 :root[data-theme='dark'] ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.16);
   border: 2px solid transparent;
   background-clip: content-box;
 }
 
 :root[data-theme='dark'] ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.38);
+  background: rgba(255, 255, 255, 0.30);
   border: 2px solid transparent;
   background-clip: content-box;
+}
+
+/* 统一全局 AntD Toast 提示条至光学双主题规范 */
+.ant-message .ant-message-notice-content {
+  padding: 7px 14px;
+  border-radius: var(--erj-radius-md);
+  background: var(--erj-bg-elevated);
+  border: 1px solid var(--erj-border-default);
+  box-shadow: var(--erj-shadow-popover);
+  color: var(--erj-ink-primary);
+  font-size: 12.5px;
 }

@@ -205,8 +205,8 @@
                       <div class="row-copy"><div class="row-title">前景</div></div>
                       <span class="token-pill uniform mono-num">
                         <span class="swatch-pair">
-                          <span class="swatch" style="background: #111318; border-color: #64748B" />
-                          <span>#111318</span>
+                          <span class="swatch" style="background: #0B1220; border-color: #64748B" />
+                          <span>#0B1220</span>
                         </span>
                       </span>
                     </div>
@@ -256,15 +256,15 @@
                     <div class="setting-row">
                       <div class="row-copy"><div class="row-title">预设</div></div>
                       <span class="token-pill uniform">
-                        <span>曜石深色</span>
+                        <span>曜石石墨</span>
                       </span>
                     </div>
                     <div class="setting-row">
                       <div class="row-copy"><div class="row-title">背景</div></div>
                       <span class="token-pill uniform mono-num">
                         <span class="swatch-pair">
-                          <span class="swatch" style="background: #070708; border-color: #323238" />
-                          <span>#070708</span>
+                          <span class="swatch" style="background: #14171D; border-color: rgba(255,255,255,0.2)" />
+                          <span>#14171D</span>
                         </span>
                       </span>
                     </div>
@@ -272,8 +272,8 @@
                       <div class="row-copy"><div class="row-title">前景</div></div>
                       <span class="token-pill uniform mono-num">
                         <span class="swatch-pair">
-                          <span class="swatch" style="background: #ECEEF2; border-color: #94A3B8" />
-                          <span>#ECEEF2</span>
+                          <span class="swatch" style="background: #EDF0F5; border-color: #94A3B8" />
+                          <span>#EDF0F5</span>
                         </span>
                       </span>
                     </div>
@@ -1303,7 +1303,7 @@ onBeforeUnmount(() => {
   inset: 0;
   z-index: 1000;
   background: var(--erj-modal-backdrop);
-  backdrop-filter: blur(8px);
+  backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1311,38 +1311,34 @@ onBeforeUnmount(() => {
 }
 
 .settings-window {
-  width: min(1120px, 100%);
-  height: min(760px, 100%);
-  border-radius: 12px;
-  border: 1px solid var(--erj-border);
-  background: var(--erj-stage-bg);
+  width: min(1080px, 100%);
+  height: min(740px, 90vh);
+  border-radius: var(--erj-radius-lg);
+  border: 1px solid var(--erj-border-strong);
+  background: var(--erj-bg-canvas);
   box-shadow: var(--erj-shadow-modal);
   display: flex;
   overflow: hidden;
 }
 
 .settings-rail {
-  width: 224px;
+  width: 220px;
   flex-shrink: 0;
-  background: var(--erj-rail-bg);
-  border-right: none;
+  background: var(--erj-bg-chrome);
+  border-right: 1px solid var(--erj-border-subtle);
   display: flex;
   flex-direction: column;
   padding: 14px 0 12px;
   gap: 12px;
 }
 
-:root[data-theme='dark'] .settings-rail {
-  border-right: 1px solid var(--erj-border-hairline);
-}
-
 .rail-search {
   margin: 0 12px;
-  height: 32px;
-  padding: 0 11px;
-  border-radius: 9999px;
-  border: 1px solid transparent;
-  background: var(--erj-surface-subtle);
+  height: 30px;
+  padding: 0 9px;
+  border-radius: var(--erj-radius-sm);
+  border: 1px solid var(--erj-border-default);
+  background: var(--erj-bg-well);
   display: flex;
   align-items: center;
   gap: 7px;
@@ -1350,7 +1346,8 @@ onBeforeUnmount(() => {
 }
 
 .rail-search:focus-within {
-  border-color: var(--erj-border);
+  border-color: var(--erj-accent-border);
+  background: var(--erj-bg-elevated);
 }
 
 .search-icon {
@@ -1390,10 +1387,10 @@ onBeforeUnmount(() => {
 }
 
 .rail-item {
-  min-height: 31px;
+  min-height: 30px;
   padding: 4px 10px;
   border: none;
-  border-radius: 7px;
+  border-radius: var(--erj-radius-sm);
   background: transparent;
   color: var(--erj-ink-secondary);
   font-size: calc(var(--erj-font-size, 14px) - 0.5px);
@@ -1402,24 +1399,18 @@ onBeforeUnmount(() => {
   align-items: center;
   cursor: pointer;
   text-align: left;
-  transition: background-color 0.14s ease, color 0.14s ease;
+  transition: background-color 0.11s var(--erj-ease-fast), color 0.11s var(--erj-ease-fast);
 }
 
 .rail-item:hover {
-  background: var(--erj-surface-subtle);
+  background: var(--erj-bg-hover);
   color: var(--erj-ink-primary);
 }
 
 .rail-item.active {
-  background: var(--erj-pill-active);
+  background: var(--erj-bg-active);
   color: var(--erj-ink-primary);
-  font-weight: 500;
-}
-
-:root[data-theme='dark'] .rail-item.active {
-  background: rgba(255, 255, 255, 0.14);
-  color: #eceef2;
-  font-weight: 600;
+  font-weight: 550;
 }
 
 .rail-project-item {
@@ -1535,9 +1526,9 @@ onBeforeUnmount(() => {
 }
 
 .settings-card {
-  border-radius: 12px;
-  border: 1px solid var(--erj-border);
-  background: var(--erj-stage-bg);
+  border-radius: var(--erj-radius-md);
+  border: 1px solid var(--erj-border-default);
+  background: var(--erj-bg-elevated);
   overflow: visible;
 }
 

@@ -1,80 +1,148 @@
 <template>
-  <aside class="overview-rail" :style="width ? { width: `${width}px` } : undefined">
-    <div class="overview-card">
-      <div class="overview-scroll">
-        <!-- 分区 1：概览导航（无框纯列表，对齐 Antigravity 右侧概览） -->
-        <section class="rail-block">
-          <div class="block-head space-between">
-            <span class="block-title">概览</span>
+  <aside class="inspector-rail" :style="width ? { width: `${width}px` } : undefined">
+    <header class="inspector-head">
+      <span class="inspector-title">上下文检查器</span>
+      <div class="inspector-head-acts">
+        <button
+          type="button"
+          class="head-icon-btn"
+          :class="{ active: layoutStore.overviewDrawer === 'files' }"
+          title="展开 / 收起工作区文件树"
+          @click="layoutStore.toggleOverviewDrawer('files')"
+        >
+          <Folder :size="14" :stroke-width="1.5" />
+        </button>
+        <button
+          type="button"
+          class="head-icon-btn"
+          title="收起检查器"
+          @click="layoutStore.toggleRightOverview()"
+        >
+          <PanelRightClose :size="14" :stroke-width="1.5" />
+        </button>
+      </div>
+    </header>
+
+    <div class="inspector-scroll">
+      <section v-if="layoutStore.overviewDrawer === 'files'" class="inspector-block">
+        <div class="block-head">
+          <span class="block-title">工作区文件</span>
+        </div>
+        <div class="inline-tree-wrap">
+          <FileTreePanel />
+        </div>
+      </section>
+
+      <ConcurrentMissionSection
+        :missions="agentStore.concurrentMissions"
+        @select-session="handleSelectConcurrentSession"
+        @stop-session="handleStopConcurrentSession"
+      />
+
+      <!-- 变更文件事实区 -->
+      <section class="inspector-block">
+        <div class="block-head space-between">
+          <span class="block-title-row">
+            <span class="block-title">本轮变更</span>
+            <span v-if="diffStore.changedFiles.length > 0" class="block-count mono-num">
+              {{ diffStore.changedFiles.length }}
+            </span>
+          </span>
+          <button
+            v-if="diffStore.changedFiles.length > 0"
+            type="button"
+            class="block-link-btn"
+            @click="openSplitDiff()"
+          >
+            分屏审查
+          </button>
+        </div>
+
+        <div v-if="diffStore.changedFiles.length > 0" class="plain-list">
+          <div
+            v-for="file in diffStore.changedFiles"
+            :key="file.relativePath"
+            class="change-row"
+            :title="file.relativePath"
+            @click="openSplitDiff(file.relativePath)"
+          >
+            <span class="row-label mono-num">{{ shortPath(file.relativePath) }}</span>
+            <span class="row-stat mono-num">
+              <span v-if="file.additions > 0" class="add">+{{ file.additions }}</span>
+              <span v-if="file.deletions > 0" class="del">-{{ file.deletions }}</span>
+            </span>
             <button
               type="button"
-              class="head-icon-btn"
-              title="隐藏右侧概览面板"
-              @click="layoutStore.toggleRightOverview()"
+              class="undo-icon-btn"
+              title="撤回此文件改动"
+              @click.stop="handleRevertFile(file.relativePath)"
             >
-              <PanelRightClose :size="14.5" :stroke-width="1.6" />
+              <RotateCcw :size="12.5" :stroke-width="1.5" />
             </button>
           </div>
+        </div>
+        <div v-else class="block-empty">当前会话暂无未审查文件改动</div>
+      </section>
 
-          <div class="nav-rows">
-            <button type="button" class="overview-row" @click="openSplitDiff">
-              <GitCompare :size="15" :stroke-width="1.6" class="row-icon" />
-              <span class="row-label">审查</span>
-              <span v-if="diffStore.changedFiles.length > 0" class="row-stat mono-num">
-                <span class="add">+{{ diffStore.totalAdditions }}</span>
-                <span class="del">-{{ diffStore.totalDeletions }}</span>
-              </span>
-            </button>
+      <!-- 执行步骤与快照时间线（无装饰刻度条、无旋转 Loader2） -->
+      <section v-if="agentStore.activeTaskSteps.total > 0 || diffStore.checkpoints.length > 0" class="inspector-block">
+        <div class="block-head space-between">
+          <span class="block-title-row">
+            <span class="block-title">执行追踪</span>
+            <span class="block-count mono-num">
+              {{ agentStore.activeTaskSteps.completed }}/{{ agentStore.activeTaskSteps.total }}
+            </span>
+          </span>
+          <span class="state-chip mono-num" :class="progressToneClass">
+            <span v-if="isTaskActive" class="erj-breathe-dot" aria-hidden="true" />
+            <span>{{ progressStatusText }}</span>
+          </span>
+        </div>
 
-            <button
-              type="button"
-              :class="['overview-row', { active: layoutStore.overviewDrawer === 'files' }]"
-              @click="layoutStore.toggleOverviewDrawer('files')"
-            >
-              <Folder :size="15" :stroke-width="1.6" class="row-icon" />
-              <span class="row-label">文件</span>
-            </button>
+        <ul v-if="agentStore.activeTaskSteps.items.length > 0" class="step-list">
+          <li
+            v-for="step in agentStore.activeTaskSteps.items"
+            :key="step.id"
+            class="step-item"
+          >
+            <Check
+              v-if="step.status === 'success'"
+              :size="12"
+              :stroke-width="1.5"
+              class="step-mark ok"
+            />
+            <Clock3
+              v-else-if="step.status === 'pending_approval'"
+              :size="12"
+              :stroke-width="1.5"
+              class="step-mark warn"
+            />
+            <XCircle
+              v-else-if="step.status === 'error' || step.status === 'rejected'"
+              :size="12"
+              :stroke-width="1.5"
+              class="step-mark err"
+            />
+            <span v-else class="erj-breathe-dot step-dot" aria-hidden="true" />
 
-            <button
-              type="button"
-              :class="['overview-row', { active: terminalStore.dockVisible }]"
-              @click="handleToggleTerminal"
-            >
-              <SquareTerminal :size="15" :stroke-width="1.6" class="row-icon" />
-              <span class="row-label">终端</span>
-            </button>
+            <span class="step-name mono-num" :title="step.summary || step.title">
+              {{ formatStepLabel(step) }}
+            </span>
+          </li>
+        </ul>
 
-            <button type="button" class="overview-row" @click="layoutStore.openMcpModal()">
-              <Blocks :size="15" :stroke-width="1.6" class="row-icon" />
-              <span class="row-label">插件</span>
-            </button>
+        <div v-if="diffStore.checkpoints.length > 0" class="checkpoint-sub">
+          <div class="sub-label">
+            <span>快照基线</span>
+            <span class="mono-num">{{ diffStore.checkpoints.length }}</span>
           </div>
-
-          <div v-if="layoutStore.overviewDrawer === 'files'" class="inline-tree-wrap">
-            <FileTreePanel />
-          </div>
-        </section>
-
-        <ConcurrentMissionSection
-          :missions="agentStore.concurrentMissions"
-          @select-session="handleSelectConcurrentSession"
-          @stop-session="handleStopConcurrentSession"
-        />
-
-        <!-- 分区 2：Checkpoint 快照 -->
-        <section class="rail-block">
-          <div class="block-head">
-            <span class="block-title">快照</span>
-            <span class="block-count mono-num">{{ diffStore.checkpoints.length }}</span>
-          </div>
-
-          <div v-if="diffStore.checkpoints.length > 0" class="plain-list">
+          <div class="plain-list">
             <div
               v-for="cp in diffStore.checkpoints"
               :key="cp.turnId"
               class="plain-row"
             >
-              <History :size="14" :stroke-width="1.6" class="row-icon" />
+              <History :size="12.5" :stroke-width="1.5" class="row-icon" />
               <span class="row-label mono-num" :title="cp.summary">
                 {{ cp.label }} · {{ cp.summary }}
               </span>
@@ -84,129 +152,45 @@
                 title="回退此快照轮次改动"
                 @click="handleRevertCheckpoint(cp.turnId, cp.label)"
               >
-                <RotateCcw :size="13.5" :stroke-width="1.65" />
+                <RotateCcw :size="12.5" :stroke-width="1.5" />
               </button>
             </div>
           </div>
-          <div v-else class="block-empty">暂无文件变更快照</div>
-        </section>
+        </div>
+      </section>
 
-        <!-- 分区 3：运行环境与快捷入口 -->
-        <section class="rail-block">
-          <div class="block-head">
-            <span class="block-title">运行通道</span>
+      <!-- 只读工作区事实表 -->
+      <section class="inspector-block">
+        <div class="block-head">
+          <span class="block-title">工作区事实</span>
+        </div>
+
+        <dl class="facts-grid mono-num">
+          <div class="fact-row">
+            <dt>环境</dt>
+            <dd>{{ workspaceStore.isRemoteWorkspace ? `SSH · ${remoteHostLabel}` : '本机工作区' }}</dd>
           </div>
-
-          <div class="plain-list">
-            <button
-              type="button"
-              class="overview-row compact"
-              :title="activeEndpointLabel"
-              @click="appearanceStore.openSettings('models')"
-            >
-              <Radio :size="14" :stroke-width="1.6" class="row-icon" />
-              <span class="row-label">
-                {{ layoutStore.isByokActive ? 'BYOK 直连推理' : 'ERJ 云端网关' }}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              class="overview-row compact"
-              @click="openSplitTerminal"
-            >
-              <Terminal :size="14" :stroke-width="1.6" class="row-icon" />
-              <span class="row-label">本地集成终端</span>
-            </button>
+          <div v-if="workspaceStore.gitSummary.isGitRepo" class="fact-row">
+            <dt>分支</dt>
+            <dd :title="workspaceStore.gitSummary.branch || 'HEAD'">
+              {{ workspaceStore.gitSummary.branch || 'HEAD' }}
+              <template v-if="workspaceStore.gitSummary.dirtyCount > 0">
+                · {{ workspaceStore.gitSummary.dirtyCount }} 改
+              </template>
+            </dd>
           </div>
-        </section>
-
-        <!-- 分区 4：任务进度（24 根纤细垂直刻度条，对齐 Antigravity） -->
-        <section class="rail-block">
-          <div class="block-head">
-            <span class="block-title">任务进度</span>
-            <span class="block-count mono-num">
-              {{ agentStore.activeTaskSteps.completed }}/{{ agentStore.activeTaskSteps.total }}
-            </span>
+          <div class="fact-row is-link" @click="appearanceStore.openSettings('models')">
+            <dt>推理通道</dt>
+            <dd :title="activeEndpointLabel">
+              {{ layoutStore.isByokActive ? 'BYOK 直连' : 'ERJ 网关' }}
+            </dd>
           </div>
-
-          <template v-if="agentStore.activeTaskSteps.total > 0">
-            <div class="progress-summary-box">
-              <div class="summary-left">
-                <Clock3
-                  v-if="isTaskActive"
-                  :size="13"
-                  :stroke-width="1.6"
-                  class="summary-icon"
-                />
-                <AlertCircle
-                  v-else-if="failedStepsCount > 0"
-                  :size="13"
-                  :stroke-width="1.6"
-                  class="summary-icon warn"
-                />
-                <CheckCircle2
-                  v-else
-                  :size="13"
-                  :stroke-width="1.6"
-                  class="summary-icon ok"
-                />
-                <span class="summary-state">{{ progressStatusText }}</span>
-              </div>
-              <span class="summary-pct mono-num">
-                {{ agentStore.activeTaskSteps.percent }}%
-              </span>
-            </div>
-
-            <div class="tick-track" aria-hidden="true">
-              <span
-                v-for="idx in 24"
-                :key="idx"
-                :class="['track-tick', getTickStateClass(idx)]"
-              />
-            </div>
-
-            <ul class="step-list">
-              <li
-                v-for="step in agentStore.activeTaskSteps.items"
-                :key="step.id"
-                class="step-item"
-              >
-                <Check
-                  v-if="step.status === 'success'"
-                  :size="11.5"
-                  :stroke-width="1.8"
-                  class="step-mark ok"
-                />
-                <Clock3
-                  v-else-if="step.status === 'pending_approval'"
-                  :size="11.5"
-                  :stroke-width="1.6"
-                  class="step-mark warn"
-                />
-                <XCircle
-                  v-else-if="step.status === 'error' || step.status === 'rejected'"
-                  :size="11.5"
-                  :stroke-width="1.6"
-                  class="step-mark err"
-                />
-                <Loader2 v-else :size="11.5" :stroke-width="1.6" class="step-mark spin" />
-
-                <span class="step-name" :title="step.summary || step.title">
-                  {{ formatStepLabel(step) }}
-                </span>
-              </li>
-            </ul>
-          </template>
-          <div v-else class="block-empty">派发任务后将实时追踪执行步骤</div>
-        </section>
-      </div>
-
-      <footer class="overview-foot mono-num">
-        <span class="foot-calls">
-          <span>工具调用 {{ agentStore.activeTaskSteps.total }}</span>
-        </span>
-      </footer>
+          <div class="fact-row is-link" @click="layoutStore.openMcpModal()">
+            <dt>扩展能力</dt>
+            <dd>{{ ecosystemStore.activeEcosystemCount }} 项已启用</dd>
+          </div>
+        </dl>
+      </section>
     </div>
   </aside>
 </template>
@@ -215,20 +199,12 @@
 import { computed } from 'vue'
 import { message } from 'ant-design-vue'
 import {
-  AlertCircle,
-  Blocks,
   Check,
-  CheckCircle2,
   Clock3,
   Folder,
-  GitCompare,
   History,
-  Loader2,
   PanelRightClose,
-  Radio,
   RotateCcw,
-  SquareTerminal,
-  Terminal,
   XCircle,
 } from 'lucide-vue-next'
 import type { LocalToolStep } from '../../../../../electron/ipc/protocol'
@@ -236,7 +212,8 @@ import { useAgentTaskStore } from '@/stores/agentTask'
 import { useAppearanceStore } from '@/stores/appearance'
 import { useAuthStore } from '@/stores/auth'
 import { useDiffReviewStore } from '@/stores/diffReview'
-import { useTerminalStore } from '@/stores/terminal'
+import { useEcosystemStore } from '@/stores/ecosystem'
+import { useSshStore } from '@/stores/ssh'
 import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
 import FileTreePanel from '../Explorer/FileTreePanel.vue'
@@ -250,8 +227,9 @@ const authStore = useAuthStore()
 const appearanceStore = useAppearanceStore()
 const agentStore = useAgentTaskStore()
 const diffStore = useDiffReviewStore()
+const ecosystemStore = useEcosystemStore()
+const sshStore = useSshStore()
 const workspaceStore = useWorkspaceStore()
-const terminalStore = useTerminalStore()
 const layoutStore = useWorkbenchLayoutStore()
 
 const failedStepsCount = computed(
@@ -274,33 +252,34 @@ const isTaskActive = computed(
 
 const progressStatusText = computed(() => {
   if (isTaskActive.value) return '执行中'
-  if (failedStepsCount.value > 0) return `已完成 · ${failedStepsCount.value} 项异常`
+  if (failedStepsCount.value > 0) return `${failedStepsCount.value} 项异常`
   return '已完成'
 })
 
-const filledTicks = computed(() =>
-  Math.round((agentStore.activeTaskSteps.percent / 100) * 24),
-)
-
-const failedTicks = computed(() => {
-  const total = agentStore.activeTaskSteps.total
-  if (!total || failedStepsCount.value === 0) return 0
-  return Math.max(1, Math.round((failedStepsCount.value / total) * 24))
+const progressToneClass = computed(() => {
+  if (isTaskActive.value) return 'is-active'
+  if (failedStepsCount.value > 0) return 'is-warn'
+  return 'is-ok'
 })
 
-const getTickStateClass = (idx: number): string => {
-  if (idx <= filledTicks.value) {
-    return !isTaskActive.value && failedStepsCount.value === 0 ? 'filled complete' : 'filled'
+const remoteHostLabel = computed(() =>
+  workspaceStore.activeSshHostId
+    ? sshStore.getHostLabel(workspaceStore.activeSshHostId)
+    : '远端',
+)
+
+const activeEndpointLabel = computed(() => {
+  if (layoutStore.isByokActive) {
+    return layoutStore.byokConfig.baseUrl.replace(/^https?:\/\//, '')
   }
-  if (!isTaskActive.value && failedStepsCount.value > 0 && idx <= filledTicks.value + failedTicks.value) {
-    return 'failed'
-  }
-  return ''
+  return authStore.apiBaseUrl.replace(/^https?:\/\//, '')
+})
+
+const shortPath = (relPath: string): string => {
+  const parts = relPath.replace(/\\/g, '/').split('/')
+  return parts.length > 2 ? `${parts[parts.length - 2]}/${parts[parts.length - 1]}` : relPath
 }
 
-/**
- * 提取工具步骤的目标文件名或检索词，避免右侧栏连续重复展示通用动作名称
- */
 const formatStepLabel = (step: LocalToolStep): string => {
   if (step.subagent?.role) {
     return `${step.subagent.role} (${step.subagent.currentStep}/${step.subagent.maxSteps})`
@@ -313,43 +292,41 @@ const formatStepLabel = (step: LocalToolStep): string => {
   const args = step.args || {}
   if (step.name === 'read_file') {
     const base = pickPathBase(args.path ?? args.relativePath)
-    if (base) return `读取 ${base}`
+    if (base) return `Read ${base}`
   } else if (step.name === 'edit_file' || step.name === 'write_file') {
     const base = pickPathBase(args.path ?? args.relativePath)
-    if (base) return `编辑 ${base}`
+    if (base) return `Edit ${base}`
   } else if (step.name === 'list_dir') {
     const base = pickPathBase(args.path ?? args.relativePath)
-    if (base) return `扫描 ${base}`
+    if (base) return `List ${base}`
   } else if (step.name === 'grep_search') {
     const q = typeof args.query === 'string' ? args.query : typeof args.pattern === 'string' ? args.pattern : ''
-    if (q.trim()) return `检索 ${q.trim()}`
+    if (q.trim()) return `Search ${q.trim()}`
   } else if (step.name === 'run_command') {
     const cmd = typeof args.command === 'string' ? args.command.trim() : ''
-    if (cmd) return `执行 ${cmd}`
+    if (cmd) return `Run ${cmd}`
   } else if (step.name === 'load_skill') {
     const name = typeof args.name === 'string' ? args.name.trim() : ''
-    if (name) return `加载 ${name}`
+    if (name) return `Skill ${name}`
   }
   return step.title
 }
 
-const activeEndpointLabel = computed(() => {
-  if (layoutStore.isByokActive) {
-    return layoutStore.byokConfig.baseUrl.replace(/^https?:\/\//, '')
-  }
-  return authStore.apiBaseUrl.replace(/^https?:\/\//, '')
-})
-
-const openSplitDiff = async () => {
-  const firstDiff = diffStore.changedFiles[0]
-  if (firstDiff) {
-    await workspaceStore.openFile(firstDiff.relativePath, 'diff').catch(() => undefined)
+const openSplitDiff = async (targetPath?: string) => {
+  const relPath = targetPath || diffStore.changedFiles[0]?.relativePath
+  if (relPath) {
+    await workspaceStore.openFile(relPath, 'diff').catch(() => undefined)
   }
   layoutStore.switchToSplit('editor')
 }
 
-const openSplitTerminal = () => {
-  layoutStore.switchToSplit('terminal')
+const handleRevertFile = async (relativePath: string) => {
+  try {
+    await diffStore.revertFile(relativePath)
+    message.success(`已撤回 ${relativePath} 的改动`)
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '撤回改动失败')
+  }
 }
 
 const handleSelectConcurrentSession = async (sessionId: string, workspaceRoot: string) => {
@@ -369,14 +346,6 @@ const handleStopConcurrentSession = async (sessionId: string) => {
   }
 }
 
-const handleToggleTerminal = () => {
-  if (terminalStore.dockVisible && terminalStore.activeTab === 'terminal') {
-    terminalStore.toggleDock()
-    return
-  }
-  terminalStore.setActiveTab('terminal')
-}
-
 const handleRevertCheckpoint = async (turnId: string, label: string) => {
   try {
     await diffStore.revertTurn(turnId)
@@ -388,47 +357,77 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
 </script>
 
 <style scoped>
-.overview-rail {
-  width: 224px;
-  min-width: 204px;
+.inspector-rail {
+  width: 252px;
+  min-width: 220px;
   height: 100%;
-  padding: 0;
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
+  background: var(--erj-bg-chrome);
+  border-left: 1px solid var(--erj-border-subtle);
   overflow: hidden;
 }
 
-.overview-card {
-  flex: 1;
-  min-height: 0;
-  border-radius: 0;
-  border: none;
-  border-left: 1px solid var(--erj-border-hairline);
-  background: var(--erj-rail-bg);
+.inspector-head {
+  height: 36px;
+  padding: 0 10px 0 12px;
+  border-bottom: 1px solid var(--erj-border-subtle);
   display: flex;
-  flex-direction: column;
-  overflow: hidden;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
 }
 
-.overview-scroll {
+.inspector-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--erj-ink-secondary);
+}
+
+.inspector-head-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.head-icon-btn {
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: var(--erj-radius-sm);
+  background: transparent;
+  color: var(--erj-ink-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.11s var(--erj-ease-fast), color 0.11s var(--erj-ease-fast);
+}
+
+.head-icon-btn:hover,
+.head-icon-btn.active {
+  background: var(--erj-bg-hover);
+  color: var(--erj-ink-primary);
+}
+
+.inspector-scroll {
   flex: 1;
   min-height: 0;
-  width: 100%;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
 }
 
-.rail-block {
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--erj-border-hairline);
+.inspector-block {
+  padding: 12px;
+  border-bottom: 1px solid var(--erj-border-subtle);
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 8px;
 }
 
-.rail-block:last-child {
+.inspector-block:last-child {
   border-bottom: none;
 }
 
@@ -436,96 +435,77 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 2px;
 }
 
 .block-head.space-between {
   justify-content: space-between;
 }
 
-.head-icon-btn {
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: none;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--erj-ink-muted);
+.block-title-row {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-
-.head-icon-btn:hover {
-  background: var(--erj-surface-subtle);
-  color: var(--erj-ink-primary);
+  gap: 6px;
 }
 
 .block-title {
-  font-family: var(--erj-font-body);
-  font-size: var(--erj-font-size, 14px);
-  font-weight: 500;
-  line-height: 1.4;
+  font-size: 11.5px;
+  font-weight: 600;
   color: var(--erj-ink-subtle);
 }
 
 .block-count {
-  font-size: 13px;
-  color: var(--erj-ink-subtle);
+  font-size: 11px;
+  color: var(--erj-ink-muted);
 }
 
-.nav-rows,
+.block-link-btn {
+  border: none;
+  background: transparent;
+  color: var(--erj-link-ink);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 1px 4px;
+  border-radius: var(--erj-radius-xs);
+}
+
+.block-link-btn:hover {
+  background: var(--erj-accent-soft);
+}
+
+.inline-tree-wrap {
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid var(--erj-border-subtle);
+  border-radius: var(--erj-radius-sm);
+  background: var(--erj-bg-canvas);
+}
+
 .plain-list {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
 }
 
-.overview-row {
-  min-height: 30px;
-  padding: 4px 7px;
-  margin: 0 -7px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--erj-ink-secondary);
-  font-family: var(--erj-font-body);
-  font-size: var(--erj-font-size, 14px);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  text-align: left;
-  transition: background-color 0.13s ease, color 0.13s ease;
-}
-
-.overview-row.compact {
-  min-height: 28px;
-  font-family: var(--erj-font-body);
-  font-size: var(--erj-font-size, 14px);
-}
-
-.overview-row:hover,
-.overview-row.active {
-  background: var(--erj-surface-subtle);
-  color: var(--erj-ink-primary);
-}
-
+.change-row,
 .plain-row {
-  min-height: 28px;
+  min-height: 26px;
   padding: 3px 6px;
   margin: 0 -6px;
-  border-radius: 6px;
-  font-family: var(--erj-font-body);
-  font-size: var(--erj-font-size, 14px);
+  border-radius: var(--erj-radius-sm);
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
+  font-size: 12px;
 }
 
+.change-row {
+  cursor: pointer;
+}
+
+.change-row:hover,
 .plain-row:hover {
-  background: var(--erj-surface-subtle);
+  background: var(--erj-bg-hover);
 }
 
 .row-icon {
@@ -542,15 +522,15 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
   white-space: nowrap;
 }
 
-.overview-row:hover .row-label {
+.change-row:hover .row-label {
   color: var(--erj-ink-primary);
 }
 
 .row-stat {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 12px;
+  gap: 4px;
+  font-size: 11px;
   flex-shrink: 0;
 }
 
@@ -563,11 +543,10 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
 }
 
 .undo-icon-btn {
-  width: 22px;
-  height: 22px;
-  padding: 0;
+  width: 20px;
+  height: 20px;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--erj-radius-xs);
   background: transparent;
   color: var(--erj-ink-muted);
   display: inline-flex;
@@ -575,153 +554,64 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
   justify-content: center;
   cursor: pointer;
   opacity: 0;
-  transition: opacity 0.12s ease, color 0.12s ease;
+  flex-shrink: 0;
+  transition: opacity 0.11s var(--erj-ease-fast), color 0.11s var(--erj-ease-fast);
 }
 
+.change-row:hover .undo-icon-btn,
 .plain-row:hover .undo-icon-btn {
   opacity: 1;
 }
 
 .undo-icon-btn:hover {
   color: var(--erj-coral);
+  background: var(--erj-coral-soft);
 }
 
-.inline-tree-wrap {
-  margin-top: 4px;
-  height: 210px;
-  border-radius: 8px;
-  border: 1px solid var(--erj-border-hairline);
-  background: var(--erj-stage-bg);
-  overflow: hidden;
-}
-
-.block-empty {
-  font-family: var(--erj-font-body);
-  font-size: var(--erj-font-size, 14px);
-  line-height: 1.45;
-  color: var(--erj-ink-subtle);
-  padding: 2px 0;
-}
-
-.progress-summary-box {
-  min-height: 32px;
-  padding: 4px 9px;
-  border-radius: 7px;
-  border: 1px solid var(--erj-border-hairline);
-  background: var(--erj-stage-bg);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-
-.summary-left {
+.state-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-width: 0;
-  flex: 1;
-}
-
-.summary-icon {
+  gap: 5px;
+  font-size: 11px;
   color: var(--erj-ink-muted);
-  flex-shrink: 0;
 }
 
-.summary-icon.ok {
+.state-chip.is-active {
+  color: var(--erj-link-ink);
+}
+
+.state-chip.is-ok {
   color: var(--erj-mint);
 }
 
-.summary-icon.warn {
+.state-chip.is-warn {
   color: var(--erj-amber);
 }
 
-.summary-state {
-  font-family: var(--erj-font-body);
-  font-size: var(--erj-font-size, 14px);
-  font-weight: 500;
-  color: var(--erj-ink-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.summary-pct {
-  font-size: 13px;
-  color: var(--erj-ink-subtle);
-  flex-shrink: 0;
-}
-
-.tick-track {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 5px 1px 3px;
-}
-
-.track-tick {
-  width: 2px;
-  height: 8px;
-  border-radius: 1px;
-  background: var(--erj-border-strong);
-  opacity: 0.35;
-}
-
-.track-tick.filled {
-  background: var(--erj-accent);
-  opacity: 0.9;
-}
-
-.track-tick.filled.complete {
-  background: var(--erj-mint);
-  opacity: 0.85;
-}
-
-.track-tick.failed {
-  background: var(--erj-coral);
-  opacity: 0.78;
-}
-
 .step-list {
+  margin: 0;
+  padding: 0;
   list-style: none;
-  margin: 2px 0 0;
-  padding: 0 0 6px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 3px;
 }
 
 .step-item {
+  min-height: 22px;
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-family: var(--erj-font-body);
-  font-size: var(--erj-font-size, 14px);
-  line-height: 1.4;
-  color: var(--erj-ink-muted);
+  gap: 7px;
+  font-size: 11.5px;
+  color: var(--erj-ink-secondary);
 }
 
 .step-mark {
   flex-shrink: 0;
-  color: var(--erj-ink-subtle);
-}
-
-.step-mark.spin {
-  color: var(--erj-accent);
-  animation: erj-spin 0.9s linear infinite;
-}
-
-@keyframes erj-spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 .step-mark.ok {
-  color: var(--erj-ink-muted);
+  color: var(--erj-mint);
 }
 
 .step-mark.warn {
@@ -732,6 +622,10 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
   color: var(--erj-coral);
 }
 
+.step-dot {
+  margin: 0 3px;
+}
+
 .step-name {
   flex: 1;
   min-width: 0;
@@ -740,22 +634,68 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
   white-space: nowrap;
 }
 
-.overview-foot {
-  min-height: 34px;
-  padding: 5px 12px 7px;
-  border-top: 1px solid var(--erj-border-hairline);
-  font-family: var(--erj-font-body);
-  font-size: var(--erj-font-size, 14px);
-  color: var(--erj-ink-subtle);
+.checkpoint-sub {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--erj-border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sub-label {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  font-size: 11px;
+  color: var(--erj-ink-subtle);
+}
+
+.facts-grid {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fact-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 22px;
+  padding: 2px 6px;
+  margin: 0 -6px;
+  border-radius: var(--erj-radius-xs);
+  font-size: 11.5px;
+}
+
+.fact-row.is-link {
+  cursor: pointer;
+}
+
+.fact-row.is-link:hover {
+  background: var(--erj-bg-hover);
+}
+
+.fact-row dt {
+  margin: 0;
+  color: var(--erj-ink-subtle);
+  font-family: var(--erj-font-body);
   flex-shrink: 0;
 }
 
-.foot-calls {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
+.fact-row dd {
+  margin: 0;
+  color: var(--erj-ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.block-empty {
+  font-size: 12px;
+  color: var(--erj-ink-subtle);
 }
 </style>

@@ -1,8 +1,9 @@
 <template>
   <div v-if="content" class="reasoning-trace" :class="`status-${status}`">
     <button type="button" class="trace-trigger" @click="expanded = !expanded">
+      <span v-if="status === 'thinking'" class="erj-breathe-dot" aria-hidden="true" />
       <span class="trace-label">{{ statusLabel }}</span>
-      <ChevronRight :size="13.5" :stroke-width="1.6" :class="['chevron', { rotated: expanded }]" />
+      <ChevronRight :size="13" :stroke-width="1.5" :class="['chevron', { rotated: expanded }]" />
     </button>
     <div v-if="expanded" class="trace-body">{{ content }}</div>
   </div>
@@ -85,7 +86,7 @@ const statusLabel = computed(() => {
 .trace-body {
   margin: 4px 0 6px 4px;
   padding: 2px 0 2px 12px;
-  border-left: 1px solid var(--erj-border);
+  border-left: 1.5px solid var(--erj-border-default);
   font-family: var(--erj-font-body);
   font-size: var(--erj-font-size-sm, 12.5px);
   line-height: 1.65;

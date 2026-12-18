@@ -31,7 +31,7 @@
             :class="{ 'is-selected': !isRemoteContext }"
             @click="selectLocalEnvironment"
           >
-            <Monitor :size="14" :stroke-width="1.55" class="item-icon" />
+            <Monitor :size="14" :stroke-width="1.5" class="item-icon" />
             <div class="item-body">
               <span class="item-title">本机</span>
               <span class="item-sub">在当前本机环境中运行</span>
@@ -39,22 +39,9 @@
             <Check
               v-if="!isRemoteContext"
               :size="13"
-              :stroke-width="1.85"
+              :stroke-width="1.5"
               class="item-check"
             />
-          </button>
-
-          <button
-            type="button"
-            class="ctx-menu-item is-tall"
-            @click="handleRemotePlaceholder"
-          >
-            <Cloud :size="14" :stroke-width="1.55" class="item-icon" />
-            <div class="item-body">
-              <span class="item-title">远程</span>
-              <span class="item-sub">在云端沙箱环境中运行</span>
-            </div>
-            <span class="item-tag">即将开放</span>
           </button>
 
           <div class="ctx-menu-divider" />
@@ -551,13 +538,13 @@
         }"
         title="配置云端跨会话记忆召回与脱敏提炼策略"
       >
-        <Sparkles :size="12.5" :stroke-width="1.55" class="pill-icon" />
+        <Brain :size="12.5" :stroke-width="1.5" class="pill-icon" />
         <span class="pill-label">
           {{
             cloudSyncStore.workspacePrefs.memoryAutoRecall ? '记忆 · 自动' : '记忆 · 关闭'
           }}
         </span>
-        <ChevronDown :size="11" :stroke-width="1.6" class="pill-caret" />
+        <ChevronDown :size="11" :stroke-width="1.5" class="pill-caret" />
       </button>
 
       <template #overlay>
@@ -570,12 +557,12 @@
             :class="{ 'is-selected': cloudSyncStore.workspacePrefs.memoryAutoRecall }"
             @click="toggleMemoryPref('memoryAutoRecall')"
           >
-            <Sparkles :size="12.5" :stroke-width="1.55" class="item-icon" />
+            <Brain :size="12.5" :stroke-width="1.5" class="item-icon" />
             <span class="item-title">首轮自动召回历史编码记忆</span>
             <Check
               v-if="cloudSyncStore.workspacePrefs.memoryAutoRecall"
               :size="13"
-              :stroke-width="1.85"
+              :stroke-width="1.5"
               class="item-check"
             />
           </button>
@@ -586,12 +573,12 @@
             :class="{ 'is-selected': cloudSyncStore.workspacePrefs.memoryAutoExtract }"
             @click="toggleMemoryPref('memoryAutoExtract')"
           >
-            <Cloud :size="12.5" :stroke-width="1.55" class="item-icon" />
+            <Cloud :size="12.5" :stroke-width="1.5" class="item-icon" />
             <span class="item-title">空闲 180s 自动脱敏沉淀记忆</span>
             <Check
               v-if="cloudSyncStore.workspacePrefs.memoryAutoExtract"
               :size="13"
-              :stroke-width="1.85"
+              :stroke-width="1.5"
               class="item-check"
             />
           </button>
@@ -605,7 +592,7 @@
             :disabled="cloudSyncStore.extractingSession"
             @click="handleExtractSessionNow"
           >
-            <Sparkles :size="13" :stroke-width="1.6" class="item-icon" />
+            <Bookmark :size="13" :stroke-width="1.5" class="item-icon" />
             <span class="item-title">
               {{ cloudSyncStore.extractingSession ? '正在沉淀当前会话...' : '立即沉淀当前会话记忆' }}
             </span>
@@ -616,7 +603,7 @@
             class="ctx-menu-item is-action"
             @click="openCloudModal('cloud-memory')"
           >
-            <Sparkles :size="13" :stroke-width="1.6" class="item-icon" />
+            <Brain :size="13" :stroke-width="1.5" class="item-icon" />
             <span class="item-title">管理记忆档案与作用域条目...</span>
           </button>
         </div>
@@ -629,6 +616,8 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import {
+  Bookmark,
+  Brain,
   Check,
   ChevronDown,
   Cloud,
@@ -641,7 +630,6 @@ import {
   Monitor,
   Plus,
   Server,
-  Sparkles,
 } from 'lucide-vue-next'
 import type { GitWorktreeInfo } from '../../../../../electron/ipc/protocol'
 import {
@@ -768,11 +756,6 @@ const selectLocalEnvironment = async () => {
     return
   }
   await handleAddWorkspace()
-}
-
-const handleRemotePlaceholder = () => {
-  envMenuOpen.value = false
-  message.info('远程云端沙箱环境即将开放，当前支持本机与 SSH 远程主机')
 }
 
 const openSshManager = (tab: 'browse' | 'config' | 'logs', create = false) => {
@@ -1064,42 +1047,54 @@ watch(
 .session-ctx-bar {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 5px 6px;
-  min-height: 28px;
-  flex-wrap: wrap;
+  gap: 2px;
+  padding: 5px 8px;
+  min-height: 32px;
+  border-bottom: 1px solid var(--erj-border-subtle);
+  background: var(--erj-bg-well);
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.session-ctx-bar::-webkit-scrollbar {
+  display: none;
 }
 
 .ctx-pill {
-  min-height: 26px;
-  padding: 3px 9px;
+  height: 23px;
+  padding: 0 6px;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: var(--erj-radius-sm);
   background: transparent;
   color: var(--erj-ink-secondary);
   font-family: var(--erj-font-body);
-  font-size: var(--erj-font-size, 14px);
-  line-height: 1.35;
+  font-size: 11.5px;
+  line-height: 1.3;
   font-weight: 500;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   cursor: pointer;
-  max-width: 240px;
-  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  max-width: 196px;
+  flex-shrink: 0;
+  transition:
+    background-color 0.11s var(--erj-ease-fast),
+    color 0.11s var(--erj-ease-fast),
+    border-color 0.11s var(--erj-ease-fast);
 }
 
 .ctx-pill:hover,
 .ctx-pill.is-open {
-  background: var(--erj-surface-subtle);
+  background: var(--erj-bg-hover);
   color: var(--erj-ink-primary);
 }
 
 .ctx-pill.is-host {
-  padding: 3px 10px;
-  border-radius: 9999px;
-  background: var(--erj-pill-active);
-  border-color: var(--erj-border);
+  padding: 0 9px;
+  border-radius: var(--erj-radius-sm);
+  background: var(--erj-bg-elevated);
+  border-color: var(--erj-border-default);
   color: var(--erj-ink-primary);
 }
 
@@ -1123,13 +1118,13 @@ watch(
 }
 
 .ctx-pill.is-active-wt {
-  border-color: var(--erj-accent);
-  background: var(--erj-surface-subtle);
-  color: var(--erj-accent);
+  border-color: var(--erj-accent-border);
+  background: var(--erj-accent-soft);
+  color: var(--erj-link-ink);
 }
 
 .ctx-pill.is-active-cloud {
-  color: var(--erj-accent);
+  color: var(--erj-link-ink);
 }
 
 .pill-icon {
@@ -1152,15 +1147,15 @@ watch(
 <style>
 .erj-ctx-panel {
   min-width: 228px;
-  padding: 6px;
-  border-radius: 12px;
-  background: var(--erj-surface);
-  border: 1px solid var(--erj-border);
-  box-shadow: var(--erj-shadow-floating);
+  padding: 5px;
+  border-radius: var(--erj-radius-md);
+  background: var(--erj-bg-elevated);
+  border: 1px solid var(--erj-border-strong);
+  box-shadow: var(--erj-shadow-popover);
   font-family: var(--erj-font-body);
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 
 .erj-ctx-panel.is-cloud-panel {
@@ -1202,9 +1197,9 @@ watch(
 .wt-create-submit {
   height: 28px;
   border: none;
-  border-radius: 7px;
+  border-radius: var(--erj-radius-sm);
   background: var(--erj-accent);
-  color: #ffffff;
+  color: var(--erj-on-accent);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;

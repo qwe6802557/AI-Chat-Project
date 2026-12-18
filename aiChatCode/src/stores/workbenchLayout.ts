@@ -254,7 +254,7 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
   const splitRightTab = ref<SplitRightTab>('changes')
   const splitCenterMode = ref<SplitCenterMode>('editor')
   const leftHubCollapsed = ref(false)
-  const rightOverviewVisible = ref(true)
+  const rightOverviewVisible = ref(false)
 
   const searchModalOpen = ref(false)
   const searchModalInitialQuery = ref('')

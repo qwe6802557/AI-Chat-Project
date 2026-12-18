@@ -325,13 +325,13 @@ onBeforeUnmount(() => {
 <style>
 .erj-ctx-popover {
   position: fixed;
-  z-index: 1200;
-  width: 288px;
-  padding: 14px 16px;
-  border-radius: 12px;
-  background: var(--erj-surface);
-  border: 1px solid var(--erj-border);
-  box-shadow: var(--erj-shadow-floating);
+  z-index: 1080;
+  width: 284px;
+  padding: 12px 14px;
+  border-radius: var(--erj-radius-md);
+  background: var(--erj-bg-elevated);
+  border: 1px solid var(--erj-border-strong);
+  box-shadow: var(--erj-shadow-popover);
   color: var(--erj-ink-primary);
   user-select: none;
   transform-origin: bottom left;
@@ -446,14 +446,17 @@ onBeforeUnmount(() => {
 .erj-ctx-compact-btn {
   width: 100%;
   height: 28px;
-  border: 1px solid var(--erj-border);
-  border-radius: 7px;
-  background: var(--erj-surface-subtle);
+  border: 1px solid var(--erj-border-default);
+  border-radius: var(--erj-radius-sm);
+  background: var(--erj-bg-well);
   color: var(--erj-ink-secondary);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  transition:
+    background-color 0.11s var(--erj-ease-fast),
+    color 0.11s var(--erj-ease-fast),
+    border-color 0.11s var(--erj-ease-fast);
 }
 
 .erj-ctx-compact-btn:hover {

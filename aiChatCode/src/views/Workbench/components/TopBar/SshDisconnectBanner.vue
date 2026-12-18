@@ -2,7 +2,7 @@
   <div v-if="visible" class="ssh-disconnect-banner" role="status">
     <div class="banner-left">
       <span v-if="isConnecting" class="status-dot is-connecting" aria-hidden="true" />
-      <AlertTriangle v-else :size="13.5" :stroke-width="1.7" class="banner-icon" />
+      <AlertTriangle v-else :size="13.5" :stroke-width="1.5" class="banner-icon" />
       <span class="banner-text">
         <template v-if="isConnecting">
           正在连接 SSH 主机 {{ hostLabel }}（{{ remotePath }}）...
@@ -109,10 +109,11 @@ const handleReconnect = async () => {
 
 <style scoped>
 .ssh-disconnect-banner {
-  height: 36px;
+  height: 34px;
   flex-shrink: 0;
   padding: 0 12px;
   border-bottom: 1px solid var(--erj-amber-border);
+  border-left: 3px solid var(--erj-amber);
   background: var(--erj-amber-soft);
   display: flex;
   align-items: center;

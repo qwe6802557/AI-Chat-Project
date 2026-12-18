@@ -126,13 +126,24 @@ const handleDecide = (decision: 'approved' | 'rejected') => {
 
 <style scoped>
 .approval-card {
-  padding: 9px 12px;
-  border-radius: 10px;
-  background: var(--erj-rail-bg);
-  border: 1px solid var(--erj-border);
+  position: relative;
+  overflow: hidden;
+  padding: 10px 12px 10px 14px;
+  border-radius: var(--erj-radius-md);
+  background: var(--erj-bg-elevated);
+  border: 1px solid var(--erj-border-default);
+  box-shadow: var(--erj-shadow-subtle);
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 8px;
+}
+
+.approval-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--erj-amber);
 }
 
 .approval-head {
@@ -179,9 +190,9 @@ const handleDecide = (decision: 'approved' | 'rejected') => {
 .well-pre {
   margin: 0;
   padding: 7px 10px;
-  border-radius: 7px;
-  border: 1px solid var(--erj-border-hairline);
-  background: var(--erj-surface-code);
+  border-radius: var(--erj-radius-sm);
+  border: 1px solid var(--erj-border-subtle);
+  background: var(--erj-bg-well);
   font-size: calc(var(--erj-code-font-size, 14px) - 1.5px);
   line-height: 1.5;
   color: var(--erj-ink-secondary);
@@ -224,7 +235,7 @@ const handleDecide = (decision: 'approved' | 'rejected') => {
 .action-btn.approve {
   border: none;
   background: var(--erj-accent);
-  color: #ffffff;
+  color: var(--erj-on-accent);
 }
 
 .action-btn.approve:hover:not(:disabled) {

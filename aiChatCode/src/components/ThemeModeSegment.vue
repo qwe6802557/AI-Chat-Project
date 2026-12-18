@@ -14,7 +14,7 @@
       :class="['theme-seg-btn', { active: appearanceStore.themePreference === item.value }]"
       @click="appearanceStore.setThemePreference(item.value)"
     >
-      <component :is="item.icon" :size="13" :stroke-width="1.65" />
+      <component :is="item.icon" :size="13.5" :stroke-width="1.5" />
       <span class="seg-tooltip">{{ item.label }}</span>
     </button>
   </div>
@@ -54,9 +54,9 @@ const THEME_OPTIONS: Array<{
   align-items: center;
   gap: 2px;
   padding: 2px;
-  border-radius: 9999px;
-  background: var(--erj-surface-subtle);
-  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-pill);
+  background: var(--erj-bg-hover);
+  border: 1px solid var(--erj-border-default);
   flex-shrink: 0;
 }
 
@@ -64,17 +64,17 @@ const THEME_OPTIONS: Array<{
   background: transparent;
   border-color: transparent;
   padding: 0;
-  gap: 1px;
+  gap: 2px;
 }
 
 .theme-segment.is-ghost .theme-seg-btn {
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--erj-radius-sm);
 }
 
 .theme-segment.is-ghost .theme-seg-btn.active {
-  background: var(--erj-pill-active);
+  background: var(--erj-bg-active);
   box-shadow: none;
 }
 
@@ -83,14 +83,14 @@ const THEME_OPTIONS: Array<{
   width: 26px;
   height: 22px;
   border: none;
-  border-radius: 9999px;
+  border-radius: var(--erj-radius-pill);
   background: transparent;
   color: var(--erj-ink-muted);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  transition: background-color 0.11s var(--erj-ease-fast), color 0.11s var(--erj-ease-fast);
 }
 
 .theme-seg-btn:hover {
@@ -98,38 +98,37 @@ const THEME_OPTIONS: Array<{
 }
 
 .theme-seg-btn.active {
-  background: var(--erj-surface);
+  background: var(--erj-bg-elevated);
   color: var(--erj-ink-primary);
-  box-shadow: var(--erj-shadow-subtle);
+  border: 1px solid var(--erj-border-subtle);
+  box-shadow: 0 1px 3px rgba(11, 18, 32, 0.08);
 }
 
 :root[data-theme='dark'] .theme-seg-btn.active {
-  background: var(--erj-pill-active);
-  color: #ffffff;
+  background: var(--erj-bg-active);
+  border-color: var(--erj-border-default);
+  color: var(--erj-ink-primary);
+  box-shadow: none;
 }
 
 .seg-tooltip {
   position: absolute;
-  bottom: calc(100% + 7px);
+  bottom: calc(100% + 6px);
   left: 50%;
   transform: translateX(-50%) translateY(2px);
   padding: 3px 8px;
-  border-radius: 7px;
-  background: var(--erj-ink-primary);
-  color: var(--erj-stage-bg);
+  border-radius: var(--erj-radius-sm);
+  background: var(--erj-bg-elevated);
+  color: var(--erj-ink-primary);
+  border: 1px solid var(--erj-border-strong);
+  box-shadow: var(--erj-shadow-popover);
   font-size: 11px;
   font-weight: 500;
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.14s ease, transform 0.14s ease;
+  transition: opacity 0.11s var(--erj-ease-fast), transform 0.11s var(--erj-ease-fast);
   z-index: 40;
-}
-
-:root[data-theme='dark'] .seg-tooltip {
-  background: #232326;
-  color: #ffffff;
-  border: 1px solid #323238;
 }
 
 .theme-seg-btn:hover .seg-tooltip,
@@ -140,7 +139,7 @@ const THEME_OPTIONS: Array<{
 
 .tip-bottom .seg-tooltip {
   bottom: auto;
-  top: calc(100% + 7px);
+  top: calc(100% + 6px);
   transform: translateX(-50%) translateY(-2px);
 }
 

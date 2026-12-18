@@ -14,7 +14,7 @@
           :disabled="cloudSyncStore.extractingSession || !agentStore.activeSessionId"
           @click="handleExtractSession"
         >
-          <Sparkles :size="13" :stroke-width="1.6" />
+          <Bookmark :size="13" :stroke-width="1.5" />
           <span>{{ cloudSyncStore.extractingSession ? '提炼中' : '从当前会话沉淀' }}</span>
         </button>
         <button
@@ -189,7 +189,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { message } from 'ant-design-vue'
-import { Plus, Sparkles, Trash2 } from 'lucide-vue-next'
+import { Bookmark, Plus, Trash2 } from 'lucide-vue-next'
 import type { SharedMemoryCategory } from '@erj/shared'
 import { useAgentTaskStore } from '@/stores/agentTask'
 import { type CloudMemoryScopeMode, useCloudSyncStore } from '@/stores/cloudSync'

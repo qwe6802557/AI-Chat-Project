@@ -27,8 +27,11 @@
         :title="gitSummary.hasRemote ? '从远端同步引用 (git fetch --prune)' : '未配置远程仓库'"
         @click="emit('fetch')"
       >
-        <Loader2 v-if="syncAction === 'fetch'" :size="12" :stroke-width="1.7" class="spin" />
-        <RefreshCw v-else :size="12" :stroke-width="1.6" />
+        <RefreshCw
+          :size="12"
+          :stroke-width="1.5"
+          :class="{ 'erj-pulse-icon': syncAction === 'fetch' }"
+        />
       </button>
 
       <button
@@ -42,8 +45,11 @@
         "
         @click="emit('pull')"
       >
-        <Loader2 v-if="syncAction === 'pull'" :size="12" :stroke-width="1.7" class="spin" />
-        <ArrowDownToLine v-else :size="12" :stroke-width="1.6" />
+        <ArrowDownToLine
+          :size="12"
+          :stroke-width="1.5"
+          :class="{ 'erj-pulse-icon': syncAction === 'pull' }"
+        />
       </button>
 
       <button
@@ -59,8 +65,11 @@
         "
         @click="emit('push')"
       >
-        <Loader2 v-if="syncAction === 'push'" :size="12" :stroke-width="1.7" class="spin" />
-        <ArrowUpFromLine v-else :size="12" :stroke-width="1.6" />
+        <ArrowUpFromLine
+          :size="12"
+          :stroke-width="1.5"
+          :class="{ 'erj-pulse-icon': syncAction === 'push' }"
+        />
       </button>
     </div>
 
@@ -94,7 +103,6 @@ import {
   FolderGit2,
   GitBranch,
   GitMerge,
-  Loader2,
   RefreshCw,
 } from 'lucide-vue-next'
 import type { WorkspaceGitSummary } from '../../../../../electron/ipc/protocol'
@@ -139,9 +147,9 @@ const branchTooltip = computed(() => {
   height: 22px;
   max-width: 156px;
   padding: 0 7px;
-  border-radius: 5px;
-  border: 1px solid var(--erj-border-hairline);
-  background: var(--erj-surface-subtle);
+  border-radius: var(--erj-radius-sm);
+  border: 1px solid var(--erj-border-subtle);
+  background: var(--erj-bg-well);
   color: var(--erj-ink-secondary);
   font-size: 11px;
   display: inline-flex;
@@ -191,8 +199,8 @@ const branchTooltip = computed(() => {
 .sync-btn-group {
   display: inline-flex;
   align-items: center;
-  border: 1px solid var(--erj-border-hairline);
-  border-radius: 5px;
+  border: 1px solid var(--erj-border-default);
+  border-radius: var(--erj-radius-sm);
   overflow: hidden;
   flex-shrink: 0;
 }
@@ -229,10 +237,10 @@ const branchTooltip = computed(() => {
 .wt-merge-btn {
   height: 22px;
   padding: 0 8px;
-  border: 1px solid var(--erj-accent);
-  border-radius: 5px;
-  background: transparent;
-  color: var(--erj-accent);
+  border: 1px solid var(--erj-accent-border);
+  border-radius: var(--erj-radius-sm);
+  background: var(--erj-accent-soft);
+  color: var(--erj-link-ink);
   font-size: 11px;
   font-weight: 500;
   display: inline-flex;
@@ -245,7 +253,8 @@ const branchTooltip = computed(() => {
 
 .wt-merge-btn:hover {
   background: var(--erj-accent);
-  color: #ffffff;
+  border-color: var(--erj-accent);
+  color: var(--erj-on-accent);
 }
 
 .wt-back-btn {

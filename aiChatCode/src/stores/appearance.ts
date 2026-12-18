@@ -23,8 +23,8 @@ export interface PersistedAppearanceState {
 const STORAGE_KEY = 'erj_code_appearance_v1'
 const FONT_SCALE_VERSION = 2
 
-export const LIGHT_ACCENT_PRESETS = ['#2F75C3', '#2563EB', '#0284C7', '#059669'] as const
-export const DARK_ACCENT_PRESETS = ['#2F71E3', '#3B82F6', '#38BDF8', '#10B981'] as const
+export const LIGHT_ACCENT_PRESETS = ['#2563EB', '#2F75C3', '#0284C7', '#059669'] as const
+export const DARK_ACCENT_PRESETS = ['#3B82F6', '#2F71E3', '#38BDF8', '#10B981'] as const
 
 const UI_FONT_STACKS: Record<UiFontPreset, string> = {
   'Plus Jakarta Sans':
@@ -42,8 +42,8 @@ const DEFAULT_STATE: PersistedAppearanceState = {
   uiFontPreset: 'Instrument Sans',
   codeFontSize: 14,
   fontScaleVersion: FONT_SCALE_VERSION,
-  lightAccent: '#2F75C3',
-  darkAccent: '#2F71E3',
+  lightAccent: '#2563EB',
+  darkAccent: '#3B82F6',
 }
 
 function readPersistedAppearance(): PersistedAppearanceState {

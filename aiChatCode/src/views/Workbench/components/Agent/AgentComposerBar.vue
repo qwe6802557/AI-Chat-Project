@@ -251,134 +251,153 @@
               <Plus :size="14" :stroke-width="1.6" />
             </button>
 
-            <!-- 独立执行模式选择器：双行纵排卡片（对齐 Antigravity 浮层规范） -->
-            <a-dropdown
+            <!-- 独立执行模式选择器：统一光学双行浮层 -->
+            <ErjPopover
               v-model:open="modeMenuOpen"
-              :trigger="['click']"
-              placement="topLeft"
+              placement="top-start"
+              :min-width="268"
+              :max-width="296"
+              :disabled="agentStore.isRunning"
+              plain
             >
-              <button
-                type="button"
-                :class="['ghost-mode-btn', `mode-${agentStore.mode}`, { 'is-open': modeMenuOpen }]"
-                :disabled="agentStore.isRunning"
-                title="切换执行模式（Agent / Plan / Ask）"
-              >
-                <component
-                  :is="activeModeOption.icon"
-                  :size="12.5"
-                  :stroke-width="1.6"
-                  class="mode-icon"
-                />
-                <span class="mode-word">{{ activeModeOption.label }}</span>
-                <ChevronDown :size="11" :stroke-width="1.6" class="caret" />
-              </button>
-              <template #overlay>
-                <div class="erj-stacked-menu is-mode-menu" role="menu" aria-label="执行模式">
-                  <div class="erj-sm-head">执行模式</div>
-                  <div class="erj-sm-list">
-                    <button
-                      v-for="item in MODE_OPTIONS"
-                      :key="`mode-${item.value}`"
-                      type="button"
-                      :class="['erj-sm-item', { active: agentStore.mode === item.value }]"
-                      role="menuitemradio"
-                      :aria-checked="agentStore.mode === item.value"
-                      @click="selectModeOption(item.value)"
-                    >
-                      <component
-                        :is="item.icon"
-                        :size="16"
-                        :stroke-width="1.6"
-                        class="erj-sm-icon"
-                      />
-                      <span class="erj-sm-copy">
-                        <span class="erj-sm-title">{{ item.label }}</span>
-                        <span class="erj-sm-desc">{{ item.desc }}</span>
-                      </span>
-                      <Check
-                        v-if="agentStore.mode === item.value"
-                        :size="15"
-                        :stroke-width="1.85"
-                        class="erj-sm-check"
-                      />
-                    </button>
-                  </div>
-                </div>
+              <template #trigger>
+                <button
+                  type="button"
+                  :class="['ghost-mode-btn', `mode-${agentStore.mode}`, { 'is-open': modeMenuOpen }]"
+                  :disabled="agentStore.isRunning"
+                  title="切换执行模式（Agent / Plan / Ask）"
+                >
+                  <component
+                    :is="activeModeOption.icon"
+                    :size="12.5"
+                    :stroke-width="1.5"
+                    class="mode-icon"
+                  />
+                  <span class="mode-word">{{ activeModeOption.label }}</span>
+                  <ChevronDown :size="11" :stroke-width="1.5" class="caret" />
+                </button>
               </template>
-            </a-dropdown>
+              <div class="erj-stacked-menu is-mode-menu" role="menu" aria-label="执行模式">
+                <div class="erj-sm-head">执行模式</div>
+                <div class="erj-sm-list">
+                  <button
+                    v-for="item in MODE_OPTIONS"
+                    :key="`mode-${item.value}`"
+                    type="button"
+                    :class="['erj-sm-item', { active: agentStore.mode === item.value }]"
+                    role="menuitemradio"
+                    :aria-checked="agentStore.mode === item.value"
+                    @click="selectModeOption(item.value)"
+                  >
+                    <component
+                      :is="item.icon"
+                      :size="15"
+                      :stroke-width="1.5"
+                      class="erj-sm-icon"
+                    />
+                    <span class="erj-sm-copy">
+                      <span class="erj-sm-title">{{ item.label }}</span>
+                      <span class="erj-sm-desc">{{ item.desc }}</span>
+                    </span>
+                    <Check
+                      v-if="agentStore.mode === item.value"
+                      :size="14"
+                      :stroke-width="1.5"
+                      class="erj-sm-check"
+                    />
+                  </button>
+                </div>
+              </div>
+            </ErjPopover>
 
             <span class="bar-sep" aria-hidden="true" />
 
-            <!-- 独立模型选择器：仅展示模型列表与 BYOK 入口，支持长列表滚动 -->
-            <a-dropdown :trigger="['click']" placement="topLeft">
+            <!-- 独立模型选择器：支持长列表滚动与双模型标识 -->
+            <ErjPopover
+              placement="top-start"
+              :min-width="216"
+              :max-width="288"
+              :max-height="300"
+              :disabled="agentStore.isRunning"
+            >
+              <template #trigger>
+                <button
+                  type="button"
+                  class="ghost-model-btn"
+                  :disabled="agentStore.isRunning"
+                  title="切换对话模型或配置自有 API Key"
+                >
+                  <span class="model-word">{{ activeModelLabel }}</span>
+                  <ChevronDown :size="11" :stroke-width="1.5" class="caret" />
+                </button>
+              </template>
+              <template v-if="layoutStore.dualModelConfig.enabled && !layoutStore.isByokActive">
+                <button
+                  type="button"
+                  class="erj-pop-item"
+                  role="menuitem"
+                  @click="appearanceStore.openSettings('models')"
+                >
+                  <span class="erj-pop-desc">
+                    双模型联动 · 当前编辑{{ agentStore.mode === 'plan' ? '规划模型' : '执行模型' }}
+                  </span>
+                </button>
+                <div class="erj-pop-divider" />
+              </template>
+              <button
+                v-for="m in modelOptions"
+                :key="m.value"
+                type="button"
+                :class="[
+                  'erj-pop-item',
+                  { 'is-active': !layoutStore.isByokActive && agentStore.effectiveModelId === m.value },
+                ]"
+                role="menuitem"
+                @click="selectCloudModel(m.value)"
+              >
+                <span class="erj-pop-row erj-pop-row-full">
+                  <span class="erj-pop-title">{{ m.label }}</span>
+                  <span class="erj-pop-meta-right">
+                    <Eye
+                      v-if="m.supportsVision"
+                      :size="12.5"
+                      :stroke-width="1.5"
+                      class="erj-pop-vision"
+                      title="支持图像视觉输入"
+                    />
+                    <span
+                      v-if="dualRoleHint(m.value)"
+                      class="erj-pop-desc mono-num"
+                    >
+                      {{ dualRoleHint(m.value) }}
+                    </span>
+                    <Check
+                      v-if="!layoutStore.isByokActive && agentStore.effectiveModelId === m.value"
+                      :size="13"
+                      :stroke-width="1.5"
+                      class="erj-pop-check"
+                    />
+                  </span>
+                </span>
+              </button>
+              <div class="erj-pop-divider" />
               <button
                 type="button"
-                class="ghost-model-btn"
-                :disabled="agentStore.isRunning"
-                title="切换对话模型或配置自有 API Key"
+                class="erj-pop-item"
+                role="menuitem"
+                @click="appearanceStore.openSettings('models')"
               >
-                <span class="model-word">{{ activeModelLabel }}</span>
-                <ChevronDown :size="11" :stroke-width="1.6" class="caret" />
-              </button>
-              <template #overlay>
-                <a-menu class="erj-composer-pop-menu erj-model-scroll-menu">
-                  <a-menu-item
-                    v-if="layoutStore.dualModelConfig.enabled && !layoutStore.isByokActive"
-                    key="dual-model-banner"
-                    @click="appearanceStore.openSettings('models')"
-                  >
-                    <div class="erj-pop-row">
-                      <span class="erj-pop-desc">
-                        双模型联动 · 当前编辑{{ agentStore.mode === 'plan' ? '规划模型' : '执行模型' }}
-                      </span>
-                    </div>
-                  </a-menu-item>
-                  <a-menu-divider
-                    v-if="layoutStore.dualModelConfig.enabled && !layoutStore.isByokActive"
+                <span class="erj-pop-row erj-pop-row-full">
+                  <span class="erj-pop-title">配置双模型编排 / 自有 Key...</span>
+                  <Check
+                    v-if="layoutStore.isByokActive"
+                    :size="13"
+                    :stroke-width="1.5"
+                    class="erj-pop-check"
                   />
-                  <a-menu-item
-                    v-for="m in modelOptions"
-                    :key="m.value"
-                    @click="selectCloudModel(m.value)"
-                  >
-                    <div class="erj-pop-row">
-                      <span class="erj-pop-title">{{ m.label }}</span>
-                      <Eye
-                        v-if="m.supportsVision"
-                        :size="12.5"
-                        :stroke-width="1.7"
-                        class="erj-pop-vision"
-                        title="支持图像视觉输入"
-                      />
-                      <span
-                        v-if="dualRoleHint(m.value)"
-                        class="erj-pop-desc mono-num"
-                      >
-                        {{ dualRoleHint(m.value) }}
-                      </span>
-                      <Check
-                        v-if="!layoutStore.isByokActive && agentStore.effectiveModelId === m.value"
-                        :size="12.5"
-                        :stroke-width="1.8"
-                        class="erj-pop-check"
-                      />
-                    </div>
-                  </a-menu-item>
-                  <a-menu-divider />
-                  <a-menu-item key="byok-config" @click="appearanceStore.openSettings('models')">
-                    <div class="erj-pop-row">
-                      <span class="erj-pop-title">配置双模型编排 / 自有 Key...</span>
-                      <Check
-                        v-if="layoutStore.isByokActive"
-                        :size="12.5"
-                        :stroke-width="1.8"
-                        class="erj-pop-check"
-                      />
-                    </div>
-                  </a-menu-item>
-                </a-menu>
-              </template>
-            </a-dropdown>
+                </span>
+              </button>
+            </ErjPopover>
 
             <ContextRingMeter
               :percent="agentStore.contextBreakdown.percent"
@@ -400,70 +419,71 @@
           </div>
 
           <div class="bar-right">
-            <a-dropdown
-              v-if="!compact"
+            <ErjPopover
               v-model:open="policyMenuOpen"
-              :trigger="['click']"
-              placement="topRight"
+              placement="top-end"
+              :min-width="268"
+              :max-width="296"
+              plain
             >
-              <button
-                type="button"
-                :class="['ghost-policy-btn', { 'is-open': policyMenuOpen }]"
-                title="切换本机执行权限模式（严格确认 / 受控审批 / 完全访问）"
-              >
-                <component
-                  :is="activePermissionOption.icon"
-                  :size="12.5"
-                  :stroke-width="1.6"
-                  class="policy-icon"
-                />
-                <span>{{ sandboxLabel }}</span>
-                <ChevronDown :size="11" :stroke-width="1.6" class="caret" />
-              </button>
-              <template #overlay>
-                <div class="erj-stacked-menu is-policy-menu" role="menu" aria-label="本地权限">
-                  <div class="erj-sm-head">本地权限</div>
-                  <div class="erj-sm-list">
-                    <button
-                      v-for="opt in PERMISSION_OPTIONS"
-                      :key="`perm-${opt.value}`"
-                      type="button"
-                      :class="['erj-sm-item', { active: agentStore.permissionMode === opt.value }]"
-                      role="menuitemradio"
-                      :aria-checked="agentStore.permissionMode === opt.value"
-                      @click="selectPermissionOption(opt.value)"
-                    >
-                      <component
-                        :is="opt.icon"
-                        :size="16"
-                        :stroke-width="1.6"
-                        class="erj-sm-icon"
-                      />
-                      <span class="erj-sm-copy">
-                        <span class="erj-sm-title">{{ opt.label }}</span>
-                        <span class="erj-sm-desc">{{ opt.desc }}</span>
-                      </span>
-                      <Check
-                        v-if="agentStore.permissionMode === opt.value"
-                        :size="15"
-                        :stroke-width="1.85"
-                        class="erj-sm-check"
-                      />
-                    </button>
-                  </div>
-                  <div class="erj-sm-foot">
-                    <button
-                      type="button"
-                      class="erj-sm-foot-btn"
-                      @click="openTerminalPermissionSettings"
-                    >
-                      <SlidersHorizontal :size="14" :stroke-width="1.6" class="erj-sm-foot-icon" />
-                      <span>打开完整终端与安全设置...</span>
-                    </button>
-                  </div>
-                </div>
+              <template #trigger>
+                <button
+                  type="button"
+                  :class="['ghost-policy-btn', { 'is-open': policyMenuOpen, 'is-icon-only': compact }]"
+                  :title="`执行权限：${sandboxLabel}（点击切换严格确认 / 受控审批 / 完全访问）`"
+                >
+                  <component
+                    :is="activePermissionOption.icon"
+                    :size="12.5"
+                    :stroke-width="1.5"
+                    class="policy-icon"
+                  />
+                  <span v-if="!compact">{{ sandboxLabel }}</span>
+                  <ChevronDown v-if="!compact" :size="11" :stroke-width="1.5" class="caret" />
+                </button>
               </template>
-            </a-dropdown>
+              <div class="erj-stacked-menu is-policy-menu" role="menu" aria-label="本地权限">
+                <div class="erj-sm-head">本地权限</div>
+                <div class="erj-sm-list">
+                  <button
+                    v-for="opt in PERMISSION_OPTIONS"
+                    :key="`perm-${opt.value}`"
+                    type="button"
+                    :class="['erj-sm-item', { active: agentStore.permissionMode === opt.value }]"
+                    role="menuitemradio"
+                    :aria-checked="agentStore.permissionMode === opt.value"
+                    @click="selectPermissionOption(opt.value)"
+                  >
+                    <component
+                      :is="opt.icon"
+                      :size="15"
+                      :stroke-width="1.5"
+                      class="erj-sm-icon"
+                    />
+                    <span class="erj-sm-copy">
+                      <span class="erj-sm-title">{{ opt.label }}</span>
+                      <span class="erj-sm-desc">{{ opt.desc }}</span>
+                    </span>
+                    <Check
+                      v-if="agentStore.permissionMode === opt.value"
+                      :size="14"
+                      :stroke-width="1.5"
+                      class="erj-sm-check"
+                    />
+                  </button>
+                </div>
+                <div class="erj-sm-foot">
+                  <button
+                    type="button"
+                    class="erj-sm-foot-btn"
+                    @click="openTerminalPermissionSettings"
+                  >
+                    <SlidersHorizontal :size="13.5" :stroke-width="1.5" class="erj-sm-foot-icon" />
+                    <span>打开完整终端与安全设置...</span>
+                  </button>
+                </div>
+              </div>
+            </ErjPopover>
 
             <template v-if="agentStore.isRunning">
               <button
@@ -549,13 +569,14 @@ import {
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
-  Sparkles,
   Square,
   SquareTerminal,
+  Terminal,
   Wrench,
   X,
   Zap,
 } from 'lucide-vue-next'
+import ErjPopover from '@/components/ErjPopover.vue'
 import type {
   ContextMentionKind,
   ContextMentionPayload,
@@ -903,7 +924,7 @@ const resolveSlashIcon = (skill: UnifiedSlashOption) => {
   if (key.includes('grill') || key.includes('chat')) return MessageSquare
   if (key.includes('note') || key.includes('read') || key.includes('save')) return FileText
   if (key.includes('guideline') || key.includes('audit') || key.includes('karpathy')) return BookOpen
-  return Sparkles
+  return Terminal
 }
 
 const formatSlashName = (command: string): string => command.replace(/^\//, '')
@@ -1626,14 +1647,13 @@ const handleKeydown = (e: KeyboardEvent) => {
   left: 0;
   right: 0;
   bottom: calc(100% + 8px);
-  padding: 6px;
+  padding: 5px;
   max-height: 312px;
   overflow-y: auto;
-  border-radius: 13px;
-  background: var(--erj-surface-elevated);
-  border: 1px solid var(--erj-border);
-  box-shadow: var(--erj-shadow-modal);
-  backdrop-filter: blur(14px);
+  border-radius: var(--erj-radius-md);
+  background: var(--erj-bg-elevated);
+  border: 1px solid var(--erj-border-strong);
+  box-shadow: var(--erj-shadow-popover);
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -1659,10 +1679,10 @@ const handleKeydown = (e: KeyboardEvent) => {
 
 .match-row {
   width: 100%;
-  height: 32px;
-  padding: 0 10px;
+  height: 30px;
+  padding: 0 9px;
   border: none;
-  border-radius: 7px;
+  border-radius: var(--erj-radius-sm);
   background: transparent;
   text-align: left;
   font-family: var(--erj-font-body);
@@ -1671,7 +1691,7 @@ const handleKeydown = (e: KeyboardEvent) => {
   align-items: center;
   gap: 10px;
   flex-shrink: 0;
-  transition: background-color 0.11s ease;
+  transition: background-color 0.11s var(--erj-ease-fast);
 }
 
 .match-row.active {
@@ -1747,31 +1767,31 @@ const handleKeydown = (e: KeyboardEvent) => {
   display: inline-flex;
 }
 
-.composer-shell.is-new-session {
-  border-radius: 17px;
-  border: 1px solid var(--erj-border);
-  background: var(--erj-surface-code);
-  padding: 5px;
+.composer-shell {
+  position: relative;
+  border-radius: var(--erj-radius-lg);
+  border: 1px solid var(--erj-border-default);
+  background: var(--erj-bg-elevated);
+  box-shadow: var(--erj-shadow-card);
+  overflow: hidden;
+  transition:
+    border-color 0.14s var(--erj-ease-fast),
+    box-shadow 0.14s var(--erj-ease-fast);
+}
+
+.composer-shell:focus-within {
+  border-color: var(--erj-accent-border);
+  box-shadow: var(--erj-shadow-card), 0 0 0 3px var(--erj-accent-soft);
 }
 
 .composer-box {
-  border-radius: 15px;
-  border: 1px solid var(--erj-border);
-  background: var(--erj-bento-card-bg);
-  padding: 10px 13px 7px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  padding: 10px 13px 8px;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  transition: border-color 0.16s ease;
-}
-
-.composer-shell.is-new-session .composer-box {
-  border-radius: 13px;
-  background: var(--erj-surface);
-}
-
-.composer-box:focus-within {
-  border-color: var(--erj-border-strong);
 }
 
 .composer-textarea {
@@ -1968,18 +1988,20 @@ const handleKeydown = (e: KeyboardEvent) => {
 }
 
 .circle-send-btn {
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   border: none;
-  border-radius: 9999px;
+  border-radius: var(--erj-radius-pill);
   background: var(--erj-accent);
-  color: #ffffff;
+  color: var(--erj-on-accent);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   flex-shrink: 0;
-  transition: opacity 0.14s ease, transform 0.14s var(--erj-ease-spring);
+  transition:
+    opacity 0.12s var(--erj-ease-fast),
+    background-color 0.12s var(--erj-ease-fast);
 }
 
 .circle-send-btn:hover:not(:disabled) {
@@ -2015,13 +2037,9 @@ const handleKeydown = (e: KeyboardEvent) => {
   display: none;
 }
 
-.composer-shell {
-  position: relative;
-}
-
 .composer-shell.is-drag-over {
   border-color: var(--erj-accent) !important;
-  box-shadow: 0 0 0 1.5px var(--erj-accent-border);
+  box-shadow: 0 0 0 2px var(--erj-accent-border);
 }
 
 .drop-overlay {
@@ -2134,15 +2152,25 @@ const handleKeydown = (e: KeyboardEvent) => {
   flex-shrink: 0;
 }
 
-/* 对齐 Antigravity 底部弹层规范的双行纵排卡片菜单（执行模式 / 本地权限共用） */
+.erj-pop-row-full {
+  width: 100%;
+}
+
+.erj-pop-meta-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* 统一光学双行纵排卡片菜单（执行模式 / 本地权限共用） */
 .erj-stacked-menu {
   min-width: 268px;
   max-width: 296px;
-  border-radius: 13px;
-  border: 1px solid var(--erj-border);
-  background: var(--erj-surface-elevated);
-  box-shadow: var(--erj-shadow-modal);
-  backdrop-filter: blur(14px);
+  border-radius: var(--erj-radius-md);
+  border: 1px solid var(--erj-border-strong);
+  background: var(--erj-bg-elevated);
+  box-shadow: var(--erj-shadow-popover);
   overflow: hidden;
   user-select: none;
 }

@@ -61,7 +61,7 @@
         :title="agentBusy ? '当前会话正在执行任务，请等待完成后派发' : '由 Agent 在当前隔离分支同步基线并解决冲突'"
         @click="emit('delegate-agent', conflict)"
       >
-        <Sparkles :size="13" :stroke-width="1.65" />
+        <GitMerge :size="13" :stroke-width="1.5" />
         <span>{{ agentBusy ? 'Agent 执行中...' : '交给 Agent 同步基线解冲突' }}</span>
       </button>
     </footer>
@@ -71,7 +71,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { message } from 'ant-design-vue'
-import { AlertTriangle, Copy, FileWarning, Sparkles, SquareTerminal } from 'lucide-vue-next'
+import { AlertTriangle, Copy, FileWarning, GitMerge, SquareTerminal } from 'lucide-vue-next'
 import type { GitWorktreeMergeConflict } from '../../../../../electron/ipc/protocol'
 
 const props = defineProps<{

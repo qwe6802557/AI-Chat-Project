@@ -42,9 +42,10 @@ describe('BentoMissionDeck', () => {
     ]
 
     const wrapper = mount(BentoMissionDeck)
-    expect(wrapper.find('.summary-state').text()).toBe('已完成 · 1 项异常')
+    expect(wrapper.find('.state-chip').text()).toBe('1 项异常')
+    expect(wrapper.find('.spin').exists()).toBe(false)
 
     const labels = wrapper.findAll('.step-name').map((el) => el.text())
-    expect(labels).toEqual(['读取 LoginView.vue', '检索 loadCaptcha'])
+    expect(labels).toEqual(['Read LoginView.vue', 'Search loadCaptcha'])
   })
 })

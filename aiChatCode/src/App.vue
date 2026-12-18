@@ -35,10 +35,10 @@ const antdThemeConfig = computed(() => {
       colorPrimary: appearanceStore.activeAccent,
       borderRadius: 8,
       fontFamily: 'var(--erj-font-body)',
-      colorBgContainer: dark ? '#101218' : '#FFFFFF',
-      colorBgElevated: dark ? '#161820' : '#FFFFFF',
-      colorText: dark ? '#ECEEF2' : '#111318',
-      colorBorder: dark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(15, 23, 42, 0.09)',
+      colorBgContainer: dark ? '#14171D' : '#FFFFFF',
+      colorBgElevated: dark ? '#1B1F27' : '#FFFFFF',
+      colorText: dark ? '#EDF0F5' : '#0B1220',
+      colorBorder: dark ? 'rgba(255, 255, 255, 0.11)' : '#DCE3EC',
     },
   }
 })
@@ -86,9 +86,9 @@ onBeforeUnmount(() => {
 .boot-card {
   width: 280px;
   padding: 20px;
-  border-radius: 14px;
-  background: var(--erj-surface);
-  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-lg);
+  background: var(--erj-bg-elevated);
+  border: 1px solid var(--erj-border-default);
   box-shadow: var(--erj-shadow-card);
   display: flex;
   flex-direction: column;

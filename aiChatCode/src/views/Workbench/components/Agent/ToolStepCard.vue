@@ -1,27 +1,14 @@
 <template>
   <div class="tool-trace" :class="`st-${step.status}`">
     <div class="trace-row" @click="expanded = !expanded">
-      <component :is="stepIcon" :size="14.5" :stroke-width="1.6" class="trace-icon" />
-      <span v-if="step.source === 'mcp' && step.serverName" class="mcp-origin mono-num">
-        {{ step.serverName }}
-      </span>
       <span
-        v-else-if="step.source === 'hook'"
-        :class="['mcp-origin', 'mono-num', { 'is-hook-blocked': step.status === 'rejected' }]"
-      >
-        Hook
-      </span>
-      <span
-        v-else-if="step.source === 'cloud'"
-        class="mcp-origin is-cloud mono-num"
-      >
-        云端
-      </span>
-      <span
-        v-else-if="step.subagent"
-        :class="['mcp-origin', 'mono-num', { 'is-worker': step.subagent.mode === 'worker' }]"
-      >
-        {{ step.subagent.mode === 'worker' ? '隔离写' : '子代理' }}
+        v-if="step.status === 'calling' || step.status === 'executing'"
+        class="erj-breathe-dot trace-live-dot"
+        aria-hidden="true"
+      />
+      <component v-else :is="stepIcon" :size="13.5" :stroke-width="1.5" class="trace-icon" />
+      <span v-if="originLabel" :class="['trace-origin', 'mono-num', originToneClass]">
+        {{ originLabel }}
       </span>
       <span class="trace-title">{{ displayTitle }}</span>
       <span v-if="displaySummary" class="trace-summary mono-num" :title="step.summary">
@@ -35,7 +22,7 @@
           class="diff-text-link"
           @click.stop="emit('open-diff', step.changedFilePath)"
         >
-          查看 Diff
+          Diff
         </button>
         <span v-if="step.durationMs !== undefined" class="trace-ms mono-num">
           {{ step.durationMs }}ms
@@ -43,7 +30,7 @@
         <span v-else-if="statusHint" :class="['trace-state', `state-${step.status}`]">
           {{ statusHint }}
         </span>
-        <ChevronRight :size="13.5" :stroke-width="1.6" :class="['chevron', { rotated: expanded }]" />
+        <ChevronRight :size="13" :stroke-width="1.5" :class="['chevron', { rotated: expanded }]" />
       </span>
     </div>
 
@@ -71,19 +58,18 @@ import { computed, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import {
   BookOpen,
-  Bot,
+  Brain,
   ChevronRight,
   Database,
   FileCode2,
   FilePenLine,
   FolderSearch,
   GitBranch,
+  GitFork,
   Plug,
   ShieldAlert,
   ShieldCheck,
-  Sparkles,
   Terminal,
-  Wrench,
   Zap,
 } from 'lucide-vue-next'
 import type { LocalToolStep } from '../../../../../electron/ipc/protocol'
@@ -165,12 +151,28 @@ watch(
   },
 )
 
+const originLabel = computed(() => {
+  if (props.step.source === 'mcp' && props.step.serverName) return `${props.step.serverName} ·`
+  if (props.step.source === 'hook') return 'hook ·'
+  if (props.step.source === 'cloud') return 'cloud ·'
+  if (props.step.subagent) {
+    return props.step.subagent.mode === 'worker' ? 'worktree ·' : 'agent ·'
+  }
+  return ''
+})
+
+const originToneClass = computed(() => {
+  if (props.step.source === 'hook' && props.step.status === 'rejected') return 'is-blocked'
+  if (props.step.source === 'cloud' || props.step.subagent?.mode === 'worker') return 'is-accent'
+  return ''
+})
+
 const stepIcon = computed(() => {
   if (props.step.source === 'hook' || props.step.name === 'lifecycle_hook') {
     return props.step.status === 'rejected' ? ShieldAlert : Zap
   }
   if (props.step.source === 'subagent' || props.step.name === 'delegate_subagent') {
-    return Bot
+    return GitFork
   }
   if (props.step.source === 'mcp' || props.step.name.startsWith('mcp__')) {
     return Plug
@@ -180,7 +182,7 @@ const stepIcon = computed(() => {
       props.step.name === 'recall_cloud_memory' ||
       props.step.name === 'save_coding_memory'
     ) {
-      return Sparkles
+      return Brain
     }
     return Database
   }
@@ -202,7 +204,7 @@ const stepIcon = computed(() => {
     case 'load_skill':
       return BookOpen
     default:
-      return Wrench
+      return Terminal
   }
 })
 
@@ -252,17 +254,17 @@ const formattedArgs = computed(() => {
 }
 
 .trace-row {
-  min-height: 24px;
-  padding: 2px 5px;
-  margin: 0 -5px;
-  border-radius: 6px;
-  display: inline-flex;
+  min-height: 25px;
+  padding: 2px 6px;
+  margin: 0;
+  border-radius: var(--erj-radius-sm);
+  display: flex;
   align-items: center;
   gap: 6px;
-  width: fit-content;
+  width: 100%;
   max-width: 100%;
   cursor: pointer;
-  transition: background-color 0.13s ease;
+  transition: background-color 0.11s var(--erj-ease-fast);
 }
 
 .trace-row:hover {
@@ -290,34 +292,30 @@ const formattedArgs = computed(() => {
   white-space: nowrap;
 }
 
-.mcp-origin {
+.trace-live-dot {
+  margin: 0 3.5px;
+}
+
+.trace-origin {
   font-size: 11.5px;
-  padding: 0 5px;
-  border-radius: 4px;
-  background: var(--erj-surface-subtle);
-  color: var(--erj-ink-muted);
+  color: var(--erj-ink-subtle);
   white-space: nowrap;
   flex-shrink: 0;
 }
 
-.mcp-origin.is-cloud {
-  background: var(--erj-accent-soft);
-  color: var(--erj-accent);
+.trace-origin.is-accent {
+  color: var(--erj-link-ink);
 }
 
-.mcp-origin.is-worker {
-  color: var(--erj-accent);
-}
-
-.mcp-origin.is-hook-blocked {
-  background: var(--erj-coral-soft, rgba(244, 63, 94, 0.12));
+.trace-origin.is-blocked {
   color: var(--erj-coral);
   font-weight: 600;
 }
 
 .trace-summary {
+  flex: 0 1 auto;
   min-width: 0;
-  max-width: 380px;
+  max-width: 100%;
   font-size: var(--erj-font-size-sm, 13px);
   color: var(--erj-ink-muted);
   overflow: hidden;
@@ -385,13 +383,13 @@ const formattedArgs = computed(() => {
 
 .detail-pre {
   margin: 0;
-  padding: 7px 10px;
-  border-radius: 7px;
-  background: var(--erj-surface-code);
-  border: 1px solid var(--erj-border-hairline);
+  padding: 8px 10px;
+  border-radius: var(--erj-radius-sm);
+  background: var(--erj-bg-well);
+  border: 1px solid var(--erj-border-subtle);
   font-size: calc(var(--erj-code-font-size, 14px) - 1.5px);
   color: var(--erj-ink-muted);
-  max-height: 150px;
+  max-height: 160px;
   overflow: auto;
   white-space: pre-wrap;
   word-break: normal;
