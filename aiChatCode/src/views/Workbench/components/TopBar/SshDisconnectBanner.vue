@@ -113,7 +113,6 @@ const handleReconnect = async () => {
   flex-shrink: 0;
   padding: 0 12px;
   border-bottom: 1px solid var(--erj-amber-border);
-  border-left: 3px solid var(--erj-amber);
   background: var(--erj-amber-soft);
   display: flex;
   align-items: center;

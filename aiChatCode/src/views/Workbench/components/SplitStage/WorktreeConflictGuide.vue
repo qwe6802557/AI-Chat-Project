@@ -113,7 +113,6 @@ const copyCommand = async () => {
 .wt-conflict-card {
   border-radius: var(--erj-radius-md);
   border: 1px solid var(--erj-amber-border);
-  border-left: 3px solid var(--erj-amber);
   background: var(--erj-amber-soft);
   padding: 12px 14px;
   display: flex;

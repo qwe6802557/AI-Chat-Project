@@ -166,7 +166,6 @@ const handleCancel = () => {
 .auth-prompt-card {
   border-radius: var(--erj-radius-md);
   border: 1px solid var(--erj-accent-border);
-  border-left: 3px solid var(--erj-accent);
   background: var(--erj-accent-soft);
   padding: 14px 16px;
   display: flex;

@@ -126,24 +126,14 @@ const handleDecide = (decision: 'approved' | 'rejected') => {
 
 <style scoped>
 .approval-card {
-  position: relative;
-  overflow: hidden;
-  padding: 10px 12px 10px 14px;
+  padding: 11px 13px;
   border-radius: var(--erj-radius-md);
   background: var(--erj-bg-elevated);
-  border: 1px solid var(--erj-border-default);
+  border: 1px solid var(--erj-amber-border);
   box-shadow: var(--erj-shadow-subtle);
   display: flex;
   flex-direction: column;
   gap: 8px;
-}
-
-.approval-card::before {
-  content: '';
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 3px;
-  background: var(--erj-amber);
 }
 
 .approval-head {

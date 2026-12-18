@@ -1762,8 +1762,7 @@ onBeforeUnmount(() => {
 
 .diag-card {
   border-radius: var(--erj-radius-md);
-  border: 1px solid var(--erj-border);
-  border-left: 3px solid var(--erj-coral);
+  border: 1px solid var(--erj-coral-border);
   background: var(--erj-coral-soft);
   padding: 14px 16px;
   display: flex;

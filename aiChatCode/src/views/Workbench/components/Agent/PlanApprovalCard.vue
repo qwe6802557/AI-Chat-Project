@@ -161,10 +161,8 @@ const shortFileName = (relPath: string): string => {
 
 <style scoped>
 .plan-card {
-  position: relative;
-  overflow: hidden;
   margin-top: 2px;
-  padding: 11px 14px 10px 15px;
+  padding: 11px 14px;
   border-radius: var(--erj-radius-md);
   background: var(--erj-bg-elevated);
   border: 1px solid var(--erj-border-default);
@@ -174,16 +172,8 @@ const shortFileName = (relPath: string): string => {
   gap: 9px;
 }
 
-.plan-card::before {
-  content: '';
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 3px;
-  background: var(--erj-accent);
-}
-
-.plan-card.plan-completed::before {
-  background: var(--erj-mint);
+.plan-card.plan-completed {
+  border-color: var(--erj-mint-border);
 }
 
 .plan-head {

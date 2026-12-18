@@ -209,8 +209,8 @@ const emit = defineEmits<{
 
 .error-strip {
   padding: 8px 11px;
-  border-radius: 7px;
-  border-left: 3px solid var(--erj-amber);
+  border-radius: var(--erj-radius-sm);
+  border: 1px solid var(--erj-amber-border);
   background: var(--erj-amber-soft);
   color: var(--erj-amber-ink);
   font-size: 12px;
@@ -231,9 +231,9 @@ const emit = defineEmits<{
 }
 
 .chunk-card.is-target {
-  border-color: var(--erj-border);
-  border-left: 3px solid var(--erj-accent);
-  background: var(--erj-stage-bg);
+  border-color: var(--erj-accent-border);
+  background: var(--erj-bg-elevated);
+  box-shadow: var(--erj-shadow-subtle);
 }
 
 .chunk-head {

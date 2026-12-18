@@ -77,11 +77,10 @@ const handlePreview = (item: CloudRagCitationItem) => {
 }
 
 .citation-card {
-  padding: 7px 9px;
-  border-radius: 7px;
-  border: 1px solid var(--erj-border-hairline);
-  border-left: 2.5px solid var(--erj-accent);
-  background: var(--erj-bento-card-bg);
+  padding: 8px 10px;
+  border-radius: var(--erj-radius-sm);
+  border: 1px solid var(--erj-border-default);
+  background: var(--erj-bg-elevated);
   display: flex;
   flex-direction: column;
   gap: 4px;

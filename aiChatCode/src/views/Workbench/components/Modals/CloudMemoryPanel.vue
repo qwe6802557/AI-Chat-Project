@@ -403,8 +403,8 @@ const handleDeleteMemory = async (id: string) => {
 
 .notice-strip {
   padding: 8px 12px;
-  border-radius: 8px;
-  border-left: 3px solid var(--erj-mint);
+  border-radius: var(--erj-radius-md);
+  border: 1px solid var(--erj-mint-border);
   background: var(--erj-mint-soft);
 }
 
@@ -643,65 +643,68 @@ const handleDeleteMemory = async (id: string) => {
 }
 
 .memory-card {
-  padding: 10px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--erj-border-hairline);
-  border-left: 3px solid var(--erj-accent);
-  background: var(--erj-stage-bg);
+  padding: 12px 14px;
+  border-radius: var(--erj-radius-md);
+  border: 1px solid var(--erj-border-subtle);
+  background: var(--erj-bg-canvas);
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
 }
 
-.memory-card.cat-preference {
-  border-left-color: var(--erj-mint);
-}
-
-.memory-card.cat-todo {
-  border-left-color: var(--erj-amber);
-}
-
-.memory-card.cat-decision {
-  border-left-color: var(--erj-ink-subtle);
+.memory-card:hover {
+  border-color: var(--erj-border-default);
+  background: var(--erj-bg-elevated);
 }
 
 .memory-body {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
 }
 
 .memory-meta {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
 
 .cat-badge {
-  font-size: 10.5px;
-  font-weight: 600;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--erj-accent-soft);
-  color: var(--erj-accent);
-}
-
-.cat-badge.c-preference {
-  background: var(--erj-mint-soft);
-  color: var(--erj-mint-ink);
-}
-
-.cat-badge.c-todo {
-  background: var(--erj-amber-soft);
-  color: var(--erj-amber-ink);
-}
-
-.cat-badge.c-decision {
-  background: var(--erj-surface-subtle);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 7px 1px 6px;
+  border-radius: var(--erj-radius-xs);
+  border: 1px solid var(--erj-border-default);
+  background: var(--erj-bg-well);
   color: var(--erj-ink-secondary);
+}
+
+.cat-badge::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--erj-accent);
+}
+
+.cat-badge.c-preference::before {
+  background: var(--erj-mint);
+}
+
+.cat-badge.c-todo::before {
+  background: var(--erj-amber);
+}
+
+.cat-badge.c-decision::before {
+  background: var(--erj-ink-subtle);
 }
 
 .source-badge,
@@ -714,7 +717,7 @@ const handleDeleteMemory = async (id: string) => {
   margin: 0;
   font-size: 12.5px;
   color: var(--erj-ink-primary);
-  line-height: 1.5;
+  line-height: 1.55;
 }
 
 .del-btn {
@@ -723,10 +726,16 @@ const handleDeleteMemory = async (id: string) => {
   border: 1px solid transparent;
   background: transparent;
   color: var(--erj-ink-subtle);
+  opacity: 0.55;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  transition: opacity 0.14s ease, border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+}
+
+.memory-card:hover .del-btn {
+  opacity: 1;
 }
 
 .del-btn:hover {

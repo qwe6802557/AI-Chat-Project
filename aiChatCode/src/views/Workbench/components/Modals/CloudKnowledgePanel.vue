@@ -439,14 +439,14 @@ const handlePreviewHit = async (hit: SharedRagChunkHit) => {
 
 .guide-banner {
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: var(--erj-radius-md);
   border: 1px solid var(--erj-border);
-  border-left: 3px solid var(--erj-accent);
-  background: var(--erj-bento-card-bg);
+  background: var(--erj-bg-elevated);
 }
 
 .guide-banner.is-warn {
-  border-left-color: var(--erj-amber);
+  border-color: var(--erj-amber-border);
+  background: var(--erj-amber-soft);
 }
 
 .banner-title {
@@ -563,18 +563,18 @@ const handlePreviewHit = async (hit: SharedRagChunkHit) => {
 
 .kb-card {
   padding: 12px 14px;
-  border-radius: 9px;
-  border: 1px solid var(--erj-border);
-  border-left: 3px solid transparent;
-  background: var(--erj-stage-bg);
+  border-radius: var(--erj-radius-md);
+  border: 1px solid var(--erj-border-subtle);
+  background: var(--erj-bg-canvas);
   display: flex;
   flex-direction: column;
   gap: 10px;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
 }
 
 .kb-card.is-bound {
-  border-left-color: var(--erj-accent);
-  background: var(--erj-bento-card-bg);
+  border-color: var(--erj-accent-border);
+  background: var(--erj-bg-elevated);
 }
 
 .kb-main {

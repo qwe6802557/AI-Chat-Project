@@ -839,9 +839,8 @@ const handleClearLogs = async () => {
 
 .trust-banner {
   padding: 12px 14px;
-  border-radius: 9px;
-  border: 1px solid var(--erj-border);
-  border-left: 3px solid var(--erj-amber);
+  border-radius: var(--erj-radius-md);
+  border: 1px solid var(--erj-amber-border);
   background: var(--erj-amber-soft);
   display: flex;
   align-items: flex-start;
@@ -917,10 +916,9 @@ const handleClearLogs = async () => {
 
 .diag-list {
   padding: 10px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--erj-border);
-  border-left: 3px solid var(--erj-coral);
-  background: rgba(244, 63, 94, 0.08);
+  border-radius: var(--erj-radius-md);
+  border: 1px solid var(--erj-coral-border);
+  background: var(--erj-coral-soft);
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -1148,22 +1146,13 @@ const handleClearLogs = async () => {
 }
 
 .hook-row {
-  padding: 11px 2px 11px 11px;
+  padding: 11px 2px;
   border-bottom: 1px solid var(--erj-border-hairline);
-  border-left: 3px solid var(--erj-border-strong);
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
   transition: opacity 0.14s ease;
-}
-
-.hook-row.rail-PreToolUse {
-  border-left-color: var(--erj-accent);
-}
-
-.hook-row.rail-PostToolUse {
-  border-left-color: var(--erj-mint, #10b981);
 }
 
 .hook-row.is-disabled {
@@ -1354,28 +1343,14 @@ const handleClearLogs = async () => {
 }
 
 .log-item {
-  padding: 8px 6px 8px 10px;
+  padding: 8px 6px;
   border-bottom: 1px solid var(--erj-border-hairline);
-  border-left: 3px solid transparent;
   cursor: pointer;
   font-size: 11.5px;
 }
 
 .log-item:hover {
   background: var(--erj-surface-subtle);
-}
-
-.log-item.st-passed {
-  border-left-color: var(--erj-mint, #10b981);
-}
-
-.log-item.st-blocked {
-  border-left-color: var(--erj-coral);
-}
-
-.log-item.st-error,
-.log-item.st-timeout {
-  border-left-color: var(--erj-amber);
 }
 
 .log-main {

@@ -162,13 +162,11 @@ const copyText = async (text: string) => {
 
 .hostkey-card.is-warn {
   border-color: var(--erj-amber-border);
-  border-left: 3px solid var(--erj-amber);
   background: var(--erj-amber-soft);
 }
 
 .hostkey-card.is-danger {
   border-color: var(--erj-coral-border);
-  border-left: 3px solid var(--erj-coral);
   background: var(--erj-coral-soft);
 }
 

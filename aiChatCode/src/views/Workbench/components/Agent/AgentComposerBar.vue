@@ -2064,7 +2064,6 @@ const handleKeydown = (e: KeyboardEvent) => {
   margin: 0;
   padding: 7px 11px;
   border-bottom: 1px solid var(--erj-amber-border);
-  border-left: 3px solid var(--erj-amber);
   background: var(--erj-amber-soft);
   color: var(--erj-amber-ink);
   font-size: 12px;

@@ -666,9 +666,8 @@ const handleRefresh = async () => {
   flex-direction: column;
   gap: 6px;
   padding: 10px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--erj-border);
-  border-left: 3px solid var(--erj-amber);
+  border-radius: var(--erj-radius-md);
+  border: 1px solid var(--erj-amber-border);
   background: var(--erj-amber-soft);
 }
 
@@ -864,21 +863,7 @@ const handleRefresh = async () => {
 
 .rule-block {
   border-bottom: 1px solid var(--erj-border-hairline);
-  border-left: 3px solid transparent;
-  padding-left: 11px;
   transition: opacity 0.14s ease;
-}
-
-.rule-block.rail-always_on {
-  border-left-color: var(--erj-accent);
-}
-
-.rule-block.rail-glob {
-  border-left-color: var(--erj-mint, #10b981);
-}
-
-.rule-block.rail-manual {
-  border-left-color: var(--erj-border-strong);
 }
 
 .rule-block.is-disabled {

@@ -390,7 +390,6 @@ onMounted(() => {
   border-radius: var(--erj-radius-sm);
   background: var(--erj-coral-soft);
   border: 1px solid var(--erj-coral-border);
-  border-left: 3px solid var(--erj-coral);
   color: var(--erj-coral);
   font-size: 12px;
 }

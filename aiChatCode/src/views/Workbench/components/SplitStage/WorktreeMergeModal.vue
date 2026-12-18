@@ -453,7 +453,6 @@ const handleRemoveOnly = () => {
   padding: 8px 10px;
   border-radius: var(--erj-radius-sm);
   border: 1px solid var(--erj-coral-border);
-  border-left: 3px solid var(--erj-coral);
   background: var(--erj-coral-soft);
   color: var(--erj-diff-del-ink);
   font-size: 11.5px;
