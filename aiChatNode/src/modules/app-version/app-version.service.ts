@@ -224,20 +224,20 @@ export class AppVersionService {
   ): AppVersionInfo {
     if (platformKey === 'windows-code') {
       return {
-        latestVersion: '0.2.4',
-        latestVersionCode: 204,
+        latestVersion: '0.2.5',
+        latestVersionCode: 205,
         minSupportedVersion: '0.1.0',
-        fileName: 'ERJ-Code-0.2.4-Setup.exe',
-        downloadUrl: `${baseUrl}/downloads/ERJ-Code-0.2.4-Setup.exe`,
-        packageSize: '88.3 MB',
+        fileName: 'ERJ-Code-0.2.5-Setup.exe',
+        downloadUrl: `${baseUrl}/downloads/ERJ-Code-0.2.5-Setup.exe`,
+        packageSize: '88.4 MB',
         releaseNotes: [
-          '支持 SSH 远程 Git Worktree 隔离工作区全生命周期（创建、切换、Squash/Merge 合并回流与清理），并修复离线点击远程 Worktree 会话误标已清理的隐患',
-          '解除 SSH 远程写权限限制，delegate_subagent(mode="worker") 现可在远端托管 Worktree 内隔离写入并一键进入审阅',
-          '新增基于 OpenSSH SSH_ASKPASS 的纯内存交互式密码、私钥口令与动态验证码认证（127.0.0.1 一次性回环 Broker + 256-bit 随机令牌，绝不落盘或写入日志，且继续严格校验主机指纹）',
-          'SSH 主机表单新增「仅密钥 / 密钥或口令」双段切换，鉴权失败卡片支持一键改用口令重试，远端交互终端在交互模式下支持原生口令提示',
+          '新增云边协同 RAG 知识库与编码长期记忆：支持挂载云端知识库、@kb 上下文引用、分屏邻接切片只读预览，以及与主站物理隔离的作用域长期记忆召回与脱敏提炼',
+          '新增个人 API Key（sk-erj-*）快捷签发联动：在「模型与自有 Key」设置中可一键基于当前 ERJ 账号签发密钥并自动回填 OpenAI 兼容网关配置',
+          '新增本地与 SSH 远端 Worktree 合并冲突结构化引导卡：主仓冲突自动洁净回滚，支持点击冲突文件直达编辑器、复制基线同步命令、打开 Worktree 终端或一键派发 Agent 同步基线解冲突',
+          '强化 SSH 多步 MFA 动态验证码认证体验（支持 2FA/TOTP/Authenticator/Duo 推送空回车确认、步序提示与取消即中止握手），并完成浅色/深色/高对比度双主题视觉对比度与弹窗滚动精修',
         ],
         forceUpdate: false,
-        publishedAt: '2026-12-17T09:10:00.000Z',
+        publishedAt: '2026-12-18T02:35:00.000Z',
       };
     }
 
