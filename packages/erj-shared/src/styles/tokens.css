@@ -54,6 +54,11 @@
   --erj-accent: #2563EB;
   --erj-accent-hover: color-mix(in srgb, var(--erj-accent) 88%, #0B1220);
   --erj-on-accent: #FFFFFF;
+  --erj-cta-bg: #111318;
+  --erj-cta-hover: #242934;
+  --erj-cta-ink: #FFFFFF;
+  --erj-cta-disabled-bg: rgba(11, 18, 32, 0.075);
+  --erj-cta-disabled-ink: #94A3B8;
   --erj-accent-soft: color-mix(in srgb, var(--erj-accent) 9%, transparent);
   --erj-accent-border: color-mix(in srgb, var(--erj-accent) 28%, transparent);
   --erj-link-ink: color-mix(in srgb, var(--erj-accent) 86%, #0B1220);
@@ -88,12 +93,12 @@
   --erj-shadow-floating: var(--erj-shadow-popover);
   --erj-shadow-stage: 0 4px 12px rgba(11, 18, 32, 0.04), 0 20px 48px -14px rgba(11, 18, 32, 0.11);
   --erj-shadow-modal: 0 20px 50px -12px rgba(11, 18, 32, 0.18), 0 4px 14px -4px rgba(11, 18, 32, 0.06);
-  --erj-shadow-cta: 0 1px 2px color-mix(in srgb, var(--erj-accent) 26%, transparent), 0 4px 12px -4px color-mix(in srgb, var(--erj-accent) 34%, transparent);
-  --erj-shadow-cta-hover: 0 2px 4px color-mix(in srgb, var(--erj-accent) 32%, transparent), 0 8px 18px -4px color-mix(in srgb, var(--erj-accent) 42%, transparent);
+  --erj-shadow-cta: 0 1px 2px rgba(11, 18, 32, 0.08);
+  --erj-shadow-cta-hover: 0 2px 4px rgba(11, 18, 32, 0.12);
   --erj-shadow-ceramic-btn: 0 1px 2px rgba(11, 18, 32, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.96);
   --erj-shadow-ceramic-btn-hover: 0 3px 10px -2px rgba(11, 18, 32, 0.08), inset 0 1px 0 #FFFFFF;
   --erj-highlight-inset: inset 0 1px 0 rgba(255, 255, 255, 0.92);
-  --erj-modal-backdrop: rgba(11, 18, 32, 0.34);
+  --erj-modal-backdrop: rgba(15, 23, 42, 0.24);
 
   /* 编辑器 / Diff / 终端与 Markdown 代码高亮语义 */
   --erj-diff-add-bg: rgba(16, 185, 129, 0.08);
@@ -183,6 +188,11 @@
   --erj-accent: #3B82F6;
   --erj-accent-hover: color-mix(in srgb, var(--erj-accent) 88%, #FFFFFF);
   --erj-on-accent: #FFFFFF;
+  --erj-cta-bg: #EDF0F5;
+  --erj-cta-hover: #FFFFFF;
+  --erj-cta-ink: #0F1115;
+  --erj-cta-disabled-bg: rgba(255, 255, 255, 0.08);
+  --erj-cta-disabled-ink: #647084;
   --erj-accent-soft: color-mix(in srgb, var(--erj-accent) 16%, transparent);
   --erj-accent-border: color-mix(in srgb, var(--erj-accent) 38%, transparent);
   --erj-link-ink: color-mix(in srgb, var(--erj-accent) 68%, #FFFFFF);
@@ -233,12 +243,12 @@
   --erj-shadow-floating: var(--erj-shadow-popover);
   --erj-shadow-stage: 0 6px 16px rgba(0, 0, 0, 0.42), 0 24px 56px -14px rgba(0, 0, 0, 0.64);
   --erj-shadow-modal: 0 24px 64px -12px rgba(0, 0, 0, 0.72), 0 4px 16px -4px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --erj-shadow-cta: 0 1px 2px rgba(0, 0, 0, 0.42), 0 6px 16px -4px color-mix(in srgb, var(--erj-accent) 36%, transparent);
-  --erj-shadow-cta-hover: 0 2px 6px rgba(0, 0, 0, 0.48), 0 10px 22px -4px color-mix(in srgb, var(--erj-accent) 48%, transparent);
+  --erj-shadow-cta: 0 1px 2px rgba(0, 0, 0, 0.36);
+  --erj-shadow-cta-hover: 0 2px 4px rgba(0, 0, 0, 0.46);
   --erj-shadow-ceramic-btn: 0 1px 2px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   --erj-shadow-ceramic-btn-hover: 0 4px 12px -2px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.1);
   --erj-highlight-inset: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  --erj-modal-backdrop: rgba(0, 0, 0, 0.58);
+  --erj-modal-backdrop: rgba(0, 0, 0, 0.56);
 }
 
 /* 高对比度辅助增强（保持 4 层表面秩序，强化边框与弱字明度） */

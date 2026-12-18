@@ -183,7 +183,8 @@
                   </div>
                 </div>
 
-                <div v-if="matchesFilter('浅色主题 背景 前景 强调色 预设')" class="settings-group">
+                <div class="theme-palettes" :class="{ 'is-dark-first': appearanceStore.isDark }">
+                <div v-if="matchesFilter('浅色主题 背景 前景 强调色 预设')" class="settings-group palette-light">
                   <div class="group-title">浅色主题</div>
                   <div class="settings-card">
                     <div class="setting-row">
@@ -250,7 +251,7 @@
                   </div>
                 </div>
 
-                <div v-if="matchesFilter('深色主题 曜石 背景 前景 强调色 预设')" class="settings-group">
+                <div v-if="matchesFilter('深色主题 曜石 背景 前景 强调色 预设')" class="settings-group palette-dark">
                   <div class="group-title">深色主题</div>
                   <div class="settings-card">
                     <div class="setting-row">
@@ -315,6 +316,7 @@
                     </button>
                     <ThemeCodePreviewBox v-if="showDarkPreview" preview-mode="dark" />
                   </div>
+                </div>
                 </div>
                 <div
                   v-if="
@@ -1303,7 +1305,6 @@ onBeforeUnmount(() => {
   inset: 0;
   z-index: 1000;
   background: var(--erj-modal-backdrop);
-  backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1518,6 +1519,15 @@ onBeforeUnmount(() => {
   margin-bottom: 22px;
 }
 
+.theme-palettes {
+  display: flex;
+  flex-direction: column;
+}
+
+.theme-palettes.is-dark-first .palette-dark {
+  order: -1;
+}
+
 .group-title {
   margin-bottom: 8px;
   font-size: 12.5px;
@@ -1567,17 +1577,17 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 2px;
   padding: 2px;
-  border-radius: 9999px;
-  background: var(--erj-surface-subtle);
-  border: 1px solid var(--erj-border-hairline);
+  border-radius: var(--erj-radius-sm);
+  background: var(--erj-bg-well);
+  border: 1px solid var(--erj-border-subtle);
   flex-shrink: 0;
 }
 
 .seg-pill {
   height: 24px;
-  padding: 0 11px;
+  padding: 0 10px;
   border: none;
-  border-radius: 9999px;
+  border-radius: var(--erj-radius-xs);
   background: transparent;
   color: var(--erj-ink-muted);
   font-size: 12px;
@@ -1688,7 +1698,7 @@ onBeforeUnmount(() => {
   width: 260px;
   height: 30px;
   padding: 0 10px;
-  border-radius: 8px;
+  border-radius: var(--erj-radius-sm);
   border: 1px solid var(--erj-border);
   background: var(--erj-surface-code);
   color: var(--erj-ink-primary);
@@ -1702,10 +1712,10 @@ onBeforeUnmount(() => {
 
 .token-pill {
   height: 28px;
-  padding: 0 11px;
-  border-radius: 9999px;
-  border: 1px solid var(--erj-border-hairline);
-  background: var(--erj-surface-subtle);
+  padding: 0 10px;
+  border-radius: var(--erj-radius-sm);
+  border: 1px solid var(--erj-border-default);
+  background: var(--erj-bg-well);
   color: var(--erj-ink-primary);
   font-size: 12px;
   display: inline-flex;
@@ -1726,7 +1736,8 @@ onBeforeUnmount(() => {
 }
 
 .token-pill.clickable:hover {
-  border-color: var(--erj-border);
+  border-color: var(--erj-border-strong);
+  background: var(--erj-bg-hover);
 }
 
 .token-pill.clickable:disabled {
@@ -1735,13 +1746,15 @@ onBeforeUnmount(() => {
 }
 
 .token-pill.primary {
-  border-color: var(--erj-accent);
-  background: var(--erj-accent);
-  color: #ffffff;
+  border-color: var(--erj-cta-bg);
+  background: var(--erj-cta-bg);
+  color: var(--erj-cta-ink);
 }
 
 .token-pill.primary:hover {
-  filter: brightness(1.06);
+  border-color: var(--erj-cta-hover);
+  background: var(--erj-cta-hover);
+  filter: none;
 }
 
 .version-actions {
@@ -1879,7 +1892,7 @@ onBeforeUnmount(() => {
   width: 12px;
   height: 12px;
   border-radius: 3.5px;
-  border: 1px solid transparent;
+  border: 1px solid rgba(128, 128, 128, 0.36);
   display: inline-block;
   flex-shrink: 0;
 }

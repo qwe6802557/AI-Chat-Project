@@ -1034,20 +1034,23 @@ const handleCommitSubmit = async () => {
   padding: 0 11px;
   border: none;
   border-radius: 6px;
-  background: var(--erj-accent);
-  color: #ffffff;
+  background: var(--erj-cta-bg);
+  color: var(--erj-cta-ink);
   font-size: 11.5px;
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
+  transition: background-color 0.12s var(--erj-ease-fast);
 }
 
 .commit-primary-btn:hover:not(:disabled) {
-  background: var(--erj-accent-hover);
+  background: var(--erj-cta-hover);
 }
 
 .commit-primary-btn:disabled {
-  opacity: 0.48;
+  background: var(--erj-cta-disabled-bg);
+  color: var(--erj-cta-disabled-ink);
+  opacity: 1;
   cursor: not-allowed;
 }
 

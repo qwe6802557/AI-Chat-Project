@@ -1,5 +1,5 @@
 <template>
-  <div class="login-stage erj-dot-grid">
+  <div class="login-stage">
     <div class="login-theme-corner">
       <ThemeModeSegment tooltip-placement="bottom" />
     </div>
@@ -7,7 +7,7 @@
     <main class="login-portal">
       <header class="portal-head">
         <ErjBrandLogo size="md" />
-        <p class="portal-sub">本地与远端工程智能体工作台 · 与 ERJ Chat 共享账户与透明积分</p>
+        <p class="portal-sub">工程智能体桌面工作台 · 与 ERJ Chat 共享账户</p>
       </header>
 
       <section class="login-card">
@@ -287,7 +287,7 @@ onMounted(() => {
   border-radius: var(--erj-radius-lg);
   background: var(--erj-bg-elevated);
   border: 1px solid var(--erj-border-default);
-  box-shadow: var(--erj-shadow-card);
+  box-shadow: var(--erj-shadow-subtle);
 }
 
 .form-body {
@@ -357,16 +357,15 @@ onMounted(() => {
 .captcha-img {
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: cover;
   display: block;
 }
 
 .captcha-svg {
   width: 100%;
   height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: block;
+  line-height: 0;
 }
 
 .captcha-svg :deep(svg) {
@@ -376,13 +375,13 @@ onMounted(() => {
 }
 
 :root[data-theme='dark'] .captcha-box {
-  background: #e8edf4;
-  border-color: rgba(255, 255, 255, 0.16);
+  background: var(--erj-bg-well);
+  border-color: var(--erj-border-default);
 }
 
 :root[data-theme='dark'] .captcha-img,
 :root[data-theme='dark'] .captcha-svg :deep(svg) {
-  filter: brightness(0.92) contrast(1.06);
+  filter: invert(0.91) hue-rotate(180deg) contrast(1.06);
 }
 
 .error-banner {
@@ -399,8 +398,8 @@ onMounted(() => {
   height: 38px;
   border: none;
   border-radius: var(--erj-radius-sm);
-  background: var(--erj-accent);
-  color: var(--erj-on-accent);
+  background: var(--erj-cta-bg);
+  color: var(--erj-cta-ink);
   font-size: 13px;
   font-weight: 550;
   display: inline-flex;
@@ -408,16 +407,17 @@ onMounted(() => {
   justify-content: center;
   gap: 7px;
   cursor: pointer;
-  box-shadow: var(--erj-shadow-cta);
+  box-shadow: none;
   transition: background-color 0.12s var(--erj-ease-fast);
 }
 
 .primary-cta:hover:not(:disabled) {
-  background: var(--erj-accent-hover);
+  background: var(--erj-cta-hover);
 }
 
 .primary-cta:disabled {
-  opacity: 0.6;
+  background: var(--erj-cta-disabled-bg);
+  color: var(--erj-cta-disabled-ink);
   cursor: not-allowed;
 }
 

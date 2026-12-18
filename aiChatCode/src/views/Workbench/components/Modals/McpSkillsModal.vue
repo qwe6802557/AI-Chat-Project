@@ -322,7 +322,6 @@ onBeforeUnmount(() => {
   inset: 0;
   z-index: 1200;
   background: var(--erj-modal-backdrop);
-  backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -390,13 +389,13 @@ onBeforeUnmount(() => {
 }
 
 .rail-item.active {
-  background: var(--erj-accent-soft);
-  color: var(--erj-accent);
-  font-weight: 600;
+  background: var(--erj-bg-active);
+  color: var(--erj-ink-primary);
+  font-weight: 550;
 }
 
 .rail-item.active .rail-count {
-  color: var(--erj-accent);
+  color: var(--erj-ink-muted);
 }
 
 .rail-count {
@@ -437,12 +436,12 @@ onBeforeUnmount(() => {
 
 .close-btn {
   position: absolute;
-  top: 14px;
-  right: 18px;
+  top: 22px;
+  right: 16px;
   width: 28px;
   height: 28px;
   border: none;
-  border-radius: 7px;
+  border-radius: var(--erj-radius-sm);
   background: transparent;
   color: var(--erj-ink-muted);
   display: inline-flex;
@@ -462,7 +461,7 @@ onBeforeUnmount(() => {
   min-height: 0;
   width: 100%;
   overflow-y: auto;
-  padding: 44px 36px 36px;
+  padding: 24px 52px 36px 36px;
 }
 
 .main-inner {
@@ -475,6 +474,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  padding-bottom: 16px;
 }
 
 .section-header {
@@ -527,13 +527,13 @@ onBeforeUnmount(() => {
 .tool-name {
   font-size: 12.5px;
   font-weight: 600;
-  color: var(--erj-accent);
+  color: var(--erj-ink-primary);
 }
 
 .tool-title {
   font-size: 12.5px;
-  font-weight: 500;
-  color: var(--erj-ink-primary);
+  font-weight: 450;
+  color: var(--erj-ink-secondary);
 }
 
 .tool-desc {
@@ -546,24 +546,35 @@ onBeforeUnmount(() => {
 .cat-pill {
   font-size: 10.5px;
   font-weight: 500;
-  padding: 2px 8px;
-  border-radius: 6px;
+  padding: 2px 7px;
+  border-radius: var(--erj-radius-xs);
+  border: 1px solid var(--erj-border-default);
+  background: transparent;
+  color: var(--erj-ink-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   white-space: nowrap;
   flex-shrink: 0;
 }
 
-.cat-readonly {
-  background: var(--erj-mint-soft);
-  color: var(--erj-mint-ink);
+.cat-pill::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  flex-shrink: 0;
 }
 
-.cat-write {
-  background: var(--erj-accent-soft);
-  color: var(--erj-accent);
+.cat-readonly::before {
+  background: var(--erj-mint);
 }
 
-.cat-terminal {
-  background: var(--erj-amber-soft);
-  color: var(--erj-amber-ink);
+.cat-write::before {
+  background: var(--erj-accent);
+}
+
+.cat-terminal::before {
+  background: var(--erj-amber);
 }
 </style>

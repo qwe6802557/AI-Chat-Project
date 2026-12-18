@@ -27,6 +27,11 @@ textarea {
   font-family: inherit;
 }
 
+input[type='checkbox'],
+input[type='radio'] {
+  accent-color: var(--erj-cta-bg);
+}
+
 /* 清零 Chromium 默认按钮内边距，确保定宽图标按钮内容居中对齐 */
 button {
   padding: 0;

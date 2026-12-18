@@ -2,6 +2,7 @@
   <article class="approval-card">
     <div class="approval-head">
       <div class="head-left">
+        <span class="approval-dot" aria-hidden="true" />
         <component
           :is="toolIcon"
           :size="13"
@@ -126,17 +127,17 @@ const handleDecide = (decision: 'approved' | 'rejected') => {
 
 <style scoped>
 .approval-card {
-  padding: 11px 13px;
   border-radius: var(--erj-radius-md);
   background: var(--erj-bg-elevated);
-  border: 1px solid var(--erj-amber-border);
+  border: 1px solid var(--erj-border-default);
   box-shadow: var(--erj-shadow-subtle);
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  gap: 8px;
 }
 
 .approval-head {
+  padding: 9px 13px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -148,6 +149,14 @@ const handleDecide = (decision: 'approved' | 'rejected') => {
   align-items: center;
   gap: 7px;
   min-width: 0;
+}
+
+.approval-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--erj-amber);
+  flex-shrink: 0;
 }
 
 .cmd-icon {
@@ -179,9 +188,12 @@ const handleDecide = (decision: 'approved' | 'rejected') => {
 
 .well-pre {
   margin: 0;
-  padding: 7px 10px;
-  border-radius: var(--erj-radius-sm);
-  border: 1px solid var(--erj-border-subtle);
+  padding: 8px 13px;
+  border-radius: 0;
+  border-top: 1px solid var(--erj-border-subtle);
+  border-bottom: 1px solid var(--erj-border-subtle);
+  border-left: none;
+  border-right: none;
   background: var(--erj-bg-well);
   font-size: calc(var(--erj-code-font-size, 14px) - 1.5px);
   line-height: 1.5;
@@ -193,7 +205,12 @@ const handleDecide = (decision: 'approved' | 'rejected') => {
   overflow-y: auto;
 }
 
+.well-pre:last-child {
+  border-bottom: none;
+}
+
 .trust-checkbox {
+  padding: 8px 13px 9px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -224,12 +241,12 @@ const handleDecide = (decision: 'approved' | 'rejected') => {
 
 .action-btn.approve {
   border: none;
-  background: var(--erj-accent);
-  color: var(--erj-on-accent);
+  background: var(--erj-cta-bg);
+  color: var(--erj-cta-ink);
 }
 
 .action-btn.approve:hover:not(:disabled) {
-  background: var(--erj-accent-hover);
+  background: var(--erj-cta-hover);
 }
 
 .action-btn.reject {

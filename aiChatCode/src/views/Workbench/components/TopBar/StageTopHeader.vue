@@ -618,7 +618,7 @@ const activeContextLabel = computed(() => {
   if (activeSession.value?.title) {
     return activeSession.value.title
   }
-  if (agentStore.isActiveSessionStandalone) {
+  if (agentStore.isActiveSessionStandalone || layoutStore.viewMode !== 'split') {
     return ''
   }
   return workspaceStore.activeTab?.name || ''
@@ -1057,7 +1057,7 @@ const handleOpenRecent = async (dir: string) => {
 }
 
 .ghost-icon-btn.active {
-  background: var(--erj-pill-active);
+  background: var(--erj-bg-hover);
   color: var(--erj-ink-primary);
 }
 

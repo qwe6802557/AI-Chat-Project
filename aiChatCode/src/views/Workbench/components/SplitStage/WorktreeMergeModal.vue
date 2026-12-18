@@ -262,7 +262,6 @@ const handleRemoveOnly = () => {
   inset: 0;
   z-index: 1200;
   background: var(--erj-modal-backdrop);
-  backdrop-filter: blur(8px);
   display: flex;
   align-items: center;
   justify-content: center;

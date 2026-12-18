@@ -173,7 +173,7 @@ const shortFileName = (relPath: string): string => {
 }
 
 .plan-card.plan-completed {
-  border-color: var(--erj-mint-border);
+  border-color: var(--erj-border-default);
 }
 
 .plan-head {
@@ -383,12 +383,12 @@ const shortFileName = (relPath: string): string => {
 
 .plan-btn.primary {
   border: none;
-  background: var(--erj-accent);
-  color: var(--erj-on-accent);
+  background: var(--erj-cta-bg);
+  color: var(--erj-cta-ink);
 }
 
 .plan-btn.primary:hover:not(:disabled) {
-  background: var(--erj-accent-hover);
+  background: var(--erj-cta-hover);
 }
 
 .plan-state-text {

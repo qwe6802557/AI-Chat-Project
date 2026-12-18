@@ -100,7 +100,7 @@
             >
               <span>{{ searchQuery.trim() ? '无匹配主机' : '尚未配置 SSH 主机' }}</span>
               <button
-                v-if="!searchQuery.trim()"
+                v-if="!searchQuery.trim() && !isCreateMode"
                 type="button"
                 class="rail-empty-btn"
                 @click="enterCreateMode"
@@ -1213,7 +1213,6 @@ onBeforeUnmount(() => {
   inset: 0;
   z-index: 1060;
   background: var(--erj-modal-backdrop);
-  backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1559,12 +1558,12 @@ onBeforeUnmount(() => {
 
 .head-btn.is-primary {
   border-color: transparent;
-  background: var(--erj-accent);
-  color: var(--erj-on-accent, #ffffff);
+  background: var(--erj-cta-bg);
+  color: var(--erj-cta-ink);
 }
 
 .head-btn.is-primary:hover:not(:disabled) {
-  background: var(--erj-accent-hover);
+  background: var(--erj-cta-hover);
 }
 
 .head-btn.is-danger-ghost:hover:not(:disabled) {
@@ -1927,6 +1926,7 @@ onBeforeUnmount(() => {
 }
 
 .footer-right {
+  margin-left: auto;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2031,25 +2031,25 @@ onBeforeUnmount(() => {
 .auth-seg {
   display: inline-grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  padding: 3px;
-  gap: 3px;
+  padding: 2px;
+  gap: 2px;
   border-radius: var(--erj-radius-sm);
-  border: 1px solid var(--erj-border);
-  background: var(--erj-surface-code);
+  border: 1px solid var(--erj-border-subtle);
+  background: var(--erj-bg-well);
   max-width: 304px;
 }
 
 .auth-seg-btn {
   height: 26px;
   padding: 0 10px;
-  border: 1px solid transparent;
-  border-radius: 5px;
+  border: none;
+  border-radius: var(--erj-radius-xs);
   background: transparent;
   color: var(--erj-ink-muted);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 
 .auth-seg-btn:hover:not(.active) {
@@ -2057,9 +2057,13 @@ onBeforeUnmount(() => {
 }
 
 .auth-seg-btn.active {
-  background: var(--erj-accent-soft);
-  border-color: var(--erj-accent-border);
-  color: var(--erj-link-ink);
+  background: var(--erj-bg-elevated);
+  color: var(--erj-ink-primary);
   box-shadow: var(--erj-shadow-subtle);
+}
+
+:root[data-theme='dark'] .auth-seg-btn.active {
+  background: var(--erj-bg-active);
+  color: var(--erj-ink-primary);
 }
 </style>

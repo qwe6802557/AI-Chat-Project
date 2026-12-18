@@ -4,7 +4,7 @@
       <div class="header-copy">
         <h2 class="section-title">MCP 服务</h2>
         <p class="section-subtitle">
-          挂载本地 stdio 或远端 Streamable HTTP / SSE 服务，动态注册工具并受人工审批保护。
+          挂载 stdio 或远端 HTTP / SSE 服务，动态注册工具并受审批保护。
         </p>
       </div>
       <div class="header-actions">
@@ -296,36 +296,40 @@
           <div class="server-actions" @click.stop>
             <button
               type="button"
-              class="row-btn"
+              class="row-icon-btn"
               :disabled="ecosystemStore.isServerBusy(srv.config.id)"
               title="重新连接并刷新工具列表"
               @click="handleReconnect(srv.config.id)"
             >
-              <RefreshCw :size="12" :stroke-width="1.6" />
-              <span>重连</span>
+              <RefreshCw :size="13" :stroke-width="1.6" />
             </button>
             <button
               type="button"
-              class="row-btn"
-              :disabled="ecosystemStore.isServerBusy(srv.config.id)"
-              @click="handleToggle(srv)"
-            >
-              {{ srv.config.enabled ? '停用' : '启用' }}
-            </button>
-            <button
-              type="button"
-              class="row-btn"
+              class="row-icon-btn"
+              title="编辑服务配置"
               @click="openEditForm(srv)"
             >
-              编辑
+              <Pencil :size="13" :stroke-width="1.6" />
             </button>
             <button
               type="button"
-              class="row-btn danger"
+              class="row-icon-btn danger"
               :disabled="ecosystemStore.isServerBusy(srv.config.id)"
+              title="移除服务"
               @click="handleRemove(srv.config.id, srv.config.name)"
             >
-              移除
+              <Trash2 :size="13" :stroke-width="1.6" />
+            </button>
+            <button
+              type="button"
+              role="switch"
+              :aria-checked="srv.config.enabled"
+              :disabled="ecosystemStore.isServerBusy(srv.config.id)"
+              :class="['toggle-switch', { 'is-on': srv.config.enabled }]"
+              :title="srv.config.enabled ? '停用此 MCP 服务' : '启用此 MCP 服务'"
+              @click="handleToggle(srv)"
+            >
+              <span class="switch-thumb" />
             </button>
           </div>
 
@@ -419,7 +423,7 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
 import { message } from 'ant-design-vue'
-import { ChevronRight, Eye, EyeOff, FileJson, Plus, RefreshCw, Trash2 } from 'lucide-vue-next'
+import { ChevronRight, Eye, EyeOff, FileJson, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-vue-next'
 import type {
   McpServerRuntimeState,
   McpServerSaveInput,
@@ -835,9 +839,9 @@ const formatEndpointSummary = (srv: McpServerRuntimeState): string => {
 
 .primary-btn,
 .ghost-btn {
-  height: 30px;
+  height: 29px;
   padding: 0 11px;
-  border-radius: 7px;
+  border-radius: var(--erj-radius-sm);
   font-size: 12px;
   font-weight: 500;
   display: inline-flex;
@@ -849,16 +853,17 @@ const formatEndpointSummary = (srv: McpServerRuntimeState): string => {
 
 .primary-btn {
   border: none;
-  background: var(--erj-accent);
-  color: #ffffff;
+  background: var(--erj-cta-bg);
+  color: var(--erj-cta-ink);
 }
 
 .primary-btn:hover:not(:disabled) {
-  background: var(--erj-accent-hover);
+  background: var(--erj-cta-hover);
 }
 
 .primary-btn:disabled {
-  opacity: 0.55;
+  background: var(--erj-cta-disabled-bg);
+  color: var(--erj-cta-disabled-ink);
   cursor: not-allowed;
 }
 
@@ -1135,14 +1140,83 @@ const formatEndpointSummary = (srv: McpServerRuntimeState): string => {
 .server-actions {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   flex-shrink: 0;
+}
+
+.row-icon-btn {
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: var(--erj-radius-sm);
+  background: transparent;
+  color: var(--erj-ink-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.11s var(--erj-ease-fast), color 0.11s var(--erj-ease-fast);
+}
+
+.row-icon-btn:hover:not(:disabled) {
+  background: var(--erj-bg-hover);
+  color: var(--erj-ink-primary);
+}
+
+.row-icon-btn.danger:hover:not(:disabled) {
+  background: var(--erj-coral-soft);
+  color: var(--erj-coral);
+}
+
+.row-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.toggle-switch {
+  position: relative;
+  width: 28px;
+  height: 16px;
+  margin-left: 4px;
+  padding: 0;
+  border: 1px solid var(--erj-border-strong);
+  border-radius: 9999px;
+  background: var(--erj-surface-subtle);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.toggle-switch.is-on {
+  border-color: var(--erj-cta-bg);
+  background: var(--erj-cta-bg);
+}
+
+.switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--erj-ink-muted);
+  transition: transform 0.16s ease, background-color 0.15s ease;
+}
+
+.toggle-switch.is-on .switch-thumb {
+  transform: translateX(12px);
+  background: var(--erj-cta-ink);
+}
+
+.toggle-switch:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .row-btn {
   height: 25px;
   padding: 0 8px;
-  border-radius: 6px;
+  border-radius: var(--erj-radius-sm);
   border: 1px solid var(--erj-border);
   background: transparent;
   color: var(--erj-ink-secondary);
@@ -1158,9 +1232,10 @@ const formatEndpointSummary = (srv: McpServerRuntimeState): string => {
   color: var(--erj-ink-primary);
 }
 
-.row-btn.danger {
+.row-btn.danger:hover:not(:disabled) {
   color: var(--erj-coral);
   border-color: var(--erj-coral-border);
+  background: var(--erj-coral-soft);
 }
 
 .row-btn:disabled {

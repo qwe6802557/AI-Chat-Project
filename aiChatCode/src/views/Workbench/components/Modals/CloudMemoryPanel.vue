@@ -4,7 +4,7 @@
       <div class="section-header">
         <h3 class="section-title">跨会话长期记忆</h3>
         <p class="section-subtitle">
-          云端按工作区作用域隔离存储脱敏编码偏好与工程事实，防止通用闲聊记忆误注入本地代码任务。
+          按工作区隔离编码偏好与工程事实，避免闲聊混入代码。
         </p>
       </div>
       <div class="head-actions">
@@ -66,18 +66,18 @@
           {{ cloudSyncStore.coreProfile?.rawSummary || '暂未生成核心画像摘要，可点击右上角「蒸馏核心档案」或手动编辑。' }}
         </p>
 
-        <div
+        <ul
           v-if="profileFactEntries.length > 0"
-          class="facts-wrap"
+          class="facts-list"
         >
-          <span
+          <li
             v-for="[factKey, factVal] in profileFactEntries"
             :key="factKey"
-            class="fact-pill"
+            class="fact-item"
           >
             {{ factVal }}
-          </span>
-        </div>
+          </li>
+        </ul>
       </template>
     </section>
 
@@ -96,16 +96,16 @@
         </div>
 
         <div class="search-controls">
-          <input
-            v-model="keyword"
-            type="text"
-            class="field-input search-input"
-            placeholder="搜索记忆关键词..."
-            @keydown.enter.prevent="refreshMemories"
-          />
-          <button type="button" class="row-btn" @click="refreshMemories">
-            查询
-          </button>
+          <div class="search-input-wrap">
+            <Search :size="12.5" :stroke-width="1.6" class="search-lead-icon" />
+            <input
+              v-model="keyword"
+              type="text"
+              class="field-input search-input"
+              placeholder="搜索记忆..."
+              @keydown.enter.prevent="refreshMemories"
+            />
+          </div>
           <button type="button" class="row-btn" @click="showCreateForm = !showCreateForm">
             <Plus :size="12" :stroke-width="1.8" />
             <span>{{ showCreateForm ? '收起' : '记一条' }}</span>
@@ -187,9 +187,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
-import { Bookmark, Plus, Trash2 } from 'lucide-vue-next'
+import { Bookmark, Plus, Search, Trash2 } from 'lucide-vue-next'
 import type { SharedMemoryCategory } from '@erj/shared'
 import { useAgentTaskStore } from '@/stores/agentTask'
 import { type CloudMemoryScopeMode, useCloudSyncStore } from '@/stores/cloudSync'
@@ -204,6 +204,18 @@ const scopeTabs: { value: CloudMemoryScopeMode; label: string }[] = [
 ]
 
 const keyword = ref('')
+let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null
+
+watch(keyword, () => {
+  if (searchDebounceTimer) clearTimeout(searchDebounceTimer)
+  searchDebounceTimer = setTimeout(() => {
+    void refreshMemories()
+  }, 240)
+})
+
+onBeforeUnmount(() => {
+  if (searchDebounceTimer) clearTimeout(searchDebounceTimer)
+})
 const showCreateForm = ref(false)
 const newCategory = ref<SharedMemoryCategory>('fact')
 const newContent = ref('')
@@ -363,7 +375,7 @@ const handleDeleteMemory = async (id: string) => {
 .row-btn,
 .chip-btn,
 .del-btn {
-  border-radius: 7px;
+  border-radius: var(--erj-radius-sm);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
@@ -371,7 +383,7 @@ const handleDeleteMemory = async (id: string) => {
 }
 
 .ghost-btn {
-  height: 30px;
+  height: 29px;
   padding: 0 11px;
   border: 1px solid var(--erj-border);
   background: transparent;
@@ -387,17 +399,27 @@ const handleDeleteMemory = async (id: string) => {
 }
 
 .primary-btn {
-  height: 30px;
+  height: 29px;
   padding: 0 12px;
   border: none;
-  background: var(--erj-accent);
-  color: #ffffff;
+  background: var(--erj-cta-bg);
+  color: var(--erj-cta-ink);
   white-space: nowrap;
 }
 
-.primary-btn:disabled,
+.primary-btn:hover:not(:disabled) {
+  background: var(--erj-cta-hover);
+}
+
 .ghost-btn:disabled {
   opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.primary-btn:disabled {
+  background: var(--erj-cta-disabled-bg);
+  color: var(--erj-cta-disabled-ink);
+  opacity: 1;
   cursor: not-allowed;
 }
 
@@ -416,12 +438,12 @@ const handleDeleteMemory = async (id: string) => {
 
 .profile-card {
   padding: 12px 14px;
-  border-radius: 9px;
-  border: 1px solid var(--erj-border);
-  background: var(--erj-bento-card-bg);
+  border-radius: var(--erj-radius-md);
+  border: none;
+  background: var(--erj-bg-well);
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 8px;
 }
 
 .card-head {
@@ -449,19 +471,32 @@ const handleDeleteMemory = async (id: string) => {
   line-height: 1.55;
 }
 
-.facts-wrap {
+.facts-list {
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  flex-direction: column;
+  gap: 4px;
 }
 
-.fact-pill {
-  font-size: 11px;
-  padding: 2px 8px;
-  border-radius: 6px;
-  border: 1px solid var(--erj-border-hairline);
-  background: var(--erj-stage-bg);
-  color: var(--erj-ink-secondary);
+.fact-item {
+  position: relative;
+  padding-left: 12px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--erj-ink-muted);
+}
+
+.fact-item::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 7px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--erj-ink-subtle);
 }
 
 .memories-section {
@@ -481,21 +516,27 @@ const handleDeleteMemory = async (id: string) => {
 .filter-chips {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
 }
 
 .chip-btn {
   height: 27px;
   padding: 0 9px;
-  border: 1px solid var(--erj-border);
+  border: 1px solid transparent;
   background: transparent;
-  color: var(--erj-ink-secondary);
+  color: var(--erj-ink-muted);
+}
+
+.chip-btn:hover {
+  background: var(--erj-bg-hover);
+  color: var(--erj-ink-primary);
 }
 
 .chip-btn.active {
-  border-color: var(--erj-accent);
-  background: var(--erj-accent-soft);
-  color: var(--erj-accent);
+  border-color: var(--erj-border);
+  background: var(--erj-pill-active);
+  color: var(--erj-ink-primary);
+  font-weight: 500;
 }
 
 .search-controls {
@@ -504,8 +545,22 @@ const handleDeleteMemory = async (id: string) => {
   gap: 6px;
 }
 
+.search-input-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.search-lead-icon {
+  position: absolute;
+  left: 9px;
+  color: var(--erj-ink-subtle);
+  pointer-events: none;
+}
+
 .search-input {
-  width: 190px;
+  width: 176px;
+  padding-left: 28px !important;
 }
 
 .field-input,
@@ -639,24 +694,25 @@ const handleDeleteMemory = async (id: string) => {
 .memory-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 0;
+  border-top: 1px solid var(--erj-border-hairline);
 }
 
 .memory-card {
-  padding: 12px 14px;
-  border-radius: var(--erj-radius-md);
-  border: 1px solid var(--erj-border-subtle);
-  background: var(--erj-bg-canvas);
+  padding: 12px 2px;
+  border-radius: 0;
+  border: none;
+  border-bottom: 1px solid var(--erj-border-hairline);
+  background: transparent;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  transition: border-color 0.14s ease, background-color 0.14s ease;
+  transition: background-color 0.14s ease;
 }
 
 .memory-card:hover {
-  border-color: var(--erj-border-default);
-  background: var(--erj-bg-elevated);
+  background: var(--erj-bg-hover);
 }
 
 .memory-body {

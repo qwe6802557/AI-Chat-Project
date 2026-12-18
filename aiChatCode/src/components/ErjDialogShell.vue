@@ -107,7 +107,6 @@ onBeforeUnmount(() => {
   justify-content: center;
   padding: 20px 16px;
   background: var(--erj-modal-backdrop);
-  backdrop-filter: blur(4px);
 }
 
 .erj-dialog-backdrop.is-top-aligned {

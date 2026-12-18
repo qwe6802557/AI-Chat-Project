@@ -537,30 +537,37 @@ const handleClearLogs = async () => {
 
 .level-badge {
   font-size: 10px;
-  font-weight: 600;
-  padding: 0 5px;
-  border-radius: 4px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: var(--erj-radius-xs);
+  border: 1px solid var(--erj-border-default);
+  background: transparent;
+  color: var(--erj-ink-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   flex-shrink: 0;
 }
 
-.level-badge.lv-debug {
-  background: var(--erj-surface-subtle);
-  color: var(--erj-ink-subtle);
+.level-badge::before {
+  content: '';
+  width: 4.5px;
+  height: 4.5px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--erj-ink-subtle);
 }
 
-.level-badge.lv-info {
-  background: var(--erj-mint-soft);
-  color: var(--erj-mint-ink);
+.level-badge.lv-info::before {
+  background: var(--erj-mint);
 }
 
-.level-badge.lv-warn {
-  background: var(--erj-amber-soft);
-  color: var(--erj-amber-ink);
+.level-badge.lv-warn::before {
+  background: var(--erj-amber);
 }
 
-.level-badge.lv-error {
-  background: var(--erj-coral-soft);
-  color: var(--erj-coral);
+.level-badge.lv-error::before {
+  background: var(--erj-coral);
 }
 
 .log-server {

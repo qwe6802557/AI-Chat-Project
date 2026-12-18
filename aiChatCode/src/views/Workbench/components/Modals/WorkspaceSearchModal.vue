@@ -401,7 +401,6 @@ const openFirstResult = () => {
   inset: 0;
   z-index: 1050;
   background: var(--erj-modal-backdrop);
-  backdrop-filter: blur(4px);
   display: flex;
   align-items: flex-start;
   justify-content: center;

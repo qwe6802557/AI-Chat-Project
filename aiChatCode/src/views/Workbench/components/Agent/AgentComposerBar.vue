@@ -171,7 +171,7 @@
       <div
         :class="[
           'composer-shell',
-          { 'is-new-session': isNewSession, 'is-drag-over': isDragOver },
+          { 'is-new-session': isNewSession, 'is-drag-over': isDragOver, 'is-compact': compact },
         ]"
         @dragenter="handleDragEnter"
         @dragover="handleDragOver"
@@ -227,9 +227,11 @@
             :placeholder="
               agentStore.isRunning
                 ? '输入即时干预指令，将在下一步骤生效...'
-                : agentStore.isActiveSessionStandalone
-                  ? '输入消息，/ 选择技能，Ctrl+V 粘贴截图'
-                  : '输入消息，@ 引用文件，/ 选择技能，Ctrl+V 粘贴截图'
+                : compact
+                  ? '输入消息、@ 引用文件或 / 技能'
+                  : agentStore.isActiveSessionStandalone
+                    ? '输入消息，/ 选择技能，Ctrl+V 粘贴截图'
+                    : '输入消息，@ 引用文件，/ 选择技能，Ctrl+V 粘贴截图'
             "
             :rows="1"
             @keydown="handleKeydown"
@@ -1780,8 +1782,35 @@ const handleKeydown = (e: KeyboardEvent) => {
 }
 
 .composer-shell:focus-within {
-  border-color: var(--erj-accent-border);
-  box-shadow: var(--erj-shadow-card), 0 0 0 3px var(--erj-accent-soft);
+  border-color: var(--erj-border-strong);
+  box-shadow: var(--erj-shadow-card);
+}
+
+.composer-shell.is-compact .composer-box {
+  padding: 9px 11px 7px;
+}
+
+.composer-shell.is-compact .composer-bar {
+  gap: 5px;
+}
+
+.composer-shell.is-compact .bar-left,
+.composer-shell.is-compact .bar-right {
+  gap: 5px;
+}
+
+.composer-shell.is-compact .bar-sep {
+  display: none;
+}
+
+.composer-shell.is-compact .ghost-mode-btn {
+  padding: 2px 6px;
+  gap: 4px;
+}
+
+.composer-shell.is-compact .ghost-model-btn {
+  padding: 2px 5px;
+  max-width: 156px;
 }
 
 .composer-box {
@@ -1992,24 +2021,26 @@ const handleKeydown = (e: KeyboardEvent) => {
   height: 28px;
   border: none;
   border-radius: var(--erj-radius-pill);
-  background: var(--erj-accent);
-  color: var(--erj-on-accent);
+  background: var(--erj-cta-bg);
+  color: var(--erj-cta-ink);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   flex-shrink: 0;
   transition:
-    opacity 0.12s var(--erj-ease-fast),
-    background-color 0.12s var(--erj-ease-fast);
+    background-color 0.12s var(--erj-ease-fast),
+    color 0.12s var(--erj-ease-fast);
 }
 
 .circle-send-btn:hover:not(:disabled) {
-  background: var(--erj-accent-hover);
+  background: var(--erj-cta-hover);
 }
 
 .circle-send-btn:disabled {
-  opacity: 0.35;
+  background: var(--erj-cta-disabled-bg);
+  color: var(--erj-cta-disabled-ink);
+  opacity: 1;
   cursor: not-allowed;
 }
 

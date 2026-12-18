@@ -1156,9 +1156,9 @@ const handleExitPreview = () => {
   width: 18px;
   height: 18px;
   border-radius: var(--erj-radius-pill);
-  background: var(--erj-accent-soft);
-  border: 1px solid var(--erj-accent-border);
-  color: var(--erj-link-ink);
+  background: var(--erj-bg-well);
+  border: 1px solid var(--erj-border-default);
+  color: var(--erj-ink-secondary);
   font-family: var(--erj-font-display);
   font-size: 10px;
   font-weight: 600;

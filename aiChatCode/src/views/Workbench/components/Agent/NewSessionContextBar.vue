@@ -370,6 +370,7 @@
           "
         >
           <FolderGit2 :size="12.5" :stroke-width="1.6" class="pill-icon" />
+          <span v-if="workspaceStore.gitSummary.isWorktree" class="ctx-active-dot" aria-hidden="true" />
           <span class="pill-label mono-num">
             {{
               workspaceStore.gitSummary.isWorktree
@@ -469,6 +470,7 @@
         title="配置当前作用域默认检索的云端知识库"
       >
         <Database :size="12.5" :stroke-width="1.55" class="pill-icon" />
+        <span v-if="cloudSyncStore.boundKbIds.length > 0" class="ctx-active-dot" aria-hidden="true" />
         <span class="pill-label">
           {{
             cloudSyncStore.boundKbIds.length > 0
@@ -539,6 +541,7 @@
         title="配置云端跨会话记忆召回与脱敏提炼策略"
       >
         <Brain :size="12.5" :stroke-width="1.5" class="pill-icon" />
+        <span v-if="cloudSyncStore.workspacePrefs.memoryAutoRecall" class="ctx-active-dot" aria-hidden="true" />
         <span class="pill-label">
           {{
             cloudSyncStore.workspacePrefs.memoryAutoRecall ? '记忆 · 自动' : '记忆 · 关闭'
@@ -1047,18 +1050,12 @@ watch(
 .session-ctx-bar {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 2px 3px;
   padding: 5px 8px;
   min-height: 32px;
   border-bottom: 1px solid var(--erj-border-subtle);
   background: var(--erj-bg-well);
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.session-ctx-bar::-webkit-scrollbar {
-  display: none;
+  flex-wrap: wrap;
 }
 
 .ctx-pill {
@@ -1091,16 +1088,7 @@ watch(
 }
 
 .ctx-pill.is-host {
-  padding: 0 9px;
-  border-radius: var(--erj-radius-sm);
-  background: var(--erj-bg-elevated);
-  border-color: var(--erj-border-default);
   color: var(--erj-ink-primary);
-}
-
-.ctx-pill.is-host:hover,
-.ctx-pill.is-host.is-open {
-  border-color: var(--erj-border-strong);
 }
 
 .ctx-pill.is-standalone {
@@ -1118,13 +1106,20 @@ watch(
 }
 
 .ctx-pill.is-active-wt {
-  border-color: var(--erj-accent-border);
-  background: var(--erj-accent-soft);
-  color: var(--erj-link-ink);
+  background: var(--erj-bg-hover);
+  color: var(--erj-ink-primary);
 }
 
 .ctx-pill.is-active-cloud {
-  color: var(--erj-link-ink);
+  color: var(--erj-ink-primary);
+}
+
+.ctx-active-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--erj-accent);
+  flex-shrink: 0;
 }
 
 .pill-icon {

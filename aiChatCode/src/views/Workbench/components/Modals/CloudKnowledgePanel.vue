@@ -4,7 +4,7 @@
       <div class="section-header">
         <h3 class="section-title">云端知识库挂载</h3>
         <p class="section-subtitle">
-          为当前工作区设置默认云端 RAG 知识库，偏好持久化至本地用户配置目录，不会污染仓库 Git 状态。
+          为当前工作区挂载默认云端 RAG 知识库，偏好存于本地配置目录，不污染 Git 状态。
         </p>
       </div>
       <div class="head-actions">
@@ -75,7 +75,6 @@
           <div class="kb-info">
             <div class="kb-head">
               <span class="kb-name">{{ kb.name }}</span>
-              <span v-if="isKbBound(kb.id)" class="bound-tag">默认检索</span>
               <span class="count-tag mono-num">
                 {{ kb.documentCount ?? 0 }} 文档 · {{ kb.chunkCount ?? 0 }} 分块
               </span>
@@ -395,7 +394,7 @@ const handlePreviewHit = async (hit: SharedRagChunkHit) => {
 .bind-btn,
 .doc-attach-btn,
 .preview-link-btn {
-  border-radius: 7px;
+  border-radius: var(--erj-radius-sm);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
@@ -403,7 +402,7 @@ const handlePreviewHit = async (hit: SharedRagChunkHit) => {
 }
 
 .ghost-btn {
-  height: 30px;
+  height: 29px;
   padding: 0 11px;
   border: 1px solid var(--erj-border);
   background: transparent;
@@ -422,18 +421,24 @@ const handlePreviewHit = async (hit: SharedRagChunkHit) => {
   height: 32px;
   padding: 0 13px;
   border: none;
-  background: var(--erj-accent);
-  color: #ffffff;
+  background: var(--erj-cta-bg);
+  color: var(--erj-cta-ink);
   white-space: nowrap;
 }
 
 .primary-btn:hover:not(:disabled) {
-  opacity: 0.92;
+  background: var(--erj-cta-hover);
 }
 
-.ghost-btn:disabled,
-.primary-btn:disabled {
+.ghost-btn:disabled {
   opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.primary-btn:disabled {
+  background: var(--erj-cta-disabled-bg);
+  color: var(--erj-cta-disabled-ink);
+  opacity: 1;
   cursor: not-allowed;
 }
 
@@ -462,10 +467,11 @@ const handlePreviewHit = async (hit: SharedRagChunkHit) => {
 }
 
 .prefs-strip {
-  padding: 10px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--erj-border-hairline);
-  background: var(--erj-bento-card-bg);
+  padding: 10px 2px;
+  border-radius: 0;
+  border-top: 1px solid var(--erj-border-hairline);
+  border-bottom: 1px solid var(--erj-border-hairline);
+  background: transparent;
   display: flex;
   flex-direction: column;
   gap: 7px;
@@ -558,23 +564,24 @@ const handlePreviewHit = async (hit: SharedRagChunkHit) => {
 .kb-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 0;
+  border-top: 1px solid var(--erj-border-hairline);
 }
 
 .kb-card {
-  padding: 12px 14px;
-  border-radius: var(--erj-radius-md);
-  border: 1px solid var(--erj-border-subtle);
-  background: var(--erj-bg-canvas);
+  padding: 12px 2px;
+  border-radius: 0;
+  border: none;
+  border-bottom: 1px solid var(--erj-border-hairline);
+  background: transparent;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  transition: border-color 0.14s ease, background-color 0.14s ease;
+  transition: background-color 0.14s ease;
 }
 
 .kb-card.is-bound {
-  border-color: var(--erj-accent-border);
-  background: var(--erj-bg-elevated);
+  background: transparent;
 }
 
 .kb-main {
@@ -634,11 +641,14 @@ const handlePreviewHit = async (hit: SharedRagChunkHit) => {
 
 .row-btn,
 .bind-btn {
-  height: 27px;
+  height: 26px;
   padding: 0 9px;
   border: 1px solid var(--erj-border);
   background: transparent;
   color: var(--erj-ink-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .row-btn:hover,
@@ -648,9 +658,18 @@ const handlePreviewHit = async (hit: SharedRagChunkHit) => {
 }
 
 .bind-btn.active {
-  border-color: var(--erj-accent);
-  background: var(--erj-accent-soft);
-  color: var(--erj-accent);
+  border-color: var(--erj-border-strong);
+  background: var(--erj-bg-active);
+  color: var(--erj-ink-primary);
+}
+
+.bind-btn.active::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--erj-mint);
+  flex-shrink: 0;
 }
 
 .kb-docs-drawer {
@@ -709,13 +728,14 @@ const handlePreviewHit = async (hit: SharedRagChunkHit) => {
   height: 24px;
   padding: 0 8px;
   border: 1px solid var(--erj-border);
-  background: var(--erj-stage-bg);
-  color: var(--erj-accent);
+  background: transparent;
+  color: var(--erj-ink-secondary);
   flex-shrink: 0;
 }
 
 .doc-attach-btn:hover {
-  background: var(--erj-accent-soft);
+  background: var(--erj-bg-hover);
+  color: var(--erj-ink-primary);
 }
 
 .rag-sandbox {
@@ -812,8 +832,9 @@ const handlePreviewHit = async (hit: SharedRagChunkHit) => {
 }
 
 .hit-score {
-  color: var(--erj-mint-ink);
-  background: var(--erj-mint-soft);
+  color: var(--erj-ink-secondary);
+  background: transparent;
+  border: 1px solid var(--erj-border-default);
 }
 
 .preview-link-btn {
@@ -822,11 +843,12 @@ const handlePreviewHit = async (hit: SharedRagChunkHit) => {
   padding: 0 8px;
   border: 1px solid var(--erj-border);
   background: transparent;
-  color: var(--erj-accent);
+  color: var(--erj-ink-secondary);
 }
 
 .preview-link-btn:hover {
-  background: var(--erj-accent-soft);
+  background: var(--erj-bg-hover);
+  color: var(--erj-ink-primary);
 }
 
 .hit-excerpt {

@@ -4,7 +4,7 @@
       <div class="header-copy">
         <h2 class="section-title">生命周期 Hooks</h2>
         <p class="section-subtitle">
-          在会话启动、工具执行前后与任务收口节点挂载确定性本地钩子；退出码 2 或 JSON decision=block 可拦截高危操作。
+          在会话与工具节点挂载本地钩子，退出码 2 可自动拦截高危操作。
         </p>
       </div>
       <div class="header-actions">
@@ -109,18 +109,30 @@
         </button>
       </div>
 
-      <div v-if="subView === 'config'" class="preset-row">
-        <span class="preset-label">模板：</span>
+      <div v-if="subView === 'config'" ref="presetHostRef" class="preset-dropdown-host">
         <button
-          v-for="tpl in HOOK_PRESETS"
-          :key="tpl.key"
           type="button"
-          class="preset-chip"
-          :title="tpl.description"
-          @click="openCreateForm(tpl)"
+          class="preset-trigger"
+          :aria-expanded="presetMenuOpen"
+          @click="presetMenuOpen = !presetMenuOpen"
         >
-          {{ tpl.label }}
+          <span>从模板添加</span>
+          <ChevronDown :size="12" :stroke-width="1.6" />
         </button>
+        <div v-show="presetMenuOpen" class="preset-menu" role="menu">
+          <button
+            v-for="tpl in HOOK_PRESETS"
+            :key="tpl.key"
+            type="button"
+            class="preset-chip"
+            role="menuitem"
+            :title="tpl.description"
+            @click="handleSelectPreset(tpl)"
+          >
+            <span class="preset-item-title">{{ tpl.label }}</span>
+            <span class="preset-item-desc">{{ tpl.description }}</span>
+          </button>
+        </div>
       </div>
 
       <button
@@ -297,17 +309,16 @@
               <div class="hook-copy">
                 <div class="hook-head">
                   <span class="hook-name">{{ hook.name }}</span>
-                  <span class="scope-tag">
+                  <span class="meta-inline">
                     {{ hook.scope === 'workspace' ? '工作区' : '全局' }}
+                    <span class="meta-dot">·</span>
+                    <span class="mono-num">{{ Math.round((hook.timeoutMs || 15000) / 1000) }}s</span>
                   </span>
                   <span
                     v-if="hook.scope === 'workspace' && !ecosystemStore.workspaceHookTrust.trusted"
                     class="untrusted-tag"
                   >
                     待信任
-                  </span>
-                  <span class="timeout-tag mono-num">
-                    {{ Math.round((hook.timeoutMs || 15000) / 1000) }}s
                   </span>
                 </div>
 
@@ -432,9 +443,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { message } from 'ant-design-vue'
-import { Play, Plus, RefreshCw, ShieldAlert, Trash2, X } from 'lucide-vue-next'
+import { ChevronDown, Play, Plus, RefreshCw, ShieldAlert, Trash2, X } from 'lucide-vue-next'
 import type {
   HookDefinition,
   HookEventType,
@@ -587,6 +598,29 @@ const toggleLogExpand = (id: string) => {
   if (next.has(id)) next.delete(id)
   else next.add(id)
   expandedLogIds.value = next
+}
+
+const presetMenuOpen = ref(false)
+const presetHostRef = ref<HTMLElement | null>(null)
+
+const handlePresetOutsideClick = (e: PointerEvent) => {
+  if (!presetMenuOpen.value) return
+  if (presetHostRef.value && !presetHostRef.value.contains(e.target as Node)) {
+    presetMenuOpen.value = false
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('pointerdown', handlePresetOutsideClick)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('pointerdown', handlePresetOutsideClick)
+})
+
+const handleSelectPreset = (tpl: HookPresetTemplate) => {
+  presetMenuOpen.value = false
+  openCreateForm(tpl)
 }
 
 const openCreateForm = (preset?: HookPresetTemplate) => {
@@ -778,7 +812,7 @@ const handleClearLogs = async () => {
 .trust-confirm-btn {
   height: 29px;
   padding: 0 11px;
-  border-radius: 7px;
+  border-radius: var(--erj-radius-sm);
   font-size: 12px;
   font-weight: 500;
   display: inline-flex;
@@ -806,13 +840,13 @@ const handleClearLogs = async () => {
 }
 
 .primary-btn {
-  border: 1px solid var(--erj-accent);
-  background: var(--erj-accent);
-  color: #ffffff;
+  border: none;
+  background: var(--erj-cta-bg);
+  color: var(--erj-cta-ink);
 }
 
 .primary-btn:hover:not(:disabled) {
-  opacity: 0.92;
+  background: var(--erj-cta-hover);
 }
 
 .primary-btn:active:not(:disabled),
@@ -980,33 +1014,80 @@ const handleClearLogs = async () => {
   opacity: 0.72;
 }
 
-.preset-row {
+.preset-dropdown-host {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.preset-trigger {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: var(--erj-radius-sm);
+  border: 1px solid var(--erj-border-default);
+  background: transparent;
+  color: var(--erj-ink-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  flex-wrap: wrap;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.11s var(--erj-ease-fast), color 0.11s var(--erj-ease-fast), border-color 0.11s var(--erj-ease-fast);
 }
 
-.preset-label {
-  font-size: 11.5px;
-  color: var(--erj-ink-subtle);
+.preset-trigger:hover {
+  border-color: var(--erj-border-strong);
+  background: var(--erj-bg-hover);
+  color: var(--erj-ink-primary);
+}
+
+.preset-menu {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  width: 268px;
+  padding: 4px;
+  border-radius: var(--erj-radius-md);
+  border: 1px solid var(--erj-border-strong);
+  background: var(--erj-bg-elevated);
+  box-shadow: var(--erj-shadow-popover);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 25;
 }
 
 .preset-chip {
-  height: 24px;
-  padding: 0 8px;
-  border-radius: 6px;
-  border: 1px solid var(--erj-border);
-  background: var(--erj-surface-subtle);
-  color: var(--erj-ink-secondary);
-  font-size: 11px;
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: var(--erj-radius-sm);
+  border: none;
+  background: transparent;
+  color: var(--erj-ink-primary);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   cursor: pointer;
-  transition: border-color 0.14s ease, color 0.14s ease;
+  transition: background-color 0.11s var(--erj-ease-fast);
 }
 
 .preset-chip:hover {
-  border-color: var(--erj-accent);
+  background: var(--erj-bg-hover);
+}
+
+.preset-item-title {
+  font-size: 12px;
+  font-weight: 500;
   color: var(--erj-ink-primary);
+}
+
+.preset-item-desc {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--erj-ink-muted);
 }
 
 .hook-editor-card {
@@ -1180,38 +1261,47 @@ const handleClearLogs = async () => {
   color: var(--erj-ink-primary);
 }
 
-.scope-tag,
-.timeout-tag {
-  font-size: 10.5px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--erj-surface-subtle);
+.meta-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
   color: var(--erj-ink-muted);
+}
+
+.meta-dot {
+  opacity: 0.5;
 }
 
 .untrusted-tag {
   font-size: 10.5px;
-  font-weight: 600;
+  font-weight: 500;
   padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--erj-amber-soft);
-  color: var(--erj-amber-ink);
+  border-radius: var(--erj-radius-xs);
+  border: 1px solid var(--erj-border-default);
+  background: transparent;
+  color: var(--erj-ink-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
-.matcher-tag {
-  font-size: 10.5px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--erj-accent-soft);
-  color: var(--erj-accent);
+.untrusted-tag::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--erj-amber);
 }
 
+.matcher-tag,
 .glob-tag {
-  font-size: 10.5px;
+  font-size: 11px;
   padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--erj-mint-soft);
-  color: var(--erj-mint-ink);
+  border-radius: var(--erj-radius-xs);
+  border: 1px solid var(--erj-border-subtle);
+  background: var(--erj-bg-well);
+  color: var(--erj-ink-secondary);
 }
 
 .hook-desc {
@@ -1275,8 +1365,8 @@ const handleClearLogs = async () => {
 
 .toggle-switch {
   position: relative;
-  width: 32px;
-  height: 18px;
+  width: 28px;
+  height: 16px;
   padding: 0;
   border: 1px solid var(--erj-border-strong);
   border-radius: 9999px;
@@ -1287,23 +1377,24 @@ const handleClearLogs = async () => {
 }
 
 .toggle-switch.is-on {
-  border-color: var(--erj-accent);
-  background: var(--erj-accent);
+  border-color: var(--erj-cta-bg);
+  background: var(--erj-cta-bg);
 }
 
 .switch-thumb {
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 12px;
-  height: 12px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
-  background: #ffffff;
-  transition: transform 0.16s ease;
+  background: var(--erj-ink-muted);
+  transition: transform 0.16s ease, background-color 0.15s ease;
 }
 
 .toggle-switch.is-on .switch-thumb {
-  transform: translateX(14px);
+  transform: translateX(12px);
+  background: var(--erj-cta-ink);
 }
 
 .log-filter-row {

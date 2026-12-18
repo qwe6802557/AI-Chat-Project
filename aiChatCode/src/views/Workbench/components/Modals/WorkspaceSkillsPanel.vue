@@ -4,7 +4,7 @@
       <div class="header-copy">
         <h2 class="section-title">工程技能</h2>
         <p class="section-subtitle">
-          扫描工作区 .agents/skills/*/SKILL.md 与全局技能，采用两阶段按需加载，不污染基础上下文。
+          按需加载 .agents/skills 与全局技能，不污染基础上下文。
         </p>
       </div>
       <button
@@ -344,13 +344,13 @@ const copyTemplate = async () => {
 .skill-cmd {
   font-size: 12.5px;
   font-weight: 600;
-  color: var(--erj-accent);
+  color: var(--erj-ink-primary);
 }
 
 .builtin-title {
   font-size: 12.5px;
-  font-weight: 500;
-  color: var(--erj-ink-primary);
+  font-weight: 450;
+  color: var(--erj-ink-secondary);
 }
 
 .scope-tag,
@@ -413,14 +413,16 @@ const copyTemplate = async () => {
 }
 
 .apply-btn {
-  border: 1px solid var(--erj-accent-border);
-  background: var(--erj-accent-soft);
-  color: var(--erj-accent);
+  border: 1px solid var(--erj-border-default);
+  background: transparent;
+  color: var(--erj-ink-secondary);
+  transition: background-color 0.11s var(--erj-ease-fast), border-color 0.11s var(--erj-ease-fast), color 0.11s var(--erj-ease-fast);
 }
 
 .apply-btn:hover {
-  background: var(--erj-accent);
-  color: #ffffff;
+  border-color: var(--erj-border-strong);
+  background: var(--erj-bg-hover);
+  color: var(--erj-ink-primary);
 }
 
 .skill-preview {

@@ -4,7 +4,7 @@
       <div class="header-copy">
         <h2 class="section-title">作用域规则</h2>
         <p class="section-subtitle">
-          分层扫描工作区与全局工程规范（向下兼容 AGENTS.md / CLAUDE.md），支持常驻、Glob 路径按需注入与本地无痕启停。
+          扫描工作区与全局工程规范（兼容 AGENTS.md / CLAUDE.md），支持常驻与路径按需注入。
         </p>
       </div>
       <div class="header-actions">
@@ -216,10 +216,11 @@
               <span :class="['trigger-tag', 'mono-num', `t-${rule.trigger}`]">
                 {{ triggerLabel(rule.trigger) }}
               </span>
-              <span class="scope-tag">
+              <span class="meta-inline">
                 {{ rule.legacy ? '兼容规范' : rule.scope === 'workspace' ? '工作区' : '全局' }}
+                <span class="meta-dot">·</span>
+                <span class="mono-num">{{ formatCompactChars(rule.charCount) }} 字</span>
               </span>
-              <span class="char-tag mono-num">{{ formatCompactChars(rule.charCount) }}</span>
             </div>
 
             <p class="rule-desc">{{ rule.description }}</p>
@@ -562,7 +563,7 @@ const handleRefresh = async () => {
 .primary-btn {
   height: 29px;
   padding: 0 11px;
-  border-radius: 7px;
+  border-radius: var(--erj-radius-sm);
   font-size: 12px;
   font-weight: 500;
   display: inline-flex;
@@ -586,13 +587,13 @@ const handleRefresh = async () => {
 }
 
 .primary-btn {
-  border: 1px solid var(--erj-accent);
-  background: var(--erj-accent);
-  color: #ffffff;
+  border: none;
+  background: var(--erj-cta-bg);
+  color: var(--erj-cta-ink);
 }
 
 .primary-btn:hover:not(:disabled) {
-  opacity: 0.92;
+  background: var(--erj-cta-hover);
 }
 
 .primary-btn:active:not(:disabled),
@@ -901,33 +902,47 @@ const handleRefresh = async () => {
 
 .trigger-tag {
   font-size: 10px;
-  font-weight: 600;
+  font-weight: 500;
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: var(--erj-radius-xs);
+  border: 1px solid var(--erj-border-default);
+  background: transparent;
+  color: var(--erj-ink-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
-.trigger-tag.t-always_on {
-  background: var(--erj-accent-soft);
-  color: var(--erj-accent);
+.trigger-tag::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  flex-shrink: 0;
 }
 
-.trigger-tag.t-glob {
-  background: var(--erj-mint-soft);
-  color: var(--erj-mint-ink);
+.trigger-tag.t-always_on::before {
+  background: var(--erj-accent);
 }
 
-.trigger-tag.t-manual {
-  background: var(--erj-surface-subtle);
+.trigger-tag.t-glob::before {
+  background: var(--erj-mint);
+}
+
+.trigger-tag.t-manual::before {
+  background: var(--erj-ink-subtle);
+}
+
+.meta-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
   color: var(--erj-ink-muted);
 }
 
-.scope-tag,
-.char-tag {
-  font-size: 10.5px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--erj-surface-subtle);
-  color: var(--erj-ink-muted);
+.meta-dot {
+  opacity: 0.5;
 }
 
 .rule-desc {
@@ -947,7 +962,7 @@ const handleRefresh = async () => {
 }
 
 .glob-preview {
-  color: var(--erj-mint-ink);
+  color: var(--erj-ink-secondary);
 }
 
 .rule-actions {
@@ -979,9 +994,9 @@ const handleRefresh = async () => {
 }
 
 .session-pin-btn.active {
-  border-color: var(--erj-accent);
-  background: var(--erj-accent-soft);
-  color: var(--erj-accent);
+  border-color: var(--erj-border-strong);
+  background: var(--erj-bg-active);
+  color: var(--erj-ink-primary);
   font-weight: 500;
 }
 
@@ -1005,8 +1020,8 @@ const handleRefresh = async () => {
 
 .toggle-switch {
   position: relative;
-  width: 32px;
-  height: 18px;
+  width: 28px;
+  height: 16px;
   padding: 0;
   border: 1px solid var(--erj-border-strong);
   border-radius: 9999px;
@@ -1017,23 +1032,24 @@ const handleRefresh = async () => {
 }
 
 .toggle-switch.is-on {
-  border-color: var(--erj-accent);
-  background: var(--erj-accent);
+  border-color: var(--erj-cta-bg);
+  background: var(--erj-cta-bg);
 }
 
 .switch-thumb {
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 12px;
-  height: 12px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
-  background: #ffffff;
-  transition: transform 0.16s ease;
+  background: var(--erj-ink-muted);
+  transition: transform 0.16s ease, background-color 0.15s ease;
 }
 
 .toggle-switch.is-on .switch-thumb {
-  transform: translateX(14px);
+  transform: translateX(12px);
+  background: var(--erj-cta-ink);
 }
 
 .rule-preview {

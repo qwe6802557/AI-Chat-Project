@@ -968,8 +968,9 @@ const handleRenderPrompt = async (
 }
 
 .arg-pill.required {
-  background: var(--erj-accent-soft);
-  color: var(--erj-accent);
+  border: 1px solid var(--erj-border-default);
+  background: var(--erj-bg-well);
+  color: var(--erj-ink-primary);
 }
 
 .item-actions {
@@ -1000,12 +1001,13 @@ const handleRenderPrompt = async (
 }
 
 .row-btn.accent {
-  border-color: var(--erj-accent);
-  color: var(--erj-accent);
+  border-color: var(--erj-border-default);
+  color: var(--erj-ink-primary);
 }
 
 .row-btn.accent:hover:not(:disabled) {
-  background: var(--erj-accent-soft);
+  border-color: var(--erj-border-strong);
+  background: var(--erj-bg-hover);
 }
 
 .row-btn:disabled {
