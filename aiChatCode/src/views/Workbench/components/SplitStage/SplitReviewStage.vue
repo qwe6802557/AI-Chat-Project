@@ -354,9 +354,13 @@
       :source-branch="workspaceStore.gitSummary.branch"
       :default-target-branch="agentStore.activeWorktree?.baseBranch"
       :branches="workspaceStore.gitBranches"
+      :agent-busy="agentStore.isRunning"
       @close="worktreeMergeOpen = false"
       @merge="handleWorktreeMerge"
       @remove-only="handleWorktreeRemoveOnly"
+      @open-conflict-file="handleOpenConflictFile"
+      @open-terminal="handleOpenConflictTerminal"
+      @delegate-agent="handleDelegateConflictToAgent"
     />
   </section>
 </template>
@@ -375,6 +379,7 @@ import {
 } from 'lucide-vue-next'
 import type {
   GitDiffScope,
+  GitWorktreeMergeConflict,
   GitWorktreeMergeStrategy,
 } from '../../../../../electron/ipc/protocol'
 import { useAgentTaskStore } from '@/stores/agentTask'
@@ -706,6 +711,10 @@ const handleWorktreeMerge = async (payload: {
   mergeModalRef.value?.setSubmitting(true)
   try {
     const res = await workspaceStore.mergeWorktreeBack(payload)
+    if (!res.merged) {
+      mergeModalRef.value?.setConflict(res.conflict)
+      return
+    }
     if (res.cleanedUp) {
       agentStore.activeWorktree = null
       await agentStore.refreshSessions()
@@ -720,6 +729,33 @@ const handleWorktreeMerge = async (payload: {
     const errMsg = err instanceof Error ? err.message : '回流合并失败'
     mergeModalRef.value?.setSubmitting(false, errMsg)
   }
+}
+
+const handleOpenConflictFile = async (relativePath: string) => {
+  worktreeMergeOpen.value = false
+  layoutStore.splitCenterMode = 'editor'
+  await workspaceStore.openFile(relativePath, 'code')
+}
+
+const handleOpenConflictTerminal = () => {
+  worktreeMergeOpen.value = false
+  layoutStore.splitCenterMode = 'terminal'
+}
+
+const handleDelegateConflictToAgent = (conflict: GitWorktreeMergeConflict) => {
+  if (agentStore.isRunning) {
+    message.warning('当前会话有任务正在执行，请等待完成后再派发冲突解决')
+    return
+  }
+  worktreeMergeOpen.value = false
+  agentStore.mode = 'agent'
+  const fileListText = conflict.files.map((file) => `- ${file}`).join('\n')
+  const prompt = [
+    `当前隔离分支 \`${conflict.sourceBranch}\` 尝试合并回 \`${conflict.targetBranch}\` 时检测到合并冲突（主仓库已自动回滚并保持干净）。`,
+    '请在当前 Worktree 工作区中执行 `git merge ' + conflict.targetBranch + '` 同步基线并逐一解决以下冲突文件，确认无冲突标记、运行必要校验后提交变更，以便随后重新执行回流合并：',
+    fileListText,
+  ].join('\n')
+  void agentStore.startTask(prompt, conflict.files)
 }
 
 const handleWorktreeRemoveOnly = async (payload: { worktreePath: string }) => {

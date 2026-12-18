@@ -266,7 +266,7 @@ const handleListKeydown = (e: KeyboardEvent) => {
 .tool-btn.active {
   border-color: var(--erj-accent-border);
   background: var(--erj-accent-soft);
-  color: var(--erj-accent);
+  color: var(--erj-link-ink);
 }
 
 .tool-btn:disabled {
@@ -284,7 +284,7 @@ const handleListKeydown = (e: KeyboardEvent) => {
 .recent-label {
   flex-shrink: 0;
   font-size: 11px;
-  color: var(--erj-ink-subtle);
+  color: var(--erj-ink-muted);
 }
 
 .recent-chips {
@@ -351,7 +351,7 @@ const handleListKeydown = (e: KeyboardEvent) => {
 
 .dir-row.selected {
   background: var(--erj-accent-soft);
-  color: var(--erj-accent);
+  color: var(--erj-link-ink);
 }
 
 .dir-row.hidden {
@@ -364,7 +364,7 @@ const handleListKeydown = (e: KeyboardEvent) => {
 }
 
 .dir-row.selected .row-icon {
-  color: var(--erj-accent);
+  color: var(--erj-link-ink);
 }
 
 .row-name {

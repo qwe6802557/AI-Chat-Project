@@ -3,7 +3,11 @@ import fs from 'node:fs'
 import http from 'node:http'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { SshAuthPromptPayload } from '../../ipc/protocol'
-import { classifyAskpassPrompt, SshAskpassBroker } from '../ssh/ssh-askpass.broker'
+import {
+  classifyAskpassPrompt,
+  detectAllowEmptyPrompt,
+  SshAskpassBroker,
+} from '../ssh/ssh-askpass.broker'
 
 const activeBrokers: SshAskpassBroker[] = []
 
@@ -36,17 +40,27 @@ function runWrapper(
 }
 
 describe('SshAskpassBroker 纯内存交互认证中转器', () => {
-  it('准确分类 password / passphrase / verification 提示', () => {
+  it('准确分类 password / passphrase / 多类 MFA 动态码提示与空回车推送提示', () => {
     expect(classifyAskpassPrompt("ubuntu@10.0.0.1's password:")).toBe('password')
     expect(classifyAskpassPrompt("Enter passphrase for key '/home/u/.ssh/id_ed25519':")).toBe('passphrase')
     expect(classifyAskpassPrompt('Verification code:')).toBe('verification')
+    expect(classifyAskpassPrompt('One-time password (TOTP):')).toBe('verification')
+    expect(classifyAskpassPrompt('Google Authenticator code:')).toBe('verification')
+    expect(classifyAskpassPrompt('Duo passcode or option (1-3):')).toBe('verification')
+    expect(classifyAskpassPrompt('Enter 2FA security code:')).toBe('verification')
+    expect(classifyAskpassPrompt('请输入手机动态验证码：')).toBe('verification')
     expect(classifyAskpassPrompt('Custom question?')).toBe('other')
+
+    expect(detectAllowEmptyPrompt('Duo Push - Press Enter to send push notification:')).toBe(true)
+    expect(detectAllowEmptyPrompt('请按回车确认推送登录')).toBe(true)
+    expect(detectAllowEmptyPrompt("ubuntu@10.0.0.1's password:")).toBe(false)
   })
 
   it('校验 Bearer 令牌（错误令牌返回 403），并通过包装脚本完成提交、取消与 dispose 清理', async () => {
     const prompts: SshAuthPromptPayload[] = []
     const closed: string[] = []
     const waitingStates: boolean[] = []
+    const userCancelled: string[] = []
     let nextPromptResolver: ((p: SshAuthPromptPayload) => void) | null = null
     const waitForPrompt = (expectedCount: number): Promise<SshAuthPromptPayload> => {
       if (prompts.length >= expectedCount) return Promise.resolve(prompts[expectedCount - 1]!)
@@ -64,6 +78,7 @@ describe('SshAskpassBroker 纯内存交互认证中转器', () => {
       },
       onPromptClosed: (id) => closed.push(id),
       onWaitingChanged: (w) => waitingStates.push(w),
+      onUserCancel: (id) => userCancelled.push(id),
     })
     activeBrokers.push(broker)
 
@@ -98,6 +113,7 @@ describe('SshAskpassBroker 纯内存交互认证中转器', () => {
     )
     const firstPrompt = await firstPromptPromise
     expect(firstPrompt.kind).toBe('passphrase')
+    expect(firstPrompt.stepIndex).toBe(1)
     expect(waitingStates).toEqual([true])
 
     expect(broker.respond(firstPrompt.requestId, 'top-secret-pass')).toBe(true)
@@ -106,14 +122,18 @@ describe('SshAskpassBroker 纯内存交互认证中转器', () => {
     expect(submitRes.stdout.trim()).toBe('top-secret-pass')
     expect(closed).toContain(firstPrompt.requestId)
     expect(waitingStates).toEqual([true, false])
+    expect(userCancelled).toEqual([])
 
     const secondPromptPromise = waitForPrompt(2)
-    const cancelPromise = runWrapper(started.wrapperPath, "ubuntu@host's password:", started.env)
+    const cancelPromise = runWrapper(started.wrapperPath, 'Verification code:', started.env)
     const secondPrompt = await secondPromptPromise
+    expect(secondPrompt.kind).toBe('verification')
+    expect(secondPrompt.stepIndex).toBe(2)
     expect(broker.respond(secondPrompt.requestId, null)).toBe(true)
     const cancelRes = await cancelPromise
     expect(cancelRes.code).toBe(1)
     expect(cancelRes.stdout).toBe('')
+    expect(userCancelled).toEqual([secondPrompt.requestId])
 
     broker.dispose()
     expect(fs.existsSync(started.tmpDir)).toBe(false)

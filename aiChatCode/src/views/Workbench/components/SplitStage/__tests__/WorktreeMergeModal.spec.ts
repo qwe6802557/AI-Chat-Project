@@ -49,4 +49,55 @@ describe('WorktreeMergeModal', () => {
       { worktreePath: 'C:/AppData/worktrees/demo' },
     ])
   })
+
+  it('在收到结构化冲突时渲染远端 Worktree 冲突引导卡并支持文件定位、终端打开与派发 Agent，切换分支后自动清空', async () => {
+    const wrapper = mount(WorktreeMergeModal, {
+      props: {
+        open: true,
+        worktreePath: 'ssh://prod/home/ubuntu/.erj-code-server/worktrees/demo',
+        sourceBranch: 'wt/ssh-feat',
+        defaultTargetBranch: 'main',
+        branches: ['main', 'develop', 'wt/ssh-feat'],
+        agentBusy: false,
+      },
+      global: {
+        stubs: {
+          Teleport: true,
+        },
+      },
+    })
+
+    const conflict = {
+      sourceBranch: 'wt/ssh-feat',
+      targetBranch: 'main',
+      strategy: 'squash' as const,
+      files: ['src/app.ts', 'src/ssh.ts'],
+      worktreePath: 'ssh://prod/home/ubuntu/.erj-code-server/worktrees/demo',
+      parentRepoRoot: 'ssh://prod/home/ubuntu/repo',
+      abortedCleanly: true,
+      isRemote: true,
+    }
+    ;(wrapper.vm as unknown as { setConflict: (c: typeof conflict | null) => void }).setConflict(
+      conflict,
+    )
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.text()).toContain('检测到 2 个文件合并冲突')
+    expect(wrapper.text()).toContain('SSH 远端')
+    expect(wrapper.text()).toContain('git merge main')
+
+    await wrapper.find('.file-row').trigger('click')
+    expect(wrapper.emitted('open-conflict-file')?.[0]).toEqual(['src/app.ts'])
+
+    await wrapper.find('.act-ghost').trigger('click')
+    expect(wrapper.emitted('open-terminal')).toHaveLength(1)
+
+    await wrapper.find('.act-primary').trigger('click')
+    expect(wrapper.emitted('delegate-agent')?.[0]).toEqual([conflict])
+
+    // 切换目标基线分支自动清除旧冲突卡
+    await wrapper.find('#wt-target-branch').setValue('develop')
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.wt-conflict-card').exists()).toBe(false)
+  })
 })

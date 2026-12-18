@@ -1,5 +1,6 @@
 /* ERJ 家族全局设计令牌（Swiss Optical Ceramic v2.5 瑞士光学微立体陶瓷规范） */
 :root {
+  color-scheme: light;
   --erj-canvas: #FFFFFF;
   --erj-stage-bg: #FFFFFF;
   --erj-island-bg: #FFFFFF;
@@ -36,6 +37,7 @@
 
   --erj-accent: #2F75C3;
   --erj-accent-hover: #2563EB;
+  --erj-on-accent: #FFFFFF;
   --erj-accent-soft: #EFF6FF;
   --erj-accent-border: #BFDBFE;
   --erj-cyan: #38BDF8;
@@ -115,6 +117,7 @@
 
 /* ERJ Code V3 原生极简曜石深色令牌（#070708 一体平面 + #0C0C0E 边栏 + #131316 概览/输入舱） */
 :root[data-theme='dark'] {
+  color-scheme: dark;
   --erj-canvas: #070708;
   --erj-stage-bg: #070708;
   --erj-island-bg: #070708;
@@ -150,6 +153,7 @@
 
   --erj-accent: #2F71E3;
   --erj-accent-hover: #3B82F6;
+  --erj-on-accent: #FFFFFF;
   --erj-accent-soft: rgba(47, 113, 227, 0.16);
   --erj-accent-border: rgba(47, 113, 227, 0.38);
 
@@ -202,12 +206,21 @@
 :root[data-contrast='high'] {
   --erj-border: #94A3B8;
   --erj-border-hairline: #CBD5E1;
+  --erj-border-strong: #475569;
   --erj-ink-muted: #334155;
+  --erj-ink-subtle: #475569;
+  --erj-accent-border: #2563EB;
+  --erj-amber-border: #D97706;
+  --erj-coral-border: #DC2626;
 }
 
 :root[data-theme='dark'][data-contrast='high'] {
   --erj-border: #3F3F46;
   --erj-border-hairline: #2E2E34;
+  --erj-border-strong: #71717A;
   --erj-ink-muted: #B4B4BC;
-  --erj-ink-subtle: #8E8E93;
+  --erj-ink-subtle: #9A9AA6;
+  --erj-accent-border: #60A5FA;
+  --erj-amber-border: #F59E0B;
+  --erj-coral-border: #F87171;
 }

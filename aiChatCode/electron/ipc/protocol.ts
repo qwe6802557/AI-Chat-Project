@@ -150,17 +150,42 @@ export interface GitWorktreeCreateResult {
 export type GitWorktreeMergeStrategy = 'squash' | 'merge'
 
 /**
- * Worktree 回流合并结果
+ * Worktree 回流合并冲突结构化详情（主仓已自动回滚保持洁净）
  */
-export interface GitWorktreeMergeResult {
-  merged: boolean
-  targetBranch: string
+export interface GitWorktreeMergeConflict {
   sourceBranch: string
+  targetBranch: string
   strategy: GitWorktreeMergeStrategy
-  commitHash: string
-  cleanedUp: boolean
+  files: string[]
+  worktreePath: string
   parentRepoRoot: string
+  abortedCleanly: boolean
+  isRemote?: boolean
 }
+
+/**
+ * Worktree 回流合并结果（成功提交或结构化冲突回滚）
+ */
+export type GitWorktreeMergeResult =
+  | {
+      merged: true
+      targetBranch: string
+      sourceBranch: string
+      strategy: GitWorktreeMergeStrategy
+      commitHash: string
+      cleanedUp: boolean
+      parentRepoRoot: string
+    }
+  | {
+      merged: false
+      targetBranch: string
+      sourceBranch: string
+      strategy: GitWorktreeMergeStrategy
+      cleanedUp: false
+      parentRepoRoot: string
+      conflict: GitWorktreeMergeConflict
+      message: string
+    }
 
 /**
  * 绑定至会话的 Worktree 隔离元数据（会话本体仍归属父仓库桶）
@@ -874,6 +899,7 @@ export type SshConnectErrorCode =
   | 'host_key_changed'
   | 'node_missing'
   | 'auth_failed'
+  | 'auth_cancelled'
   | 'connect_failed'
 
 export interface SshHostConfig {
@@ -914,6 +940,8 @@ export interface SshAuthPromptPayload {
   prompt: string
   kind: SshAuthPromptKind
   echo: boolean
+  stepIndex?: number
+  allowEmpty?: boolean
 }
 
 export interface SshHostKeyFingerprint {

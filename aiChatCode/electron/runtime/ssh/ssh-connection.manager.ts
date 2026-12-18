@@ -368,6 +368,25 @@ export class SshConnectionManager {
     return { ok: false, code, message, details, host: view }
   }
 
+  private cancelConnect(host: SshHostConfig): SshConnectResult {
+    const meta = this.getMeta(host.id)
+    meta.status = 'idle'
+    meta.stage = undefined
+    meta.error = undefined
+    meta.errorCode = undefined
+    meta.failureDetails = undefined
+    const msg = '已取消 SSH 身份验证'
+    this.logBuffer.append({
+      hostId: host.id,
+      hostLabel: host.label,
+      level: 'info',
+      source: 'lifecycle',
+      message: `${msg}（${host.label}）`,
+    })
+    const view = this.emitHostState(host)
+    return { ok: false, code: 'auth_cancelled', message: msg, host: view }
+  }
+
   private async performConnect(
     host: SshHostConfig,
     interactiveOverride = false,
@@ -449,6 +468,7 @@ export class SshConnectionManager {
     let handshakeSettled = false
     let handshakeTimer: ReturnType<typeof setTimeout> | null = null
     let onHandshakeTimeout: (() => void) | null = null
+    let onAuthCancelled: (() => void) | null = null
 
     const clearHandshakeTimer = () => {
       if (handshakeTimer) {
@@ -476,6 +496,10 @@ export class SshConnectionManager {
             // 等待用户输入口令期间暂停握手超时，避免打字耗时导致误断连
             if (waiting) clearHandshakeTimer()
             else scheduleHandshakeTimer()
+          },
+          onUserCancel: () => {
+            // 用户显式取消当前验证时立即中止整次握手，避免 OpenSSH 继续连续弹出重试提示
+            onAuthCancelled?.()
           },
         },
         { promptTimeoutMs: this.promptTimeoutMs },
@@ -545,6 +569,17 @@ export class SshConnectionManager {
         clearHandshakeTimer()
         this.disposeAskpassBroker(host.id)
         void resultPromise.then(resolve)
+      }
+
+      onAuthCancelled = () => {
+        if (handshakeSettled) return
+        conn.closingIntentionally = true
+        try {
+          child.kill()
+        } catch {
+          // 忽略已退出进程
+        }
+        finishHandshake(Promise.resolve(this.cancelConnect(host)))
       }
 
       onHandshakeTimeout = () => {

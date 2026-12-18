@@ -116,7 +116,13 @@
             <div class="main-head-copy">
               <template v-if="isCreateMode">
                 <h3 class="main-title">新增 SSH 主机</h3>
-                <span class="main-sub">使用本机 OpenSSH 密钥认证（BatchMode），不修改 ~/.ssh/config</span>
+                <span class="main-sub">
+                  {{
+                    form.authMode === 'interactive'
+                      ? '支持纯内存交互式口令 / 动态验证码认证（绝不落盘），不修改 ~/.ssh/config'
+                      : '使用本机 OpenSSH 密钥或 ssh-agent 认证，不修改 ~/.ssh/config'
+                  }}
+                </span>
               </template>
               <template v-else-if="selectedHost">
                 <div class="title-line">
@@ -971,6 +977,8 @@ const handleConnect = async (targetHostId?: string, interactive = false) => {
     if (res.ok) {
       message.success(`已连接至 ${res.host.config.label}`)
       await loadInitialDirsForHost(id)
+    } else if (res.code === 'auth_cancelled') {
+      message.info(res.message)
     }
   } catch (err) {
     message.error(err instanceof Error ? err.message : 'SSH 连接失败')
@@ -1326,15 +1334,15 @@ onBeforeUnmount(() => {
   padding: 8px 8px 4px;
   font-size: 10.5px;
   font-weight: 500;
-  color: var(--erj-ink-subtle);
+  color: var(--erj-ink-muted);
   letter-spacing: 0.02em;
 }
 
 .host-row {
+  position: relative;
   width: 100%;
-  padding: 7px 8px;
+  padding: 7px 8px 7px 11px;
   border: none;
-  border-left: 3px solid transparent;
   border-radius: var(--erj-radius-sm);
   background: transparent;
   display: flex;
@@ -1345,6 +1353,17 @@ onBeforeUnmount(() => {
   transition: background-color 0.12s ease;
 }
 
+.host-row::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
+  border-radius: 99px;
+  background: transparent;
+}
+
 .host-row:hover {
   background: var(--erj-surface-subtle);
 }
@@ -1353,17 +1372,20 @@ onBeforeUnmount(() => {
   background: var(--erj-pill-active);
 }
 
-.host-row.st-connected {
-  border-left-color: var(--erj-mint);
+.host-row.st-connected::before {
+  background: var(--erj-mint);
 }
 
-.host-row.st-connecting,
-.host-row.st-disconnected {
-  border-left-color: var(--erj-amber);
+.host-row.st-connecting::before {
+  background: var(--erj-accent);
 }
 
-.host-row.st-error {
-  border-left-color: var(--erj-coral);
+.host-row.st-disconnected::before {
+  background: var(--erj-amber);
+}
+
+.host-row.st-error::before {
+  background: var(--erj-coral);
 }
 
 .host-dot {
@@ -2010,30 +2032,35 @@ onBeforeUnmount(() => {
 .auth-seg {
   display: inline-grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  padding: 2px;
-  gap: 2px;
+  padding: 3px;
+  gap: 3px;
   border-radius: var(--erj-radius-sm);
   border: 1px solid var(--erj-border);
-  background: var(--erj-surface-subtle);
-  max-width: 300px;
+  background: var(--erj-surface-code);
+  max-width: 304px;
 }
 
 .auth-seg-btn {
   height: 26px;
   padding: 0 10px;
-  border: none;
+  border: 1px solid transparent;
   border-radius: 5px;
   background: transparent;
   color: var(--erj-ink-muted);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.auth-seg-btn:hover:not(.active) {
+  color: var(--erj-ink-primary);
 }
 
 .auth-seg-btn.active {
-  background: var(--erj-surface);
-  color: var(--erj-ink-primary);
+  background: var(--erj-accent-soft);
+  border-color: var(--erj-accent-border);
+  color: var(--erj-link-ink);
   box-shadow: var(--erj-shadow-subtle);
 }
 </style>

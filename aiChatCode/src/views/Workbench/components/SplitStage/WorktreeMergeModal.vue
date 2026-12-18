@@ -48,7 +48,7 @@
                 @click="strategy = 'merge'"
               >
                 <span class="opt-title">普通 Merge</span>
-                <span class="opt-desc">使用 --no-ff 保留隔离分支的完整逐条提交历史</span>
+                <span class="opt-desc">使用 --no-ff 保留隔离分支的完整提交历史</span>
               </button>
             </div>
           </div>
@@ -69,7 +69,16 @@
             <span>合并成功后同步清理 Worktree 目录与临时分支（自动释放终端与监听句柄）</span>
           </label>
 
-          <div v-if="errorText" class="wt-error-box">{{ errorText }}</div>
+          <WorktreeConflictGuide
+            v-if="conflictState"
+            :conflict="conflictState"
+            :agent-busy="agentBusy"
+            @open-file="emit('open-conflict-file', $event)"
+            @open-terminal="emit('open-terminal')"
+            @delegate-agent="emit('delegate-agent', $event)"
+          />
+
+          <div v-else-if="errorText" class="wt-error-box">{{ errorText }}</div>
         </div>
 
         <footer class="wt-modal-foot">
@@ -114,11 +123,11 @@
             </button>
             <button
               type="button"
-              class="wt-primary-btn"
+              :class="conflictState ? 'wt-ghost-btn' : 'wt-primary-btn'"
               :disabled="submitting || !selectedTargetBranch"
               @click="handleMerge"
             >
-              {{ submitting ? '处理中...' : '执行回流合并' }}
+              {{ submitting ? '处理中...' : conflictState ? '重新尝试合并' : '执行回流合并' }}
             </button>
           </div>
         </footer>
@@ -130,7 +139,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ArrowRight, GitMerge, X } from 'lucide-vue-next'
-import type { GitWorktreeMergeStrategy } from '../../../../../electron/ipc/protocol'
+import type {
+  GitWorktreeMergeConflict,
+  GitWorktreeMergeStrategy,
+} from '../../../../../electron/ipc/protocol'
+import WorktreeConflictGuide from './WorktreeConflictGuide.vue'
 
 const props = defineProps<{
   open: boolean
@@ -138,6 +151,7 @@ const props = defineProps<{
   sourceBranch: string
   defaultTargetBranch?: string
   branches: string[]
+  agentBusy?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -152,6 +166,9 @@ const emit = defineEmits<{
     },
   ]
   'remove-only': [payload: { worktreePath: string }]
+  'open-conflict-file': [relativePath: string]
+  'open-terminal': []
+  'delegate-agent': [conflict: GitWorktreeMergeConflict]
 }>()
 
 const strategy = ref<GitWorktreeMergeStrategy>('squash')
@@ -161,6 +178,7 @@ const cleanupAfterMerge = ref(true)
 const confirmRemoveOnly = ref(false)
 const submitting = ref(false)
 const errorText = ref('')
+const conflictState = ref<GitWorktreeMergeConflict | null>(null)
 
 const candidateBranches = computed(() => {
   const filtered = props.branches.filter((b) => b && b !== props.sourceBranch)
@@ -179,6 +197,7 @@ watch(
   (isOpen) => {
     if (!isOpen) return
     errorText.value = ''
+    conflictState.value = null
     confirmRemoveOnly.value = false
     submitting.value = false
     selectedTargetBranch.value =
@@ -189,12 +208,27 @@ watch(
   },
 )
 
+watch([selectedTargetBranch, strategy], () => {
+  if (conflictState.value) {
+    conflictState.value = null
+  }
+})
+
 const setSubmitting = (busy: boolean, error = '') => {
   submitting.value = busy
   errorText.value = error
+  if (busy || error) {
+    conflictState.value = null
+  }
 }
 
-defineExpose({ setSubmitting })
+const setConflict = (conflict: GitWorktreeMergeConflict | null) => {
+  submitting.value = false
+  errorText.value = ''
+  conflictState.value = conflict
+}
+
+defineExpose({ setSubmitting, setConflict })
 
 const handleClose = () => {
   if (submitting.value) return
@@ -204,6 +238,7 @@ const handleClose = () => {
 const handleMerge = () => {
   if (!selectedTargetBranch.value || submitting.value) return
   errorText.value = ''
+  conflictState.value = null
   emit('merge', {
     worktreePath: props.worktreePath,
     targetBranch: selectedTargetBranch.value,
@@ -216,6 +251,7 @@ const handleMerge = () => {
 const handleRemoveOnly = () => {
   if (submitting.value) return
   errorText.value = ''
+  conflictState.value = null
   emit('remove-only', { worktreePath: props.worktreePath })
 }
 </script>
@@ -225,7 +261,8 @@ const handleRemoveOnly = () => {
   position: fixed;
   inset: 0;
   z-index: 1200;
-  background: rgba(7, 8, 10, 0.52);
+  background: var(--erj-modal-backdrop);
+  backdrop-filter: blur(8px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -235,10 +272,11 @@ const handleRemoveOnly = () => {
 .wt-modal-card {
   width: 100%;
   max-width: 520px;
-  border-radius: 14px;
+  max-height: min(88vh, 720px);
+  border-radius: var(--erj-radius-lg);
   border: 1px solid var(--erj-border);
   background: var(--erj-surface);
-  box-shadow: var(--erj-shadow-floating);
+  box-shadow: var(--erj-shadow-modal);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -246,6 +284,7 @@ const handleRemoveOnly = () => {
 
 .wt-modal-head {
   height: 44px;
+  flex-shrink: 0;
   padding: 0 16px;
   border-bottom: 1px solid var(--erj-border-hairline);
   display: flex;
@@ -288,6 +327,9 @@ const handleRemoveOnly = () => {
 }
 
 .wt-modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   padding: 16px;
   display: flex;
   flex-direction: column;
@@ -322,11 +364,12 @@ const handleRemoveOnly = () => {
 .branch-pill {
   height: 30px;
   padding: 0 10px;
-  border-radius: 7px;
-  border: 1px solid var(--erj-border);
-  background: var(--erj-surface-subtle);
-  color: var(--erj-accent);
+  border-radius: var(--erj-radius-sm);
+  border: 1px solid var(--erj-accent-border);
+  background: var(--erj-accent-soft);
+  color: var(--erj-link-ink);
   font-size: 12px;
+  font-weight: 500;
   display: inline-flex;
   align-items: center;
   overflow: hidden;
@@ -338,7 +381,7 @@ const handleRemoveOnly = () => {
 .wt-input {
   height: 30px;
   padding: 0 10px;
-  border-radius: 7px;
+  border-radius: var(--erj-radius-sm);
   border: 1px solid var(--erj-border);
   background: var(--erj-stage-bg);
   color: var(--erj-ink-primary);
@@ -408,15 +451,17 @@ const handleRemoveOnly = () => {
 
 .wt-error-box {
   padding: 8px 10px;
-  border-radius: 7px;
-  border: 1px solid var(--erj-coral);
-  background: rgba(244, 63, 94, 0.08);
-  color: var(--erj-coral);
+  border-radius: var(--erj-radius-sm);
+  border: 1px solid var(--erj-coral-border);
+  border-left: 3px solid var(--erj-coral);
+  background: var(--erj-coral-soft);
+  color: var(--erj-diff-del-ink);
   font-size: 11.5px;
   line-height: 1.45;
 }
 
 .wt-modal-foot {
+  flex-shrink: 0;
   padding: 12px 16px;
   border-top: 1px solid var(--erj-border-hairline);
   display: flex;
@@ -456,7 +501,7 @@ const handleRemoveOnly = () => {
 }
 
 .wt-danger-ghost:hover:not(:disabled) {
-  background: rgba(244, 63, 94, 0.08);
+  background: var(--erj-coral-soft);
 }
 
 .wt-danger-solid {
@@ -465,7 +510,7 @@ const handleRemoveOnly = () => {
   border-radius: 6px;
   border: none;
   background: var(--erj-coral);
-  color: #ffffff;
+  color: var(--erj-on-accent, #ffffff);
   font-size: 12px;
   cursor: pointer;
 }
@@ -476,7 +521,7 @@ const handleRemoveOnly = () => {
   border-radius: 6px;
   border: none;
   background: var(--erj-accent);
-  color: #ffffff;
+  color: var(--erj-on-accent, #ffffff);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;

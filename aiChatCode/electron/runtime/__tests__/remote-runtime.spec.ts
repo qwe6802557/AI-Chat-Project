@@ -178,10 +178,42 @@ describe('remote-runtime NDJSON-RPC 调度器与帧协议', () => {
       })
       expect(created2.ok).toBe(true)
       const wt2Path = (created2.data as { worktreePath: string }).worktreePath
+
+      // 制造远端 Worktree 与主仓同名文件冲突，验证返回结构化冲突并保留 Worktree 目录
+      await fs.writeFile(path.join(repo, 'feat.ts'), 'export const ok = "main"\n', 'utf8')
+      await execGit(repo, ['add', 'feat.ts'])
+      await execGit(repo, ['commit', '-m', 'chore: main modify feat'])
+      await fs.writeFile(path.join(wt2Path, 'feat.ts'), 'export const ok = "wt"\n', 'utf8')
+      await execGit(wt2Path, ['add', 'feat.ts'])
+      await execGit(wt2Path, ['commit', '-m', 'chore: wt modify feat'])
+
+      const conflictRes = await dispatcher.dispatch({
+        id: 'wt-conflict',
+        method: 'git:worktree-merge',
+        params: {
+          worktreePath: wt2Path,
+          targetBranch: 'main',
+          strategy: 'squash',
+          cleanupAfterMerge: true,
+        },
+      })
+      expect(conflictRes.ok).toBe(true)
+      expect(conflictRes.data).toMatchObject({
+        merged: false,
+        cleanedUp: false,
+        conflict: {
+          sourceBranch: 'wt/remote-drop',
+          targetBranch: 'main',
+          files: ['feat.ts'],
+          abortedCleanly: true,
+        },
+      })
+      await expect(fs.access(wt2Path)).resolves.toBeUndefined()
+
       const removed = await dispatcher.dispatch({
         id: 'wt-5',
         method: 'git:worktree-remove',
-        params: { workspaceRoot: repo, worktreePath: wt2Path, deleteBranch: true, forceRemove: true },
+        params: { workspaceRoot: repo, worktreePath: wt2Path, deleteBranch: false, forceRemove: true },
       })
       expect(removed.ok).toBe(true)
       await expect(fs.access(wt2Path)).rejects.toThrow()

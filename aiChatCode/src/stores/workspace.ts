@@ -840,7 +840,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       commitMessage: params.commitMessage,
       cleanupAfterMerge: params.cleanupAfterMerge,
     })
-    if (res.cleanedUp) {
+    if (res.merged && res.cleanedUp) {
       await openWorkspace(res.parentRepoRoot, { recordRecent: true })
     } else {
       await Promise.all([refreshGitStatus(), refreshGitBranches(), refreshWorktrees()])

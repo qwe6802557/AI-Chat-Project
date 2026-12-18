@@ -242,11 +242,15 @@ export class GitWorktreeService {
   /**
    * 提取冲突文件列表并立刻回滚未完成的合并状态，确保主仓绝不残留在半冲突态
    */
-  private async abortFailedMergeAndBuildError(
-    mainRepoRoot: string,
-    strategy: GitWorktreeMergeStrategy,
-    rawErr: unknown,
-  ): Promise<never> {
+  private async abortFailedMergeAndBuildResult(params: {
+    mainRepoRoot: string
+    worktreePath: string
+    sourceBranch: string
+    targetBranch: string
+    strategy: GitWorktreeMergeStrategy
+    rawErr: unknown
+  }): Promise<GitWorktreeMergeResult> {
+    const { mainRepoRoot, worktreePath, sourceBranch, targetBranch, strategy, rawErr } = params
     const conflictOut = await execGit(mainRepoRoot, [
       'diff',
       '--name-only',
@@ -265,15 +269,34 @@ export class GitWorktreeService {
       })
     }
 
+    const postStatusOut = await execGit(mainRepoRoot, ['status', '--porcelain=v1']).catch(() => 'dirty')
+    const abortedCleanly = postStatusOut.trim().length === 0
+
     if (conflictFiles.length > 0) {
       const preview = conflictFiles.slice(0, 6).join('、')
       const suffix = conflictFiles.length > 6 ? ` 等 ${conflictFiles.length} 个文件` : ''
-      throw new Error(
-        `合并存在冲突（${preview}${suffix}），已自动回滚并保持主仓工作区干净。请在 Worktree 分支同步基线解决冲突后再合并`,
-      )
+      const message = `合并存在冲突（${preview}${suffix}），已自动回滚并保持主仓工作区干净。请在 Worktree 分支同步基线解决冲突后再合并`
+      return {
+        merged: false,
+        targetBranch,
+        sourceBranch,
+        strategy,
+        cleanedUp: false,
+        parentRepoRoot: mainRepoRoot,
+        conflict: {
+          sourceBranch,
+          targetBranch,
+          strategy,
+          files: conflictFiles,
+          worktreePath,
+          parentRepoRoot: mainRepoRoot,
+          abortedCleanly,
+        },
+        message,
+      }
     }
-    const fallbackMsg = rawErr instanceof Error ? rawErr.message : String(rawErr)
-    throw new Error(`合并失败并已保持主仓干净：${fallbackMsg}`)
+    const detail = rawErr instanceof Error ? rawErr.message : String(rawErr)
+    throw new Error(`合并失败并已保持主仓干净：${detail}`)
   }
 
   /**
@@ -329,7 +352,14 @@ export class GitWorktreeService {
       try {
         await execGit(mainRepoRoot, ['merge', '--squash', sourceBranch])
       } catch (err) {
-        await this.abortFailedMergeAndBuildError(mainRepoRoot, 'squash', err)
+        return this.abortFailedMergeAndBuildResult({
+          mainRepoRoot,
+          worktreePath: wtItem.path,
+          sourceBranch,
+          targetBranch,
+          strategy: 'squash',
+          rawErr: err,
+        })
       }
       const stagedAfterSquash = (
         await execGit(mainRepoRoot, ['diff', '--cached', '--name-only'])
@@ -342,7 +372,14 @@ export class GitWorktreeService {
       try {
         await execGit(mainRepoRoot, ['merge', '--no-ff', '-m', finalMessage, sourceBranch])
       } catch (err) {
-        await this.abortFailedMergeAndBuildError(mainRepoRoot, 'merge', err)
+        return this.abortFailedMergeAndBuildResult({
+          mainRepoRoot,
+          worktreePath: wtItem.path,
+          sourceBranch,
+          targetBranch,
+          strategy: 'merge',
+          rawErr: err,
+        })
       }
     }
 

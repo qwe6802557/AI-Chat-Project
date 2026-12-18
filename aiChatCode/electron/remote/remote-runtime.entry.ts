@@ -438,7 +438,7 @@ export function createRemoteRuntimeDispatcher(options: {
           cleanupAfterMerge:
             params.cleanupAfterMerge === undefined ? true : Boolean(params.cleanupAfterMerge),
         })
-        if (result.cleanedUp) {
+        if (result.merged && result.cleanedUp) {
           evictRootCaches(worktreePath)
         }
         return result

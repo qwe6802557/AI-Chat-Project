@@ -362,4 +362,106 @@ setInterval(() => {}, 1000);
       mgr.disposeAll()
     }
   }, 20_000)
+
+  it('支持多步 MFA（口令 + 动态验证码）递增步序，并在用户取消时立即中止握手返回 auth_cancelled', async () => {
+    const root = await makeTempDir()
+    const bundlePath = path.join(root, 'remote-runtime.mjs')
+    await fs.writeFile(bundlePath, Buffer.from('export const ok = true;\n', 'utf8'))
+
+    const mfaScript = path.join(root, 'mock-mfa-ssh.cjs')
+    await fs.writeFile(
+      mfaScript,
+      `
+const { execFileSync } = require('child_process');
+const askpass = process.env.SSH_ASKPASS;
+const ask = (prompt) => process.platform === 'win32'
+  ? execFileSync('cmd.exe', ['/d', '/s', '/c', askpass, prompt], { encoding: 'utf8' }).trim()
+  : execFileSync(askpass, [prompt], { encoding: 'utf8' }).trim();
+const p1 = ask("Enter passphrase for key '/home/u/.ssh/id_rsa':");
+if (p1 !== 'pass-1') process.exit(255);
+const p2 = ask('Google Authenticator Verification code:');
+if (p2 !== '482910') {
+  // 若未被中止则会继续弹出第 3 次提示
+  ask('Retry Verification code:');
+  process.exit(255);
+}
+process.stdout.write('ERJ_RPC:' + JSON.stringify({
+  kind: 'event',
+  type: 'ready',
+  payload: { protocol: 1, pid: process.pid, nodeVersion: '22.12.0', platform: 'linux', arch: 'x64', homedir: '/home/ubuntu' },
+}) + '\\n');
+setInterval(() => {}, 1000);
+`,
+      'utf8',
+    )
+
+    const store = new SshHostStore(path.join(root, 'data'), {
+      sshConfigPath: path.join(root, 'missing-config'),
+    })
+    const { savedHost } = await store.saveHost({
+      label: 'MFA Host',
+      hostName: '10.0.0.8',
+      port: 22,
+      user: 'ubuntu',
+      authMode: 'interactive',
+    })
+
+    const receivedSteps: Array<{ stepIndex?: number; kind: string }> = []
+    let shouldCancelSecond = false
+    let capturedAskpassDir = ''
+    const mgr = new SshConnectionManager(
+      store,
+      {
+        onAuthPrompt: (prompt) => {
+          receivedSteps.push({ stepIndex: prompt.stepIndex, kind: prompt.kind })
+          const reply =
+            prompt.kind === 'passphrase'
+              ? 'pass-1'
+              : shouldCancelSecond
+                ? null
+                : '482910'
+          setTimeout(() => {
+            mgr.respondAuthPrompt(prompt.requestId, reply)
+          }, 20)
+        },
+      },
+      {
+        agentBundlePath: bundlePath,
+        sshBinary: process.execPath,
+        handshakeTimeoutMs: 8000,
+        spawnProcess: (_cmd, args, options) => {
+          capturedAskpassDir = path.dirname(String(options.env?.SSH_ASKPASS || ''))
+          return spawn(process.execPath, [mfaScript, ...args], options)
+        },
+      },
+    )
+
+    try {
+      const okRes = await mgr.connect(savedHost.id)
+      expect(okRes.ok).toBe(true)
+      expect(receivedSteps).toEqual([
+        { stepIndex: 1, kind: 'passphrase' },
+        { stepIndex: 2, kind: 'verification' },
+      ])
+      expect(fsSync.existsSync(capturedAskpassDir)).toBe(false)
+
+      await mgr.disconnect(savedHost.id)
+      receivedSteps.length = 0
+      shouldCancelSecond = true
+
+      const cancelRes = await mgr.connect(savedHost.id)
+      expect(cancelRes.ok).toBe(false)
+      if (!cancelRes.ok) {
+        expect(cancelRes.code).toBe('auth_cancelled')
+        expect(cancelRes.host.status).toBe('idle')
+      }
+      expect(receivedSteps).toEqual([
+        { stepIndex: 1, kind: 'passphrase' },
+        { stepIndex: 2, kind: 'verification' },
+      ])
+      expect(fsSync.existsSync(capturedAskpassDir)).toBe(false)
+    } finally {
+      mgr.disposeAll()
+    }
+  }, 20_000)
 })

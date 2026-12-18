@@ -3,9 +3,17 @@
     <header class="card-head">
       <KeyRound :size="16" :stroke-width="1.75" class="head-icon" />
       <div class="head-copy">
-        <h4 class="card-title">{{ titleText }}</h4>
+        <div class="title-row">
+          <h4 class="card-title">{{ titleText }}</h4>
+          <span v-if="stepIndex > 1" class="step-badge">第 {{ stepIndex }} 步验证</span>
+        </div>
         <p class="card-sub">
-          主机 {{ prompt.hostLabel }} 请求交互式凭据验证（已暂停握手超时计时）。
+          <template v-if="stepIndex > 1">
+            上一步凭据已提交，请继续完成主机 {{ prompt.hostLabel }} 的二次验证（已暂停超时计时）。
+          </template>
+          <template v-else>
+            主机 {{ prompt.hostLabel }} 请求交互式凭据验证（已暂停握手超时计时）。
+          </template>
         </p>
       </div>
     </header>
@@ -25,6 +33,8 @@
             class="secret-input mono-num"
             :placeholder="inputPlaceholder"
             autocomplete="off"
+            autocapitalize="off"
+            autocorrect="off"
             spellcheck="false"
             :disabled="submitting"
             @keydown.esc.prevent.stop="handleCancel"
@@ -58,10 +68,10 @@
         <button
           type="submit"
           class="btn-primary"
-          :disabled="submitting || secretValue.length === 0"
+          :disabled="!canSubmit"
         >
           <span v-if="submitting" class="submit-dot" aria-hidden="true" />
-          <span>{{ submitting ? '验证中...' : '提交验证' }}</span>
+          <span>{{ submitLabel }}</span>
         </button>
       </footer>
     </form>
@@ -87,6 +97,18 @@ const inputRef = ref<HTMLInputElement | null>(null)
 const secretValue = ref('')
 const revealed = ref(false)
 
+const stepIndex = computed(() => Math.max(1, props.prompt.stepIndex ?? 1))
+
+const canSubmit = computed(
+  () => !props.submitting && (secretValue.value.length > 0 || Boolean(props.prompt.allowEmpty)),
+)
+
+const submitLabel = computed(() => {
+  if (props.submitting) return '验证中...'
+  if (props.prompt.allowEmpty && secretValue.value.length === 0) return '确认并继续'
+  return '提交验证'
+})
+
 const titleText = computed(() => {
   if (props.prompt.kind === 'passphrase') return '请输入私钥解密口令'
   if (props.prompt.kind === 'verification') return '请输入动态验证码'
@@ -96,11 +118,12 @@ const titleText = computed(() => {
 
 const inputLabel = computed(() => {
   if (props.prompt.kind === 'passphrase') return '私钥口令（Passphrase）'
-  if (props.prompt.kind === 'verification') return '一次性验证码'
+  if (props.prompt.kind === 'verification') return '动态验证码 / 二次验证'
   return '密码 / 口令'
 })
 
 const inputPlaceholder = computed(() => {
+  if (props.prompt.allowEmpty) return '直接回车确认推送或输入动态验证码'
   if (props.prompt.kind === 'passphrase') return '输入私钥解密口令后回车'
   if (props.prompt.kind === 'verification') return '输入 6 位或动态验证码'
   return '输入密码后回车提交'
@@ -126,7 +149,7 @@ onMounted(() => {
 })
 
 const handleSubmit = () => {
-  if (props.submitting || secretValue.value.length === 0) return
+  if (!canSubmit.value) return
   const payload = secretValue.value
   secretValue.value = ''
   emit('submit', props.prompt.requestId, payload)
@@ -142,7 +165,7 @@ const handleCancel = () => {
 <style scoped>
 .auth-prompt-card {
   border-radius: var(--erj-radius-md);
-  border: 1px solid var(--erj-border);
+  border: 1px solid var(--erj-accent-border);
   border-left: 3px solid var(--erj-accent);
   background: var(--erj-accent-soft);
   padding: 14px 16px;
@@ -171,11 +194,32 @@ const handleCancel = () => {
   gap: 3px;
 }
 
+.title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .card-title {
   margin: 0;
   font-size: 13px;
   font-weight: 600;
   color: var(--erj-ink-primary);
+}
+
+.step-badge {
+  height: 19px;
+  padding: 0 7px;
+  border-radius: 4px;
+  border: 1px solid var(--erj-accent-border);
+  background: var(--erj-surface);
+  color: var(--erj-link-ink);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
 }
 
 .card-sub,
@@ -236,6 +280,11 @@ const handleCancel = () => {
   font-size: 12.5px;
   outline: none;
   transition: border-color 0.14s ease;
+}
+
+.secret-input::placeholder {
+  font-family: var(--erj-font-body);
+  color: var(--erj-ink-subtle);
 }
 
 .secret-input:focus {

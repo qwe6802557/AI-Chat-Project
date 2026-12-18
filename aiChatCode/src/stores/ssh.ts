@@ -151,7 +151,7 @@ export const useSshStore = defineStore('ssh', () => {
 
   const applyConnectResult = (hostId: string, res: SshConnectResult): SshConnectResult => {
     upsertHostView(res.host)
-    if (res.ok) {
+    if (res.ok || res.code === 'auth_cancelled') {
       clearFailure(hostId)
     } else {
       recordFailure(hostId, res.code, res.message, res.details)

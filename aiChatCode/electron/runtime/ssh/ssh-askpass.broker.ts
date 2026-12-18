@@ -23,7 +23,7 @@ export interface SshAskpassStartResult {
 }
 
 /**
- * 根据 OpenSSH 原始提示语判断交互凭据类别
+ * 根据 OpenSSH 原始提示语判断交互凭据类别（优先识别私钥口令与多因素动态验证码）
  */
 export function classifyAskpassPrompt(prompt: string): SshAuthPromptKind {
   const lower = prompt.toLowerCase()
@@ -31,13 +31,24 @@ export function classifyAskpassPrompt(prompt: string): SshAuthPromptKind {
   if (
     lower.includes('verification code') ||
     lower.includes('one-time') ||
-    lower.includes('otp') ||
-    lower.includes('token')
+    lower.includes('authenticator') ||
+    lower.includes('security code') ||
+    lower.includes('passcode') ||
+    lower.includes('challenge') ||
+    lower.includes('验证码') ||
+    /\b(otp|totp|2fa|mfa|duo|sms|pin|token)\b/i.test(lower)
   ) {
     return 'verification'
   }
-  if (lower.includes('password') || lower.includes('passcode')) return 'password'
+  if (lower.includes('password') || lower.includes('密码')) return 'password'
   return 'other'
+}
+
+/**
+ * 判断交互提示是否属于允许直接回车确认的推送类二次验证
+ */
+export function detectAllowEmptyPrompt(prompt: string): boolean {
+  return /\b(press|hit)\s+enter\b|push\s+notification|按回车/i.test(prompt)
 }
 
 // 静态无密钥客户端脚本：仅通过 127.0.0.1 回环与随机 Bearer 令牌向本进程 Broker 请求用户输入
@@ -101,6 +112,7 @@ export class SshAskpassBroker {
   private server: http.Server | null = null
   private tmpDir = ''
   private disposed = false
+  private promptSeq = 0
 
   constructor(
     private readonly hostId: string,
@@ -109,6 +121,7 @@ export class SshAskpassBroker {
       onPrompt: (payload: SshAuthPromptPayload) => void
       onPromptClosed: (requestId: string) => void
       onWaitingChanged?: (waiting: boolean) => void
+      onUserCancel?: (requestId: string) => void
     },
     options?: {
       promptTimeoutMs?: number
@@ -227,6 +240,8 @@ export class SshAskpassBroker {
       }
 
       const kind = classifyAskpassPrompt(promptText)
+      const stepIndex = ++this.promptSeq
+      const allowEmpty = detectAllowEmptyPrompt(promptText)
       this.callbacks.onPrompt({
         requestId,
         hostId: this.hostId,
@@ -234,14 +249,18 @@ export class SshAskpassBroker {
         prompt: promptText,
         kind,
         echo: false,
+        stepIndex,
+        allowEmpty,
       })
     })
 
-    res.writeHead(200, { 'Content-Type': 'application/json' })
-    if (value === null) {
-      res.end(JSON.stringify({ cancelled: true }))
-    } else {
-      res.end(JSON.stringify({ value }))
+    if (!res.writableEnded && !res.destroyed) {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      if (value === null) {
+        res.end(JSON.stringify({ cancelled: true }))
+      } else {
+        res.end(JSON.stringify({ value }))
+      }
     }
   }
 
@@ -259,7 +278,11 @@ export class SshAskpassBroker {
   }
 
   respond(requestId: string, value: string | null): boolean {
-    return this.finishPrompt(requestId, value)
+    const accepted = this.finishPrompt(requestId, value)
+    if (accepted && value === null) {
+      this.callbacks.onUserCancel?.(requestId)
+    }
+    return accepted
   }
 
   dispose(): void {

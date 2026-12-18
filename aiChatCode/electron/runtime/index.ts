@@ -1090,6 +1090,18 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
         )
         const parentUri = formatSshWorkspaceUri(hostId, result.parentRepoRoot)
         const wtUri = formatSshWorkspaceUri(hostId, remoteWtPath)
+        if (!result.merged) {
+          return {
+            ...result,
+            parentRepoRoot: parentUri,
+            conflict: {
+              ...result.conflict,
+              worktreePath: formatSshWorkspaceUri(hostId, result.conflict.worktreePath),
+              parentRepoRoot: parentUri,
+              isRemote: true,
+            },
+          }
+        }
         if (result.cleanedUp) {
           await sessionStore.markWorktreeCleaned(parentUri, wtUri)
           if (normalizePathKey(activeRemoteTarget.workspaceUri) === normalizePathKey(wtUri)) {
@@ -1117,7 +1129,7 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
         cleanupAfterMerge: req.cleanupAfterMerge,
         releaseHandles: releaseDirectoryHandles,
       })
-      if (result.cleanedUp) {
+      if (result.merged && result.cleanedUp) {
         await sessionStore.markWorktreeCleaned(result.parentRepoRoot, req.worktreePath)
         if (normalizePathKey(guard.getRoot()) === normalizePathKey(req.worktreePath)) {
           activeGuard = new WorkspaceGuard(result.parentRepoRoot)

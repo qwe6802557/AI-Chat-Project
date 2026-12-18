@@ -107,7 +107,7 @@ describe('GitWorktreeService', () => {
     expect(branches.branches).not.toContain('wt/feat-auth')
   }, 30_000)
 
-  it('合并遇到冲突时立即自动回滚保持主仓干净并透出冲突文件名', async () => {
+  it('合并遇到冲突时立即自动回滚保持主仓干净并返回结构化冲突清单（覆盖 merge 与 squash）', async () => {
     const mainRepo = await makeTempDir('erj-wt-conflict-main-')
     const userDataDir = await makeTempDir('erj-wt-conflict-data-')
     await initMainRepo(mainRepo)
@@ -129,21 +129,42 @@ describe('GitWorktreeService', () => {
     await wsService.stageFiles(created.worktreePath, ['app.ts'], true)
     await wsService.commit(created.worktreePath, 'chore: wt edit')
 
-    await expect(
-      wtService.mergeWorktreeBack({
-        worktreePath: created.worktreePath,
-        targetBranch: 'main',
-        strategy: 'merge',
-        cleanupAfterMerge: false,
-      }),
-    ).rejects.toThrow(/合并存在冲突.*app\.ts/)
+    const mergeRes = await wtService.mergeWorktreeBack({
+      worktreePath: created.worktreePath,
+      targetBranch: 'main',
+      strategy: 'merge',
+      cleanupAfterMerge: false,
+    })
+    expect(mergeRes.merged).toBe(false)
+    if (!mergeRes.merged) {
+      expect(mergeRes.cleanedUp).toBe(false)
+      expect(mergeRes.conflict.files).toEqual(['app.ts'])
+      expect(mergeRes.conflict.sourceBranch).toBe('wt/conflict-branch')
+      expect(mergeRes.conflict.targetBranch).toBe('main')
+      expect(mergeRes.conflict.strategy).toBe('merge')
+      expect(mergeRes.conflict.abortedCleanly).toBe(true)
+    }
 
-    // 验证主仓已干净回滚，无残留冲突标记
+    const squashRes = await wtService.mergeWorktreeBack({
+      worktreePath: created.worktreePath,
+      targetBranch: 'main',
+      strategy: 'squash',
+      cleanupAfterMerge: true,
+    })
+    expect(squashRes.merged).toBe(false)
+    if (!squashRes.merged) {
+      expect(squashRes.conflict.strategy).toBe('squash')
+      expect(squashRes.conflict.files).toEqual(['app.ts'])
+      expect(squashRes.conflict.abortedCleanly).toBe(true)
+    }
+
+    // 验证主仓已干净回滚，无残留冲突标记且隔离目录未被误删
     const mainStatus = await wsService.getStatus(mainRepo)
     expect(mainStatus.dirtyCount).toBe(0)
     expect(
       (await fsp.readFile(path.join(mainRepo, 'app.ts'), 'utf8')).replace(/\r\n/g, '\n'),
     ).toBe('export const version = 100\n')
+    await expect(fsp.access(created.worktreePath)).resolves.toBeUndefined()
   }, 30_000)
 
   it('SessionStoreService 将 Worktree 会话归属父仓存储并在清理后准确标记 cleanedAt', async () => {

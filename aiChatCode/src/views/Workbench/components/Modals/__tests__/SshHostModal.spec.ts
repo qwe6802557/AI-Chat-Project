@@ -217,4 +217,68 @@ describe('SshHostModal', () => {
     await flushPromises()
     expect(connectSpy).toHaveBeenCalledWith('app-linux', { interactive: true })
   })
+
+  it('在多步 MFA 时展示步骤徽标、支持推送空回车确认、取消认证不落入红框，且新增页副标题随认证方式联动', async () => {
+    const sshStore = useSshStore()
+    const layoutStore = useWorkbenchLayoutStore()
+    const host = makeHost({ status: 'connecting' })
+
+    vi.spyOn(sshStore, 'loadHosts').mockImplementation(async () => {
+      sshStore.hosts = [host]
+      sshStore.sshBinary = 'ssh.exe'
+      sshStore.sshConfigPath = 'C:\\Users\\u\\.ssh\\config'
+      return { hosts: [host], sshBinary: 'ssh.exe', sshConfigPath: 'C:\\Users\\u\\.ssh\\config' }
+    })
+    const respondSpy = vi.spyOn(sshStore, 'respondAuthPrompt').mockResolvedValue()
+
+    const wrapper = mount(SshHostModal, { attachTo: document.body })
+    layoutStore.openSshModal({ hostId: 'app-linux', tab: 'browse' })
+    await flushPromises()
+
+    sshStore.activeAuthPrompt = {
+      requestId: 'ask-mfa-2',
+      hostId: 'app-linux',
+      hostLabel: 'Test Linux',
+      prompt: 'Duo Push - Press Enter to send push notification:',
+      kind: 'verification',
+      echo: false,
+      stepIndex: 2,
+      allowEmpty: true,
+    }
+    await wrapper.vm.$nextTick()
+
+    const dialog = document.body.querySelector('.ssh-window')!
+    expect(dialog.textContent).toContain('第 2 步验证')
+    expect(dialog.textContent).toContain('确认并继续')
+
+    // 允许空回车直接提交推送确认
+    dialog.querySelector('form.prompt-form')!.dispatchEvent(new Event('submit'))
+    await flushPromises()
+    expect(respondSpy).toHaveBeenCalledWith('ask-mfa-2', '')
+
+    // 取消认证返回 auth_cancelled 后不记录失败错误卡
+    sshStore.activeAuthPrompt = null
+    sshStore.pendingFailure = {}
+    const cancelledRes = await sshStore.connectHost('app-linux').catch(() => null)
+    expect(cancelledRes).toBeNull()
+    sshStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'ssh:host-state-changed',
+      host: makeHost({ status: 'idle' }),
+    })
+    await wrapper.vm.$nextTick()
+    expect(dialog.querySelector('.diag-card')).toBeNull()
+
+    // 新增主机表单切换「密钥或口令」后副标题同步更新
+    const addBtn = dialog.querySelector<HTMLButtonElement>('.rail-icon-btn.is-add')!
+    addBtn.click()
+    await wrapper.vm.$nextTick()
+    expect(dialog.textContent).toContain('使用本机 OpenSSH 密钥或 ssh-agent 认证')
+    const interactiveBtn = Array.from(dialog.querySelectorAll('.auth-seg-btn')).find((b) =>
+      b.textContent?.includes('密钥或口令'),
+    ) as HTMLButtonElement
+    interactiveBtn.click()
+    await wrapper.vm.$nextTick()
+    expect(dialog.textContent).toContain('纯内存交互式口令 / 动态验证码认证')
+  })
 })

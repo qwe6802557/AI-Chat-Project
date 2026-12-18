@@ -1,8 +1,8 @@
 <template>
   <div v-if="visible" class="ssh-disconnect-banner" role="status">
     <div class="banner-left">
-      <span :class="['status-dot', { 'is-connecting': isConnecting }]" aria-hidden="true" />
-      <AlertTriangle v-if="!isConnecting" :size="13.5" :stroke-width="1.7" class="banner-icon" />
+      <span v-if="isConnecting" class="status-dot is-connecting" aria-hidden="true" />
+      <AlertTriangle v-else :size="13.5" :stroke-width="1.7" class="banner-icon" />
       <span class="banner-text">
         <template v-if="isConnecting">
           正在连接 SSH 主机 {{ hostLabel }}（{{ remotePath }}）...
@@ -88,6 +88,10 @@ const handleReconnect = async () => {
     }
     const res = await sshStore.connectHost(id)
     if (!res.ok) {
+      if (res.code === 'auth_cancelled') {
+        message.info(res.message)
+        return
+      }
       layoutStore.openSshModal({ hostId: id, tab: 'browse' })
       message.error(res.message)
       return
