@@ -224,20 +224,20 @@ export class AppVersionService {
   ): AppVersionInfo {
     if (platformKey === 'windows-code') {
       return {
-        latestVersion: '0.2.5',
-        latestVersionCode: 205,
+        latestVersion: '0.2.6',
+        latestVersionCode: 206,
         minSupportedVersion: '0.1.0',
-        fileName: 'ERJ-Code-0.2.5-Setup.exe',
-        downloadUrl: `${baseUrl}/downloads/ERJ-Code-0.2.5-Setup.exe`,
-        packageSize: '88.4 MB',
+        fileName: 'ERJ-Code-0.2.6-Setup.exe',
+        downloadUrl: `${baseUrl}/downloads/ERJ-Code-0.2.6-Setup.exe`,
+        packageSize: '88.8 MB',
         releaseNotes: [
-          '新增云边协同 RAG 知识库与编码长期记忆：支持挂载云端知识库、@kb 上下文引用、分屏邻接切片只读预览，以及与主站物理隔离的作用域长期记忆召回与脱敏提炼',
-          '新增个人 API Key（sk-erj-*）快捷签发联动：在「模型与自有 Key」设置中可一键基于当前 ERJ 账号签发密钥并自动回填 OpenAI 兼容网关配置',
-          '新增本地与 SSH 远端 Worktree 合并冲突结构化引导卡：主仓冲突自动洁净回滚，支持点击冲突文件直达编辑器、复制基线同步命令、打开 Worktree 终端或一键派发 Agent 同步基线解冲突',
-          '强化 SSH 多步 MFA 动态验证码认证体验（支持 2FA/TOTP/Authenticator/Duo 推送空回车确认、步序提示与取消即中止握手），并完成浅色/深色/高对比度双主题视觉对比度与弹窗滚动精修',
+          '重构 ERJ Code 浅色光学陶瓷与深色黑曜石石墨双主题工作台体系，落地四层表面阶梯、1px 精细分界线与 Plus Jakarta Sans / Instrument Sans / JetBrains Mono 排版规范',
+          '全面精修桌面工作台核心组件：升级统一单壳悬浮指令岛（Composer Dock）、思考过程垂直光学导轨、结构化计划审批卡与单轨 3px Diff 代码审查工作区',
+          '新增 ErjDialogShell 与 ErjPopover 底层原语，重构所有模态弹窗、设置面板与原生桌面登录门户，消除浅/深主题对比度偏差与卡片套卡片冗余',
+          '同步升级终端配色、Git 变更列表与多会话协作面板视觉一致性，全面通过类型检查、单元测试与 Electron 打包态 E2E 回归',
         ],
         forceUpdate: false,
-        publishedAt: '2026-12-18T02:35:00.000Z',
+        publishedAt: '2026-12-18T07:50:00.000Z',
       };
     }
 
