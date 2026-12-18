@@ -1110,7 +1110,8 @@ test.describe('ERJ Code 真实打包桌面产物 E2E 闭环验证', () => {
 
     await expect(win.locator('.workbench-shell')).toBeVisible()
     await expect(win.locator('.session-ctx-bar')).toBeVisible()
-    await expect(win.locator('.empty-greeting')).toContainText('luoyang')
+    await expect(win.locator('.empty-heading')).toContainText('新自由会话')
+    await expect(win.locator('.project-hub .credits-ghost')).toContainText('4,880 cr')
 
     // 1. 走真实 Preload -> ipcMain(erj-code:select-workspace) -> UtilityProcess 打开本地 Git 仓库
     await win.locator('.ctx-pill.is-project').click()
@@ -1120,8 +1121,10 @@ test.describe('ERJ Code 真实打包桌面产物 E2E 闭环验证', () => {
     await expect(win.locator('.ctx-pill.is-branch')).toContainText('master')
     await expect(win.locator('.project-hub .project-head')).toContainText('erj-real-git-repo')
 
-    // 展开右侧文件树抽屉，核验真实磁盘目录与源码文件加载
-    await win.locator('.overview-rail .overview-row', { hasText: '文件' }).click()
+    // 展开右侧上下文检查器与文件树抽屉，核验真实磁盘目录与源码文件加载
+    await win.locator('button[title="显示 / 隐藏上下文检查器"]').click()
+    await expect(win.locator('.inspector-rail')).toBeVisible()
+    await win.locator('button[title="展开 / 收起工作区文件树"]').click()
     await expect(win.locator('.inline-tree-wrap')).toContainText('package.json')
     await expect(win.locator('.inline-tree-wrap')).toContainText('src')
 
@@ -1253,7 +1256,7 @@ test.describe('ERJ Code 真实打包桌面产物 E2E 闭环验证', () => {
 
     // 在会话 1 后台执行子代理期间自由点击「新建会话」并启动会话 2（同目录只读 Ask 并发）
     await win.locator('.project-hub .new-session-btn').click()
-    await expect(win.locator('.empty-greeting')).toBeVisible()
+    await expect(win.locator('.empty-heading')).toBeVisible()
     await win.locator('.ghost-mode-btn').click()
     await win.locator('.is-mode-menu .erj-sm-item', { hasText: 'Ask' }).click()
     await win.locator('.composer-textarea').fill('SECOND_CONCURRENT_E2E')
@@ -1279,7 +1282,7 @@ test.describe('ERJ Code 真实打包桌面产物 E2E 闭环验证', () => {
 
     // 2.7 验证多模态视觉输入：贴图/选图 -> 非视觉模型告警门控 -> 一键切换视觉模型 -> 真实 image_url 透传 -> 气泡图集与 1:1 灯箱预览
     await win.locator('.project-hub .new-session-btn').click()
-    await expect(win.locator('.empty-greeting')).toBeVisible()
+    await expect(win.locator('.empty-heading')).toBeVisible()
 
     const visionSamplePath = path.join(tmpRoot, 'e2e-vision-sample.png')
     const samplePngBytes = Buffer.from(
@@ -1424,13 +1427,13 @@ test.describe('ERJ Code 真实打包桌面产物 E2E 闭环验证', () => {
     expect(finalTermText).not.toContain('HistorySavePath')
     expect(finalTermText).not.toContain('ưm')
 
-    // 采集真实 Electron 桌面窗口深色（#070708）与浅色（#FFFFFF）双主题全屏截图
+    // 采集真实 Electron 桌面窗口深色（#0F1115）与浅色（#F4F6F9）双主题全屏截图
     const darkBg = await win.evaluate(() => ({
       theme: document.documentElement.getAttribute('data-theme'),
       bg: getComputedStyle(document.body).backgroundColor,
     }))
     expect(darkBg.theme).toBe('dark')
-    expect(darkBg.bg).toBe('rgb(7, 7, 8)')
+    expect(darkBg.bg).toBe('rgb(15, 17, 21)')
     await win.screenshot({ path: path.join(screenshotDir, 'erj_code_packaged_dark.png') })
 
     await win.locator('button[title*="切换为浅色主题"]').click()
@@ -1441,7 +1444,7 @@ test.describe('ERJ Code 真实打包桌面产物 E2E 闭环验证', () => {
           bg: getComputedStyle(document.body).backgroundColor,
         })),
       )
-      .toEqual({ theme: 'light', bg: 'rgb(255, 255, 255)' })
+      .toEqual({ theme: 'light', bg: 'rgb(244, 246, 249)' })
 
     await win.waitForTimeout(250)
     await win.screenshot({ path: path.join(screenshotDir, 'erj_code_packaged_light.png') })
@@ -1545,7 +1548,7 @@ test.describe('ERJ Code 真实打包桌面产物 E2E 闭环验证', () => {
     await expect(win.locator('.kb-preview-root')).toContainText('后续切片 · Chunk #5')
     await win.screenshot({ path: path.join(screenshotDir, 'erj_code_cloud_rag_split_light.png') })
 
-    // 7. 切至深色主题核验 #070708 分屏知识库预览并留存截图
+    // 7. 切至深色主题核验 #0F1115 分屏知识库预览并留存截图
     await win.locator('button[title*="切换为深色主题"]').click()
     await expect
       .poll(async () =>
@@ -1554,7 +1557,7 @@ test.describe('ERJ Code 真实打包桌面产物 E2E 闭环验证', () => {
           bg: getComputedStyle(document.body).backgroundColor,
         })),
       )
-      .toEqual({ theme: 'dark', bg: 'rgb(7, 7, 8)' })
+      .toEqual({ theme: 'dark', bg: 'rgb(15, 17, 21)' })
     await win.waitForTimeout(250)
     await win.screenshot({ path: path.join(screenshotDir, 'erj_code_cloud_rag_split_dark.png') })
 
