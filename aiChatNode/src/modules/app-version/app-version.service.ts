@@ -224,20 +224,20 @@ export class AppVersionService {
   ): AppVersionInfo {
     if (platformKey === 'windows-code') {
       return {
-        latestVersion: '0.2.6',
-        latestVersionCode: 206,
+        latestVersion: '0.2.7',
+        latestVersionCode: 207,
         minSupportedVersion: '0.1.0',
-        fileName: 'ERJ-Code-0.2.6-Setup.exe',
-        downloadUrl: `${baseUrl}/downloads/ERJ-Code-0.2.6-Setup.exe`,
-        packageSize: '88.8 MB',
+        fileName: 'ERJ-Code-0.2.7-Setup.exe',
+        downloadUrl: `${baseUrl}/downloads/ERJ-Code-0.2.7-Setup.exe`,
+        packageSize: '88.5 MB',
         releaseNotes: [
-          '重构 ERJ Code 浅色光学陶瓷与深色黑曜石石墨双主题工作台体系，落地四层表面阶梯、1px 精细分界线与 Plus Jakarta Sans / Instrument Sans / JetBrains Mono 排版规范',
-          '全面精修桌面工作台核心组件：升级统一单壳悬浮指令岛（Composer Dock）、思考过程垂直光学导轨、结构化计划审批卡与单轨 3px Diff 代码审查工作区',
-          '新增 ErjDialogShell 与 ErjPopover 底层原语，重构所有模态弹窗、设置面板与原生桌面登录门户，消除浅/深主题对比度偏差与卡片套卡片冗余',
-          '同步升级终端配色、Git 变更列表与多会话协作面板视觉一致性，全面通过类型检查、单元测试与 Electron 打包态 E2E 回归',
+          '全量移除卡片彩色左边框与高饱和彩虹标签，收敛全局徽章为 1px 中性细描边 + 5px 低饱和语义微点体系',
+          '建立高对比单色主操作按钮体系（Light 深墨 / Dark 纯白），清零主 CTA 蓝色发光投影与脏蓝禁用态，原生控件同步单色化',
+          '全面精修核心工作台与登录门户：修复暗色模式图形验证码纯白贴片、消除终端审批卡琥珀全框与箱中箱、修复分屏窄栏 Composer 横向裁切',
+          '统一插件与工程治理弹窗（MCP、技能、规则、Hooks、知识库、记忆库、内置工具）为 1px 扁平分割线列表，并收敛设置中心 6px 工业圆角与 SSH 分段控件',
         ],
         forceUpdate: false,
-        publishedAt: '2026-12-18T07:50:00.000Z',
+        publishedAt: '2026-12-18T08:50:00.000Z',
       };
     }
 
