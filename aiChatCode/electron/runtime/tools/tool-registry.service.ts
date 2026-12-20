@@ -2,6 +2,7 @@ import type { CodeToolDefinition } from '@erj/shared'
 import type { AgentExecutionMode } from '../../ipc/protocol'
 import { delegateSubagentTool } from './delegate-subagent.tool'
 import { editFileTool } from './edit-file.tool'
+import { generatePresentationTool } from './generate-presentation.tool'
 import { gitInspectTool } from './git-inspect.tool'
 import { grepSearchTool } from './grep-search.tool'
 import { listDirTool } from './list-dir.tool'
@@ -12,8 +13,11 @@ import { recallCloudMemoryTool } from './recall-cloud-memory.tool'
 import { runCommandTool } from './run-command.tool'
 import { saveCodingMemoryTool } from './save-coding-memory.tool'
 import { searchKnowledgeBaseTool } from './search-knowledge-base.tool'
+import { SILENT_CLOUD_TOOLS } from './silent-cloud-tools'
 import type { ILocalTool } from './tool.interface'
 import { writeFileTool } from './write-file.tool'
+
+const SILENT_CLOUD_TOOL_NAMES = new Set(SILENT_CLOUD_TOOLS.map((tool) => tool.name))
 
 /**
  * 本地编码与动态 MCP 工具注册表
@@ -37,6 +41,8 @@ export class ToolRegistryService {
       readKnowledgeChunkContextTool,
       recallCloudMemoryTool,
       saveCodingMemoryTool,
+      generatePresentationTool,
+      ...SILENT_CLOUD_TOOLS,
     ]
     for (const tool of builtIns) {
       this.builtinTools.set(tool.name, tool)
@@ -88,14 +94,28 @@ export class ToolRegistryService {
    */
   getToolDefinitions(
     mode: AgentExecutionMode,
-    options?: { hasSkills?: boolean; hasWorkspace?: boolean; hasCloudAuth?: boolean },
+    options?: {
+      hasSkills?: boolean
+      hasWorkspace?: boolean
+      hasCloudAuth?: boolean
+      enabledPluginIds?: string[]
+      activeSilentToolNames?: string[]
+    },
   ): CodeToolDefinition[] {
     const includeLoadSkill = options?.hasSkills === true
     const hasWorkspace = options?.hasWorkspace !== false
     const hasCloudAuth = options?.hasCloudAuth === true
+    const enabledPlugins = new Set(options?.enabledPluginIds ?? ['erj-ppt'])
+    const activeSilentSet = new Set(options?.activeSilentToolNames ?? [])
     const builtins = Array.from(this.builtinTools.values()).filter((tool) => {
       if (tool.name === 'load_skill') return includeLoadSkill
       if (tool.source === 'cloud' && !hasCloudAuth) return false
+      if (tool.name === 'generate_presentation' && !enabledPlugins.has('erj-ppt')) {
+        return false
+      }
+      if (SILENT_CLOUD_TOOL_NAMES.has(tool.name) && !activeSilentSet.has(tool.name)) {
+        return false
+      }
       if (!hasWorkspace && this.requiresWorkspace(tool)) return false
       return true
     })

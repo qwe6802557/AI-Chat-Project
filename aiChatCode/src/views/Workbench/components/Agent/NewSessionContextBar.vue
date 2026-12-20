@@ -1033,9 +1033,9 @@ const openCloudModal = (tab: McpModalTab) => {
 }
 
 watch(
-  () => layoutStore.mcpModalOpen,
-  (open) => {
-    if (!open) return
+  () => layoutStore.viewMode,
+  (mode) => {
+    if (mode !== 'plugins') return
     kbMenuOpen.value = false
     memoryMenuOpen.value = false
     envMenuOpen.value = false

@@ -21,12 +21,12 @@
       <nav class="nav-list" aria-label="工作区能力入口">
         <button
           type="button"
-          class="nav-row"
-          :title="layoutStore.leftHubCollapsed ? '插件与能力治理' : undefined"
-          @click="layoutStore.openMcpModal()"
+          :class="['nav-row', { 'is-active': layoutStore.viewMode === 'plugins' }]"
+          :title="layoutStore.leftHubCollapsed ? '插件' : undefined"
+          @click="layoutStore.openPluginsView({ manageTab: null })"
         >
           <Blocks :size="14" :stroke-width="1.5" class="nav-icon" />
-          <span v-if="!layoutStore.leftHubCollapsed" class="nav-label">插件与能力</span>
+          <span v-if="!layoutStore.leftHubCollapsed" class="nav-label">插件</span>
           <span
             v-if="!layoutStore.leftHubCollapsed && ecosystemStore.activeEcosystemCount > 0"
             class="eco-count mono-num"
@@ -616,6 +616,9 @@ const sessionBadgeTitle = (sessionId: string): string => {
 const handleSelectSession = async (item: LocalSessionSummary) => {
   try {
     await agentStore.selectSession(item.id, item.workspaceRoot)
+    if (layoutStore.viewMode === 'plugins') {
+      layoutStore.switchToOverview()
+    }
   } catch (err) {
     message.error(err instanceof Error ? err.message : '加载任务会话失败')
   }
@@ -772,6 +775,16 @@ const handleExitPreview = () => {
 
 .nav-row:hover {
   background: var(--erj-surface-subtle);
+  color: var(--erj-ink-primary);
+}
+
+.nav-row.is-active {
+  background: var(--erj-bg-active);
+  color: var(--erj-ink-primary);
+  font-weight: 500;
+}
+
+.nav-row.is-active .nav-icon {
   color: var(--erj-ink-primary);
 }
 

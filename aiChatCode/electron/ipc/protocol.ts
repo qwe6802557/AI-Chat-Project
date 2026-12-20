@@ -1,6 +1,9 @@
 import type {
   ChatCreditChargeSummary,
   CodeCompletionUsage,
+  SharedBrandLogoInfo,
+  SharedBrandPresetSummary,
+  SharedBrandPresetsResponse,
   SharedCodeMemoryRecallResponse,
   SharedCoreProfile,
   SharedDailyMemoryPage,
@@ -10,11 +13,20 @@ import type {
   SharedMemoryCategory,
   SharedMemoryItem,
   SharedMemorySource,
+  SharedPptStylePreference,
+  SharedPresentationEditorData,
+  SharedPresentationSlidesSummary,
+  SharedPresentationSummary,
+  SharedPresentationThemeId,
+  SharedPresentationThemeSummary,
   SharedRagChunkHit,
   UserCreditsSnapshot,
 } from '@erj/shared'
 
 export type {
+  SharedBrandLogoInfo,
+  SharedBrandPresetSummary,
+  SharedBrandPresetsResponse,
   SharedCodeMemoryRecallResponse,
   SharedCoreProfile,
   SharedDailyMemoryPage,
@@ -24,7 +36,22 @@ export type {
   SharedMemoryCategory,
   SharedMemoryItem,
   SharedMemorySource,
+  SharedPptStylePreference,
+  SharedPresentationEditorData,
+  SharedPresentationSlidesSummary,
+  SharedPresentationSummary,
+  SharedPresentationThemeId,
+  SharedPresentationThemeSummary,
   SharedRagChunkHit,
+}
+
+/**
+ * 插件中心用户级偏好（控制显式插件开关与 PPT 默认视觉风格）
+ */
+export interface PluginPrefsState {
+  enabledPluginIds: string[]
+  pptStyle: SharedPptStylePreference
+  updatedAt: number
 }
 
 /**
@@ -1306,6 +1333,103 @@ export type RuntimeRequest =
       standalone?: boolean
       immediate?: boolean
     }
+  | { id: string; type: 'plugins:get-prefs' }
+  | {
+      id: string
+      type: 'plugins:update-prefs'
+      patch: {
+        enabledPluginIds?: string[]
+        pptStyle?: SharedPptStylePreference
+      }
+    }
+  | { id: string; type: 'ppt:list-themes' }
+  | { id: string; type: 'ppt:list'; limit?: number }
+  | { id: string; type: 'ppt:delete'; presentationId: string }
+  | {
+      id: string
+      type: 'ppt:retheme'
+      presentationId: string
+      payload: {
+        theme: SharedPresentationThemeId
+        customAccentHex?: string | null
+        brandLogoId?: string | null
+        brandName?: string | null
+      }
+    }
+  | { id: string; type: 'ppt:get-editor-data'; presentationId: string }
+  | {
+      id: string
+      type: 'ppt:edit-slides'
+      presentationId: string
+      payload: {
+        title?: string
+        subtitle?: string
+        slides: Array<{
+          sourceIndex: number
+          title: string
+          subtitle?: string
+          kicker?: string
+          bullets?: string[]
+          takeaway?: string
+          sourceNote?: string
+          quoteAuthor?: string
+          visualCaption?: string
+          speakerNotes?: string
+        }>
+      }
+    }
+  | { id: string; type: 'ppt:get-slides-summary'; presentationId: string }
+  | {
+      id: string
+      type: 'ppt:revisual'
+      presentationId: string
+      payload: {
+        slideIndex: number
+        action: 'regenerate' | 'upload' | 'remove'
+        visualPrompt?: string
+        visualCaption?: string
+        providerPreference?: 'auto' | 'zhipu' | 'siliconflow'
+        fileBase64?: string
+        fileName?: string
+        mimeType?: string
+      }
+    }
+  | { id: string; type: 'ppt:list-brand-presets' }
+  | {
+      id: string
+      type: 'ppt:create-brand-preset'
+      payload: {
+        name: string
+        theme?: SharedPresentationThemeId | null
+        customAccentHex?: string | null
+        brandName?: string | null
+        logoId?: string | null
+        isDefault?: boolean
+      }
+    }
+  | {
+      id: string
+      type: 'ppt:update-brand-preset'
+      presetId: string
+      payload: {
+        name?: string
+        theme?: SharedPresentationThemeId | null
+        customAccentHex?: string | null
+        brandName?: string | null
+        logoId?: string | null
+        isDefault?: boolean
+      }
+    }
+  | { id: string; type: 'ppt:delete-brand-preset'; presetId: string }
+  | {
+      id: string
+      type: 'ppt:upload-brand-logo'
+      fileBase64: string
+      fileName: string
+      mimeType: string
+      scope?: 'current' | 'preset'
+    }
+  | { id: string; type: 'ppt:delete-brand-logo' }
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
   ? Omit<T, K>
@@ -1480,6 +1604,12 @@ export type RuntimeEvent =
       sessionId: string
       queued: boolean
       extractedCount?: number
+    }
+  | {
+      kind: 'event'
+      type: 'ppt:generated'
+      presentation: SharedPresentationSummary
+      sessionId?: string
     }
 
 export type RuntimeOutgoingMessage = RuntimeResponse | RuntimeEvent

@@ -32,7 +32,9 @@ import type {
 import type { CheckpointService } from '../checkpoint/checkpoint.service'
 import type { CloudSyncClient } from '../cloud/cloud-sync.client'
 import { buildSanitizedMemoryDigestMessages } from '../cloud/coding-memory.sanitizer'
+import type { PluginPrefsStore } from '../cloud/plugin-prefs.store'
 import type { WorkspaceCloudPrefsStore } from '../cloud/workspace-cloud-prefs.store'
+import { matchSilentCloudToolNames } from '../tools/silent-cloud-tools'
 import { resolveAnonymousWorkspaceKey } from '../cloud/workspace-scope.util'
 import { normalizePathKey } from '../git/git-exec'
 import type {
@@ -151,6 +153,7 @@ export class AgentLoopEngine {
     private readonly hookRunner?: HookRunnerService,
     private readonly cloudSyncClient?: CloudSyncClient,
     private readonly workspacePrefsStore?: WorkspaceCloudPrefsStore,
+    private readonly pluginPrefsStore?: PluginPrefsStore,
   ) {
     this.diagnosticsGate = diagnosticsGate ?? new DiagnosticsGateService()
   }
@@ -352,6 +355,12 @@ export class AgentLoopEngine {
     const cloudPrefs = this.workspacePrefsStore
       ? await this.workspacePrefsStore.getPrefs(sessionStorageRoot || '')
       : undefined
+    const pluginPrefs = this.pluginPrefsStore
+      ? await this.pluginPrefsStore.getPrefs()
+      : undefined
+    const activeSilentToolNames = hasCloudAuth
+      ? matchSilentCloudToolNames(params.prompt)
+      : []
     const workspaceKey = hasCloudAuth
       ? await resolveAnonymousWorkspaceKey({
           workspaceRoot: sessionStorageRoot || executionRoot,
@@ -638,6 +647,8 @@ export class AgentLoopEngine {
           hasSkills: availableSkills.length > 0,
           hasWorkspace,
           hasCloudAuth,
+          enabledPluginIds: pluginPrefs?.enabledPluginIds,
+          activeSilentToolNames,
         })
         // 严格遵守 chat_credit_charges.clientRequestId <= 64 字符约束
         const clientRequestId = `cg_${runUuidCompact}_s${step}`
@@ -1047,7 +1058,18 @@ export class AgentLoopEngine {
                   explicitMentionDocIds: mentionResolution.mentionDocIds,
                   workspaceKey,
                   includeGlobalChatMemory: cloudPrefs?.includeGlobalChatMemory,
+                  sessionId: this.isUuid(sessionId) ? sessionId : undefined,
+                  toolCallId: stepItem.id,
+                  pptStyle: pluginPrefs?.pptStyle,
                   abortSignal: abortController.signal,
+                  onPresentationGenerated: (presentation) => {
+                    this.emitEvent({
+                      kind: 'event',
+                      type: 'ppt:generated',
+                      presentation,
+                      sessionId,
+                    })
+                  },
                   onFileChanged: (diff: FileDiffRecord) => {
                     this.emitEvent({
                       kind: 'event',

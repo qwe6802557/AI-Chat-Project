@@ -34,7 +34,7 @@
         </main>
 
         <!-- 形态二：分屏代码 Diff 审查与 Git 交付 -->
-        <main v-else class="plane-body split-body">
+        <main v-else-if="layoutStore.viewMode === 'split'" class="plane-body split-body">
           <AgentTaskPanel
             ref="agentPanelRef"
             variant="split"
@@ -50,20 +50,24 @@
 
           <SplitReviewStage />
         </main>
+
+        <!-- 形态三：全舞台插件中心（市场 / 已安装 / PPT 工作室与工程治理） -->
+        <main v-else class="plane-body plugins-body">
+          <PluginsView
+            @apply-skill="handleApplySkill"
+            @attach-context="handleAttachContext"
+          />
+        </main>
       </div>
     </div>
 
     <WorkspaceSearchModal />
-    <McpSkillsModal
-      @apply-skill="handleApplySkill"
-      @attach-context="handleAttachContext"
-    />
     <SshHostModal />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { nextTick, computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import type { ContextMentionPayload } from '../../../electron/ipc/protocol'
 import { isSshWorkspaceUri } from '../../../electron/ipc/workspace-uri'
@@ -74,6 +78,8 @@ import { useAppUpdateStore } from '@/stores/appUpdate'
 import { useAuthStore } from '@/stores/auth'
 import { useCloudSyncStore } from '@/stores/cloudSync'
 import { useEcosystemStore } from '@/stores/ecosystem'
+import { usePluginsStore } from '@/stores/plugins'
+import { usePresentationStore } from '@/stores/presentation'
 import { useSshStore } from '@/stores/ssh'
 import { useTerminalStore } from '@/stores/terminal'
 import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
@@ -86,7 +92,7 @@ import BottomDockPanel from './components/Terminal/BottomDockPanel.vue'
 import SshDisconnectBanner from './components/TopBar/SshDisconnectBanner.vue'
 import StageTopHeader from './components/TopBar/StageTopHeader.vue'
 
-const McpSkillsModal = defineAsyncComponent(() => import('./components/Modals/McpSkillsModal.vue'))
+const PluginsView = defineAsyncComponent(() => import('./components/Plugins/PluginsView.vue'))
 const SshHostModal = defineAsyncComponent(() => import('./components/Modals/SshHostModal.vue'))
 const WorkspaceSearchModal = defineAsyncComponent(
   () => import('./components/Modals/WorkspaceSearchModal.vue'),
@@ -100,6 +106,8 @@ const appUpdateStore = useAppUpdateStore()
 const agentStore = useAgentTaskStore()
 const cloudSyncStore = useCloudSyncStore()
 const ecosystemStore = useEcosystemStore()
+const pluginsStore = usePluginsStore()
+const presentationStore = usePresentationStore()
 const sshStore = useSshStore()
 const workspaceStore = useWorkspaceStore()
 const terminalStore = useTerminalStore()
@@ -174,11 +182,19 @@ const startHorizontalResize = (side: ResizeTarget, e: PointerEvent) => {
   window.addEventListener('pointerup', stopResize)
 }
 
-const handleApplySkill = (prompt: string) => {
+const handleApplySkill = async (prompt: string) => {
+  if (layoutStore.viewMode === 'plugins') {
+    layoutStore.switchToOverview()
+    await nextTick()
+  }
   agentPanelRef.value?.applyStarterPrompt(prompt)
 }
 
-const handleAttachContext = (mention: ContextMentionPayload) => {
+const handleAttachContext = async (mention: ContextMentionPayload) => {
+  if (layoutStore.viewMode === 'plugins') {
+    layoutStore.switchToOverview()
+    await nextTick()
+  }
   agentPanelRef.value?.attachContextMention(mention)
 }
 
@@ -282,6 +298,8 @@ onMounted(async () => {
     agentStore.hydratePreviewSession()
     ecosystemStore.hydratePreviewEcosystem()
     cloudSyncStore.hydratePreviewCloud()
+    void pluginsStore.syncPrefs()
+    void presentationStore.refreshAll()
     return
   }
 
@@ -290,6 +308,7 @@ onMounted(async () => {
     ecosystemStore.handleRuntimeEvent(evt)
     sshStore.handleRuntimeEvent(evt)
     cloudSyncStore.handleRuntimeEvent(evt)
+    presentationStore.handleRuntimeEvent(evt)
   })
 
   await agentStore.loadModels().catch(() => undefined)
@@ -298,6 +317,8 @@ onMounted(async () => {
     await runtimeBridge.ensureConnected().catch(() => undefined)
     void ecosystemStore.syncAll().catch(() => undefined)
     void cloudSyncStore.syncAll().catch(() => undefined)
+    void pluginsStore.syncPrefs().catch(() => undefined)
+    void presentationStore.refreshAll().catch(() => undefined)
     void sshStore.loadHosts().catch(() => undefined)
     const lastDir = workspaceStore.recentWorkspaces[0]
     if (lastDir && !workspaceStore.workspaceRoot) {
@@ -373,6 +394,10 @@ onBeforeUnmount(() => {
   min-height: 0;
   display: flex;
   overflow: hidden;
+}
+
+.plugins-body {
+  background: var(--erj-bg-canvas);
 }
 
 .overview-center-col {

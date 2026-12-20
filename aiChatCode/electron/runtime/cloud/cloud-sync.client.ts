@@ -1,5 +1,9 @@
 import type {
   ResponseData,
+  SharedBrandLogoInfo,
+  SharedBrandPresetSummary,
+  SharedBrandPresetsResponse,
+  SharedCloudToolMetadata,
   SharedCodeMemoryExtractPayload,
   SharedCodeMemoryRecallResponse,
   SharedCoreProfile,
@@ -10,6 +14,12 @@ import type {
   SharedMemoryCategory,
   SharedMemoryItem,
   SharedMemorySource,
+  SharedPptStylePreference,
+  SharedPresentationEditorData,
+  SharedPresentationSlidesSummary,
+  SharedPresentationSummary,
+  SharedPresentationThemeId,
+  SharedPresentationThemeSummary,
   SharedRagChunkHit,
 } from '@erj/shared'
 
@@ -48,8 +58,9 @@ export class CloudSyncClient {
   private async requestJson<T>(
     path: string,
     options: {
-      method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
+      method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
       body?: unknown
+      formData?: FormData
       query?: Record<string, string | number | undefined>
       abortSignal?: AbortSignal
       authOverride?: Partial<CloudAuthContext>
@@ -83,14 +94,21 @@ export class CloudSyncClient {
     options.abortSignal?.addEventListener('abort', onOuterAbort, { once: true })
 
     try {
+      const headers: Record<string, string> = {
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      }
+      if (!options.formData && options.body !== undefined) {
+        headers['Content-Type'] = 'application/json'
+      }
       const response = await fetch(url.toString(), {
         method: options.method ?? 'GET',
-        headers: {
-          Accept: 'application/json',
-          Authorization: `Bearer ${token}`,
-          ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-        },
-        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+        headers,
+        body: options.formData
+          ? options.formData
+          : options.body !== undefined
+            ? JSON.stringify(options.body)
+            : undefined,
         signal: timeoutController.signal,
       })
 
@@ -330,6 +348,316 @@ export class CloudSyncClient {
   ): Promise<SharedCoreProfile | null> {
     return this.requestJson<SharedCoreProfile | null>('/memory/distill', {
       method: 'POST',
+      authOverride,
+      abortSignal,
+    })
+  }
+
+  async listCloudTools(
+    authOverride?: Partial<CloudAuthContext>,
+    abortSignal?: AbortSignal,
+  ): Promise<SharedCloudToolMetadata[]> {
+    const list = await this.requestJson<SharedCloudToolMetadata[]>('/tools/list', {
+      authOverride,
+      abortSignal,
+    })
+    return Array.isArray(list) ? list : []
+  }
+
+  async executeCloudTool(
+    params: {
+      name: string
+      args: Record<string, unknown>
+      sessionId?: string
+      toolCallId?: string
+      pptStyle?: SharedPptStylePreference
+    },
+    authOverride?: Partial<CloudAuthContext>,
+    abortSignal?: AbortSignal,
+    timeoutMs = 90_000,
+  ): Promise<{
+    id: string
+    name: string
+    title: string
+    result: {
+      status: 'success' | 'error'
+      output: unknown
+      durationMs: number
+      error?: string
+    }
+  }> {
+    return this.requestJson('/tools/execute', {
+      method: 'POST',
+      body: {
+        name: params.name,
+        args: params.args,
+        ...(params.sessionId ? { sessionId: params.sessionId } : {}),
+        ...(params.toolCallId ? { toolCallId: params.toolCallId } : {}),
+        ...(params.pptStyle ? { pptStyle: params.pptStyle } : {}),
+      },
+      authOverride,
+      abortSignal,
+      timeoutMs,
+    })
+  }
+
+  async listPresentationThemes(
+    authOverride?: Partial<CloudAuthContext>,
+    abortSignal?: AbortSignal,
+  ): Promise<SharedPresentationThemeSummary[]> {
+    const list = await this.requestJson<SharedPresentationThemeSummary[]>(
+      '/tools/presentations/themes',
+      { authOverride, abortSignal },
+    )
+    return Array.isArray(list) ? list : []
+  }
+
+  async listPresentations(
+    limit = 50,
+    authOverride?: Partial<CloudAuthContext>,
+    abortSignal?: AbortSignal,
+  ): Promise<{ items: SharedPresentationSummary[]; total: number }> {
+    return this.requestJson('/tools/presentations', {
+      query: { limit },
+      authOverride,
+      abortSignal,
+    })
+  }
+
+  async deletePresentation(
+    presentationId: string,
+    authOverride?: Partial<CloudAuthContext>,
+    abortSignal?: AbortSignal,
+  ): Promise<{ deleted: boolean; presentationId: string }> {
+    return this.requestJson(`/tools/presentations/${encodeURIComponent(presentationId)}`, {
+      method: 'DELETE',
+      authOverride,
+      abortSignal,
+    })
+  }
+
+  async rethemePresentation(
+    presentationId: string,
+    payload: {
+      theme: SharedPresentationThemeId
+      customAccentHex?: string | null
+      brandLogoId?: string | null
+      brandName?: string | null
+    },
+    authOverride?: Partial<CloudAuthContext>,
+    abortSignal?: AbortSignal,
+  ): Promise<{ presentation: SharedPresentationSummary; message: string }> {
+    return this.requestJson(`/tools/presentations/${encodeURIComponent(presentationId)}/retheme`, {
+      method: 'POST',
+      body: payload,
+      authOverride,
+      abortSignal,
+      timeoutMs: 45_000,
+    })
+  }
+
+  async getPresentationEditorData(
+    presentationId: string,
+    authOverride?: Partial<CloudAuthContext>,
+    abortSignal?: AbortSignal,
+  ): Promise<SharedPresentationEditorData> {
+    return this.requestJson(
+      `/tools/presentations/${encodeURIComponent(presentationId)}/editor-data`,
+      { authOverride, abortSignal },
+    )
+  }
+
+  async editPresentationSlides(
+    presentationId: string,
+    payload: {
+      title?: string
+      subtitle?: string
+      slides: Array<{
+        sourceIndex: number
+        title: string
+        subtitle?: string
+        kicker?: string
+        bullets?: string[]
+        takeaway?: string
+        sourceNote?: string
+        quoteAuthor?: string
+        visualCaption?: string
+        speakerNotes?: string
+      }>
+    },
+    authOverride?: Partial<CloudAuthContext>,
+    abortSignal?: AbortSignal,
+  ): Promise<{ presentation: SharedPresentationSummary; message: string }> {
+    return this.requestJson(
+      `/tools/presentations/${encodeURIComponent(presentationId)}/edit-slides`,
+      { method: 'POST', body: payload, authOverride, abortSignal, timeoutMs: 45_000 },
+    )
+  }
+
+  async getPresentationSlidesSummary(
+    presentationId: string,
+    authOverride?: Partial<CloudAuthContext>,
+    abortSignal?: AbortSignal,
+  ): Promise<SharedPresentationSlidesSummary> {
+    return this.requestJson(
+      `/tools/presentations/${encodeURIComponent(presentationId)}/slides-summary`,
+      { authOverride, abortSignal },
+    )
+  }
+
+  async revisualPresentationSlide(
+    presentationId: string,
+    payload: {
+      slideIndex: number
+      action: 'regenerate' | 'upload' | 'remove'
+      visualPrompt?: string
+      visualCaption?: string
+      providerPreference?: 'auto' | 'zhipu' | 'siliconflow'
+      fileBase64?: string
+      fileName?: string
+      mimeType?: string
+    },
+    authOverride?: Partial<CloudAuthContext>,
+    abortSignal?: AbortSignal,
+  ): Promise<{
+    presentation: SharedPresentationSummary
+    updatedSlide: {
+      slideIndex: number
+      layout: string
+      title: string
+      visualPrompt: string
+      visualCaption: string
+      hasVisual: boolean
+      previewDataUri: string | null
+      provider: string | null
+      modelId: string | null
+    }
+    message: string
+  }> {
+    const path = `/tools/presentations/${encodeURIComponent(presentationId)}/revisual`
+    if (payload.action === 'upload' && payload.fileBase64) {
+      const formData = new FormData()
+      formData.append('slideIndex', String(payload.slideIndex))
+      formData.append('action', 'upload')
+      if (payload.visualCaption !== undefined) {
+        formData.append('visualCaption', payload.visualCaption)
+      }
+      const bytes = Buffer.from(payload.fileBase64, 'base64')
+      const blob = new Blob([bytes], { type: payload.mimeType || 'image/png' })
+      formData.append('file', blob, payload.fileName || 'slide-image.png')
+      return this.requestJson(path, {
+        method: 'POST',
+        formData,
+        authOverride,
+        abortSignal,
+        timeoutMs: 60_000,
+      })
+    }
+    return this.requestJson(path, {
+      method: 'POST',
+      body: {
+        slideIndex: payload.slideIndex,
+        action: payload.action,
+        ...(payload.visualPrompt !== undefined ? { visualPrompt: payload.visualPrompt } : {}),
+        ...(payload.visualCaption !== undefined ? { visualCaption: payload.visualCaption } : {}),
+        ...(payload.providerPreference ? { providerPreference: payload.providerPreference } : {}),
+      },
+      authOverride,
+      abortSignal,
+      timeoutMs: 60_000,
+    })
+  }
+
+  async listBrandPresets(
+    authOverride?: Partial<CloudAuthContext>,
+    abortSignal?: AbortSignal,
+  ): Promise<SharedBrandPresetsResponse> {
+    return this.requestJson('/tools/presentations/brand-presets', {
+      authOverride,
+      abortSignal,
+    })
+  }
+
+  async createBrandPreset(
+    payload: {
+      name: string
+      theme?: SharedPresentationThemeId | null
+      customAccentHex?: string | null
+      brandName?: string | null
+      logoId?: string | null
+      isDefault?: boolean
+    },
+    authOverride?: Partial<CloudAuthContext>,
+    abortSignal?: AbortSignal,
+  ): Promise<{ preset: SharedBrandPresetSummary; presets: SharedBrandPresetSummary[]; message: string }> {
+    return this.requestJson('/tools/presentations/brand-presets', {
+      method: 'POST',
+      body: payload,
+      authOverride,
+      abortSignal,
+    })
+  }
+
+  async updateBrandPreset(
+    presetId: string,
+    payload: {
+      name?: string
+      theme?: SharedPresentationThemeId | null
+      customAccentHex?: string | null
+      brandName?: string | null
+      logoId?: string | null
+      isDefault?: boolean
+    },
+    authOverride?: Partial<CloudAuthContext>,
+    abortSignal?: AbortSignal,
+  ): Promise<{ preset: SharedBrandPresetSummary; presets: SharedBrandPresetSummary[]; message: string }> {
+    return this.requestJson(
+      `/tools/presentations/brand-presets/${encodeURIComponent(presetId)}`,
+      { method: 'PATCH', body: payload, authOverride, abortSignal },
+    )
+  }
+
+  async deleteBrandPreset(
+    presetId: string,
+    authOverride?: Partial<CloudAuthContext>,
+    abortSignal?: AbortSignal,
+  ): Promise<{ deleted: boolean; presets: SharedBrandPresetSummary[]; message: string }> {
+    return this.requestJson(
+      `/tools/presentations/brand-presets/${encodeURIComponent(presetId)}`,
+      { method: 'DELETE', authOverride, abortSignal },
+    )
+  }
+
+  async uploadBrandLogo(
+    params: {
+      fileBase64: string
+      fileName: string
+      mimeType: string
+      scope?: 'current' | 'preset'
+    },
+    authOverride?: Partial<CloudAuthContext>,
+    abortSignal?: AbortSignal,
+  ): Promise<{ brandLogo: SharedBrandLogoInfo; message: string }> {
+    const formData = new FormData()
+    const bytes = Buffer.from(params.fileBase64, 'base64')
+    const blob = new Blob([bytes], { type: params.mimeType || 'image/png' })
+    formData.append('file', blob, params.fileName || 'brand-logo.png')
+    const query = params.scope === 'preset' ? '?scope=preset' : ''
+    return this.requestJson(`/tools/presentations/brand-logo${query}`, {
+      method: 'POST',
+      formData,
+      authOverride,
+      abortSignal,
+      timeoutMs: 30_000,
+    })
+  }
+
+  async deleteBrandLogo(
+    authOverride?: Partial<CloudAuthContext>,
+    abortSignal?: AbortSignal,
+  ): Promise<{ deleted: boolean }> {
+    return this.requestJson('/tools/presentations/brand-logo', {
+      method: 'DELETE',
       authOverride,
       abortSignal,
     })

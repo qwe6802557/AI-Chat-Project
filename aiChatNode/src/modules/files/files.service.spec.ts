@@ -340,6 +340,25 @@ describe('FilesService', () => {
     expect(Buffer.concat(chunks).toString('utf8')).toBe(
       'PK\x03\x04mock-pptx-content',
     );
+
+    const listedOwn = await service.listGeneratedPresentations('user-1');
+    expect(listedOwn).toHaveLength(1);
+    expect(listedOwn[0]?.presentationId).toBe('ppt_test_001');
+    expect(listedOwn[0]?.downloadUrl).toMatch(/signature=/);
+
+    const listedOther = await service.listGeneratedPresentations('user-2');
+    expect(listedOther).toHaveLength(0);
+
+    await expect(
+      service.deleteGeneratedPresentation('ppt_test_001', 'user-2'),
+    ).rejects.toThrow('无权删除该演示文稿');
+
+    const deleted = await service.deleteGeneratedPresentation(
+      'ppt_test_001',
+      'user-1',
+    );
+    expect(deleted).toEqual({ deleted: true, presentationId: 'ppt_test_001' });
+    expect(await service.listGeneratedPresentations('user-1')).toHaveLength(0);
   });
 
   it('forces attachment disposition on HTML files and cleans up >24h orphan attachments from disk and DB (P1-5)', async () => {

@@ -36,10 +36,14 @@ import {
   UpdateBrandPresetDto,
 } from './dto/brand-preset.dto';
 import { EditPresentationSlidesDto } from './dto/edit-presentation-slides.dto';
+import { ExecuteToolDto } from './dto/execute-tool.dto';
 import { RethemePresentationDto } from './dto/retheme-presentation.dto';
 import { RevisualPresentationDto } from './dto/revisual-presentation.dto';
 import { PresentationRendererService } from './services/presentation-renderer.service';
-import { resolveThemePalette } from './services/presentation-themes';
+import {
+  PRESENTATION_THEMES,
+  resolveThemePalette,
+} from './services/presentation-themes';
 import {
   loadBrandLogoDataUriSync,
   PresentationBrandService,
@@ -88,7 +92,7 @@ export class ToolsController {
   }
 
   /**
-   * 单独执行工具
+   * 单独执行工具（透传当前登录用户身份与可选 PPT 视觉偏好）
    */
   @Post('execute')
   @UseGuards(JwtAuthGuard)
@@ -96,9 +100,103 @@ export class ToolsController {
   @ApiOperation({ summary: '执行指定工具插件' })
   @ApiResponse({ status: 200, description: '执行完成' })
   async executeTool(
-    @Body() body: { name: string; args: Record<string, any> },
+    @Body() body: ExecuteToolDto,
+    @CurrentUser('id') userId?: string,
   ): Promise<ToolExecutionRecord> {
-    return this.toolRegistryService.executeTool(body.name, body.args || {});
+    if (!userId) {
+      throw new UnauthorizedException('缺少用户身份信息');
+    }
+    return this.toolRegistryService.executeTool(body.name, body.args || {}, {
+      userId,
+      sessionId: body.sessionId,
+      toolCallId: body.toolCallId,
+      pptStyle: body.pptStyle,
+    });
+  }
+
+  /**
+   * 获取后端内置 PPT 引擎主题色板元数据
+   */
+  @Get('presentations/themes')
+  @ApiOperation({ summary: '获取 PPT 引擎内置商业主题色板列表' })
+  listPresentationThemes() {
+    return Object.values(PRESENTATION_THEMES).map((theme) => ({
+      id: theme.id,
+      label: theme.label,
+      description: theme.description,
+      canvasBg: theme.canvasBg,
+      surfaceBg: theme.surfaceBg,
+      accent: theme.accent,
+      coverBg: theme.coverBg,
+      coverAccent: theme.coverAccent,
+      isDark: theme.isDark,
+    }));
+  }
+
+  /**
+   * 获取当前用户已生成的 PPT 演示文稿列表（附带有效签名访问链接）
+   */
+  @Get('presentations')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: '获取当前用户的已生成 PPT 列表' })
+  async listPresentations(
+    @CurrentUser('id') userId?: string,
+    @Query('limit') limitRaw?: string,
+  ) {
+    if (!userId) {
+      throw new UnauthorizedException('缺少用户身份信息');
+    }
+    const parsedLimit = limitRaw ? Number(limitRaw) : 50;
+    const limit = Number.isFinite(parsedLimit) ? parsedLimit : 50;
+    const rawItems = await this.filesService.listGeneratedPresentations(
+      userId,
+      limit,
+    );
+    const items = rawItems.map((item) => {
+      const theme = resolveThemePalette(item.theme, item.customAccentHex);
+      return {
+        presentationId: item.presentationId,
+        artifactId: item.artifactId || item.presentationId,
+        version: item.version || 1,
+        title: item.title,
+        subtitle: item.subtitle,
+        theme: item.theme,
+        themeLabel: theme.label,
+        accentColor: theme.accent,
+        ...(item.customAccentHex
+          ? { customAccentHex: item.customAccentHex }
+          : {}),
+        slideCount: item.slideCount,
+        sizeBytes: item.sizeBytes,
+        fileName: item.fileName,
+        downloadUrl: item.downloadUrl,
+        previewUrl: item.previewUrl,
+        createdAt: item.createdAt,
+        updatedAt: item.updatedAt,
+      };
+    });
+    return {
+      items,
+      total: items.length,
+    };
+  }
+
+  /**
+   * 删除当前用户指定的演示文稿
+   */
+  @Delete('presentations/:id')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: '删除当前用户的指定演示文稿' })
+  async deletePresentation(
+    @Param('id') id: string,
+    @CurrentUser('id') userId?: string,
+  ) {
+    if (!userId) {
+      throw new UnauthorizedException('缺少用户身份信息');
+    }
+    return this.filesService.deleteGeneratedPresentation(id, userId);
   }
 
   /**

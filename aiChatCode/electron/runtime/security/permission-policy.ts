@@ -32,6 +32,11 @@ const READONLY_TOOLS = new Set([
   'search_knowledge_base',
   'read_knowledge_chunk_context',
   'recall_cloud_memory',
+  'web_search_v2',
+  'url_fetcher',
+  'weather',
+  'clock_calendar',
+  'calculator',
 ])
 
 const EDIT_TOOLS = new Set(['edit_file', 'write_file'])
@@ -93,6 +98,36 @@ export class PermissionPolicyEngine {
         level: 'low',
         decision: 'ask',
         reason: '向云端长期记忆库写入工程决策，请确认同步内容不含敏感信息',
+      }
+    }
+
+    if (toolName === 'generate_presentation') {
+      if (mode === 'turbo') {
+        return {
+          level: 'medium',
+          decision: 'auto',
+          reason: '完全访问模式已自动放行云端 PPT 引擎生成（单次 30 积分，失败全额退还）',
+        }
+      }
+      return {
+        level: 'medium',
+        decision: 'ask',
+        reason: '将调用云端 ERJ PPT 引擎渲染演示文稿（单次消耗 30 积分，失败全额退还）',
+      }
+    }
+
+    if (toolName === 'code_interpreter') {
+      if (mode === 'turbo') {
+        return {
+          level: 'medium',
+          decision: 'auto',
+          reason: '完全访问模式已自动放行云端沙箱代码解释器',
+        }
+      }
+      return {
+        level: 'high',
+        decision: 'ask',
+        reason: '将在云端受限沙箱执行 Python / JavaScript 代码，需人工确认',
       }
     }
 

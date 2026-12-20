@@ -3,6 +3,8 @@ import type {
   AgentExecutionMode,
   CloudRagCitationItem,
   FileDiffRecord,
+  SharedPptStylePreference,
+  SharedPresentationSummary,
   SubagentExecutionSnapshot,
   SubagentMode,
 } from '../../ipc/protocol'
@@ -49,9 +51,13 @@ export interface LocalToolContext {
   explicitMentionDocIds?: string[]
   workspaceKey?: string
   includeGlobalChatMemory?: boolean
+  sessionId?: string
+  toolCallId?: string
+  pptStyle?: SharedPptStylePreference
   abortSignal: AbortSignal
   onFileChanged?: (diff: FileDiffRecord) => void
   onCommandOutput?: (chunk: string) => void
+  onPresentationGenerated?: (presentation: SharedPresentationSummary) => void
   delegateSubagent?: (input: SubagentDelegateInput) => Promise<SubagentDelegateResult>
 }
 

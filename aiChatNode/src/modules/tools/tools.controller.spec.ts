@@ -499,4 +499,77 @@ describe('ToolsController (rethemePresentation)', () => {
     );
     expect(deleted.deleted).toBe(true);
   });
+
+  it('forwards authenticated user context on executeTool and serves presentation list/themes/delete endpoints', async () => {
+    const executeMock = jest.fn().mockResolvedValue({
+      id: 'exec-1',
+      name: 'generate_presentation',
+      title: 'PPT 生成引擎',
+      callType: 'user_preset',
+      args: {},
+      result: { status: 'success', output: {}, durationMs: 12 },
+      createdAt: '2026-12-21T00:00:00.000Z',
+    });
+    const listMock = jest.fn().mockResolvedValue([
+      {
+        presentationId: 'ppt_list_1',
+        artifactId: 'ppt_list_1',
+        version: 1,
+        title: '季度复盘',
+        theme: 'editorial_cobalt',
+        slideCount: 8,
+        sizeBytes: 12345,
+        fileName: '季度复盘.pptx',
+        downloadUrl: '/files/generated/ppt_list_1/download?signature=abc',
+        previewUrl: '/files/generated/ppt_list_1/preview?signature=abc',
+        createdAt: '2026-12-21T00:00:00.000Z',
+      },
+    ]);
+    const deleteMock = jest
+      .fn()
+      .mockResolvedValue({ deleted: true, presentationId: 'ppt_list_1' });
+
+    const pptController = new ToolsController(
+      { listTools: jest.fn(), executeTool: executeMock } as any,
+      {
+        listGeneratedPresentations: listMock,
+        deleteGeneratedPresentation: deleteMock,
+      } as any,
+      {} as any,
+    );
+
+    await pptController.executeTool(
+      {
+        name: 'generate_presentation',
+        args: { mode: 'create' },
+        sessionId: 'sess-1',
+        toolCallId: 'call-1',
+        pptStyle: { theme: 'obsidian_slate', visualMode: 'editorial' },
+      },
+      'user-42',
+    );
+    expect(executeMock).toHaveBeenCalledWith(
+      'generate_presentation',
+      { mode: 'create' },
+      {
+        userId: 'user-42',
+        sessionId: 'sess-1',
+        toolCallId: 'call-1',
+        pptStyle: { theme: 'obsidian_slate', visualMode: 'editorial' },
+      },
+    );
+
+    const themes = pptController.listPresentationThemes();
+    expect(themes.length).toBeGreaterThanOrEqual(8);
+    expect(themes.some((t) => t.id === 'editorial_cobalt')).toBe(true);
+
+    const listed = await pptController.listPresentations('user-42', '20');
+    expect(listMock).toHaveBeenCalledWith('user-42', 20);
+    expect(listed.total).toBe(1);
+    expect(listed.items[0]?.themeLabel).toBe('建筑画廊蓝');
+
+    const del = await pptController.deletePresentation('ppt_list_1', 'user-42');
+    expect(deleteMock).toHaveBeenCalledWith('ppt_list_1', 'user-42');
+    expect(del.deleted).toBe(true);
+  });
 });

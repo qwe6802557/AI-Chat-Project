@@ -1346,6 +1346,102 @@ export class FilesService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  private signPresentationUrls(presentationId: string): {
+    downloadUrl: string;
+    previewUrl: string;
+  } {
+    const expires = Math.floor(Date.now() / 1000) + this.getFileUrlTtlSeconds();
+    const signature = this.createFileSignature(`ppt:${presentationId}`, expires);
+    return {
+      downloadUrl: `/files/generated/${presentationId}/download?expires=${expires}&signature=${signature}`,
+      previewUrl: `/files/generated/${presentationId}/preview?expires=${expires}&signature=${signature}`,
+    };
+  }
+
+  /**
+   * 按用户归属列出已落盘的演示文稿摘要，按更新时间倒序返回并附带有效 HMAC 签名链接
+   */
+  async listGeneratedPresentations(
+    userId: string,
+    limit = 50,
+  ): Promise<
+    Array<
+      GeneratedPresentationMeta & {
+        downloadUrl: string;
+        previewUrl: string;
+      }
+    >
+  > {
+    const rootDir = path.join(this.getUploadRoot(), 'generated', 'presentations');
+    let entries: string[];
+    try {
+      entries = await fs.readdir(rootDir);
+    } catch {
+      return [];
+    }
+
+    const items: Array<
+      GeneratedPresentationMeta & {
+        downloadUrl: string;
+        previewUrl: string;
+      }
+    > = [];
+
+    for (const entry of entries) {
+      if (!/^[a-zA-Z0-9_-]{8,80}$/.test(entry)) {
+        continue;
+      }
+      const metaPath = path.join(rootDir, entry, 'meta.json');
+      try {
+        const meta = JSON.parse(
+          await fs.readFile(metaPath, 'utf8'),
+        ) as GeneratedPresentationMeta;
+        if (meta.userId !== userId) {
+          continue;
+        }
+        const urls = this.signPresentationUrls(meta.presentationId || entry);
+        items.push({
+          ...meta,
+          ...urls,
+        });
+      } catch {
+        continue;
+      }
+    }
+
+    items.sort((a, b) => {
+      const timeA = Date.parse(a.updatedAt || a.createdAt || '') || 0;
+      const timeB = Date.parse(b.updatedAt || b.createdAt || '') || 0;
+      return timeB - timeA;
+    });
+
+    const cappedLimit = Math.max(1, Math.min(100, Math.floor(limit)));
+    return items.slice(0, cappedLimit);
+  }
+
+  /**
+   * 按用户归属删除已落盘的演示文稿目录
+   */
+  async deleteGeneratedPresentation(
+    presentationId: string,
+    userId: string,
+  ): Promise<{ deleted: boolean; presentationId: string }> {
+    const dir = this.getPresentationDir(presentationId);
+    let meta: GeneratedPresentationMeta;
+    try {
+      meta = JSON.parse(
+        await fs.readFile(path.join(dir, 'meta.json'), 'utf8'),
+      ) as GeneratedPresentationMeta;
+    } catch {
+      throw new BadRequestException(`未找到演示文稿: ${presentationId}`);
+    }
+    if (meta.userId !== userId) {
+      throw new BadRequestException('无权删除该演示文稿');
+    }
+    await fs.rm(dir, { recursive: true, force: true });
+    return { deleted: true, presentationId };
+  }
+
   async streamGeneratedPresentationPptx(
     id: string,
     res: Response,

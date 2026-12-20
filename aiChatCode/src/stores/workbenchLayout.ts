@@ -2,10 +2,21 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import type { AgentExecutionMode, ByokProviderConfig } from '../../electron/ipc/protocol'
 
-export type WorkbenchViewMode = 'overview' | 'split'
+export type WorkbenchViewMode = 'overview' | 'split' | 'plugins'
 export type OverviewDrawerTab = 'none' | 'files' | 'terminal'
 export type SplitRightTab = 'changes' | 'history' | 'files'
 export type SplitCenterMode = 'editor' | 'terminal'
+export type PluginManageTab =
+  | 'ppt-studio'
+  | 'mcp'
+  | 'resources'
+  | 'logs'
+  | 'skills'
+  | 'rules'
+  | 'hooks'
+  | 'tools'
+  | 'cloud-kb'
+  | 'cloud-memory'
 export type McpModalTab =
   | 'mcp'
   | 'resources'
@@ -121,6 +132,12 @@ export const BUILTIN_RUNTIME_TOOLS: BuiltinToolDescriptor[] = [
     title: '沉淀工程编码记忆',
     category: 'write',
     description: '将脱敏后的高价值开发规范、决策或避坑要点写入云端作用域记忆库。',
+  },
+  {
+    name: 'delegate_subagent',
+    title: '委派隔离并发子代理',
+    category: 'write',
+    description: '创建只读探索或独立 Git Worktree 编码子代理，并行推进复杂子任务。',
   },
 ]
 
@@ -260,6 +277,9 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
   const searchModalInitialQuery = ref('')
   const mcpModalOpen = ref(false)
   const mcpModalInitialTab = ref<McpModalTab>('mcp')
+  const pluginViewSegment = ref<'marketplace' | 'installed'>('marketplace')
+  const pluginManageTab = ref<PluginManageTab | null>(null)
+  const lastNonPluginViewMode = ref<'overview' | 'split'>('overview')
   const sshModalOpen = ref(false)
   const sshModalInitialHostId = ref<string | null>(null)
   const sshModalInitialTab = ref<'browse' | 'config' | 'logs'>('browse')
@@ -312,11 +332,35 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
 
   const switchToOverview = () => {
     viewMode.value = 'overview'
+    lastNonPluginViewMode.value = 'overview'
+    mcpModalOpen.value = false
   }
 
   const switchToSplit = (centerMode: SplitCenterMode = 'editor') => {
     viewMode.value = 'split'
+    lastNonPluginViewMode.value = 'split'
     splitCenterMode.value = centerMode
+    mcpModalOpen.value = false
+  }
+
+  const openPluginsView = (options?: {
+    segment?: 'marketplace' | 'installed'
+    manageTab?: PluginManageTab | null
+  }) => {
+    if (viewMode.value !== 'plugins') {
+      lastNonPluginViewMode.value = viewMode.value === 'split' ? 'split' : 'overview'
+    }
+    if (options?.segment) {
+      pluginViewSegment.value = options.segment
+    }
+    pluginManageTab.value = options?.manageTab ?? null
+    viewMode.value = 'plugins'
+    mcpModalOpen.value = false
+  }
+
+  const closePluginsView = () => {
+    pluginManageTab.value = null
+    viewMode.value = lastNonPluginViewMode.value
   }
 
   const setDefaultViewMode = (mode: WorkbenchViewMode) => {
@@ -393,11 +437,14 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
 
   const openMcpModal = (tab: McpModalTab = 'mcp') => {
     mcpModalInitialTab.value = tab
-    mcpModalOpen.value = true
+    openPluginsView({ segment: 'installed', manageTab: tab })
   }
 
   const closeMcpModal = () => {
     mcpModalOpen.value = false
+    if (viewMode.value === 'plugins') {
+      pluginManageTab.value = null
+    }
   }
 
   const openSshModal = (options?: {
@@ -437,6 +484,8 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
     searchModalInitialQuery,
     mcpModalOpen,
     mcpModalInitialTab,
+    pluginViewSegment,
+    pluginManageTab,
     sshModalOpen,
     sshModalInitialHostId,
     sshModalInitialTab,
@@ -447,6 +496,8 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
     isByokActive,
     switchToOverview,
     switchToSplit,
+    openPluginsView,
+    closePluginsView,
     setDefaultViewMode,
     setPostEditDiagnosticsEnabled,
     toggleOverviewDrawer,

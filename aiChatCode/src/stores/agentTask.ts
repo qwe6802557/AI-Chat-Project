@@ -1495,7 +1495,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
       return
     }
 
-    if (!('sessionId' in event)) {
+    if (event.type === 'ppt:generated' || !('sessionId' in event) || !event.sessionId) {
       return
     }
 

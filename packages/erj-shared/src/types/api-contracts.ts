@@ -353,3 +353,172 @@ export interface SharedGatewayUsageResponse {
   credits: UserCreditsSnapshot
   allowedModels: string[] | null
 }
+
+/**
+ * 演示文稿跨端共享契约（与 aiChatNode presentation.types.ts 对齐）
+ */
+export type SharedPresentationThemeId =
+  | 'editorial_cobalt'
+  | 'obsidian_slate'
+  | 'emerald_finance'
+  | 'warm_sand'
+  | 'obsidian_gold'
+  | 'midnight_ocean'
+  | 'crimson_research'
+  | 'terracotta_atelier'
+
+export type SharedPresentationVisualMode = 'none' | 'editorial' | 'showcase'
+
+export type SharedPresentationDensity = 'executive' | 'detailed'
+
+export type SharedBrandLogoTone = 'dark' | 'light' | 'balanced'
+
+export interface SharedPptStylePreference {
+  theme?: SharedPresentationThemeId
+  customAccentHex?: string
+  density?: SharedPresentationDensity
+  includeSpeakerNotes?: boolean
+  visualMode?: SharedPresentationVisualMode
+  brandLogoId?: string
+  brandName?: string
+}
+
+export interface SharedPresentationThemeSummary {
+  id: SharedPresentationThemeId
+  label: string
+  description: string
+  canvasBg: string
+  surfaceBg: string
+  accent: string
+  coverBg: string
+  coverAccent: string
+  isDark: boolean
+}
+
+export interface SharedPresentationSummary {
+  presentationId: string
+  artifactId: string
+  version: number
+  title: string
+  subtitle?: string
+  theme: SharedPresentationThemeId
+  themeLabel?: string
+  accentColor?: string
+  customAccentHex?: string
+  slideCount: number
+  sizeBytes: number
+  fileName: string
+  downloadUrl: string
+  previewUrl: string
+  creditsCharged?: number
+  createdAt: string
+  updatedAt?: string
+}
+
+export interface SharedPresentationEditorSlide {
+  slideIndex: number
+  layout: string
+  layoutLabel: string
+  kicker: string
+  title: string
+  subtitle: string
+  bullets: string[]
+  takeaway: string
+  sourceNote: string
+  quoteAuthor: string
+  visualCaption: string
+  speakerNotes: string
+  hasVisual: boolean
+  hasStructuredData: boolean
+}
+
+export interface SharedPresentationEditorData {
+  presentationId: string
+  artifactId: string
+  version: number
+  title: string
+  subtitle: string
+  theme: SharedPresentationThemeId
+  themeLabel: string
+  totalSlides: number
+  slides: SharedPresentationEditorSlide[]
+}
+
+export interface SharedPresentationVisualSlide {
+  slideIndex: number
+  layout: string
+  title: string
+  subtitle?: string
+  visualPrompt: string
+  visualCaption: string
+  hasVisual: boolean
+  previewDataUri: string | null
+  provider: string | null
+  modelId: string | null
+  aspectRatio: string
+}
+
+export interface SharedPresentationSlidesSummary {
+  presentationId: string
+  artifactId: string
+  version: number
+  title: string
+  theme: SharedPresentationThemeId
+  visualMode: SharedPresentationVisualMode
+  totalSlides: number
+  revisualCreditCost: number
+  brandKit: {
+    logoId: string | null
+    brandName: string
+    logoTone: SharedBrandLogoTone
+    previewDataUri: string | null
+  } | null
+  slides: SharedPresentationVisualSlide[]
+}
+
+export interface SharedBrandLogoInfo {
+  logoId: string
+  assetPath?: string
+  tone: SharedBrandLogoTone
+  width: number
+  height: number
+  updatedAt: string
+  previewDataUri: string | null
+}
+
+export interface SharedBrandPresetSummary {
+  id: string
+  name: string
+  theme: SharedPresentationThemeId | null
+  customAccentHex: string | null
+  brandName: string
+  logoId: string | null
+  logoTone: SharedBrandLogoTone | null
+  logoPreviewDataUri: string | null
+  isDefault: boolean
+  updatedAt: string
+}
+
+export interface SharedBrandPresetsResponse {
+  presets: SharedBrandPresetSummary[]
+  maxPresets: number
+  currentLogo: SharedBrandLogoInfo | null
+}
+
+/**
+ * 后端 ToolsController 已注册的工具元数据摘要
+ */
+export interface SharedCloudToolMetadata {
+  id: string
+  name: string
+  title: string
+  description: string
+  category: string
+  supportsFunctionCall: boolean
+  riskLevel?: 'low' | 'medium' | 'high'
+  parametersSchema: {
+    type: 'object'
+    properties: Record<string, unknown>
+    required?: string[]
+  }
+}

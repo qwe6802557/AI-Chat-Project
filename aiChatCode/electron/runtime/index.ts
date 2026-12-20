@@ -33,6 +33,7 @@ import { SubagentRunnerService } from './agent/subagent-runner.service'
 import { CheckpointService } from './checkpoint/checkpoint.service'
 import { CloudSyncClient } from './cloud/cloud-sync.client'
 import { buildSanitizedMemoryDigestMessages } from './cloud/coding-memory.sanitizer'
+import { PluginPrefsStore } from './cloud/plugin-prefs.store'
 import { WorkspaceCloudPrefsStore } from './cloud/workspace-cloud-prefs.store'
 import { resolveAnonymousWorkspaceKey } from './cloud/workspace-scope.util'
 import { normalizePathKey } from './git/git-exec'
@@ -93,6 +94,7 @@ const gitWorkspaceService = new GitWorkspaceService()
 const gitWorktreeService = new GitWorktreeService(storageBaseDir)
 const sshHostStore = new SshHostStore(storageBaseDir)
 const cloudSyncClient = new CloudSyncClient()
+const pluginPrefsStore = new PluginPrefsStore(storageBaseDir)
 const workspaceCloudPrefsStore = new WorkspaceCloudPrefsStore(storageBaseDir)
 const remoteTurnCheckpoints = new Map<string, string>()
 const remoteTerminalHosts = new Map<string, string>()
@@ -164,6 +166,7 @@ const agentEngine = new AgentLoopEngine(
   hookRunner,
   cloudSyncClient,
   workspaceCloudPrefsStore,
+  pluginPrefsStore,
 )
 
 const sshManager = new SshConnectionManager(sshHostStore, {
@@ -1981,6 +1984,68 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
         extractedCount: result.extractedCount,
       })
       return result
+    }
+    case 'plugins:get-prefs': {
+      return pluginPrefsStore.getPrefs()
+    }
+    case 'plugins:update-prefs': {
+      return pluginPrefsStore.updatePrefs(req.patch)
+    }
+    case 'ppt:list-themes': {
+      return cloudSyncClient.listPresentationThemes()
+    }
+    case 'ppt:list': {
+      return cloudSyncClient.listPresentations(req.limit ?? 50)
+    }
+    case 'ppt:delete': {
+      return cloudSyncClient.deletePresentation(req.presentationId)
+    }
+    case 'ppt:retheme': {
+      return cloudSyncClient.rethemePresentation(req.presentationId, req.payload)
+    }
+    case 'ppt:get-editor-data': {
+      return cloudSyncClient.getPresentationEditorData(req.presentationId)
+    }
+    case 'ppt:edit-slides': {
+      return cloudSyncClient.editPresentationSlides(req.presentationId, req.payload)
+    }
+    case 'ppt:get-slides-summary': {
+      return cloudSyncClient.getPresentationSlidesSummary(req.presentationId)
+    }
+    case 'ppt:revisual': {
+      const res = await cloudSyncClient.revisualPresentationSlide(
+        req.presentationId,
+        req.payload,
+      )
+      emitEvent({
+        kind: 'event',
+        type: 'ppt:generated',
+        presentation: res.presentation,
+      })
+      return res
+    }
+    case 'ppt:list-brand-presets': {
+      return cloudSyncClient.listBrandPresets()
+    }
+    case 'ppt:create-brand-preset': {
+      return cloudSyncClient.createBrandPreset(req.payload)
+    }
+    case 'ppt:update-brand-preset': {
+      return cloudSyncClient.updateBrandPreset(req.presetId, req.payload)
+    }
+    case 'ppt:delete-brand-preset': {
+      return cloudSyncClient.deleteBrandPreset(req.presetId)
+    }
+    case 'ppt:upload-brand-logo': {
+      return cloudSyncClient.uploadBrandLogo({
+        fileBase64: req.fileBase64,
+        fileName: req.fileName,
+        mimeType: req.mimeType,
+        scope: req.scope,
+      })
+    }
+    case 'ppt:delete-brand-logo': {
+      return cloudSyncClient.deleteBrandLogo()
     }
     default:
       throw new Error('不支持的 Runtime 请求类型')

@@ -608,13 +608,35 @@ const sshPopoverStyle = computed(() => ({
 }))
 
 const breadcrumbRootLabel = computed(() => {
+  if (layoutStore.viewMode === 'plugins') {
+    return '插件'
+  }
   if (agentStore.isActiveSessionStandalone) {
     return activeSession.value ? '会话' : '不关联项目'
   }
   return workspaceStore.workspaceName
 })
 
+const PLUGIN_TAB_LABELS: Record<string, string> = {
+  'ppt-studio': 'ERJ PPT 引擎',
+  mcp: 'MCP 服务',
+  resources: '资源与提示词',
+  logs: '运行日志',
+  skills: '工程技能',
+  rules: '作用域规则',
+  hooks: '生命周期 Hooks',
+  tools: '内置工具',
+  'cloud-kb': '云端知识库',
+  'cloud-memory': '长期记忆',
+}
+
 const activeContextLabel = computed(() => {
+  if (layoutStore.viewMode === 'plugins') {
+    if (layoutStore.pluginManageTab) {
+      return PLUGIN_TAB_LABELS[layoutStore.pluginManageTab] || ''
+    }
+    return layoutStore.pluginViewSegment === 'installed' ? '已安装' : '市场'
+  }
   if (activeSession.value?.title) {
     return activeSession.value.title
   }
