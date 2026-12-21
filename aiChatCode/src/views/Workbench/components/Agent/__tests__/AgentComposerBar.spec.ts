@@ -283,4 +283,142 @@ describe('AgentComposerBar', () => {
 
     expect(wrapper.find('.mentioned-strip').text()).toContain('KB:aiChatProjects 架构规范库')
   })
+
+  it('输入或粘贴长文本时自适应增高并在超出上限后切换内部滚动，清空后回落单行', async () => {
+    const prevInnerHeight = window.innerHeight
+    Object.defineProperty(window, 'innerHeight', { value: 1000, configurable: true })
+
+    try {
+      const wrapper = mount(AgentComposerBar, {
+        global: {
+          stubs: {
+            'a-dropdown': { template: '<div><slot /><slot name="overlay" /></div>' },
+            'a-menu': { template: '<div><slot /></div>' },
+            'a-menu-item': { template: '<div><slot /></div>' },
+            'a-menu-divider': { template: '<hr />' },
+            NewSessionContextBar: { template: '<div />' },
+            ContextRingMeter: { template: '<div />' },
+            ImageLightboxModal: { template: '<div />' },
+          },
+        },
+      })
+
+      const textarea = wrapper.find('.composer-textarea')
+      const el = textarea.element as HTMLTextAreaElement
+      let mockedScrollHeight = 28
+      Object.defineProperty(el, 'scrollHeight', {
+        get: () => mockedScrollHeight,
+        configurable: true,
+      })
+
+      mockedScrollHeight = 148
+      await textarea.setValue('第一段要求\n第二段要求\n第三段要求\n第四段要求\n第五段要求')
+      await wrapper.vm.$nextTick()
+      expect(el.style.height).toBe('148px')
+      expect(el.style.overflowY).toBe('hidden')
+
+      mockedScrollHeight = 520
+      await textarea.setValue('超长提示词\n'.repeat(24))
+      await wrapper.vm.$nextTick()
+      expect(el.style.height).toBe('280px')
+      expect(el.style.overflowY).toBe('auto')
+
+      mockedScrollHeight = 24
+      await textarea.setValue('')
+      await wrapper.vm.$nextTick()
+      expect(el.style.height).toBe('28px')
+      expect(el.style.overflowY).toBe('hidden')
+    } finally {
+      Object.defineProperty(window, 'innerHeight', {
+        value: prevInnerHeight,
+        configurable: true,
+      })
+    }
+  })
+
+  it('在长文本段落中间输入 / 可按光标位置触发技能列表、前缀优先排序并原地替换保留后续正文', async () => {
+    const ecosystemStore = useEcosystemStore()
+    ecosystemStore.workspaceSkills = [
+      {
+        name: 'debug-stw-web',
+        description: 'Web端（STW-WEB）浏览器自动化调试技能',
+        scope: 'global',
+        relativePath: '~/.gemini/config/skills/DebugStwWeb/SKILL.md',
+        resourceFiles: [],
+      },
+      {
+        name: 'record-stw-web-with-notes',
+        description: '结项记录到云笔记',
+        scope: 'global',
+        relativePath: '~/.gemini/config/skills/RecordStwWebWithNotes/SKILL.md',
+        resourceFiles: [],
+      },
+      {
+        name: 'stw-web-with-notes',
+        description: '读取 STW-WEB 最近工作记录',
+        scope: 'global',
+        relativePath: '~/.gemini/config/skills/StwWebWithNotes/SKILL.md',
+        resourceFiles: [],
+      },
+      ...Array.from({ length: 18 }, (_, idx) => ({
+        name: `alpha-skill-${String(idx + 1).padStart(2, '0')}`,
+        description: `辅助技能 ${idx + 1}`,
+        scope: 'global' as const,
+        relativePath: `~/.gemini/config/skills/alpha-${idx + 1}/SKILL.md`,
+        resourceFiles: [],
+      })),
+    ]
+
+    const wrapper = mount(AgentComposerBar, {
+      global: {
+        stubs: {
+          'a-dropdown': { template: '<div><slot /><slot name="overlay" /></div>' },
+          'a-menu': { template: '<div><slot /></div>' },
+          'a-menu-item': { template: '<div><slot /></div>' },
+          'a-menu-divider': { template: '<hr />' },
+          NewSessionContextBar: { template: '<div />' },
+          ContextRingMeter: { template: '<div />' },
+          ImageLightboxModal: { template: '<div />' },
+        },
+      },
+    })
+
+    const textarea = wrapper.find('.composer-textarea')
+    const el = textarea.element as HTMLTextAreaElement
+
+    // 长文本中段键入裸 / 时展开全量技能不截断
+    const midSlashText = '深度查看 D:\\newProject\\stw-s2-web 项目代码 和 / 内的文档内容\n后续段落'
+    el.value = midSlashText
+    const slashPos = midSlashText.indexOf('/') + 1
+    el.setSelectionRange(slashPos, slashPos)
+    await textarea.trigger('input')
+    await wrapper.vm.$nextTick()
+
+    const allRows = wrapper.findAll('.mention-popover .slash-item')
+    expect(allRows.length).toBeGreaterThanOrEqual(21)
+
+    // 中段继续键入 /stw，验证前缀命中置顶且带蓝字高亮
+    const midQueryText = '深度查看 D:\\newProject\\stw-s2-web 项目代码 和 /stw 内的文档内容\n后续段落'
+    el.value = midQueryText
+    const queryPos = midQueryText.indexOf('/stw') + 4
+    el.setSelectionRange(queryPos, queryPos)
+    await textarea.trigger('input')
+    await wrapper.vm.$nextTick()
+
+    const filteredRows = wrapper.findAll('.mention-popover .slash-item')
+    expect(filteredRows.map((r) => r.find('.match-name').text())).toEqual([
+      'stw-web-with-notes',
+      'debug-stw-web',
+      'record-stw-web-with-notes',
+    ])
+    expect(filteredRows[0].find('.match-name').classes()).toContain('is-prefix-hit')
+    expect(filteredRows[1].find('.match-name').classes()).not.toContain('is-prefix-hit')
+
+    // 回车原地替换 /stw，完整保留后半段正文与单空格
+    await textarea.trigger('keydown', { key: 'Enter' })
+    await wrapper.vm.$nextTick()
+    expect(el.value).toBe(
+      '深度查看 D:\\newProject\\stw-s2-web 项目代码 和 /stw-web-with-notes 内的文档内容\n后续段落',
+    )
+  })
 })

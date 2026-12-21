@@ -250,6 +250,8 @@ const formattedArgs = computed(() => {
 .tool-trace {
   display: flex;
   flex-direction: column;
+  width: 100%;
+  min-width: 0;
   max-width: 100%;
 }
 
@@ -262,7 +264,9 @@ const formattedArgs = computed(() => {
   align-items: center;
   gap: 6px;
   width: 100%;
+  min-width: 0;
   max-width: 100%;
+  overflow: hidden;
   cursor: pointer;
   transition: background-color 0.11s var(--erj-ease-fast);
 }
@@ -290,6 +294,7 @@ const formattedArgs = computed(() => {
   font-weight: 500;
   color: var(--erj-ink-secondary);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .trace-live-dot {

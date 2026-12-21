@@ -36,6 +36,20 @@ import { useAuthStore } from './auth'
 import { useDiffReviewStore } from './diffReview'
 
 const RECENT_WORKSPACES_KEY = 'erj_code_recent_workspaces'
+const PINNED_PROJECTS_KEY = 'erj_code_pinned_projects'
+const HIDDEN_PROJECTS_KEY = 'erj_code_hidden_projects'
+
+function loadStringListFromStorage(storageKey: string): string[] {
+  try {
+    const raw = localStorage.getItem(storageKey)
+    if (!raw) return []
+    const parsed = JSON.parse(raw) as unknown
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+  } catch {
+    return []
+  }
+}
 
 export interface OpenEditorTab {
   relativePath: string
@@ -122,6 +136,85 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const activeWorktreeParentRoot = ref<string>('')
   const isPendingRemote = ref(false)
   const recentWorkspaces = ref<string[]>(loadRecentFromStorage())
+  const pinnedProjects = ref<string[]>(loadStringListFromStorage(PINNED_PROJECTS_KEY))
+  const hiddenProjects = ref<string[]>(loadStringListFromStorage(HIDDEN_PROJECTS_KEY))
+
+  const persistPinnedProjects = () => {
+    try {
+      localStorage.setItem(PINNED_PROJECTS_KEY, JSON.stringify(pinnedProjects.value))
+    } catch {
+      // 忽略本地存储异常
+    }
+  }
+
+  const persistHiddenProjects = () => {
+    try {
+      localStorage.setItem(HIDDEN_PROJECTS_KEY, JSON.stringify(hiddenProjects.value))
+    } catch {
+      // 忽略本地存储异常
+    }
+  }
+
+  const isProjectHidden = (rootPath: string): boolean => {
+    const key = normalizePathKey(rootPath)
+    if (!key) return false
+    return hiddenProjects.value.some((item) => normalizePathKey(item) === key)
+  }
+
+  const unhideProject = (rootPath: string) => {
+    const key = normalizePathKey(rootPath)
+    if (!key) return
+    const next = hiddenProjects.value.filter((item) => normalizePathKey(item) !== key)
+    if (next.length !== hiddenProjects.value.length) {
+      hiddenProjects.value = next
+      persistHiddenProjects()
+    }
+  }
+
+  // 仅从侧栏项目列表移除并记录隐藏状态，保留磁盘源码与会话文件
+  const removeProjectFromList = (rootPath: string) => {
+    const trimmed = rootPath.trim()
+    const key = normalizePathKey(trimmed)
+    if (!key) return
+    const nextRecent = recentWorkspaces.value.filter((item) => normalizePathKey(item) !== key)
+    if (nextRecent.length !== recentWorkspaces.value.length) {
+      recentWorkspaces.value = nextRecent
+      saveRecentToStorage(nextRecent)
+    }
+    const nextPinned = pinnedProjects.value.filter(
+      (item) => normalizeWorkspaceKey(item) !== normalizeWorkspaceKey(trimmed),
+    )
+    if (nextPinned.length !== pinnedProjects.value.length) {
+      pinnedProjects.value = nextPinned
+      persistPinnedProjects()
+    }
+    if (!isProjectHidden(trimmed)) {
+      hiddenProjects.value = [trimmed, ...hiddenProjects.value]
+      persistHiddenProjects()
+    }
+  }
+
+  const isProjectPinned = (rootPath: string): boolean => {
+    const key = normalizeWorkspaceKey(rootPath)
+    if (!key) return false
+    return pinnedProjects.value.some((item) => normalizeWorkspaceKey(item) === key)
+  }
+
+  const togglePinProject = (rootPath: string): boolean => {
+    const trimmed = rootPath.trim()
+    const key = normalizeWorkspaceKey(trimmed)
+    if (!key) return false
+    const exists = isProjectPinned(trimmed)
+    if (exists) {
+      pinnedProjects.value = pinnedProjects.value.filter(
+        (item) => normalizeWorkspaceKey(item) !== key,
+      )
+    } else {
+      pinnedProjects.value = [trimmed, ...pinnedProjects.value]
+    }
+    persistPinnedProjects()
+    return !exists
+  }
   const fileTree = ref<WorkspaceTreeNode[]>([])
   const treeLoading = ref(false)
   const gitSummary = ref<WorkspaceGitSummary>({
@@ -197,7 +290,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     const result: KnownWorkspaceOption[] = []
     for (const raw of candidates) {
       const clean = raw.trim()
-      if (!clean) continue
+      if (!clean || isProjectHidden(clean)) continue
       const key = normalizePathKey(clean)
       if (seen.has(key)) continue
       seen.add(key)
@@ -294,6 +387,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     activeCommitDiff.value = null
 
     if (options?.recordRecent !== false) {
+      unhideProject(res.workspaceRoot)
       const nextRecent = [
         res.workspaceRoot,
         ...recentWorkspaces.value.filter(
@@ -384,6 +478,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     if (!clean) return
     const authStore = useAuthStore()
     if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
+      unhideProject(clean)
       workspaceRoot.value = clean
       const nextRecent = [
         clean,
@@ -1318,6 +1413,12 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     isPendingRemote,
     workspaceName,
     recentWorkspaces,
+    pinnedProjects,
+    hiddenProjects,
+    isProjectPinned,
+    togglePinProject,
+    isProjectHidden,
+    removeProjectFromList,
     knownWorkspaces,
     fileTree,
     treeLoading,

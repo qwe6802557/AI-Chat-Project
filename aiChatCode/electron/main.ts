@@ -207,6 +207,58 @@ function registerIpcHandlers(): void {
     await shell.openExternal(rawUrl.trim())
     return true
   })
+
+  ipcMain.handle(
+    'erj-code:save-markdown-file',
+    async (
+      _event,
+      payload: { defaultFileName: string; content: string },
+    ): Promise<{ saved: boolean; filePath?: string }> => {
+      if (!mainWindow || typeof payload?.content !== 'string') {
+        return { saved: false }
+      }
+      const rawName = (payload.defaultFileName || 'session-export.md')
+        .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
+        .trim()
+      const safeName = rawName.toLowerCase().endsWith('.md') ? rawName : `${rawName}.md`
+      const result = await dialog.showSaveDialog(mainWindow, {
+        title: '导出会话为 Markdown',
+        defaultPath: path.join(app.getPath('documents'), safeName),
+        filters: [{ name: 'Markdown 文档', extensions: ['md'] }],
+      })
+      if (result.canceled || !result.filePath) {
+        return { saved: false }
+      }
+      await fs.writeFile(result.filePath, payload.content, 'utf8')
+      return { saved: true, filePath: result.filePath }
+    },
+  )
+
+  ipcMain.handle(
+    'erj-code:reveal-in-folder',
+    async (_event, rawPath: string): Promise<{ opened: boolean; error?: string }> => {
+      if (typeof rawPath !== 'string') {
+        return { opened: false, error: '无效的项目路径' }
+      }
+      const clean = rawPath.trim()
+      if (!clean || /^ssh:\/\//i.test(clean) || !path.isAbsolute(clean)) {
+        return { opened: false, error: '仅支持打开本地磁盘项目目录' }
+      }
+      const resolved = path.resolve(clean)
+      try {
+        await fs.stat(resolved)
+      } catch {
+        return { opened: false, error: '项目目录不存在或已被移动' }
+      }
+      // 盘符根目录无父目录，改用 openPath 直接打开资源管理器
+      if (path.dirname(resolved) === resolved) {
+        const errText = await shell.openPath(resolved)
+        return errText ? { opened: false, error: errText } : { opened: true }
+      }
+      shell.showItemInFolder(resolved)
+      return { opened: true }
+    },
+  )
 }
 
 function createMainWindow(): void {

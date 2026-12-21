@@ -1331,6 +1331,8 @@ export class AgentLoopEngine {
         updatedAt: Date.now(),
         messageCount: historyMessages.length,
         pinned: existingSession?.pinned,
+        archived: existingSession?.archived,
+        unread: existingSession?.unread,
         worktree: params.worktree ?? existingSession?.worktree,
         messages: historyMessages,
       }

@@ -682,17 +682,23 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     return null
   })
 
-  const pinnedSessions = computed(() => sessions.value.filter((s) => Boolean(s.pinned)))
+  const pinnedSessions = computed(() =>
+    sessions.value.filter((s) => Boolean(s.pinned) && !s.archived),
+  )
 
-  /** 未关联任何本地项目的独立会话列表（自动排除已置顶会话，避免左侧边栏跨区重复） */
+  const archivedSessions = computed<LocalSessionSummary[]>(() =>
+    sessions.value.filter((s) => Boolean(s.archived)),
+  )
+
+  /** 未关联任何本地项目的独立会话列表（自动排除已置顶与已归档会话，避免左侧边栏跨区重复） */
   const standaloneSessions = computed<LocalSessionSummary[]>(() =>
-    sessions.value.filter((s) => !s.workspaceRoot?.trim() && !s.pinned),
+    sessions.value.filter((s) => !s.workspaceRoot?.trim() && !s.pinned && !s.archived),
   )
 
   const groupedSessionsByProject = computed<ProjectSessionGroup[]>(() => {
     const map = new Map<string, ProjectSessionGroup>()
     for (const item of sessions.value) {
-      if (!item.workspaceRoot?.trim()) continue
+      if (!item.workspaceRoot?.trim() || item.archived) continue
       const key = normalizeWorkspacePathKey(item.workspaceRoot)
       let group = map.get(key)
       if (!group) {
@@ -784,6 +790,173 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     sessions.value = sessions.value.map((s) =>
       s.id === item.id ? { ...s, pinned: res.pinned } : s,
     )
+  }
+
+  const renameSession = async (item: LocalSessionSummary, nextTitle: string) => {
+    const cleanTitle = nextTitle.trim().slice(0, 120)
+    if (!cleanTitle) {
+      throw new Error('会话名称不能为空')
+    }
+    const authStore = useAuthStore()
+    const layoutStore = useWorkbenchLayoutStore()
+    if (authStore.isUiPreviewMode) {
+      sessions.value = sessions.value.map((s) =>
+        s.id === item.id ? { ...s, title: cleanTitle } : s,
+      )
+      layoutStore.syncSecondarySessionTitle(item.id, cleanTitle)
+      return
+    }
+    const updated = await runtimeBridge.invoke<LocalSessionSummary>({
+      type: 'agent:rename-session',
+      workspaceRoot: item.workspaceRoot,
+      sessionId: item.id,
+      title: cleanTitle,
+    })
+    sessions.value = sessions.value.map((s) =>
+      s.id === item.id ? { ...s, title: updated.title } : s,
+    )
+    layoutStore.syncSecondarySessionTitle(item.id, updated.title)
+  }
+
+  const setSessionUnread = async (item: LocalSessionSummary, unread: boolean) => {
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode) {
+      sessions.value = sessions.value.map((s) =>
+        s.id === item.id ? { ...s, unread } : s,
+      )
+      return
+    }
+    const res = await runtimeBridge.invoke<{ unread: boolean }>({
+      type: 'agent:set-session-unread',
+      workspaceRoot: item.workspaceRoot,
+      sessionId: item.id,
+      unread,
+    })
+    sessions.value = sessions.value.map((s) =>
+      s.id === item.id ? { ...s, unread: res.unread } : s,
+    )
+  }
+
+  const setSessionArchived = async (item: LocalSessionSummary, archived: boolean) => {
+    const authStore = useAuthStore()
+    const layoutStore = useWorkbenchLayoutStore()
+    if (authStore.isUiPreviewMode) {
+      sessions.value = sessions.value.map((s) =>
+        s.id === item.id
+          ? { ...s, archived, pinned: archived ? false : s.pinned }
+          : s,
+      )
+      if (archived && activeSessionId.value === item.id) {
+        createNewSession({ standalone: !item.workspaceRoot?.trim() })
+      }
+      if (archived && layoutStore.secondarySessionPane?.sessionId === item.id) {
+        layoutStore.closeSecondarySessionPane()
+      }
+      return
+    }
+    const res = await runtimeBridge.invoke<{ archived: boolean }>({
+      type: 'agent:set-session-archived',
+      workspaceRoot: item.workspaceRoot,
+      sessionId: item.id,
+      archived,
+    })
+    sessions.value = sessions.value.map((s) =>
+      s.id === item.id
+        ? { ...s, archived: res.archived, pinned: res.archived ? false : s.pinned }
+        : s,
+    )
+    if (res.archived && activeSessionId.value === item.id) {
+      createNewSession({ standalone: !item.workspaceRoot?.trim() })
+    }
+    if (res.archived && layoutStore.secondarySessionPane?.sessionId === item.id) {
+      layoutStore.closeSecondarySessionPane()
+    }
+  }
+
+  const loadSessionDetail = async (
+    item: LocalSessionSummary,
+  ): Promise<LocalSessionDetail | null> => {
+    const authStore = useAuthStore()
+    const bucket = sessionStates.value[item.id]
+    if (authStore.isUiPreviewMode) {
+      return {
+        ...item,
+        messages: bucket ? [...bucket.messages] : [],
+      }
+    }
+    const detail = await runtimeBridge.invoke<LocalSessionDetail | null>({
+      type: 'agent:load-session',
+      sessionId: item.id,
+      workspaceRoot: item.workspaceRoot,
+    })
+    if (detail) return detail
+    if (bucket && bucket.messages.length > 0) {
+      return {
+        ...item,
+        messages: [...bucket.messages],
+      }
+    }
+    return null
+  }
+
+  const getSessionFilePath = async (item: LocalSessionSummary): Promise<string> => {
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode) {
+      return `preview://sessions/${item.id}.json`
+    }
+    const res = await runtimeBridge.invoke<{ filePath: string }>({
+      type: 'agent:get-session-path',
+      workspaceRoot: item.workspaceRoot,
+      sessionId: item.id,
+    })
+    return res.filePath
+  }
+
+  const forkSession = async (
+    item: LocalSessionSummary,
+    options?: { title?: string; worktree?: SessionWorktreeBinding },
+  ): Promise<LocalSessionDetail | null> => {
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode) {
+      const nextId = createUuid()
+      const srcMessages = sessionStates.value[item.id]?.messages || []
+      const cloned: LocalSessionDetail = {
+        ...item,
+        id: nextId,
+        title: options?.title?.trim() || `${item.title} · 分支`,
+        updatedAt: Date.now(),
+        pinned: false,
+        archived: false,
+        unread: false,
+        worktree: options?.worktree ?? item.worktree,
+        messages: JSON.parse(JSON.stringify(srcMessages)),
+      }
+      sessions.value = [cloned, ...sessions.value]
+      const bucket = ensureBucket(nextId)
+      bucket.standalone = !cloned.workspaceRoot?.trim()
+      bucket.messages = cloned.messages
+      bucket.workspaceRoot = cloned.workspaceRoot
+      activeSessionId.value = nextId
+      return cloned
+    }
+
+    const forked = await runtimeBridge.invoke<LocalSessionDetail>({
+      type: 'agent:fork-session',
+      workspaceRoot: item.workspaceRoot,
+      sessionId: item.id,
+      title: options?.title,
+      worktree: options?.worktree,
+    })
+    const bucket = ensureBucket(forked.id)
+    bucket.standalone = !forked.workspaceRoot?.trim()
+    bucket.messages = forked.messages || []
+    bucket.workspaceRoot = forked.workspaceRoot || ''
+    bucket.runStatus = 'idle'
+    bucket.pendingApproval = null
+    bucket.lastError = ''
+    activeSessionId.value = forked.id
+    await refreshSessions()
+    return forked
   }
 
   /**
@@ -983,6 +1156,10 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
       bucket.lastError = ''
     }
     activeSessionId.value = sessionId
+    const matchedSummary = sessions.value.find((s) => s.id === sessionId)
+    if (matchedSummary?.unread) {
+      void setSessionUnread(matchedSummary, false).catch(() => undefined)
+    }
   }
 
   const deleteSession = async (sessionId: string, workspaceRoot?: string) => {
@@ -1028,6 +1205,10 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     }
     if (activeSessionId.value === sessionId) {
       createNewSession()
+    }
+    const layoutStore = useWorkbenchLayoutStore()
+    if (layoutStore.secondarySessionPane?.sessionId === sessionId) {
+      layoutStore.closeSecondarySessionPane()
     }
     await refreshSessions()
   }
@@ -1082,6 +1263,178 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     }
     activeSessionId.value = freshId
     diffStore.clearAll()
+  }
+
+  const resolveRewindStorageRoot = (sid: string): string => {
+    const workspaceStore = useWorkspaceStore()
+    const bucket = sessionStates.value[sid]
+    const targetSession = sessions.value.find((s) => s.id === sid)
+    if (bucket?.standalone || (targetSession && !targetSession.workspaceRoot?.trim())) {
+      return ''
+    }
+    return (
+      targetSession?.workspaceRoot ||
+      bucket?.worktree?.parentWorkspaceRoot ||
+      bucket?.workspaceRoot ||
+      workspaceStore.primaryProjectRoot ||
+      ''
+    )
+  }
+
+  const getRewindPreview = (targetMessageId: string) => {
+    const diffStore = useDiffReviewStore()
+    const sid = activeSessionId.value
+    const bucket = sessionStates.value[sid]
+    const list = bucket?.messages || []
+    const targetIdx = list.findIndex((m) => m.id === targetMessageId)
+    if (targetIdx === -1) return null
+
+    const targetMessage = list[targetIdx]
+    const removedMessages = list.slice(targetIdx)
+    const seenTurns = new Set<string>()
+    const turnIdsDesc: string[] = []
+    // 逆序收集受影响轮次，确保多轮改写同一文件时按后改先撤的栈序还原基线
+    for (let i = removedMessages.length - 1; i >= 0; i -= 1) {
+      const tid = removedMessages[i].turnId
+      if (tid && !seenTurns.has(tid)) {
+        seenTurns.add(tid)
+        turnIdsDesc.push(tid)
+      }
+    }
+
+    const activeDiffs = Object.values(diffStore.diffsByPath)
+    const affectedTurnIds: string[] = []
+    const affectedFiles: string[] = []
+    const seenFiles = new Set<string>()
+    for (const tid of turnIdsDesc) {
+      const matches = activeDiffs.filter((d) => d.turnId === tid)
+      if (matches.length === 0) continue
+      affectedTurnIds.push(tid)
+      for (const item of matches) {
+        if (!seenFiles.has(item.relativePath)) {
+          seenFiles.add(item.relativePath)
+          affectedFiles.push(item.relativePath)
+        }
+      }
+    }
+
+    return {
+      targetMessage,
+      removedCount: removedMessages.length,
+      affectedTurnIds,
+      affectedFiles,
+    }
+  }
+
+  /**
+   * 撤回当前会话至目标消息之前，并按需逆序回滚受影响轮次的本地文件 Checkpoint
+   */
+  const rewindToMessage = async (
+    targetMessageId: string,
+    options: { revertFiles: boolean },
+  ) => {
+    if (isRunning.value || runStatus.value === 'awaiting_approval') {
+      throw new Error('当前任务正在运行，请先停止生成后再撤回或编辑')
+    }
+    const sid = activeSessionId.value
+    const bucket = sessionStates.value[sid]
+    if (!bucket) return null
+
+    const preview = getRewindPreview(targetMessageId)
+    if (!preview) {
+      throw new Error('目标消息不存在，无法撤回')
+    }
+
+    const authStore = useAuthStore()
+    const diffStore = useDiffReviewStore()
+    if (options.revertFiles && preview.affectedTurnIds.length > 0) {
+      for (const tid of preview.affectedTurnIds) {
+        await diffStore.revertTurn(tid)
+      }
+    }
+
+    const targetIdx = bucket.messages.findIndex((m) => m.id === targetMessageId)
+    let nextMessages = bucket.messages.slice(0, Math.max(0, targetIdx))
+    if (!authStore.isUiPreviewMode) {
+      const storageRoot = resolveRewindStorageRoot(sid)
+      const res = await runtimeBridge.invoke<{
+        messages: LocalAgentMessage[]
+        removedCount: number
+      }>({
+        type: 'agent:rewind-session',
+        workspaceRoot: storageRoot,
+        sessionId: sid,
+        targetMessageId,
+      })
+      nextMessages = res.messages
+    }
+
+    bucket.messages = nextMessages
+    bucket.lastError = ''
+    bucket.runStatus = 'idle'
+    bucket.pendingApproval = null
+    if (nextMessages.length === 0) {
+      bucket.titleHint = ''
+    }
+    const now = Date.now()
+    sessions.value = sessions.value.map((s) =>
+      s.id === sid ? { ...s, messageCount: nextMessages.length, updatedAt: now } : s,
+    )
+    return {
+      targetMessage: preview.targetMessage,
+      removedCount: preview.removedCount,
+    }
+  }
+
+  /**
+   * 原地编辑已发送用户消息并从该节点重新发起对话（保留原有图片附件）
+   */
+  const editMessageAndResend = async (
+    targetMessageId: string,
+    nextContent: string,
+    options: { revertFiles: boolean },
+  ) => {
+    const cleanText = nextContent.trim()
+    const sid = activeSessionId.value
+    const preview = getRewindPreview(targetMessageId)
+    if (!preview) {
+      throw new Error('目标消息不存在，无法编辑')
+    }
+    if (!cleanText && !preview.targetMessage.images?.length) {
+      throw new Error('消息内容不能为空')
+    }
+
+    const restoredImages: LocalImageAttachmentInput[] = []
+    if (preview.targetMessage.images?.length) {
+      const storageRoot = resolveRewindStorageRoot(sid)
+      for (const meta of preview.targetMessage.images) {
+        const dataUrl = await resolveAttachmentPreview(meta, {
+          sessionId: sid,
+          workspaceRoot: storageRoot,
+        })
+        if (!dataUrl) continue
+        const commaIdx = dataUrl.indexOf(',')
+        const dataBase64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl
+        restoredImages.push({
+          id: meta.id,
+          name: meta.name,
+          mimeType: meta.mimeType,
+          sizeBytes: meta.sizeBytes,
+          width: meta.width,
+          height: meta.height,
+          source: meta.source,
+          dataBase64,
+          ...(meta.workspaceRelativePath
+            ? { workspaceRelativePath: meta.workspaceRelativePath }
+            : {}),
+        })
+      }
+    }
+
+    await rewindToMessage(targetMessageId, { revertFiles: options.revertFiles })
+    await startTask(cleanText, [], {
+      images: restoredImages.length > 0 ? restoredImages : undefined,
+    })
   }
 
   const startTask = async (
@@ -1658,6 +2011,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     sessions,
     sessionStates,
     pinnedSessions,
+    archivedSessions,
     standaloneSessions,
     groupedSessionsByProject,
     activeSessionId,
@@ -1678,11 +2032,20 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     refreshSessions,
     syncActiveRunsFromRuntime,
     togglePinSession,
+    renameSession,
+    setSessionUnread,
+    setSessionArchived,
+    loadSessionDetail,
+    getSessionFilePath,
+    forkSession,
     createNewSession,
     createWorktreeSession,
     exitWorktreeToMainRepo,
     selectSession,
     deleteSession,
+    getRewindPreview,
+    rewindToMessage,
+    editMessageAndResend,
     startTask,
     approveAndExecutePlan,
     compactActiveSession,

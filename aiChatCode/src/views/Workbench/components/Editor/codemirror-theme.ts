@@ -192,15 +192,15 @@ export const erjCeramicHighlight = syntaxHighlighting(
 )
 
 /**
- * 精密曜石石墨深色 CodeMirror 6 编辑器主题（#14171D 主代码面 + #101318 行号井 + 3px 光学导轨 Diff）
+ * 深曜石暗色 CodeMirror 6 编辑器主题（#070709 主代码面 + #0D0C11 行号井 + 3px 光学导轨 Diff）
  */
 export const erjObsidianDarkEditorTheme = EditorView.theme(
   {
     '&': {
       height: '100%',
       maxHeight: '100%',
-      backgroundColor: '#14171D',
-      color: '#EDF0F5',
+      backgroundColor: '#070709',
+      color: '#F4F4F6',
       fontFamily: MONO_FONT_STACK,
       fontSize: '14px',
     },
@@ -218,8 +218,8 @@ export const erjObsidianDarkEditorTheme = EditorView.theme(
     '.cm-gutters': {
       minWidth: '48px',
       paddingRight: '6px',
-      backgroundColor: '#101318',
-      color: '#737E93',
+      backgroundColor: '#0D0C11',
+      color: '#696872',
       borderRight: '1px solid rgba(255, 255, 255, 0.065)',
       fontVariantNumeric: 'tabular-nums',
     },
@@ -265,8 +265,8 @@ export const erjObsidianDarkEditorTheme = EditorView.theme(
       padding: '2px 4px',
       border: '1px solid rgba(255, 255, 255, 0.14)',
       borderRadius: '6px',
-      backgroundColor: 'rgba(27, 31, 39, 0.96)',
-      boxShadow: '0 4px 14px rgba(0, 0, 0, 0.48)',
+      backgroundColor: 'rgba(22, 21, 27, 0.96)',
+      boxShadow: '0 4px 14px rgba(0, 0, 0, 0.62)',
       opacity: '0',
       pointerEvents: 'none',
       transition: 'opacity 0.11s ease',
@@ -321,13 +321,13 @@ export const erjObsidianDarkEditorTheme = EditorView.theme(
       textDecoration: 'none',
       background: 'rgba(52, 211, 153, 0.14)',
       backgroundImage: 'none',
-      color: '#EDF0F5',
+      color: '#F4F4F6',
       borderRadius: '4px',
       padding: '0 1px',
     },
     '.cm-collapsedLines': {
-      backgroundColor: '#101318',
-      color: '#7E8899',
+      backgroundColor: '#0D0C11',
+      color: '#93929B',
       borderTop: '1px solid rgba(255, 255, 255, 0.065)',
       borderBottom: '1px solid rgba(255, 255, 255, 0.065)',
       padding: '4px 16px',
@@ -344,10 +344,10 @@ export const erjObsidianDarkHighlight = syntaxHighlighting(
     { tag: [tags.string, tags.special(tags.string)], color: '#73DACA' },
     { tag: [tags.number, tags.bool, tags.atom], color: '#E0AF68' },
     { tag: [tags.typeName, tags.className, tags.namespace], color: '#7DCFFF' },
-    { tag: [tags.function(tags.variableName), tags.propertyName], color: '#EDF0F5' },
-    { tag: [tags.comment, tags.meta], color: '#8E9AB2', fontStyle: 'normal' },
+    { tag: [tags.function(tags.variableName), tags.propertyName], color: '#F4F4F6' },
+    { tag: [tags.comment, tags.meta], color: '#7A7985', fontStyle: 'normal' },
     { tag: [tags.tagName], color: '#7AA2F7' },
-    { tag: [tags.attributeName], color: '#9AA5CE' },
+    { tag: [tags.attributeName], color: '#B4B2C2' },
   ]),
 )
 

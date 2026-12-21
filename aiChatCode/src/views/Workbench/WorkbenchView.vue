@@ -15,10 +15,25 @@
 
       <div class="main-plane">
         <SshDisconnectBanner />
-        <!-- 形态一：全景 Agent 协同 + 右侧单一「概览」面板 -->
+        <!-- 形态一：全景 Agent 协同 + 可选双会话拆分 + 右侧单一「概览」面板 -->
         <main v-if="layoutStore.viewMode === 'overview'" class="plane-body overview-body">
           <div class="overview-center-col">
-            <AgentTaskPanel ref="agentPanelRef" variant="overview" />
+            <div
+              class="overview-session-stage"
+              :class="
+                layoutStore.secondarySessionPane
+                  ? `is-split-${layoutStore.secondarySessionPane.direction}`
+                  : ''
+              "
+            >
+              <div class="primary-session-pane">
+                <AgentTaskPanel ref="agentPanelRef" variant="overview" />
+              </div>
+              <SecondarySessionPane
+                v-if="layoutStore.secondarySessionPane"
+                :pane="layoutStore.secondarySessionPane"
+              />
+            </div>
             <BottomDockPanel v-if="terminalMounted" v-show="terminalStore.dockVisible" />
           </div>
 
@@ -85,6 +100,7 @@ import { useTerminalStore } from '@/stores/terminal'
 import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
 import AgentTaskPanel from './components/Agent/AgentTaskPanel.vue'
+import SecondarySessionPane from './components/Agent/SecondarySessionPane.vue'
 import BentoMissionDeck from './components/Bento/BentoMissionDeck.vue'
 import ProjectCapabilityHub from './components/Hub/ProjectCapabilityHub.vue'
 import SplitReviewStage from './components/SplitStage/SplitReviewStage.vue'
@@ -198,6 +214,9 @@ const handleAttachContext = async (mention: ContextMentionPayload) => {
   agentPanelRef.value?.attachContextMention(mention)
 }
 
+const resolveActiveSessionSummary = () =>
+  agentStore.sessions.find((s) => s.id === agentStore.activeSessionId) || null
+
 const handleGlobalKeydown = (e: KeyboardEvent) => {
   const key = e.key.toLowerCase()
   const mod = e.ctrlKey || e.metaKey
@@ -205,6 +224,55 @@ const handleGlobalKeydown = (e: KeyboardEvent) => {
     e.preventDefault()
     layoutStore.openCommandPalette()
     return
+  }
+  // Alt+Shift+P：置顶或取消置顶当前激活会话
+  if (e.altKey && e.shiftKey && !mod && key === 'p') {
+    const active = resolveActiveSessionSummary()
+    if (active) {
+      e.preventDefault()
+      void agentStore
+        .togglePinSession(active)
+        .then(() => {
+          message.success(active.pinned ? '已取消置顶当前会话' : '已置顶当前会话')
+        })
+        .catch((err) => {
+          message.error(err instanceof Error ? err.message : '更新置顶状态失败')
+        })
+    }
+    return
+  }
+  // Ctrl+Alt+A：归档当前激活会话
+  if (mod && e.altKey && !e.shiftKey && key === 'a') {
+    const active = resolveActiveSessionSummary()
+    if (active) {
+      e.preventDefault()
+      void agentStore
+        .setSessionArchived(active, !active.archived)
+        .then(() => {
+          message.success(active.archived ? '已取消归档' : '已归档当前会话')
+        })
+        .catch((err) => {
+          message.error(err instanceof Error ? err.message : '归档会话失败')
+        })
+    }
+    return
+  }
+  // Ctrl+D / Ctrl+Shift+D：向右 / 向下拆分当前会话（编辑代码时保留 CodeMirror 原生多光标行为）
+  if (mod && !e.altKey && key === 'd') {
+    const targetEl = e.target as HTMLElement | null
+    if (!targetEl?.closest('.cm-editor')) {
+      const active = resolveActiveSessionSummary()
+      if (active) {
+        e.preventDefault()
+        layoutStore.openSecondarySessionPane({
+          direction: e.shiftKey ? 'vertical' : 'horizontal',
+          sessionId: active.id,
+          workspaceRoot: active.workspaceRoot,
+          title: active.title,
+        })
+      }
+      return
+    }
   }
   if (mod && !e.shiftKey && key === 'n') {
     e.preventDefault()
@@ -389,6 +457,13 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 
+/* 深色模式下由主画布承接左上圆角发丝边，使顶栏与侧栏融为一体（对齐 Antigravity 外壳层次） */
+:root[data-theme='dark'] .main-plane {
+  border-top-left-radius: 10px;
+  border-top: 1px solid var(--erj-border-subtle);
+  border-left: 1px solid var(--erj-border-subtle);
+}
+
 .plane-body {
   flex: 1;
   min-height: 0;
@@ -403,6 +478,32 @@ onBeforeUnmount(() => {
 .overview-center-col {
   flex: 1;
   min-width: 380px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.overview-session-stage {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.overview-session-stage.is-split-horizontal {
+  flex-direction: row;
+}
+
+.overview-session-stage.is-split-vertical {
+  flex-direction: column;
+}
+
+.primary-session-pane {
+  flex: 1;
+  min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;

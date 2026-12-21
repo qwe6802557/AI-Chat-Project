@@ -106,7 +106,7 @@ const PREVIEW_CORE_PROFILE: SharedCoreProfile = {
   },
   facts: {
     migrationRule: 'aiChatNode 禁止 synchronize: true，数据库变更统一使用显式 TypeORM Migration',
-    uiRule: 'ERJ Code 同时支持 Light (#FFFFFF) 与 Dark (#14171D) 双主题且禁止旋转加载器',
+    uiRule: 'ERJ Code 同时支持 Light (#FFFFFF) 与 Dark (#070709) 双主题且禁止旋转加载器',
   },
   version: 1,
 }

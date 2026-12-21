@@ -35,9 +35,10 @@ const antdThemeConfig = computed(() => {
       colorPrimary: appearanceStore.activeAccent,
       borderRadius: 8,
       fontFamily: 'var(--erj-font-body)',
-      colorBgContainer: dark ? '#14171D' : '#FFFFFF',
-      colorBgElevated: dark ? '#1B1F27' : '#FFFFFF',
-      colorText: dark ? '#EDF0F5' : '#0B1220',
+      colorBgBase: dark ? '#070709' : '#FFFFFF',
+      colorBgContainer: dark ? '#111015' : '#FFFFFF',
+      colorBgElevated: dark ? '#16151B' : '#FFFFFF',
+      colorText: dark ? '#F4F4F6' : '#0B1220',
       colorBorder: dark ? 'rgba(255, 255, 255, 0.11)' : '#DCE3EC',
     },
   }

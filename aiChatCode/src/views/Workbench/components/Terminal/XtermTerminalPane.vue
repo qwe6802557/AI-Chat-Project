@@ -40,27 +40,27 @@ const CERAMIC_LIGHT_THEME: ITheme = {
 }
 
 const SLATE_DARK_THEME: ITheme = {
-  background: '#101318',
-  foreground: '#EDF0F5',
+  background: '#0A090D',
+  foreground: '#F4F4F6',
   cursor: '#3B82F6',
-  cursorAccent: '#101318',
+  cursorAccent: '#0A090D',
   selectionBackground: 'rgba(59, 130, 246, 0.28)',
-  black: '#1B1F27',
+  black: '#16151B',
   red: '#F87171',
   green: '#73DACA',
   yellow: '#E0AF68',
   blue: '#7AA2F7',
   magenta: '#BB9AF7',
   cyan: '#7DCFFF',
-  white: '#B3BCCB',
-  brightBlack: '#6B768B',
+  white: '#C8C7CE',
+  brightBlack: '#696872',
   brightRed: '#FCA5A5',
   brightGreen: '#6EE7B7',
   brightYellow: '#FDE68A',
   brightBlue: '#93C5FD',
   brightMagenta: '#D8B4FE',
   brightCyan: '#A5F3FC',
-  brightWhite: '#EDF0F5',
+  brightWhite: '#F4F4F6',
 }
 
 const appearanceStore = useAppearanceStore()

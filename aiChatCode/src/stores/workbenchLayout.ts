@@ -257,6 +257,15 @@ function loadByokSettings(): ByokSettingsState {
   }
 }
 
+export type SessionSplitDirection = 'horizontal' | 'vertical'
+
+export interface SecondarySessionPaneState {
+  direction: SessionSplitDirection
+  sessionId: string
+  workspaceRoot: string
+  title: string
+}
+
 /**
  * ERJ Code V2 双形态工作台布局与 BYOK / 双模型路由状态
  */
@@ -272,6 +281,7 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
   const splitCenterMode = ref<SplitCenterMode>('editor')
   const leftHubCollapsed = ref(false)
   const rightOverviewVisible = ref(false)
+  const secondarySessionPane = ref<SecondarySessionPaneState | null>(null)
 
   const searchModalOpen = ref(false)
   const searchModalInitialQuery = ref('')
@@ -471,6 +481,37 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
     persistByok()
   }
 
+  const openSecondarySessionPane = (payload: SecondarySessionPaneState) => {
+    secondarySessionPane.value = { ...payload }
+    if (viewMode.value !== 'overview') {
+      viewMode.value = 'overview'
+    }
+  }
+
+  const toggleSecondarySessionDirection = () => {
+    if (!secondarySessionPane.value) return
+    secondarySessionPane.value = {
+      ...secondarySessionPane.value,
+      direction:
+        secondarySessionPane.value.direction === 'horizontal'
+          ? 'vertical'
+          : 'horizontal',
+    }
+  }
+
+  const closeSecondarySessionPane = () => {
+    secondarySessionPane.value = null
+  }
+
+  const syncSecondarySessionTitle = (sessionId: string, title: string) => {
+    if (secondarySessionPane.value?.sessionId === sessionId) {
+      secondarySessionPane.value = {
+        ...secondarySessionPane.value,
+        title,
+      }
+    }
+  }
+
   return {
     defaultViewMode,
     postEditDiagnosticsEnabled,
@@ -480,6 +521,7 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
     splitCenterMode,
     leftHubCollapsed,
     rightOverviewVisible,
+    secondarySessionPane,
     searchModalOpen,
     searchModalInitialQuery,
     mcpModalOpen,
@@ -516,5 +558,9 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
     resetZoom,
     updateByokConfig,
     updateDualModelConfig,
+    openSecondarySessionPane,
+    toggleSecondarySessionDirection,
+    closeSecondarySessionPane,
+    syncSecondarySessionTitle,
   }
 })

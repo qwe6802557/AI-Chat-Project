@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseFileReference } from '../file-link'
-import { renderSafeMarkdown } from '../markdown'
+import { renderSafeMarkdown, splitMarkdownBlocks } from '../markdown'
 
 describe('renderSafeMarkdown', () => {
   it('将 GFM 表格包裹在水平滚动容器中并保留表头与单元格结构', () => {
@@ -65,5 +65,30 @@ describe('renderSafeMarkdown', () => {
     expect(html).toContain('data-erj-file-path="aiChatCode/src/stores/auth.ts"')
     expect(html).toContain('data-erj-file-line="28"')
     expect(html).toContain('<code>errorMsg.value</code>')
+  })
+
+  it('splitMarkdownBlocks 按顶级空行切分且绝不劈断含空行的围栏代码块', () => {
+    const md = [
+      '第一段说明文字',
+      '',
+      '```ts',
+      'const a = 1',
+      '',
+      'const b = 2',
+      '```',
+      '',
+      '第二段结论',
+    ].join('\n')
+
+    const blocks = splitMarkdownBlocks(md)
+    expect(blocks).toEqual([
+      '第一段说明文字',
+      '```ts\nconst a = 1\n\nconst b = 2\n```',
+      '第二段结论',
+    ])
+
+    // 单块段落与代码块经净化后仍保留完整外层根标签，确保事件代理与流式块级渲染正常
+    expect(renderSafeMarkdown('单段测试')).toContain('<p>单段测试</p>')
+    expect(renderSafeMarkdown('```ts\nconst x = 1\n```')).toContain('<div class="erj-md-code-block">')
   })
 })

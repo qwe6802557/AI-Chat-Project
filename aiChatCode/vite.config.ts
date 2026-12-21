@@ -13,6 +13,20 @@ const isElectron = process.env.ELECTRON === 'true'
 
 const nativeExternals = ['electron', 'node-pty', '@vscode/ripgrep']
 
+let electronLaunchRequested = false
+
+// 多入口并行构建时 vite-plugin-electron 仅触发最后一个完成入口的 onstart；
+// 若次级入口最后完成且尚无 Electron 进程，需补调 startup() 拉起主窗口，后续热更则保持静默。
+function startElectronOnceIfNeeded(startup: () => Promise<void>): void {
+  const hasElectron = Boolean(
+    (process as NodeJS.Process & { electronApp?: unknown }).electronApp,
+  )
+  if (!hasElectron && !electronLaunchRequested) {
+    electronLaunchRequested = true
+    void startup()
+  }
+}
+
 export default defineConfig({
   root: projectRoot,
   base: './',
@@ -51,8 +65,8 @@ export default defineConfig({
             {
               // 独立 UtilityProcess 本地 Agent 运行时入口
               entry: 'electron/runtime/index.ts',
-              onstart() {
-                // Runtime 由主进程按需 fork，不单独重启主窗口
+              onstart(options) {
+                startElectronOnceIfNeeded(options.startup)
               },
               vite: {
                 resolve: {
@@ -78,8 +92,8 @@ export default defineConfig({
             {
               // SSH 远端 Linux 轻量代理单文件产物（零 electron / node-pty / ripgrep 原生依赖）
               entry: 'electron/remote/remote-runtime.entry.ts',
-              onstart() {
-                // 仅在建立 SSH 连接时按需读取并上传至远端主机
+              onstart(options) {
+                startElectronOnceIfNeeded(options.startup)
               },
               vite: {
                 resolve: {

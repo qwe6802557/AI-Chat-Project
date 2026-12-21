@@ -58,18 +58,23 @@ function runRipgrep(
 }
 
 async function fallbackNodeGrep(
-  searchRoot: string,
+  searchTarget: string,
   workspaceRoot: string,
   pattern: string,
   isRegex: boolean,
   caseSensitive: boolean,
   fileGlob?: string,
+  isSingleFile = false,
 ): Promise<string[]> {
-  const files = await fg(fileGlob || '**/*', {
-    cwd: searchRoot,
-    onlyFiles: true,
-    ignore: ['**/.git/**', '**/node_modules/**', '**/dist/**', '**/dist-electron/**'],
-  })
+  const filePaths = isSingleFile
+    ? [searchTarget]
+    : (
+        await fg(fileGlob || '**/*', {
+          cwd: searchTarget,
+          onlyFiles: true,
+          ignore: ['**/.git/**', '**/node_modules/**', '**/dist/**', '**/dist-electron/**'],
+        })
+      ).map((rel) => path.join(searchTarget, rel))
 
   const flags = caseSensitive ? 'g' : 'gi'
   const regex = isRegex
@@ -77,9 +82,8 @@ async function fallbackNodeGrep(
     : new RegExp(pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), flags)
 
   const hits: string[] = []
-  for (const rel of files) {
+  for (const abs of filePaths) {
     if (hits.length >= MAX_GREP_MATCHES) break
-    const abs = path.join(searchRoot, rel)
     try {
       const content = await fs.readFile(abs, 'utf8')
       if (content.includes('\0')) continue
@@ -121,7 +125,7 @@ export const grepSearchTool: ILocalTool = {
           },
           path: {
             type: 'string',
-            description: '限定搜索的子目录（相对工作区，默认 "."）',
+            description: '限定搜索的子目录或单文件路径（相对工作区，默认 "."）',
           },
           glob: {
             type: 'string',
@@ -148,54 +152,86 @@ export const grepSearchTool: ILocalTool = {
 
     const relTarget = typeof args.path === 'string' && args.path.trim() ? args.path.trim() : '.'
     const guard = requireWorkspaceGuard(ctx)
-    const { absolutePath } = guard.resolveSafeDir(relTarget)
+    const dirChecked = guard.resolveSafeDir(relTarget)
+
+    let stat: Awaited<ReturnType<typeof fs.stat>>
+    try {
+      stat = await fs.stat(dirChecked.absolutePath)
+    } catch {
+      return {
+        ok: false,
+        summary: '路径不存在',
+        content: `检索路径不存在: ${relTarget}`,
+      }
+    }
+
+    const isSingleFile = stat.isFile()
+    if (!isSingleFile && !stat.isDirectory()) {
+      return {
+        ok: false,
+        summary: '路径类型不支持',
+        content: `仅支持检索目录或普通文件: ${relTarget}`,
+      }
+    }
+
+    // 单文件检索复用敏感路径拦截，防止通过 grep_search 绕过 read_file 访问 .env 或私钥
+    const resolved = isSingleFile ? guard.resolveSafePath(relTarget) : dirChecked
     const isRegex = Boolean(args.regex)
     const caseSensitive = Boolean(args.caseSensitive)
-    const fileGlob = typeof args.glob === 'string' && args.glob.trim() ? args.glob.trim() : undefined
+    const fileGlob =
+      !isSingleFile && typeof args.glob === 'string' && args.glob.trim()
+        ? args.glob.trim()
+        : undefined
 
     const rgBinary = await resolveRipgrepBinary()
     let lines: string[] = []
 
     if (rgBinary) {
-      const rgArgs = [
-        '--line-number',
-        '--no-heading',
-        '--color=never',
-        '--max-count=20',
-        '--glob=!.git/**',
-        '--glob=!node_modules/**',
-        '--glob=!dist/**',
-        '--glob=!dist-electron/**',
-      ]
+      const rgArgs = ['--line-number', '--no-heading', '--color=never', '--max-count=20']
+      if (isSingleFile) {
+        rgArgs.push('--with-filename')
+      } else {
+        rgArgs.push(
+          '--glob=!.git/**',
+          '--glob=!node_modules/**',
+          '--glob=!dist/**',
+          '--glob=!dist-electron/**',
+        )
+      }
       if (!isRegex) rgArgs.push('--fixed-strings')
       if (!caseSensitive) rgArgs.push('--ignore-case')
       if (fileGlob) rgArgs.push('--glob', fileGlob)
-      rgArgs.push('--', pattern, '.')
+      // 单文件以工作区根目录为 cwd 并传入相对路径，避免 execFile/fast-glob 对文件执行 cwd/scandir 报 ENOTDIR
+      const rgCwd = isSingleFile ? guard.getRoot() : resolved.absolutePath
+      const rgTarget = isSingleFile ? resolved.relativePath : '.'
+      rgArgs.push('--', pattern, rgTarget)
 
       try {
-        const { stdout } = await runRipgrep(rgBinary, rgArgs, absolutePath)
+        const { stdout } = await runRipgrep(rgBinary, rgArgs, rgCwd)
         lines = stdout
           .split(/\r?\n/)
           .filter(Boolean)
           .slice(0, MAX_GREP_MATCHES)
       } catch {
         lines = await fallbackNodeGrep(
-          absolutePath,
+          resolved.absolutePath,
           guard.getRoot(),
           pattern,
           isRegex,
           caseSensitive,
           fileGlob,
+          isSingleFile,
         )
       }
     } else {
       lines = await fallbackNodeGrep(
-        absolutePath,
+        resolved.absolutePath,
         guard.getRoot(),
         pattern,
         isRegex,
         caseSensitive,
         fileGlob,
+        isSingleFile,
       )
     }
 

@@ -1,6 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useAuthStore } from '@/stores/auth'
 import type { LocalAgentMessage } from '../../../../../../electron/ipc/protocol'
 import AgentMessageList from '../AgentMessageList.vue'
 
@@ -168,5 +169,125 @@ describe('AgentMessageList', () => {
     await wrapper.find('.gallery-card').trigger('click')
     expect(wrapper.find('.lightbox-overlay').exists()).toBe(true)
     expect(wrapper.find('.lightbox-overlay .meta-name').text()).toBe('card-spec.png')
+  })
+
+  it('流式输出阶段冻结已完成的上方 Markdown 块 DOM 节点，避免追加新字时整段重建抖动', async () => {
+    const initialMsg: LocalAgentMessage = {
+      id: 'ai-stream',
+      turnId: 't-stream',
+      role: 'assistant',
+      content: '第一段已经完整结束的说明。\n\n第二段正在流式输出',
+      timestamp: Date.now(),
+      status: 'streaming',
+    }
+
+    const wrapper = mount(AgentMessageList, {
+      props: { messages: [initialMsg], isRunning: true },
+    })
+
+    const firstParagraphBefore = wrapper.findAll('.md-block')[0].element.firstElementChild
+    expect(firstParagraphBefore?.textContent).toContain('第一段已经完整结束的说明')
+
+    await wrapper.setProps({
+      messages: [
+        {
+          ...initialMsg,
+          content: '第一段已经完整结束的说明。\n\n第二段正在流式输出更多字符以验证不重建前置块',
+        },
+      ],
+      isRunning: true,
+    })
+
+    const firstParagraphAfter = wrapper.findAll('.md-block')[0].element.firstElementChild
+    expect(firstParagraphAfter).toBe(firstParagraphBefore)
+  })
+
+  it('用户消息展示复制/撤回至此处/编辑消息悬停操作栏，支持复制、撤回事件、原地编辑重发与只读隐藏', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    })
+
+    const userMsg: LocalAgentMessage = {
+      id: 'user-act-1',
+      turnId: 't-act',
+      role: 'user',
+      content: '修复 grep_search 缺陷',
+      timestamp: Date.now() - 4 * 60_000,
+      status: 'done',
+    }
+
+    const wrapper = mount(AgentMessageList, {
+      props: { messages: [userMsg] },
+    })
+
+    const bar = wrapper.find('.user-msg-actions')
+    expect(bar.exists()).toBe(true)
+    expect(bar.find('.user-msg-age').text()).toBe('4m ago')
+    expect(bar.findAll('.user-act-tooltip').map((el) => el.text())).toEqual([
+      '复制',
+      '撤回至此处',
+      '编辑消息',
+    ])
+
+    await bar.find('button[aria-label="复制"]').trigger('click')
+    expect(writeText).toHaveBeenCalledWith('修复 grep_search 缺陷')
+
+    await bar.find('button[aria-label="撤回至此处"]').trigger('click')
+    expect(wrapper.emitted('rewind-message')).toEqual([['user-act-1']])
+
+    await bar.find('button[aria-label="编辑消息"]').trigger('click')
+    const editArea = wrapper.find('.user-edit-textarea')
+    expect(editArea.exists()).toBe(true)
+    await editArea.setValue('修复 grep_search 单文件检索缺陷')
+    await editArea.trigger('keydown', { key: 'Enter', ctrlKey: true })
+    expect(wrapper.emitted('edit-message')).toEqual([
+      ['user-act-1', '修复 grep_search 单文件检索缺陷'],
+    ])
+    expect(wrapper.find('.user-edit-textarea').exists()).toBe(false)
+
+    // 只读拆分对比面板仅保留复制按钮
+    await wrapper.setProps({ allowUserMutations: false })
+    expect(wrapper.findAll('.user-act-tooltip').map((el) => el.text())).toEqual(['复制'])
+  })
+
+  it('新建会话空态仅展示品牌大图标与按会话稳定且不连续重复的随机欢迎语', async () => {
+    const authStore = useAuthStore()
+    authStore.user = { id: 'u1', username: 'luoyang' }
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0)
+
+    try {
+      const wrapper = mount(AgentMessageList, {
+        props: { messages: [], sessionId: 'sess-empty-1' },
+      })
+
+      expect(wrapper.find('.launch-logo-img').exists()).toBe(true)
+      expect(wrapper.find('.starter-list').exists()).toBe(false)
+      expect(wrapper.find('.launch-context-meta').exists()).toBe(false)
+      expect(wrapper.find('.empty-shortcuts').exists()).toBe(false)
+
+      const firstGreeting = wrapper.find('.empty-heading').text()
+      expect(firstGreeting).toBe('欢迎回来，luoyang。要从哪里继续？')
+
+      // 同一会话重渲染不切换欢迎语
+      await wrapper.setProps({ centered: true })
+      expect(wrapper.find('.empty-heading').text()).toBe(firstGreeting)
+
+      // 新建会话即便随机命中同索引也自动顺延避免连续撞句
+      await wrapper.setProps({ sessionId: 'sess-empty-2' })
+      const secondGreeting = wrapper.find('.empty-heading').text()
+      expect(secondGreeting.length).toBeGreaterThan(0)
+      expect(secondGreeting).not.toBe(firstGreeting)
+
+      // 无用户名时不出现假名兜底
+      authStore.user = null
+      await wrapper.setProps({ sessionId: 'sess-empty-3' })
+      const anonGreeting = wrapper.find('.empty-heading').text()
+      expect(anonGreeting.length).toBeGreaterThan(0)
+      expect(anonGreeting).not.toContain('luoyang')
+    } finally {
+      randomSpy.mockRestore()
+    }
   })
 })

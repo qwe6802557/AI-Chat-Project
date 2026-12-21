@@ -1,72 +1,16 @@
 <template>
-  <div ref="scrollRef" class="message-list" :class="{ 'is-centered': centered }">
+  <div
+    ref="scrollRef"
+    class="message-list"
+    :class="{ 'is-centered': centered }"
+    @scroll.passive="handleListScroll"
+  >
     <div class="message-track">
       <div v-if="messages.length === 0" class="empty-agent-state">
         <div class="launch-emblem" aria-hidden="true">
-          <svg
-            class="watermark-svg"
-            viewBox="0 0 96 56"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <path
-              d="M31 15C21.6 15 14 21 14 28.5C14 36 21.6 42 31 42C41.2 42 46.2 33.4 49 28.5C51.8 23.6 56.8 15 67 15C75.8 15 82 21 82 28.5C82 36 75.8 42 67 42C61.8 42 57.6 39.8 54.4 36.2"
-              stroke="currentColor"
-              stroke-width="1.65"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-            <path
-              d="M67 42L73.5 47.5L72.2 40.4"
-              stroke="currentColor"
-              stroke-width="1.5"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-            <circle cx="31" cy="28.5" r="2.2" fill="currentColor" opacity="0.7" />
-            <circle cx="66.5" cy="28.5" r="2.2" fill="currentColor" opacity="0.7" />
-          </svg>
+          <img :src="brandLogoUrl" alt="" class="launch-logo-img" />
         </div>
-
-        <div class="launch-context-meta mono-num">
-          <span class="ctx-repo">{{ launchContextLabel }}</span>
-          <template v-if="launchBranchLabel">
-            <span class="ctx-sep">·</span>
-            <span class="ctx-branch">{{ launchBranchLabel }}</span>
-          </template>
-        </div>
-
-        <h1 class="empty-heading">
-          {{ standalone ? '新自由会话' : '派发编码任务' }}
-        </h1>
-
-        <div class="starter-list">
-          <button
-            v-for="item in activeStarterPrompts"
-            :key="item"
-            type="button"
-            class="starter-row"
-            @click="emit('pick-prompt', item)"
-          >
-            <ArrowUpRight :size="13" :stroke-width="1.5" class="starter-arrow" />
-            <span>{{ item }}</span>
-          </button>
-        </div>
-
-        <div class="empty-shortcuts mono-num">
-          <template v-if="standalone">
-            <span><kbd>Ctrl+V</kbd> 截图</span>
-            <span class="dot">·</span>
-            <span><kbd>/</kbd> 技能</span>
-          </template>
-          <template v-else>
-            <span><kbd>Ctrl+K</kbd> 命令与文件</span>
-            <span class="dot">·</span>
-            <span><kbd>@</kbd> 引用代码</span>
-            <span class="dot">·</span>
-            <span><kbd>/</kbd> 技能</span>
-          </template>
-        </div>
+        <h1 class="empty-heading">{{ emptyGreeting }}</h1>
       </div>
 
       <div
@@ -74,14 +18,61 @@
         :key="msg.id"
         :class="['msg-row', `role-${msg.role}`]"
       >
-        <div v-if="msg.role === 'user'" class="user-prompt-block">
-          <MessageImageGallery
-            v-if="msg.images && msg.images.length > 0"
-            :images="msg.images"
-            :session-id="sessionId"
-            @open-lightbox="openLightbox"
+        <div v-if="msg.role === 'user'" class="user-turn-group">
+          <div
+            v-if="editingMessageId === msg.id"
+            class="user-prompt-block is-editing"
+          >
+            <textarea
+              ref="editTextareaRef"
+              v-model="editingDraft"
+              class="user-edit-textarea"
+              rows="2"
+              placeholder="编辑消息内容..."
+              @input="syncEditTextareaHeight"
+              @keydown="handleEditKeydown($event, msg)"
+            />
+            <div class="user-edit-footer">
+              <span class="edit-hint mono-num">Ctrl+Enter 发送 · Esc 取消</span>
+              <div class="edit-btn-group">
+                <button
+                  type="button"
+                  class="edit-act-btn"
+                  @click="cancelInlineEdit"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  class="edit-act-btn is-primary"
+                  :disabled="!editingDraft.trim() && !msg.images?.length"
+                  @click="submitInlineEdit(msg)"
+                >
+                  保存并重发
+                </button>
+              </div>
+            </div>
+          </div>
+          <div v-else class="user-prompt-block">
+            <MessageImageGallery
+              v-if="msg.images && msg.images.length > 0"
+              :images="msg.images"
+              :session-id="sessionId"
+              @open-lightbox="openLightbox"
+            />
+            <div v-if="msg.content" class="user-prompt-text">{{ msg.content }}</div>
+          </div>
+
+          <UserMessageActions
+            v-if="editingMessageId !== msg.id"
+            :age-label="formatAge(msg.timestamp)"
+            :has-copy-text="Boolean(msg.content)"
+            :allow-mutations="allowUserMutations"
+            :busy="isRunning || isAwaitingApproval"
+            @copy="copyMessage(msg.content)"
+            @rewind="handleRequestRewind(msg)"
+            @edit="beginInlineEdit(msg)"
           />
-          <div v-if="msg.content" class="user-prompt-text">{{ msg.content }}</div>
         </div>
 
         <div v-else class="assistant-block">
@@ -91,7 +82,7 @@
             :status="msg.reasoningStatus"
           />
 
-          <template v-for="seg in getRenderSegments(msg)" :key="seg.key">
+          <template v-for="(seg, segIdx) in getRenderSegments(msg)" :key="seg.key">
             <div v-if="seg.kind === 'tools'" class="tool-steps-stack">
               <button
                 v-if="shouldShowToolGroupToggle(seg.steps)"
@@ -118,12 +109,12 @@
               />
             </div>
 
-            <div
+            <MarkdownSegmentView
               v-else
-              class="markdown-body"
+              :content="seg.content"
+              :streaming="isStreamingTextSegment(msg, segIdx)"
               @click="handleMarkdownClick($event, msg)"
               @keydown="handleMarkdownKeydown($event, msg)"
-              v-html="renderSafeMarkdown(seg.content)"
             />
           </template>
 
@@ -151,20 +142,11 @@
             已停止当前任务生成
           </div>
 
-          <div
+          <StreamingCueBar
             v-if="getStreamingCueText(msg)"
-            class="streaming-cue"
-            role="status"
-            aria-live="polite"
-          >
-            <span class="kinetic-bars" aria-hidden="true">
-              <span class="k-bar" />
-              <span class="k-bar" />
-              <span class="k-bar" />
-            </span>
-            <span class="cue-text">{{ getStreamingCueText(msg) }}</span>
-            <span class="cue-elapsed mono-num">{{ formattedElapsed }}</span>
-          </div>
+            :text="getStreamingCueText(msg)"
+            :started-at="runStartedAt"
+          />
 
           <div v-if="msg.content && msg.status !== 'streaming'" class="assistant-actions">
             <button
@@ -184,15 +166,7 @@
         v-if="showPreStreamCue"
         class="msg-row role-assistant"
       >
-        <div class="streaming-cue" role="status" aria-live="polite">
-          <span class="kinetic-bars" aria-hidden="true">
-            <span class="k-bar" />
-            <span class="k-bar" />
-            <span class="k-bar" />
-          </span>
-          <span class="cue-text">正在建立连接并分析任务...</span>
-          <span class="cue-elapsed mono-num">{{ formattedElapsed }}</span>
-        </div>
+        <StreamingCueBar text="正在建立连接并分析任务..." :started-at="runStartedAt" />
       </div>
     </div>
 
@@ -208,7 +182,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
-import { ArrowUpRight, ChevronRight, Copy } from 'lucide-vue-next'
+import { ChevronRight, Copy } from 'lucide-vue-next'
+import brandLogoUrl from '@/assets/logo.png'
 import type {
   FileDiffRecord,
   LocalAgentMessage,
@@ -216,33 +191,41 @@ import type {
   ProposedExecutionPlan,
 } from '../../../../../electron/ipc/protocol'
 import { useAppearanceStore } from '@/stores/appearance'
+import { useAuthStore } from '@/stores/auth'
 import { useDiffReviewStore } from '@/stores/diffReview'
-import { useWorkspaceStore } from '@/stores/workspace'
-import { renderSafeMarkdown } from '@/utils/markdown'
 import InlineDiffPreviewCard from './InlineDiffPreviewCard.vue'
 import ImageLightboxModal from './ImageLightboxModal.vue'
+import MarkdownSegmentView from './MarkdownSegmentView.vue'
 import MessageImageGallery, { type LightboxImageItem } from './MessageImageGallery.vue'
 import PlanApprovalCard, { type PlanModelOption } from './PlanApprovalCard.vue'
 import ReasoningCollapseCard from './ReasoningCollapseCard.vue'
+import StreamingCueBar from './StreamingCueBar.vue'
 import ToolStepCard from './ToolStepCard.vue'
+import UserMessageActions from './UserMessageActions.vue'
 
-const STARTER_PROMPTS = [
-  '梳理当前工作区核心模块结构与关键调用链路',
-  '审查未提交代码中的边界异常与类型隐患',
-  '定位失败的单元测试并生成最小改动 Diff',
+const GENERAL_GREETINGS = [
+  '今天想从哪个问题开始？',
+  '有什么需要一起梳理或实现的代码吗？',
+  '随时告诉我你的想法，我们直接开始。',
+  '新会话已就绪，输入需求即可出发。',
+  '遇到棘手的 Bug 或新需求了吗？交给我吧。',
 ]
 
-const STANDALONE_STARTER_PROMPTS = [
-  '粘贴界面截图或报错图，帮我分析原因并给出修复方案',
-  '对比两种技术架构方案的取舍并输出分步落地建议',
-  '编写可复用的 TypeScript / Python 工具函数并附边界说明',
-]
+function buildGreetingPool(username: string): string[] {
+  const named = username
+    ? [
+        `欢迎回来，${username}。要从哪里继续？`,
+        `你好，${username}。今天想推进什么任务？`,
+        `准备就绪，${username}。随时开始吧。`,
+      ]
+    : []
+  return [...named, ...GENERAL_GREETINGS]
+}
 
 const props = withDefaults(
   defineProps<{
     messages: LocalAgentMessage[]
     sessionId?: string
-    standalone?: boolean
     centered?: boolean
     showInlineDiff?: boolean
     defaultExecutorModelId?: string
@@ -250,10 +233,10 @@ const props = withDefaults(
     isRunning?: boolean
     isAwaitingApproval?: boolean
     currentStepIndex?: number
+    allowUserMutations?: boolean
   }>(),
   {
     sessionId: '',
-    standalone: false,
     centered: false,
     showInlineDiff: true,
     defaultExecutorModelId: '',
@@ -261,11 +244,8 @@ const props = withDefaults(
     isRunning: false,
     isAwaitingApproval: false,
     currentStepIndex: 0,
+    allowUserMutations: true,
   },
-)
-
-const activeStarterPrompts = computed(() =>
-  props.standalone ? STANDALONE_STARTER_PROMPTS : STARTER_PROMPTS,
 )
 
 export interface MessageFileOpenOptions {
@@ -278,22 +258,52 @@ export interface MessageFileOpenOptions {
 const emit = defineEmits<{
   'open-diff': [relativePath: string]
   'open-file': [relativePath: string, options?: MessageFileOpenOptions]
-  'pick-prompt': [prompt: string]
   'approve-plan': [messageId: string, executorModelId?: string]
   'revise-plan': [plan: ProposedExecutionPlan]
+  'rewind-message': [messageId: string]
+  'edit-message': [messageId: string, content: string]
 }>()
 
 const appearanceStore = useAppearanceStore()
+const authStore = useAuthStore()
 const diffStore = useDiffReviewStore()
-const workspaceStore = useWorkspaceStore()
+const lastGreetingIndex = ref(-1)
+const greetingSeedKey = ref('')
+const emptyGreeting = ref('')
+
+// 按会话与用户维度缓存抽取结果，避免重渲染跳词且保证新建会话不连续撞句
+const pickNextGreeting = () => {
+  const username = authStore.user?.username?.trim() || ''
+  const key = `${props.sessionId}::${username}`
+  if (key === greetingSeedKey.value && emptyGreeting.value) return
+  greetingSeedKey.value = key
+  const pool = buildGreetingPool(username)
+  let nextIdx = Math.floor(Math.random() * pool.length)
+  if (pool.length > 1 && nextIdx === lastGreetingIndex.value) {
+    nextIdx = (nextIdx + 1) % pool.length
+  }
+  lastGreetingIndex.value = nextIdx
+  emptyGreeting.value = pool[nextIdx]
+}
+
+watch(
+  () => [props.sessionId, authStore.user?.username ?? ''] as const,
+  () => {
+    pickNextGreeting()
+  },
+  { immediate: true },
+)
 const scrollRef = ref<HTMLElement | null>(null)
 const runStartedAt = ref<number>(0)
-const elapsedMs = ref<number>(0)
+const stickToBottom = ref(true)
 const expandedToolGroups = ref<Record<string, boolean>>({})
 const lightboxOpen = ref(false)
 const lightboxItems = ref<LightboxImageItem[]>([])
 const lightboxIndex = ref(0)
-let elapsedTimer: ReturnType<typeof setInterval> | null = null
+const editingMessageId = ref<string | null>(null)
+const editingDraft = ref('')
+const editTextareaRef = ref<HTMLTextAreaElement | HTMLTextAreaElement[] | null>(null)
+let scrollRafId: number | null = null
 
 const openLightbox = (items: LightboxImageItem[], activeIndex: number) => {
   lightboxItems.value = items
@@ -516,11 +526,10 @@ const handleMarkdownKeydown = (event: KeyboardEvent, msg: LocalAgentMessage) => 
   emitFileRefOpen(fileEl, msg)
 }
 
-const stopElapsedTimer = () => {
-  if (elapsedTimer) {
-    clearInterval(elapsedTimer)
-    elapsedTimer = null
-  }
+const isStreamingTextSegment = (msg: LocalAgentMessage, segIdx: number): boolean => {
+  if (msg.status !== 'streaming') return false
+  const list = getRenderSegments(msg)
+  return segIdx === list.length - 1
 }
 
 watch(
@@ -528,23 +537,17 @@ watch(
   (running) => {
     if (running) {
       runStartedAt.value = Date.now()
-      elapsedMs.value = 0
-      stopElapsedTimer()
-      elapsedTimer = setInterval(() => {
-        elapsedMs.value = Date.now() - runStartedAt.value
-      }, 150)
-    } else {
-      stopElapsedTimer()
     }
   },
   { immediate: true },
 )
 
 onBeforeUnmount(() => {
-  stopElapsedTimer()
+  if (scrollRafId !== null && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(scrollRafId)
+    scrollRafId = null
+  }
 })
-
-const formattedElapsed = computed(() => `${(elapsedMs.value / 1000).toFixed(1)}s`)
 
 const showPreStreamCue = computed(() => {
   if (!props.isRunning || props.isAwaitingApproval) return false
@@ -574,18 +577,6 @@ const getStreamingCueText = (msg: LocalAgentMessage): string => {
   }
   return '正在生成回复...'
 }
-
-const launchContextLabel = computed(() => {
-  if (props.standalone) return '自由对话 · 未绑定项目'
-  return workspaceStore.workspaceName || '未打开工作区'
-})
-
-const launchBranchLabel = computed(() => {
-  if (props.standalone || !workspaceStore.gitSummary.isGitRepo) return ''
-  const branch = workspaceStore.gitSummary.branch || 'HEAD'
-  const dirty = workspaceStore.gitSummary.dirtyCount
-  return dirty > 0 ? `${branch} · ${dirty} 处变更` : branch
-})
 
 const getInlineDiffsForMessage = (msg: LocalAgentMessage): FileDiffRecord[] => {
   if (!props.showInlineDiff || !msg.toolSteps?.length) return []
@@ -617,6 +608,101 @@ const copyMessage = async (content: string) => {
   }
 }
 
+const syncEditTextareaHeight = () => {
+  const raw = editTextareaRef.value
+  const el = Array.isArray(raw) ? raw[0] : raw
+  if (!el) return
+  el.style.height = 'auto'
+  el.style.height = `${Math.min(Math.max(el.scrollHeight, 48), 260)}px`
+}
+
+const beginInlineEdit = async (msg: LocalAgentMessage) => {
+  if (props.isRunning || props.isAwaitingApproval) {
+    message.warning('当前任务正在运行，请先停止生成后再编辑')
+    return
+  }
+  editingMessageId.value = msg.id
+  editingDraft.value = msg.content
+  await nextTick()
+  const raw = editTextareaRef.value
+  const el = Array.isArray(raw) ? raw[0] : raw
+  if (el) {
+    syncEditTextareaHeight()
+    el.focus()
+    if (typeof el.setSelectionRange === 'function') {
+      el.setSelectionRange(el.value.length, el.value.length)
+    }
+  }
+}
+
+const cancelInlineEdit = () => {
+  editingMessageId.value = null
+  editingDraft.value = ''
+}
+
+const submitInlineEdit = (msg: LocalAgentMessage) => {
+  const trimmed = editingDraft.value.trim()
+  if (!trimmed && !msg.images?.length) return
+  editingMessageId.value = null
+  editingDraft.value = ''
+  if (trimmed === msg.content.trim()) return
+  emit('edit-message', msg.id, trimmed)
+}
+
+const handleEditKeydown = (event: KeyboardEvent, msg: LocalAgentMessage) => {
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    cancelInlineEdit()
+    return
+  }
+  if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+    event.preventDefault()
+    submitInlineEdit(msg)
+  }
+}
+
+const handleRequestRewind = (msg: LocalAgentMessage) => {
+  if (props.isRunning || props.isAwaitingApproval) {
+    message.warning('当前任务正在运行，请先停止生成后再撤回')
+    return
+  }
+  cancelInlineEdit()
+  emit('rewind-message', msg.id)
+}
+
+const STICKY_BOTTOM_THRESHOLD_PX = 48
+
+const handleListScroll = () => {
+  const el = scrollRef.value
+  if (!el) return
+  const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
+  stickToBottom.value = distanceFromBottom <= STICKY_BOTTOM_THRESHOLD_PX
+}
+
+const scheduleStickToBottom = () => {
+  if (!stickToBottom.value || !scrollRef.value) return
+  if (typeof requestAnimationFrame !== 'function') {
+    scrollRef.value.scrollTop = scrollRef.value.scrollHeight
+    return
+  }
+  if (scrollRafId !== null) return
+  scrollRafId = requestAnimationFrame(() => {
+    scrollRafId = null
+    if (stickToBottom.value && scrollRef.value) {
+      scrollRef.value.scrollTop = scrollRef.value.scrollHeight
+    }
+  })
+}
+
+watch(
+  () => props.sessionId,
+  () => {
+    cancelInlineEdit()
+    stickToBottom.value = true
+    void nextTick(scheduleStickToBottom)
+  },
+)
+
 watch(
   () => {
     const last = props.messages[props.messages.length - 1]
@@ -624,9 +710,7 @@ watch(
   },
   async () => {
     await nextTick()
-    if (scrollRef.value) {
-      scrollRef.value.scrollTop = scrollRef.value.scrollHeight
-    }
+    scheduleStickToBottom()
   },
 )
 </script>
@@ -637,6 +721,8 @@ watch(
   min-height: 0;
   width: 100%;
   overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
   padding: 20px 28px 24px;
 }
 
@@ -645,7 +731,14 @@ watch(
   flex-direction: column;
   gap: 18px;
   width: 100%;
+  min-width: 0;
   min-height: 100%;
+}
+
+.msg-row {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .message-list.is-centered .message-track {
@@ -656,8 +749,8 @@ watch(
 .empty-agent-state {
   margin: auto;
   width: 100%;
-  max-width: 440px;
-  padding: 24px 12px;
+  max-width: 620px;
+  padding: 24px 16px 56px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -665,128 +758,158 @@ watch(
 }
 
 .launch-emblem {
-  margin-bottom: 10px;
+  margin-bottom: 18px;
 }
 
-.watermark-svg {
-  width: 48px;
-  height: auto;
+/* 浅色通过反相+正片叠底消除黑底方框，深色通过滤色融合画布并呈柔和银灰渐隐 */
+.launch-logo-img {
+  width: 88px;
+  height: 88px;
+  object-fit: contain;
   display: block;
-  color: var(--erj-ink-primary);
-  opacity: 0.28;
   user-select: none;
   pointer-events: none;
+  opacity: 0.24;
+  filter: invert(1) grayscale(1) brightness(1.08);
+  mix-blend-mode: multiply;
+  -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.95) 15%, rgba(0, 0, 0, 0.28) 100%);
+  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.95) 15%, rgba(0, 0, 0, 0.28) 100%);
 }
 
-.launch-context-meta {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0;
-  margin-bottom: 8px;
-  border: none;
-  background: transparent;
-  font-size: 11.5px;
-  color: var(--erj-ink-muted);
-}
-
-.ctx-repo {
-  color: var(--erj-ink-secondary);
-  font-weight: 500;
-}
-
-.ctx-sep {
-  opacity: 0.45;
+:root[data-theme='dark'] .launch-logo-img {
+  opacity: 0.42;
+  filter: grayscale(1) brightness(0.78) contrast(1.08);
+  mix-blend-mode: screen;
 }
 
 .empty-heading {
-  margin: 0 0 18px;
+  margin: 0;
   font-family: var(--erj-font-display);
-  font-size: 18px;
-  font-weight: 600;
+  font-size: 24px;
+  font-weight: 500;
   letter-spacing: -0.02em;
+  line-height: 1.35;
   color: var(--erj-ink-primary);
-}
-
-.empty-shortcuts {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 7px;
-  margin-top: 16px;
-  font-size: 11.5px;
-  color: var(--erj-ink-subtle);
-}
-
-.empty-shortcuts kbd {
-  padding: 1px 5px;
-  border-radius: var(--erj-radius-xs);
-  border: 1px solid var(--erj-border-default);
-  background: var(--erj-bg-well);
-  color: var(--erj-ink-muted);
-  font-family: inherit;
-  font-size: 10.5px;
-}
-
-.empty-shortcuts .dot {
-  opacity: 0.45;
-}
-
-.starter-list {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  text-align: left;
-  border-top: 1px solid var(--erj-border-subtle);
-}
-
-.starter-row {
-  width: 100%;
-  padding: 9px 6px;
-  border-radius: 0;
-  border: none;
-  border-bottom: 1px solid var(--erj-border-subtle);
-  background: transparent;
-  color: var(--erj-ink-secondary);
-  font-size: 12.5px;
-  line-height: 1.45;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  text-align: left;
-  cursor: pointer;
-  transition:
-    background-color 0.11s var(--erj-ease-fast),
-    color 0.11s var(--erj-ease-fast);
-}
-
-.starter-row:hover {
-  background: var(--erj-bg-hover);
-  color: var(--erj-ink-primary);
-}
-
-.starter-arrow {
-  flex-shrink: 0;
-  color: var(--erj-ink-subtle);
 }
 
 .role-user {
   display: flex;
-  justify-content: flex-start;
+  justify-content: flex-end;
+}
+
+.user-turn-group {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.role-user:hover :deep(.user-msg-actions),
+.role-user:focus-within :deep(.user-msg-actions) {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .user-prompt-block {
-  width: 100%;
-  padding: 10px 14px;
-  border-radius: var(--erj-radius-md);
-  background: var(--erj-bg-well);
+  width: fit-content;
+  max-width: 85%;
+  padding: 9px 15px;
+  border-radius: 16px;
+  background: var(--erj-bg-elevated);
   border: 1px solid var(--erj-border-subtle);
   color: var(--erj-ink-primary);
   font-size: var(--erj-font-size, 14px);
   line-height: 1.62;
   word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.user-prompt-block.is-editing {
+  width: min(100%, 620px);
+  max-width: 100%;
+  padding: 10px 12px 9px;
+  border-radius: var(--erj-radius-lg);
+  border-color: var(--erj-border-strong);
+  box-shadow: var(--erj-shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.user-edit-textarea {
+  width: 100%;
+  min-height: 48px;
+  max-height: 260px;
+  padding: 2px 4px;
+  border: none;
+  background: transparent;
+  color: var(--erj-ink-primary);
+  font-family: var(--erj-font-body);
+  font-size: var(--erj-font-size, 14px);
+  line-height: 1.62;
+  resize: none;
+  outline: none;
+  overflow-y: auto;
+}
+
+.user-edit-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid var(--erj-border-subtle);
+}
+
+.edit-hint {
+  font-size: 11px;
+  color: var(--erj-ink-subtle);
+}
+
+.edit-btn-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.edit-act-btn {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--erj-radius-sm);
+  border: 1px solid var(--erj-border-default);
+  background: var(--erj-bg-well);
+  color: var(--erj-ink-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 0.11s var(--erj-ease-fast),
+    border-color 0.11s var(--erj-ease-fast),
+    color 0.11s var(--erj-ease-fast);
+}
+
+.edit-act-btn:hover:not(:disabled) {
+  border-color: var(--erj-border-strong);
+  color: var(--erj-ink-primary);
+}
+
+.edit-act-btn.is-primary {
+  border-color: var(--erj-cta-bg);
+  background: var(--erj-cta-bg);
+  color: var(--erj-cta-ink);
+}
+
+.edit-act-btn.is-primary:hover:not(:disabled) {
+  border-color: var(--erj-cta-hover);
+  background: var(--erj-cta-hover);
+}
+
+.edit-act-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
 }
 
 .user-prompt-text {
@@ -798,6 +921,9 @@ watch(
   display: flex;
   flex-direction: column;
   gap: 9px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .tool-steps-stack {
@@ -806,6 +932,8 @@ watch(
   align-items: flex-start;
   gap: 3px;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .tool-group-toggle {
@@ -855,11 +983,15 @@ watch(
 }
 
 .markdown-body {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
   font-size: var(--erj-font-size, 14px);
   line-height: 1.72;
   letter-spacing: 0.005em;
   color: var(--erj-ink-primary);
   word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .markdown-body :deep(h1),
@@ -1185,61 +1317,6 @@ watch(
 .msg-stopped-note {
   font-size: 11.5px;
   color: var(--erj-ink-muted);
-}
-
-.streaming-cue {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 2px 0;
-  color: var(--erj-ink-muted);
-  font-size: var(--erj-font-size-sm, 13px);
-}
-
-.kinetic-bars {
-  display: inline-flex;
-  align-items: center;
-  gap: 2.5px;
-  height: 12px;
-}
-
-.k-bar {
-  width: 2.5px;
-  height: 11px;
-  border-radius: 9999px;
-  background: var(--erj-accent);
-  transform-origin: center;
-  animation: erj-wave-pulse 1.05s var(--erj-ease-spring) infinite;
-}
-
-.k-bar:nth-child(2) {
-  animation-delay: 0.16s;
-}
-
-.k-bar:nth-child(3) {
-  animation-delay: 0.32s;
-}
-
-@keyframes erj-wave-pulse {
-  0%,
-  100% {
-    transform: scaleY(0.38);
-    opacity: 0.36;
-  }
-  50% {
-    transform: scaleY(1);
-    opacity: 1;
-  }
-}
-
-.cue-text {
-  color: var(--erj-ink-secondary);
-  letter-spacing: -0.005em;
-}
-
-.cue-elapsed {
-  font-size: 12px;
-  color: var(--erj-ink-subtle);
 }
 
 .assistant-actions {

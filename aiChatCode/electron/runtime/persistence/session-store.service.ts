@@ -65,6 +65,10 @@ export class SessionStoreService {
     return path.join(this.getWorkspaceDir(workspaceRoot), `${safeId}.json`)
   }
 
+  getSessionFilePath(workspaceRoot: string, sessionId: string): string {
+    return this.getSessionPath(workspaceRoot, sessionId)
+  }
+
   private getSessionAttachmentsDir(
     workspaceRoot: string,
     sessionId: string,
@@ -215,6 +219,8 @@ export class SessionStoreService {
             updatedAt: parsed.updatedAt,
             messageCount: parsed.messages.length,
             pinned: Boolean(parsed.pinned),
+            archived: Boolean(parsed.archived),
+            unread: Boolean(parsed.unread),
             worktree: parsed.worktree,
           })
         } catch {
@@ -262,6 +268,134 @@ export class SessionStoreService {
       pinned: nextPinned,
     })
     return nextPinned
+  }
+
+  async renameSession(
+    workspaceRoot: string,
+    sessionId: string,
+    title: string,
+  ): Promise<LocalSessionSummary | null> {
+    const cleanTitle = title.trim().slice(0, 120)
+    if (!cleanTitle) {
+      throw new Error('会话名称不能为空')
+    }
+    const detail = await this.loadSession(workspaceRoot, sessionId)
+    if (!detail) return null
+    const updated: LocalSessionDetail = {
+      ...detail,
+      title: cleanTitle,
+    }
+    await this.saveSession(updated)
+    return {
+      id: updated.id,
+      title: updated.title,
+      workspaceRoot: updated.workspaceRoot || '',
+      updatedAt: updated.updatedAt,
+      messageCount: updated.messages.length,
+      pinned: Boolean(updated.pinned),
+      archived: Boolean(updated.archived),
+      unread: Boolean(updated.unread),
+      worktree: updated.worktree,
+    }
+  }
+
+  async setSessionUnread(
+    workspaceRoot: string,
+    sessionId: string,
+    unread: boolean,
+  ): Promise<boolean> {
+    const detail = await this.loadSession(workspaceRoot, sessionId)
+    if (!detail) return false
+    await this.saveSession({
+      ...detail,
+      unread,
+    })
+    return unread
+  }
+
+  async setSessionArchived(
+    workspaceRoot: string,
+    sessionId: string,
+    archived: boolean,
+  ): Promise<boolean> {
+    const detail = await this.loadSession(workspaceRoot, sessionId)
+    if (!detail) return false
+    await this.saveSession({
+      ...detail,
+      archived,
+      pinned: archived ? false : detail.pinned,
+    })
+    return archived
+  }
+
+  /**
+   * 从既有会话深拷贝生成独立分支副本（含图片附件目录隔离复制）
+   */
+  async forkSession(
+    workspaceRoot: string,
+    sessionId: string,
+    options?: {
+      title?: string
+      worktree?: LocalSessionSummary['worktree']
+    },
+  ): Promise<LocalSessionDetail | null> {
+    const source = await this.loadSession(workspaceRoot, sessionId)
+    if (!source) return null
+    const nextId = `sess_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`
+    const nextTitle =
+      options?.title?.trim().slice(0, 120) ||
+      `${source.title.replace(/\s*·\s*分支(?:\s*\d+)?$/, '')} · 分支`
+
+    const forked: LocalSessionDetail = {
+      ...source,
+      id: nextId,
+      title: nextTitle,
+      updatedAt: Date.now(),
+      pinned: false,
+      archived: false,
+      unread: false,
+      worktree: options?.worktree ?? source.worktree,
+      messages: JSON.parse(JSON.stringify(source.messages)),
+    }
+    await this.saveSession(forked)
+
+    // 若源会话包含本地图片附件目录，完整复制至新会话隔离目录确保图床引用不断链
+    const srcAttachDir = this.getSessionAttachmentsDir(workspaceRoot, sessionId)
+    const dstAttachDir = this.getSessionAttachmentsDir(workspaceRoot, nextId)
+    try {
+      await fs.cp(srcAttachDir, dstAttachDir, { recursive: true })
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+        throw err
+      }
+    }
+    return forked
+  }
+
+  /**
+   * 原子截断指定会话至目标消息之前（用于「撤回至此处」与「编辑消息重发」）
+   */
+  async rewindSession(
+    workspaceRoot: string,
+    sessionId: string,
+    targetMessageId: string,
+  ): Promise<{ messages: LocalSessionDetail['messages']; removedCount: number } | null> {
+    const detail = await this.loadSession(workspaceRoot, sessionId)
+    if (!detail) return null
+    const targetIdx = detail.messages.findIndex((msg) => msg.id === targetMessageId)
+    if (targetIdx === -1) {
+      throw new Error('目标消息不存在，无法撤回')
+    }
+    const nextMessages = detail.messages.slice(0, targetIdx)
+    const removedCount = detail.messages.length - targetIdx
+    await this.saveSession({
+      ...detail,
+      updatedAt: Date.now(),
+      messageCount: nextMessages.length,
+      unread: false,
+      messages: nextMessages,
+    })
+    return { messages: nextMessages, removedCount }
   }
 
   async deleteSession(workspaceRoot: string, sessionId: string): Promise<void> {

@@ -7,7 +7,6 @@
     <AgentMessageList
       :messages="agentStore.messages"
       :session-id="agentStore.activeSessionId"
-      :standalone="agentStore.isActiveSessionStandalone"
       :centered="variant === 'overview'"
       :show-inline-diff="variant === 'overview'"
       :default-executor-model-id="defaultExecutorModelId"
@@ -17,9 +16,10 @@
       :current-step-index="agentStore.currentStepIndex"
       @open-diff="handleOpenDiff"
       @open-file="handleOpenFile"
-      @pick-prompt="handlePickStarterPrompt"
       @approve-plan="handleApprovePlan"
       @revise-plan="handleRevisePlan"
+      @rewind-message="handleRequestRewind"
+      @edit-message="handleEditMessage"
     />
 
     <div
@@ -48,11 +48,21 @@
     </div>
 
     <AgentComposerBar ref="composerRef" :compact="variant === 'split'" />
+
+    <RewindConfirmDialog
+      :open="rewindDialog.open"
+      :mode="rewindDialog.mode"
+      :removed-count="rewindDialog.removedCount"
+      :affected-files="rewindDialog.affectedFiles"
+      :submitting="rewindDialog.submitting"
+      @close="closeRewindDialog"
+      @confirm="confirmRewindDialog"
+    />
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { message } from 'ant-design-vue'
 import type {
   ContextMentionPayload,
@@ -64,6 +74,7 @@ import { useWorkspaceStore } from '@/stores/workspace'
 import AgentComposerBar from './AgentComposerBar.vue'
 import AgentMessageList, { type MessageFileOpenOptions } from './AgentMessageList.vue'
 import LocalApprovalCard from './LocalApprovalCard.vue'
+import RewindConfirmDialog from './RewindConfirmDialog.vue'
 
 withDefaults(
   defineProps<{
@@ -80,6 +91,23 @@ const workspaceStore = useWorkspaceStore()
 const layoutStore = useWorkbenchLayoutStore()
 const composerRef = ref<InstanceType<typeof AgentComposerBar> | null>(null)
 const approvalSubmitting = ref(false)
+const rewindDialog = reactive<{
+  open: boolean
+  mode: 'rewind' | 'edit'
+  messageId: string
+  pendingContent: string
+  removedCount: number
+  affectedFiles: string[]
+  submitting: boolean
+}>({
+  open: false,
+  mode: 'rewind',
+  messageId: '',
+  pendingContent: '',
+  removedCount: 0,
+  affectedFiles: [],
+  submitting: false,
+})
 
 const modelOptions = computed(() =>
   agentStore.models.map((m) => ({
@@ -163,6 +191,73 @@ const handleContinue = async () => {
     await agentStore.startTask('请继续完成刚才暂停的剩余步骤并执行验证。')
   } catch (err) {
     message.error(err instanceof Error ? err.message : '继续执行失败')
+  }
+}
+
+const closeRewindDialog = () => {
+  if (rewindDialog.submitting) return
+  rewindDialog.open = false
+}
+
+const handleRequestRewind = (messageId: string) => {
+  const preview = agentStore.getRewindPreview(messageId)
+  if (!preview) return
+  rewindDialog.mode = 'rewind'
+  rewindDialog.messageId = messageId
+  rewindDialog.pendingContent = preview.targetMessage.content
+  rewindDialog.removedCount = preview.removedCount
+  rewindDialog.affectedFiles = preview.affectedFiles
+  rewindDialog.open = true
+}
+
+const handleEditMessage = async (messageId: string, nextContent: string) => {
+  const preview = agentStore.getRewindPreview(messageId)
+  if (!preview) return
+  // 存在可回滚的文件快照时先显式确认；无快照时直接就地重发保持流畅
+  if (preview.affectedFiles.length > 0) {
+    rewindDialog.mode = 'edit'
+    rewindDialog.messageId = messageId
+    rewindDialog.pendingContent = nextContent
+    rewindDialog.removedCount = preview.removedCount
+    rewindDialog.affectedFiles = preview.affectedFiles
+    rewindDialog.open = true
+    return
+  }
+  try {
+    await agentStore.editMessageAndResend(messageId, nextContent, { revertFiles: false })
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '编辑重发失败')
+  }
+}
+
+const confirmRewindDialog = async (payload: { revertFiles: boolean }) => {
+  if (rewindDialog.submitting) return
+  rewindDialog.submitting = true
+  try {
+    if (rewindDialog.mode === 'edit') {
+      await agentStore.editMessageAndResend(
+        rewindDialog.messageId,
+        rewindDialog.pendingContent,
+        payload,
+      )
+    } else {
+      const result = await agentStore.rewindToMessage(rewindDialog.messageId, payload)
+      if (result?.targetMessage.content) {
+        composerRef.value?.applyStarterPrompt(result.targetMessage.content)
+      }
+      message.success('已撤回至该条消息')
+    }
+    rewindDialog.open = false
+  } catch (err) {
+    message.error(
+      err instanceof Error
+        ? err.message
+        : rewindDialog.mode === 'edit'
+          ? '编辑重发失败'
+          : '撤回失败',
+    )
+  } finally {
+    rewindDialog.submitting = false
   }
 }
 </script>

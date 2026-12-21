@@ -104,7 +104,9 @@
             :stroke-width="1.6"
             class="match-icon"
           />
-          <span class="match-name">{{ formatSlashName(skill.command) }}</span>
+          <span :class="['match-name', { 'is-prefix-hit': isSlashPrefixMatch(skill) }]">
+            {{ formatSlashName(skill.command) }}
+          </span>
           <span class="match-desc">{{ skill.description }}</span>
         </button>
       </div>
@@ -234,6 +236,11 @@
                     : '输入消息，@ 引用文件，/ 选择技能，Ctrl+V 粘贴截图'
             "
             :rows="1"
+            @input="syncCaretPosition"
+            @click="syncCaretPosition"
+            @keyup="syncCaretPosition"
+            @select="syncCaretPosition"
+            @focus="syncCaretPosition"
             @keydown="handleKeydown"
             @paste="handlePaste"
           />
@@ -540,7 +547,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import {
   AlertTriangle,
@@ -623,7 +630,7 @@ interface UnifiedSlashOption extends SlashSkillItem {
   skillName?: string
 }
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     compact?: boolean
   }>(),
@@ -648,6 +655,7 @@ const popoverRef = ref<HTMLElement | null>(null)
 const plusPopoverRef = ref<HTMLElement | null>(null)
 const plusBtnRef = ref<HTMLButtonElement | null>(null)
 const draft = ref('')
+const caretIndex = ref<number | null>(null)
 const draftImages = ref<DraftImageAttachment[]>([])
 const isDragOver = ref(false)
 let dragDepth = 0
@@ -709,14 +717,94 @@ watch(
   },
 )
 
+const TEXTAREA_MIN_HEIGHT = 28
+const TEXTAREA_MAX_HEIGHT = 280
+const TEXTAREA_COMPACT_MAX_HEIGHT = 200
+let lastTextareaWidth = 0
+let textareaResizeObserver: ResizeObserver | null = null
+
+const resolveTextareaMaxHeight = (): number => {
+  const baseCap = props.compact ? TEXTAREA_COMPACT_MAX_HEIGHT : TEXTAREA_MAX_HEIGHT
+  if (typeof window === 'undefined' || !window.innerHeight) return baseCap
+  const viewportCap = Math.round(window.innerHeight * (props.compact ? 0.3 : 0.36))
+  return Math.max(120, Math.min(baseCap, viewportCap))
+}
+
+// 依据真实内容高度在单行与最大可视上限间平滑伸缩；测量前保留 scrollTop 避免长文本编辑跳滚
+const syncTextareaHeight = () => {
+  const el = textareaRef.value
+  if (!el) return
+  const maxHeight = resolveTextareaMaxHeight()
+  const prevScrollTop = el.scrollTop
+  el.style.height = 'auto'
+  const contentHeight = el.scrollHeight
+  const nextHeight = Math.min(Math.max(contentHeight, TEXTAREA_MIN_HEIGHT), maxHeight)
+  el.style.height = `${nextHeight}px`
+  const overflows = contentHeight > maxHeight + 1
+  el.style.overflowY = overflows ? 'auto' : 'hidden'
+  if (overflows) {
+    el.scrollTop = prevScrollTop
+  }
+}
+
+onMounted(() => {
+  syncTextareaHeight()
+  if (textareaRef.value && typeof ResizeObserver !== 'undefined') {
+    lastTextareaWidth = textareaRef.value.clientWidth
+    textareaResizeObserver = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect.width ?? 0
+      if (Math.abs(width - lastTextareaWidth) > 1) {
+        lastTextareaWidth = width
+        syncTextareaHeight()
+      }
+    })
+    textareaResizeObserver.observe(textareaRef.value)
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('resize', syncTextareaHeight)
+  }
+})
+
 onBeforeUnmount(() => {
   if (symbolSearchTimer) clearTimeout(symbolSearchTimer)
+  textareaResizeObserver?.disconnect()
+  textareaResizeObserver = null
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('resize', syncTextareaHeight)
+  }
   detachPlusMenuListeners()
 })
 
+const syncCaretPosition = () => {
+  const el = textareaRef.value
+  if (!el) return
+  const pos = el.selectionStart
+  if (typeof pos === 'number') {
+    // 未聚焦下的程序赋值（如单测 setValue）若光标停在 0，按末尾处理以兼容尾部触发
+    if (document.activeElement !== el && pos === 0 && el.value.length > 0) {
+      caretIndex.value = el.value.length
+    } else {
+      caretIndex.value = pos
+    }
+  }
+}
+
+const restoreCaret = (pos: number) => {
+  const clamped = Math.max(0, Math.min(pos, draft.value.length))
+  caretIndex.value = clamped
+  void nextTick(() => {
+    const el = textareaRef.value
+    if (!el) return
+    el.focus()
+    if (typeof el.setSelectionRange === 'function') {
+      el.setSelectionRange(clamped, clamped)
+    }
+  })
+}
+
 const applyStarterPrompt = (prompt: string) => {
   draft.value = prompt
-  textareaRef.value?.focus()
+  restoreCaret(prompt.length)
 }
 
 const attachContextMention = (mention: ContextMentionPayload) => {
@@ -829,10 +917,37 @@ const telemetryText = computed(() => {
 /**
  * 支持句首与句中空格后键入 / 触发技能联想，避免文件路径（如 src/views）误触发
  */
-const activeSlashQuery = computed(() => {
-  const match = draft.value.match(/(?:^|\s)(\/[^\s/]*)$/)
-  return match ? match[1].toLowerCase() : null
+interface CaretTriggerToken {
+  start: number
+  end: number
+  query: string
+}
+
+const getEffectiveCaret = (): number => {
+  const len = draft.value.length
+  if (caretIndex.value === null) return len
+  return Math.max(0, Math.min(caretIndex.value, len))
+}
+
+const activeSlashToken = computed<CaretTriggerToken | null>(() => {
+  const caret = getEffectiveCaret()
+  const before = draft.value.slice(0, caret)
+  // 允许在行首、空白、标点或中文后触发 /，同时排除路径与 URL（前导为 ASCII 路径字符）
+  const match = before.match(/(?:^|[^A-Za-z0-9._~:\\/-])(\/[^\s/]*)$/)
+  if (!match) return null
+  const tokenText = match[1]
+  const start = before.length - tokenText.length
+  const after = draft.value.slice(caret)
+  const tailMatch = after.match(/^[^\s/，。；;!?！？)）]*/)
+  const end = caret + (tailMatch ? tailMatch[0].length : 0)
+  return {
+    start,
+    end,
+    query: tokenText.toLowerCase(),
+  }
 })
+
+const activeSlashQuery = computed(() => activeSlashToken.value?.query ?? null)
 
 const builtinSlashOptions = computed<UnifiedSlashOption[]>(() =>
   BUILTIN_SLASH_SKILLS.map((item) => ({
@@ -859,26 +974,57 @@ const discoveredSlashOptions = computed<UnifiedSlashOption[]>(() =>
 
 const slashMatches = computed<UnifiedSlashOption[]>(() => {
   if (activeSlashQuery.value === null) return []
-  const q = activeSlashQuery.value
+  const keyword = activeSlashQuery.value.slice(1)
   const merged = [...discoveredSlashOptions.value, ...builtinSlashOptions.value]
-  return merged
-    .filter(
-      (s) =>
-        s.command.toLowerCase().includes(q) ||
-        s.title.toLowerCase().includes(q) ||
-        s.description.toLowerCase().includes(q),
-    )
-    .slice(0, 16)
+  if (!keyword) {
+    return merged
+  }
+  const scored: Array<{ item: UnifiedSlashOption; score: number }> = []
+  for (const item of merged) {
+    const name = item.command.slice(1).toLowerCase()
+    const title = item.title.toLowerCase()
+    const desc = item.description.toLowerCase()
+    let score = 0
+    if (name === keyword) score = 400
+    else if (name.startsWith(keyword)) score = 300
+    else if (name.includes(keyword)) score = 200
+    else if (title.includes(keyword) || desc.includes(keyword)) score = 100
+    if (score > 0) {
+      scored.push({ item, score: score + (item.source === 'skill' ? 10 : 0) })
+    }
+  }
+  scored.sort((a, b) => b.score - a.score || a.item.command.localeCompare(b.item.command))
+  return scored.map((entry) => entry.item)
 })
+
+const isSlashPrefixMatch = (skill: UnifiedSlashOption): boolean => {
+  const q = activeSlashQuery.value
+  if (!q || q.length <= 1) return false
+  return skill.command.slice(1).toLowerCase().startsWith(q.slice(1))
+}
 
 const visibleSlashMatches = computed(() =>
   popoverDismissed.value ? [] : slashMatches.value,
 )
 
-const activeMentionQuery = computed(() => {
-  const match = draft.value.match(/@([^\s@]*)$/)
-  return match ? match[1] : null
+const activeMentionToken = computed<CaretTriggerToken | null>(() => {
+  const caret = getEffectiveCaret()
+  const before = draft.value.slice(0, caret)
+  const match = before.match(/(?:^|[^A-Za-z0-9._-])@([^\s@]*)$/)
+  if (!match) return null
+  const query = match[1]
+  const start = before.length - query.length - 1
+  const after = draft.value.slice(caret)
+  const tailMatch = after.match(/^[^\s@，。；;!?！？)）]*/)
+  const end = caret + (tailMatch ? tailMatch[0].length : 0)
+  return {
+    start,
+    end,
+    query,
+  }
 })
+
+const activeMentionQuery = computed(() => activeMentionToken.value?.query ?? null)
 
 watch(activeMentionQuery, (query) => {
   if (query !== null && cloudSyncStore.knowledgeBases.length === 0) {
@@ -1129,7 +1275,27 @@ const visibleMentionOptions = computed(() =>
 watch(draft, () => {
   popoverDismissed.value = false
   plusMenuOpen.value = false
+  if (draft.value.length === 0) {
+    caretIndex.value = 0
+  } else if (caretIndex.value !== null && caretIndex.value > draft.value.length) {
+    caretIndex.value = draft.value.length
+  }
+  void nextTick(syncTextareaHeight)
 })
+
+watch(
+  () => [activeSlashToken.value?.start ?? -1, activeMentionToken.value?.start ?? -1] as const,
+  () => {
+    popoverDismissed.value = false
+  },
+)
+
+watch(
+  () => [props.compact, appearanceStore.codeFontSize] as const,
+  () => {
+    void nextTick(syncTextareaHeight)
+  },
+)
 
 watch(
   () => [visibleSlashMatches.value.length, visibleMentionOptions.value.length] as const,
@@ -1458,22 +1624,34 @@ const selectSlashSkill = (skill: UnifiedSlashOption) => {
     agentStore.mode = skill.recommendedMode
   }
 
-  const trailingSlashMatch = draft.value.match(/(^|\s)(\/[^\s/]*)$/)
-  if (trailingSlashMatch) {
-    const prefix = draft.value.slice(0, draft.value.length - trailingSlashMatch[2].length)
-    // 内置长指令仅在句首完整替换模板；工作区/全局技能或句中补全均原地替换为 /name 并保留前置正文
-    if (skill.source === 'builtin' && prefix.trim().length === 0) {
+  const token = activeSlashToken.value
+  if (token) {
+    const before = draft.value.slice(0, token.start)
+    const after = draft.value.slice(token.end)
+    // 内置长指令仅在空文本句首完整替换模板；技能或句中补全均原地替换并保留前后正文
+    if (skill.source === 'builtin' && before.trim().length === 0 && after.trim().length === 0) {
       draft.value = skill.template
+      restoreCaret(skill.template.length)
     } else {
-      draft.value = `${prefix}${skill.command} `
+      const hasFollowingSpace = after.length > 0 && /^\s/.test(after)
+      const trailingSpace = hasFollowingSpace ? '' : ' '
+      const insertion = `${skill.command}${trailingSpace}`
+      draft.value = `${before}${insertion}${after}`
+      restoreCaret(before.length + insertion.length + (hasFollowingSpace ? 1 : 0))
     }
   } else if (skill.source === 'skill' && draft.value.trim().length > 0) {
-    const needsSpace = !/\s$/.test(draft.value)
-    draft.value = `${draft.value}${needsSpace ? ' ' : ''}${skill.command} `
+    const caret = getEffectiveCaret()
+    const before = draft.value.slice(0, caret)
+    const after = draft.value.slice(caret)
+    const leadingSpace = before.length > 0 && !/\s$/.test(before) ? ' ' : ''
+    const trailingSpace = after.length > 0 && /^\s/.test(after) ? '' : ' '
+    const insertion = `${leadingSpace}${skill.command}${trailingSpace}`
+    draft.value = `${before}${insertion}${after}`
+    restoreCaret(before.length + insertion.length)
   } else {
     draft.value = skill.template
+    restoreCaret(skill.template.length)
   }
-  textareaRef.value?.focus()
 }
 
 const selectMentionOption = (item: MentionOptionItem) => {
@@ -1483,17 +1661,29 @@ const selectMentionOption = (item: MentionOptionItem) => {
     value: item.value,
     inlineContent: item.inlineContent,
   })
-  draft.value = draft.value.replace(/@[^\s@]*$/, '')
+  const token = activeMentionToken.value
+  if (token) {
+    const before = draft.value.slice(0, token.start)
+    const after = draft.value.slice(token.end)
+    draft.value = `${before}${after}`
+    restoreCaret(before.length)
+  } else {
+    draft.value = draft.value.replace(/@[^\s@]*$/, '')
+    restoreCaret(draft.value.length)
+  }
   if (item.kind === 'file' && isWorkspaceImagePath(item.value)) {
     void attachWorkspaceImageFromMention(item.value)
   }
-  textareaRef.value?.focus()
 }
 
 const insertAtMentionTrigger = () => {
-  const needsSpace = draft.value.length > 0 && !/\s$/.test(draft.value)
-  draft.value = `${draft.value}${needsSpace ? ' ' : ''}@`
-  textareaRef.value?.focus()
+  const caret = getEffectiveCaret()
+  const before = draft.value.slice(0, caret)
+  const after = draft.value.slice(caret)
+  const needsSpace = before.length > 0 && !/\s$/.test(before)
+  const insertion = `${needsSpace ? ' ' : ''}@`
+  draft.value = `${before}${insertion}${after}`
+  restoreCaret(before.length + insertion.length)
 }
 
 const removeMention = (kind: ContextMentionKind, value: string) => {
@@ -1536,7 +1726,7 @@ const handleSend = async () => {
   const knownSkillNames = new Set(ecosystemStore.workspaceSkills.map((s) => s.name))
   const activatedSet = new Set<string>()
   const slashTokenRe =
-    /(?:^|\s)\/([a-z0-9][a-z0-9_-]{0,63})(?=$|[\s,，。；;!?！？)）])/gi
+    /(?:^|[^A-Za-z0-9._~:\\/-])\/([a-z0-9][a-z0-9_-]{0,63})(?=$|[\s,，。；;!?！？)）\u4e00-\u9fff])/gi
   let skillMatch: RegExpExecArray | null
   while ((skillMatch = slashTokenRe.exec(text)) !== null) {
     const candidate = skillMatch[1].toLowerCase()
@@ -1718,6 +1908,10 @@ const handleKeydown = (e: KeyboardEvent) => {
   flex-shrink: 0;
 }
 
+.match-name.is-prefix-hit {
+  color: var(--erj-link-ink);
+}
+
 .match-desc {
   flex: 1;
   min-width: 0;
@@ -1817,22 +2011,26 @@ const handleKeydown = (e: KeyboardEvent) => {
   border: none;
   border-radius: 0;
   background: transparent;
-  padding: 10px 13px 8px;
+  padding: 11px 14px 9px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .composer-textarea {
   width: 100%;
   min-height: 28px;
+  padding: 2px 4px 4px 0;
   border: none;
   background: transparent;
   resize: none;
   outline: none;
+  overflow-y: hidden;
+  overscroll-behavior: contain;
+  word-break: break-word;
   font-family: var(--erj-font-body);
   font-size: var(--erj-font-size, 14px);
-  line-height: 1.55;
+  line-height: 1.62;
   color: var(--erj-ink-primary);
 }
 

@@ -72,11 +72,81 @@ renderer.table = function (token) {
   return `<div class="erj-md-table-wrap">${tableHtml}</div>`
 }
 
+const MAX_RENDER_CACHE_ENTRIES = 240
+const renderedHtmlCache = new Map<string, string>()
+
 /**
- * 将 Agent Markdown 回复安全渲染为净化后的 HTML
+ * 按顶级空行与围栏代码块边界切分 Markdown，供流式阶段冻结已稳定前缀块避免整段 DOM 重建
+ */
+export function splitMarkdownBlocks(source: string): string[] {
+  if (!source) return []
+  const lines = source.split('\n')
+  const blocks: string[] = []
+  let current: string[] = []
+  let fenceChar: '`' | '~' | null = null
+  let fenceLen = 0
+
+  const flush = () => {
+    const joined = current.join('\n').trim()
+    if (joined) blocks.push(joined)
+    current = []
+  }
+
+  for (const line of lines) {
+    const trimmed = line.trim()
+    if (fenceChar) {
+      current.push(line)
+      const closeRe = new RegExp(`^${fenceChar}{${fenceLen},}\\s*$`)
+      if (closeRe.test(trimmed)) {
+        fenceChar = null
+        fenceLen = 0
+      }
+      continue
+    }
+
+    const openMatch = trimmed.match(/^(`{3,}|~{3,})/)
+    if (openMatch) {
+      fenceChar = openMatch[1][0] as '`' | '~'
+      fenceLen = openMatch[1].length
+      current.push(line)
+      continue
+    }
+
+    if (trimmed === '') {
+      flush()
+      continue
+    }
+
+    current.push(line)
+  }
+
+  flush()
+  return blocks
+}
+
+/**
+ * 将 Agent Markdown 回复安全渲染为净化后的 HTML（带 LRU 缓存以消除重复解析开销）
  */
 export function renderSafeMarkdown(markdown: string): string {
   if (!markdown) return ''
+  const cached = renderedHtmlCache.get(markdown)
+  if (cached !== undefined) {
+    renderedHtmlCache.delete(markdown)
+    renderedHtmlCache.set(markdown, cached)
+    return cached
+  }
   const rawHtml = marked.parse(markdown, { renderer, async: false }) as string
-  return DOMPurify.sanitize(rawHtml)
+  // 外层临时包装可避免 happy-dom 在单根片段场景剥离最外层 <p> / .erj-md-code-block 标签
+  const safeHtml = DOMPurify.sanitize(`<div class="erj-md-root">${rawHtml}</div>`).replace(
+    /^<div class="erj-md-root">([\s\S]*)<\/div>$/,
+    '$1',
+  )
+  renderedHtmlCache.set(markdown, safeHtml)
+  if (renderedHtmlCache.size > MAX_RENDER_CACHE_ENTRIES) {
+    const oldestKey = renderedHtmlCache.keys().next().value
+    if (oldestKey !== undefined) {
+      renderedHtmlCache.delete(oldestKey)
+    }
+  }
+  return safeHtml
 }

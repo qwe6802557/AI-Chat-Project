@@ -17,7 +17,7 @@
       </button>
     </div>
 
-    <div class="hub-scroll">
+    <div class="hub-scroll" @scroll="hideProjectPlusTooltip">
       <nav class="nav-list" aria-label="工作区能力入口">
         <button
           type="button"
@@ -68,40 +68,64 @@
               :key="`pin-${item.id}`"
               :class="[
                 'session-row',
-                { active: agentStore.messages.length > 0 && item.id === agentStore.activeSessionId },
+                {
+                  active: agentStore.messages.length > 0 && item.id === agentStore.activeSessionId,
+                  'is-unread': Boolean(item.unread),
+                  'is-menu-target': contextMenu.open && contextMenu.session?.id === item.id,
+                },
               ]"
-              @click="handleSelectSession(item)"
+              @click="handleSessionRowClick(item)"
+              @contextmenu.prevent="openSessionMenu($event, item)"
             >
               <span
                 v-if="agentStore.getSessionBadgeStatus(item.id) !== 'idle'"
                 :class="['session-live-dot', `st-${agentStore.getSessionBadgeStatus(item.id)}`]"
                 :title="sessionBadgeTitle(item.id)"
               />
-              <span class="session-title" :title="item.title">{{ item.title }}</span>
               <span
-                v-if="item.worktree"
+                v-else-if="item.unread"
+                class="session-unread-dot"
+                title="未读会话"
+              />
+              <input
+                v-if="renamingSessionId === item.id"
+                ref="renameInputRef"
+                v-model="renamingTitle"
+                type="text"
+                class="session-rename-input"
+                maxlength="120"
+                @click.stop
+                @keydown.enter.prevent="commitRename(item)"
+                @keydown.escape.prevent="cancelRename"
+                @blur="commitRename(item)"
+              />
+              <span v-else class="session-title" :title="item.title">{{ item.title }}</span>
+              <span
+                v-if="item.worktree && renamingSessionId !== item.id"
                 :class="['wt-session-tag', 'mono-num', { cleaned: Boolean(item.worktree.cleanedAt) }]"
                 :title="`隔离分支 ${item.worktree.branch} (${item.worktree.worktreePath})`"
               >
                 {{ item.worktree.cleanedAt ? '已合并' : 'WT' }}
               </span>
-              <span class="session-time mono-num">{{ formatAge(item.updatedAt) }}</span>
-              <div class="hover-acts">
+              <span v-if="renamingSessionId !== item.id" class="session-time mono-num">
+                {{ formatAge(item.updatedAt) }}
+              </span>
+              <div v-if="renamingSessionId !== item.id" class="hover-acts">
                 <button
                   type="button"
                   class="hover-act"
-                  title="取消置顶"
-                  @click.stop="handleTogglePin(item)"
+                  title="归档会话 (Ctrl+Alt+A)"
+                  @click.stop="handleArchiveToggle(item)"
                 >
-                  <PinOff :size="13.5" :stroke-width="1.65" />
+                  <Archive :size="13.5" :stroke-width="1.65" />
                 </button>
                 <button
                   type="button"
-                  class="hover-act danger"
-                  title="删除会话记录"
-                  @click.stop="handleDeleteSession(item)"
+                  class="hover-act"
+                  title="更多操作"
+                  @click.stop="openSessionMenuFromButton($event, item)"
                 >
-                  <Trash2 :size="13.5" :stroke-width="1.65" />
+                  <MoreHorizontal :size="13.5" :stroke-width="1.65" />
                 </button>
               </div>
             </div>
@@ -147,33 +171,82 @@
             :key="group.workspaceRoot"
             class="project-group"
           >
-            <button
-              type="button"
-              class="project-head"
-              @click="handleProjectHeadClick(group.workspaceRoot, group.sessions.length > 0)"
+            <div
+              :class="[
+                'project-head',
+                {
+                  'is-menu-target':
+                    projectMenu.open &&
+                    projectMenu.project?.workspaceRoot === group.workspaceRoot,
+                },
+              ]"
+              @contextmenu.prevent="openProjectMenu($event, group)"
             >
-              <Server
-                v-if="group.remote"
-                :size="14.5"
-                :stroke-width="1.6"
-                class="folder-icon"
-              />
-              <Folder v-else :size="15" :stroke-width="1.6" class="folder-icon" />
-              <span class="project-name" :title="group.workspaceRoot">
-                {{ group.projectName }}
-              </span>
-              <span
-                v-if="group.remote"
-                class="ssh-host-tag mono-num"
-                :title="`SSH 主机：${group.remote.label}（${group.remote.connected ? '已连接' : '未连接'}）`"
+              <button
+                type="button"
+                class="project-head-main"
+                @click="handleProjectHeadClick(group.workspaceRoot, group.sessions.length > 0)"
               >
-                <span
-                  :class="['ssh-host-dot', { online: group.remote.connected }]"
-                  aria-hidden="true"
+                <Server
+                  v-if="group.remote"
+                  :size="14.5"
+                  :stroke-width="1.6"
+                  class="folder-icon"
                 />
-                {{ group.remote.label }}
-              </span>
-            </button>
+                <Folder v-else :size="15" :stroke-width="1.6" class="folder-icon" />
+                <span class="project-name" :title="group.workspaceRoot">
+                  {{ group.projectName }}
+                </span>
+                <Pin
+                  v-if="group.pinned"
+                  :size="11.5"
+                  :stroke-width="1.65"
+                  class="project-pin-icon"
+                  title="已置顶项目"
+                />
+                <span
+                  v-if="group.remote"
+                  class="ssh-host-tag mono-num"
+                  :title="`SSH 主机：${group.remote.label}（${group.remote.connected ? '已连接' : '未连接'}）`"
+                >
+                  <span
+                    :class="['ssh-host-dot', { online: group.remote.connected }]"
+                    aria-hidden="true"
+                  />
+                  {{ group.remote.label }}
+                </span>
+              </button>
+              <div class="project-hover-acts">
+                <button
+                  type="button"
+                  :class="[
+                    'project-act-btn is-project-menu',
+                    {
+                      'is-open':
+                        projectMenu.open &&
+                        projectMenu.project?.workspaceRoot === group.workspaceRoot,
+                    },
+                  ]"
+                  aria-label="更多项目操作"
+                  aria-haspopup="menu"
+                  @click.stop="openProjectMenuFromButton($event, group)"
+                >
+                  <MoreVertical :size="13.5" :stroke-width="1.7" />
+                </button>
+                <button
+                  type="button"
+                  class="project-act-btn is-project-new"
+                  aria-label="在项目中新建会话"
+                  @click.stop="handleNewSessionInProject(group)"
+                  @mouseenter="showProjectPlusTooltip($event)"
+                  @mouseleave="hideProjectPlusTooltip"
+                  @focus="showProjectPlusTooltip($event)"
+                  @blur="hideProjectPlusTooltip"
+                >
+                  <Plus :size="14" :stroke-width="1.7" />
+                </button>
+              </div>
+            </div>
 
             <div
               v-if="group.sessions.length > 0 && !collapsedGroups[group.workspaceRoot]"
@@ -184,40 +257,64 @@
                 :key="`proj-${item.id}`"
                 :class="[
                   'session-row',
-                  { active: agentStore.messages.length > 0 && item.id === agentStore.activeSessionId },
+                  {
+                    active: agentStore.messages.length > 0 && item.id === agentStore.activeSessionId,
+                    'is-unread': Boolean(item.unread),
+                    'is-menu-target': contextMenu.open && contextMenu.session?.id === item.id,
+                  },
                 ]"
-                @click="handleSelectSession(item)"
+                @click="handleSessionRowClick(item)"
+                @contextmenu.prevent="openSessionMenu($event, item)"
               >
                 <span
-                v-if="agentStore.getSessionBadgeStatus(item.id) !== 'idle'"
-                :class="['session-live-dot', `st-${agentStore.getSessionBadgeStatus(item.id)}`]"
-                :title="sessionBadgeTitle(item.id)"
-              />
-              <span class="session-title" :title="item.title">{{ item.title }}</span>
+                  v-if="agentStore.getSessionBadgeStatus(item.id) !== 'idle'"
+                  :class="['session-live-dot', `st-${agentStore.getSessionBadgeStatus(item.id)}`]"
+                  :title="sessionBadgeTitle(item.id)"
+                />
                 <span
-                  v-if="item.worktree"
+                  v-else-if="item.unread"
+                  class="session-unread-dot"
+                  title="未读会话"
+                />
+                <input
+                  v-if="renamingSessionId === item.id"
+                  ref="renameInputRef"
+                  v-model="renamingTitle"
+                  type="text"
+                  class="session-rename-input"
+                  maxlength="120"
+                  @click.stop
+                  @keydown.enter.prevent="commitRename(item)"
+                  @keydown.escape.prevent="cancelRename"
+                  @blur="commitRename(item)"
+                />
+                <span v-else class="session-title" :title="item.title">{{ item.title }}</span>
+                <span
+                  v-if="item.worktree && renamingSessionId !== item.id"
                   :class="['wt-session-tag', 'mono-num', { cleaned: Boolean(item.worktree.cleanedAt) }]"
                   :title="`隔离分支 ${item.worktree.branch} (${item.worktree.worktreePath})`"
                 >
                   {{ item.worktree.cleanedAt ? '已合并' : 'WT' }}
                 </span>
-                <span class="session-time mono-num">{{ formatAge(item.updatedAt) }}</span>
-                <div class="hover-acts">
+                <span v-if="renamingSessionId !== item.id" class="session-time mono-num">
+                  {{ formatAge(item.updatedAt) }}
+                </span>
+                <div v-if="renamingSessionId !== item.id" class="hover-acts">
                   <button
                     type="button"
                     class="hover-act"
-                    title="置顶此会话"
-                    @click.stop="handleTogglePin(item)"
+                    title="归档会话 (Ctrl+Alt+A)"
+                    @click.stop="handleArchiveToggle(item)"
                   >
-                    <Pin :size="13.5" :stroke-width="1.65" />
+                    <Archive :size="13.5" :stroke-width="1.65" />
                   </button>
                   <button
                     type="button"
-                    class="hover-act danger"
-                    title="删除会话记录"
-                    @click.stop="handleDeleteSession(item)"
+                    class="hover-act"
+                    title="更多操作"
+                    @click.stop="openSessionMenuFromButton($event, item)"
                   >
-                    <Trash2 :size="13.5" :stroke-width="1.65" />
+                    <MoreHorizontal :size="13.5" :stroke-width="1.65" />
                   </button>
                 </div>
               </div>
@@ -265,33 +362,57 @@
               :key="`free-${item.id}`"
               :class="[
                 'session-row',
-                { active: agentStore.messages.length > 0 && item.id === agentStore.activeSessionId },
+                {
+                  active: agentStore.messages.length > 0 && item.id === agentStore.activeSessionId,
+                  'is-unread': Boolean(item.unread),
+                  'is-menu-target': contextMenu.open && contextMenu.session?.id === item.id,
+                },
               ]"
-              @click="handleSelectSession(item)"
+              @click="handleSessionRowClick(item)"
+              @contextmenu.prevent="openSessionMenu($event, item)"
             >
               <span
                 v-if="agentStore.getSessionBadgeStatus(item.id) !== 'idle'"
                 :class="['session-live-dot', `st-${agentStore.getSessionBadgeStatus(item.id)}`]"
                 :title="sessionBadgeTitle(item.id)"
               />
-              <span class="session-title" :title="item.title">{{ item.title }}</span>
-              <span class="session-time mono-num">{{ formatAge(item.updatedAt) }}</span>
-              <div class="hover-acts">
+              <span
+                v-else-if="item.unread"
+                class="session-unread-dot"
+                title="未读会话"
+              />
+              <input
+                v-if="renamingSessionId === item.id"
+                ref="renameInputRef"
+                v-model="renamingTitle"
+                type="text"
+                class="session-rename-input"
+                maxlength="120"
+                @click.stop
+                @keydown.enter.prevent="commitRename(item)"
+                @keydown.escape.prevent="cancelRename"
+                @blur="commitRename(item)"
+              />
+              <span v-else class="session-title" :title="item.title">{{ item.title }}</span>
+              <span v-if="renamingSessionId !== item.id" class="session-time mono-num">
+                {{ formatAge(item.updatedAt) }}
+              </span>
+              <div v-if="renamingSessionId !== item.id" class="hover-acts">
                 <button
                   type="button"
                   class="hover-act"
-                  title="置顶此会话"
-                  @click.stop="handleTogglePin(item)"
+                  title="归档会话 (Ctrl+Alt+A)"
+                  @click.stop="handleArchiveToggle(item)"
                 >
-                  <Pin :size="13.5" :stroke-width="1.65" />
+                  <Archive :size="13.5" :stroke-width="1.65" />
                 </button>
                 <button
                   type="button"
-                  class="hover-act danger"
-                  title="删除会话记录"
-                  @click.stop="handleDeleteSession(item)"
+                  class="hover-act"
+                  title="更多操作"
+                  @click.stop="openSessionMenuFromButton($event, item)"
                 >
-                  <Trash2 :size="13.5" :stroke-width="1.65" />
+                  <MoreHorizontal :size="13.5" :stroke-width="1.65" />
                 </button>
               </div>
             </div>
@@ -317,8 +438,136 @@
             暂无历史会话
           </div>
         </section>
+
+        <section v-if="agentStore.archivedSessions.length > 0" class="rail-section archived-section">
+          <button
+            type="button"
+            class="section-head archive-toggle-head"
+            @click="archivedSectionExpanded = !archivedSectionExpanded"
+          >
+            <span class="section-title">
+              已归档 ({{ agentStore.archivedSessions.length }})
+            </span>
+            <ChevronRight
+              :size="13"
+              :stroke-width="1.6"
+              :class="['archive-chevron', { rotated: archivedSectionExpanded }]"
+            />
+          </button>
+
+          <div v-if="archivedSectionExpanded" class="session-list">
+            <div
+              v-for="item in agentStore.archivedSessions"
+              :key="`arch-${item.id}`"
+              :class="[
+                'session-row',
+                'is-archived',
+                {
+                  active: agentStore.messages.length > 0 && item.id === agentStore.activeSessionId,
+                  'is-menu-target': contextMenu.open && contextMenu.session?.id === item.id,
+                },
+              ]"
+              @click="handleSessionRowClick(item)"
+              @contextmenu.prevent="openSessionMenu($event, item)"
+            >
+              <input
+                v-if="renamingSessionId === item.id"
+                ref="renameInputRef"
+                v-model="renamingTitle"
+                type="text"
+                class="session-rename-input"
+                maxlength="120"
+                @click.stop
+                @keydown.enter.prevent="commitRename(item)"
+                @keydown.escape.prevent="cancelRename"
+                @blur="commitRename(item)"
+              />
+              <span v-else class="session-title" :title="item.title">{{ item.title }}</span>
+              <span v-if="renamingSessionId !== item.id" class="session-time mono-num">
+                {{ formatAge(item.updatedAt) }}
+              </span>
+              <div v-if="renamingSessionId !== item.id" class="hover-acts">
+                <button
+                  type="button"
+                  class="hover-act"
+                  title="取消归档"
+                  @click.stop="handleArchiveToggle(item)"
+                >
+                  <ArchiveRestore :size="13.5" :stroke-width="1.65" />
+                </button>
+                <button
+                  type="button"
+                  class="hover-act"
+                  title="更多操作"
+                  @click.stop="openSessionMenuFromButton($event, item)"
+                >
+                  <MoreHorizontal :size="13.5" :stroke-width="1.65" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
       </template>
     </div>
+
+    <SessionContextMenu
+      :open="contextMenu.open"
+      :x="contextMenu.x"
+      :y="contextMenu.y"
+      :session="contextMenu.session"
+      :project-pinned="contextMenuProjectPinned"
+      :can-fork-worktree="contextMenuCanForkWorktree"
+      :trigger-el="contextMenu.triggerEl"
+      @close="closeSessionMenu"
+      @action="handleContextMenuAction"
+    />
+
+    <ProjectContextMenu
+      :open="projectMenu.open"
+      :x="projectMenu.x"
+      :y="projectMenu.y"
+      :project="projectMenu.project"
+      :trigger-el="projectMenu.triggerEl"
+      @close="closeProjectMenu"
+      @action="handleProjectMenuAction"
+    />
+
+    <!-- 独立挂载至 body，防止被侧栏滚动容器裁切 -->
+    <Teleport to="body">
+      <Transition name="project-tooltip-fade">
+        <div
+          v-if="projectPlusTooltip.visible"
+          class="project-float-tooltip"
+          role="tooltip"
+          :style="{ left: `${projectPlusTooltip.left}px`, top: `${projectPlusTooltip.top}px` }"
+        >
+          在项目中新建会话
+        </div>
+      </Transition>
+    </Teleport>
+
+    <ErjDialogShell
+      :open="Boolean(pendingRemoveProject)"
+      title="删除项目"
+      width="min(420px, calc(100vw - 32px))"
+      @close="pendingRemoveProject = null"
+    >
+      <p class="remove-proj-desc">
+        确定将项目「{{ pendingRemoveProject?.projectName }}」从左侧项目栏移除吗？此操作仅从列表隐藏，不会删除本地磁盘源码或历史对话文件，后续重新打开该目录即可恢复。
+      </p>
+      <template #footer>
+        <button type="button" class="remove-proj-btn" @click="pendingRemoveProject = null">
+          取消
+        </button>
+        <button
+          type="button"
+          class="remove-proj-btn is-danger"
+          @click="confirmRemoveProject"
+        >
+          确认移除
+        </button>
+      </template>
+    </ErjDialogShell>
 
     <footer class="hub-footer">
       <button
@@ -408,21 +657,31 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref } from 'vue'
 import { message } from 'ant-design-vue'
 import {
+  Archive,
+  ArchiveRestore,
   Blocks,
+  ChevronRight,
   Folder,
   KeyRound,
   LogOut,
+  MoreHorizontal,
+  MoreVertical,
   Pin,
-  PinOff,
   Plus,
   Server,
   Settings,
-  Trash2,
 } from 'lucide-vue-next'
+import ErjDialogShell from '@/components/ErjDialogShell.vue'
 import ErjPopover from '@/components/ErjPopover.vue'
+import ProjectContextMenu, {
+  type ProjectContextAction,
+  type ProjectMenuTarget,
+} from './ProjectContextMenu.vue'
+import SessionContextMenu, { type SessionContextAction } from './SessionContextMenu.vue'
+import { buildSafeMarkdownFilename, formatSessionAsMarkdown } from '@/utils/session-export'
 import type { LocalSessionSummary } from '../../../../../electron/ipc/protocol'
 import {
   isSshWorkspaceUri,
@@ -456,6 +715,43 @@ const DEFAULT_PROJECT_SESSION_LIMIT = 8
 const collapsedGroups = reactive<Record<string, boolean>>({})
 const expandedGroups = reactive<Record<string, boolean>>({})
 const standaloneExpanded = ref(false)
+const archivedSectionExpanded = ref(false)
+
+const renamingSessionId = ref<string | null>(null)
+const renamingTitle = ref('')
+const renameInputRef = ref<HTMLInputElement | HTMLInputElement[] | null>(null)
+let renameSettling = false
+
+const contextMenu = reactive<{
+  open: boolean
+  x: number
+  y: number
+  session: LocalSessionSummary | null
+  triggerEl: HTMLElement | null
+}>({
+  open: false,
+  x: 0,
+  y: 0,
+  session: null,
+  triggerEl: null,
+})
+
+const projectMenu = reactive<{
+  open: boolean
+  x: number
+  y: number
+  project: ProjectMenuTarget | null
+  triggerEl: HTMLElement | null
+}>({
+  open: false,
+  x: 0,
+  y: 0,
+  project: null,
+  triggerEl: null,
+})
+
+const pendingRemoveProject = ref<ProjectMenuTarget | null>(null)
+const projectPlusTooltip = reactive({ visible: false, left: 0, top: 0 })
 
 const panelStyle = computed(() => {
   if (layoutStore.leftHubCollapsed) return { width: '48px' }
@@ -527,6 +823,7 @@ const displayProjectGroups = computed(() => {
     // 已置顶会话固定展示在顶部「已置顶」分区，避免跨区重复与双重高亮
     return {
       ...group,
+      pinned: workspaceStore.isProjectPinned(group.workspaceRoot),
       remote: resolveRemoteMeta(group.workspaceRoot),
       sessions: group.sessions.filter((item) => !item.pinned),
     }
@@ -538,11 +835,25 @@ const displayProjectGroups = computed(() => {
     groups.push({
       projectName: ws.name,
       workspaceRoot: ws.rootPath,
+      pinned: workspaceStore.isProjectPinned(ws.rootPath),
       remote: resolveRemoteMeta(ws.rootPath),
       sessions: [],
     })
   }
   return groups
+    .filter((group) => !workspaceStore.isProjectHidden(group.workspaceRoot))
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned))
+})
+
+const contextMenuProjectPinned = computed(() => {
+  const root = contextMenu.session?.workspaceRoot?.trim()
+  return root ? workspaceStore.isProjectPinned(root) : false
+})
+
+const contextMenuCanForkWorktree = computed(() => {
+  const root = contextMenu.session?.workspaceRoot?.trim()
+  if (!root || isSshWorkspaceUri(root)) return false
+  return isCurrentWorkspace(root) && workspaceStore.gitSummary.isGitRepo
 })
 
 const visibleStandaloneSessions = computed<LocalSessionSummary[]>(() => {
@@ -570,11 +881,410 @@ const handleTogglePin = async (item: LocalSessionSummary) => {
   }
 }
 
+const handleArchiveToggle = async (item: LocalSessionSummary) => {
+  try {
+    const nextArchived = !item.archived
+    await agentStore.setSessionArchived(item, nextArchived)
+    message.success(nextArchived ? '已归档会话' : '已取消归档')
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '更新归档状态失败')
+  }
+}
+
 const handleDeleteSession = async (item: LocalSessionSummary) => {
   try {
     await agentStore.deleteSession(item.id, item.workspaceRoot)
   } catch (err) {
     message.error(err instanceof Error ? err.message : '删除会话失败')
+  }
+}
+
+const openSessionMenu = (event: MouseEvent, item: LocalSessionSummary) => {
+  contextMenu.open = true
+  contextMenu.triggerEl = null
+  contextMenu.x = event.clientX
+  contextMenu.y = event.clientY
+  contextMenu.session = item
+}
+
+const openSessionMenuFromButton = (event: MouseEvent, item: LocalSessionSummary) => {
+  const btn = event.currentTarget as HTMLElement | null
+  if (contextMenu.open && contextMenu.session?.id === item.id && contextMenu.triggerEl === btn) {
+    closeSessionMenu()
+    return
+  }
+  const rect = btn?.getBoundingClientRect()
+  contextMenu.open = true
+  contextMenu.triggerEl = btn
+  contextMenu.x = rect ? rect.right + 4 : event.clientX
+  contextMenu.y = rect ? rect.top : event.clientY
+  contextMenu.session = item
+}
+
+const closeSessionMenu = () => {
+  contextMenu.open = false
+  contextMenu.triggerEl = null
+}
+
+const toProjectMenuTarget = (group: {
+  workspaceRoot: string
+  projectName: string
+  pinned: boolean
+  remote: { label: string; connected: boolean } | null
+}): ProjectMenuTarget => ({
+  workspaceRoot: group.workspaceRoot,
+  projectName: group.projectName,
+  pinned: group.pinned,
+  isRemote: Boolean(group.remote),
+})
+
+const showProjectPlusTooltip = (event: Event) => {
+  const el = event.currentTarget as HTMLElement | null
+  if (!el) return
+  const rect = el.getBoundingClientRect()
+  projectPlusTooltip.left = rect.left + rect.width / 2
+  projectPlusTooltip.top = rect.top - 6
+  projectPlusTooltip.visible = true
+}
+
+const hideProjectPlusTooltip = () => {
+  projectPlusTooltip.visible = false
+}
+
+onBeforeUnmount(() => {
+  hideProjectPlusTooltip()
+})
+
+const openProjectMenu = (
+  event: MouseEvent,
+  group: {
+    workspaceRoot: string
+    projectName: string
+    pinned: boolean
+    remote: { label: string; connected: boolean } | null
+  },
+) => {
+  hideProjectPlusTooltip()
+  projectMenu.open = true
+  projectMenu.triggerEl = null
+  projectMenu.x = event.clientX
+  projectMenu.y = event.clientY
+  projectMenu.project = toProjectMenuTarget(group)
+}
+
+const openProjectMenuFromButton = (
+  event: MouseEvent,
+  group: {
+    workspaceRoot: string
+    projectName: string
+    pinned: boolean
+    remote: { label: string; connected: boolean } | null
+  },
+) => {
+  hideProjectPlusTooltip()
+  const btn = event.currentTarget as HTMLElement | null
+  if (
+    projectMenu.open &&
+    projectMenu.project?.workspaceRoot === group.workspaceRoot &&
+    projectMenu.triggerEl === btn
+  ) {
+    closeProjectMenu()
+    return
+  }
+  const rect = btn?.getBoundingClientRect()
+  projectMenu.open = true
+  projectMenu.triggerEl = btn
+  projectMenu.x = rect ? rect.left : event.clientX
+  projectMenu.y = rect ? rect.bottom + 6 : event.clientY
+  projectMenu.project = toProjectMenuTarget(group)
+}
+
+const closeProjectMenu = () => {
+  projectMenu.open = false
+  projectMenu.triggerEl = null
+}
+
+const confirmRemoveProject = () => {
+  const target = pendingRemoveProject.value
+  pendingRemoveProject.value = null
+  if (!target) return
+  workspaceStore.removeProjectFromList(target.workspaceRoot)
+  message.success('已从项目栏移除项目')
+}
+
+const handleNewSessionInProject = async (group: {
+  workspaceRoot: string
+  remote: { label: string; connected: boolean } | null
+}) => {
+  hideProjectPlusTooltip()
+  collapsedGroups[group.workspaceRoot] = false
+  if (!isCurrentWorkspace(group.workspaceRoot)) {
+    if (group.remote && !group.remote.connected) {
+      workspaceStore.setPendingRemoteWorkspace(group.workspaceRoot)
+      message.info('该远程项目尚未连接 SSH 主机，请先完成连接后再新建会话')
+      return
+    }
+    try {
+      await workspaceStore.switchWorkspaceProject(group.workspaceRoot)
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : '切换项目工作区失败')
+      return
+    }
+  }
+  agentStore.createNewSession({ standalone: false })
+  layoutStore.switchToOverview()
+}
+
+const handleProjectMenuAction = async (
+  action: ProjectContextAction,
+  project: ProjectMenuTarget,
+) => {
+  try {
+    switch (action) {
+      case 'toggle-pin': {
+        const pinned = workspaceStore.togglePinProject(project.workspaceRoot)
+        message.success(pinned ? '已置顶项目' : '已取消置顶项目')
+        break
+      }
+      case 'copy-name': {
+        await writeClipboardText(project.projectName, '已复制项目名称')
+        break
+      }
+      case 'settings': {
+        if (!isCurrentWorkspace(project.workspaceRoot)) {
+          const remote = resolveRemoteMeta(project.workspaceRoot)
+          if (remote && !remote.connected) {
+            workspaceStore.setPendingRemoteWorkspace(project.workspaceRoot)
+          } else {
+            await workspaceStore.switchWorkspaceProject(project.workspaceRoot)
+          }
+        }
+        appearanceStore.openSettings('general')
+        break
+      }
+      case 'reveal-in-folder': {
+        if (!window.erjCodeAPI?.revealInFolder) {
+          message.info('在文件资源管理器中显示仅在桌面客户端可用')
+          break
+        }
+        const res = await window.erjCodeAPI.revealInFolder(project.workspaceRoot)
+        if (!res.opened) {
+          message.error(res.error || '打开文件资源管理器失败')
+        }
+        break
+      }
+      case 'remove': {
+        pendingRemoveProject.value = project
+        break
+      }
+    }
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '项目操作失败')
+  }
+}
+
+const beginInlineRename = async (item: LocalSessionSummary) => {
+  renameSettling = false
+  renamingSessionId.value = item.id
+  renamingTitle.value = item.title
+  await nextTick()
+  const rawRef = renameInputRef.value
+  const inputEl = Array.isArray(rawRef) ? rawRef[0] : rawRef
+  if (inputEl) {
+    inputEl.focus()
+    inputEl.select()
+  }
+}
+
+const cancelRename = () => {
+  renameSettling = true
+  renamingSessionId.value = null
+  renamingTitle.value = ''
+}
+
+const commitRename = async (item: LocalSessionSummary) => {
+  if (renameSettling || renamingSessionId.value !== item.id) return
+  renameSettling = true
+  const trimmed = renamingTitle.value.trim()
+  renamingSessionId.value = null
+  if (!trimmed || trimmed === item.title) return
+  try {
+    await agentStore.renameSession(item, trimmed)
+    message.success('已重命名会话')
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '重命名失败')
+  }
+}
+
+const handleSessionRowClick = (item: LocalSessionSummary) => {
+  if (renamingSessionId.value === item.id) return
+  void handleSelectSession(item)
+}
+
+const writeClipboardText = async (text: string, okHint: string) => {
+  try {
+    await navigator.clipboard.writeText(text)
+    message.success(okHint)
+  } catch {
+    message.error('写入剪贴板失败')
+  }
+}
+
+const handleContextMenuAction = async (
+  action: SessionContextAction,
+  item: LocalSessionSummary,
+) => {
+  try {
+    switch (action) {
+      case 'rename': {
+        await beginInlineRename(item)
+        break
+      }
+      case 'toggle-pin': {
+        await handleTogglePin(item)
+        break
+      }
+      case 'toggle-pin-project': {
+        if (!item.workspaceRoot?.trim()) break
+        const pinned = workspaceStore.togglePinProject(item.workspaceRoot)
+        message.success(pinned ? '已置顶整个项目' : '已取消置顶该项目')
+        break
+      }
+      case 'toggle-unread': {
+        const nextUnread = !item.unread
+        await agentStore.setSessionUnread(item, nextUnread)
+        message.success(nextUnread ? '已标为未读' : '已标为已读')
+        break
+      }
+      case 'copy-title': {
+        await writeClipboardText(item.title, '已复制会话标题')
+        break
+      }
+      case 'copy-id': {
+        await writeClipboardText(item.id, '已复制会话 ID')
+        break
+      }
+      case 'copy-last-reply': {
+        const detail = await agentStore.loadSessionDetail(item)
+        const lastAssistant = detail?.messages
+          .slice()
+          .reverse()
+          .find((m) => m.role === 'assistant' && m.content.trim())
+        if (!lastAssistant) {
+          message.info('该会话暂无可复制的助手回复')
+          break
+        }
+        await writeClipboardText(lastAssistant.content, '已复制最后一条回复')
+        break
+      }
+      case 'copy-markdown': {
+        const detail = await agentStore.loadSessionDetail(item)
+        if (!detail) {
+          message.info('未找到可导出的会话内容')
+          break
+        }
+        await writeClipboardText(formatSessionAsMarkdown(detail), '已复制完整对话 Markdown')
+        break
+      }
+      case 'fork-session': {
+        const forked = await agentStore.forkSession(item)
+        if (forked) {
+          layoutStore.switchToOverview()
+          message.success(`已创建分支会话：${forked.title}`)
+        }
+        break
+      }
+      case 'fork-worktree': {
+        const branchName = `fork-${Date.now().toString(36)}`
+        const wt = await workspaceStore.createWorktreeDirectory({
+          branch: branchName,
+          baseBranch: workspaceStore.gitSummary.branch || undefined,
+          copyEnvFiles: true,
+        })
+        const forked = await agentStore.forkSession(item, {
+          title: `${item.title} · ${wt.branch}`,
+          worktree: {
+            worktreePath: wt.worktreePath,
+            parentWorkspaceRoot: wt.parentRepoRoot,
+            branch: wt.branch,
+            baseBranch: wt.baseBranch,
+            createdAt: Date.now(),
+          },
+        })
+        if (forked) {
+          agentStore.activeWorktree = forked.worktree ?? null
+          layoutStore.switchToOverview()
+          message.success(`已基于 Worktree 分支 ${wt.branch} 创建独立会话`)
+        }
+        break
+      }
+      case 'export-markdown': {
+        const detail = await agentStore.loadSessionDetail(item)
+        if (!detail) {
+          message.info('未找到可导出的会话内容')
+          break
+        }
+        const md = formatSessionAsMarkdown(detail)
+        const defaultFileName = buildSafeMarkdownFilename(detail.title)
+        if (!window.erjCodeAPI?.saveMarkdownFile) {
+          message.info('文件另存为仅在桌面客户端可用，请使用「复制 → 复制完整对话 (Markdown)」')
+          break
+        }
+        const saved = await window.erjCodeAPI.saveMarkdownFile({
+          defaultFileName,
+          content: md,
+        })
+        if (saved.saved) {
+          message.success(`已导出 Markdown：${saved.filePath || defaultFileName}`)
+        }
+        break
+      }
+      case 'copy-path': {
+        const filePath = await agentStore.getSessionFilePath(item)
+        await writeClipboardText(filePath, '已复制对话文件路径')
+        break
+      }
+      case 'split-right': {
+        layoutStore.openSecondarySessionPane({
+          direction: 'horizontal',
+          sessionId: item.id,
+          workspaceRoot: item.workspaceRoot,
+          title: item.title,
+        })
+        break
+      }
+      case 'split-down': {
+        layoutStore.openSecondarySessionPane({
+          direction: 'vertical',
+          sessionId: item.id,
+          workspaceRoot: item.workspaceRoot,
+          title: item.title,
+        })
+        break
+      }
+      case 'replace-with-new': {
+        if (layoutStore.secondarySessionPane?.sessionId === item.id) {
+          layoutStore.closeSecondarySessionPane()
+        }
+        const hasRoot = Boolean(item.workspaceRoot?.trim())
+        if (hasRoot && !isCurrentWorkspace(item.workspaceRoot)) {
+          await workspaceStore.switchWorkspaceProject(item.workspaceRoot)
+        }
+        agentStore.createNewSession({ standalone: !hasRoot })
+        layoutStore.switchToOverview()
+        break
+      }
+      case 'toggle-archive': {
+        await handleArchiveToggle(item)
+        break
+      }
+      case 'delete': {
+        await handleDeleteSession(item)
+        break
+      }
+    }
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '操作失败')
   }
 }
 
@@ -674,6 +1384,10 @@ const handleExitPreview = () => {
   flex-shrink: 0;
   transition: width 0.15s var(--erj-ease-fast);
   overflow: hidden;
+}
+
+:root[data-theme='dark'] .project-hub {
+  border-right-color: transparent;
 }
 
 .project-hub.is-collapsed {
@@ -875,9 +1589,26 @@ const handleExitPreview = () => {
 
 .project-head {
   min-height: 30px;
-  padding: 4px 8px;
-  border: none;
+  padding: 2px 4px 2px 8px;
   border-radius: 6px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  transition: background-color 0.13s ease, color 0.13s ease;
+}
+
+.project-head:hover,
+.project-head:focus-within,
+.project-head.is-menu-target {
+  background: var(--erj-surface-subtle);
+}
+
+.project-head-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 26px;
+  padding: 0;
+  border: none;
   background: transparent;
   color: var(--erj-ink-secondary);
   font-family: var(--erj-font-body);
@@ -890,9 +1621,113 @@ const handleExitPreview = () => {
   text-align: left;
 }
 
-.project-head:hover {
-  background: var(--erj-surface-subtle);
+.project-head:hover .project-head-main,
+.project-head:focus-within .project-head-main,
+.project-head.is-menu-target .project-head-main {
   color: var(--erj-ink-primary);
+}
+
+.project-hover-acts {
+  display: none;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.project-head:hover .project-hover-acts,
+.project-head:focus-within .project-hover-acts,
+.project-head.is-menu-target .project-hover-acts {
+  display: inline-flex;
+}
+
+.project-head:hover .project-pin-icon,
+.project-head:hover .ssh-host-tag,
+.project-head.is-menu-target .project-pin-icon,
+.project-head.is-menu-target .ssh-host-tag {
+  display: none;
+}
+
+.project-act-btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: var(--erj-radius-pill);
+  background: transparent;
+  color: var(--erj-ink-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.11s var(--erj-ease-fast), color 0.11s var(--erj-ease-fast);
+}
+
+.project-act-btn:hover,
+.project-act-btn.is-open {
+  background: var(--erj-bg-active);
+  color: var(--erj-ink-primary);
+}
+
+.project-float-tooltip {
+  position: fixed;
+  z-index: 1650;
+  transform: translate(-50%, -100%);
+  padding: 3px 9px;
+  border-radius: var(--erj-radius-pill);
+  background: var(--erj-bg-elevated);
+  color: var(--erj-ink-primary);
+  border: 1px solid var(--erj-border-strong);
+  box-shadow: var(--erj-shadow-popover);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.project-tooltip-fade-enter-active,
+.project-tooltip-fade-leave-active {
+  transition: opacity 0.14s var(--erj-ease-fast), transform 0.14s var(--erj-ease-fast);
+}
+
+.project-tooltip-fade-enter-from,
+.project-tooltip-fade-leave-to {
+  opacity: 0;
+  transform: translate(-50%, calc(-100% + 4px));
+}
+
+.remove-proj-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--erj-ink-secondary);
+}
+
+.remove-proj-btn {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--erj-border-default);
+  border-radius: var(--erj-radius-sm);
+  background: transparent;
+  color: var(--erj-ink-primary);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.11s var(--erj-ease-fast), border-color 0.11s var(--erj-ease-fast);
+}
+
+.remove-proj-btn:hover {
+  background: var(--erj-bg-active);
+}
+
+.remove-proj-btn.is-danger {
+  border-color: var(--erj-coral);
+  background: var(--erj-coral);
+  color: var(--erj-bg-canvas);
+}
+
+.remove-proj-btn.is-danger:hover {
+  opacity: 0.9;
 }
 
 .folder-icon {
@@ -936,6 +1771,66 @@ const handleExitPreview = () => {
 
 .session-row.active {
   background: var(--erj-pill-active);
+}
+
+.session-row.is-menu-target {
+  background: var(--erj-surface-subtle);
+}
+
+.session-row.is-unread .session-title {
+  color: var(--erj-ink-primary);
+  font-weight: 600;
+}
+
+.session-row.is-archived .session-title {
+  color: var(--erj-ink-muted);
+}
+
+.session-unread-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--erj-accent);
+  flex-shrink: 0;
+}
+
+.session-rename-input {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--erj-accent-border);
+  border-radius: var(--erj-radius-xs);
+  background: var(--erj-bg-canvas);
+  color: var(--erj-ink-primary);
+  font-family: var(--erj-font-body);
+  font-size: 13px;
+  outline: none;
+}
+
+.project-pin-icon {
+  color: var(--erj-ink-subtle);
+  flex-shrink: 0;
+}
+
+.archive-toggle-head {
+  width: 100%;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.archive-toggle-head:hover .section-title {
+  color: var(--erj-ink-secondary);
+}
+
+.archive-chevron {
+  color: var(--erj-ink-subtle);
+  transition: transform 0.14s ease;
+}
+
+.archive-chevron.rotated {
+  transform: rotate(90deg);
 }
 
 .session-title {
@@ -1040,7 +1935,8 @@ const handleExitPreview = () => {
   }
 }
 
-.session-row:hover .session-time {
+.session-row:hover .session-time,
+.session-row.is-menu-target .session-time {
   display: none;
 }
 
@@ -1051,7 +1947,8 @@ const handleExitPreview = () => {
   flex-shrink: 0;
 }
 
-.session-row:hover .hover-acts {
+.session-row:hover .hover-acts,
+.session-row.is-menu-target .hover-acts {
   display: inline-flex;
 }
 
@@ -1070,7 +1967,8 @@ const handleExitPreview = () => {
   flex-shrink: 0;
 }
 
-.session-row:hover .hover-act {
+.session-row:hover .hover-act,
+.session-row.is-menu-target .hover-act {
   display: inline-flex;
 }
 

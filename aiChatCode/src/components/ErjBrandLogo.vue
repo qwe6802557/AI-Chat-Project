@@ -47,7 +47,7 @@ withDefaults(
   height: 24px;
   border-radius: var(--erj-radius-sm);
   overflow: hidden;
-  background: #14171D;
+  background: #111015;
   border: 1px solid var(--erj-border-default);
   box-shadow: var(--erj-shadow-subtle);
   display: inline-flex;

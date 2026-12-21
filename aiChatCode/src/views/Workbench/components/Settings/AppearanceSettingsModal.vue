@@ -264,8 +264,8 @@
                       <div class="row-copy"><div class="row-title">背景</div></div>
                       <span class="token-pill uniform mono-num">
                         <span class="swatch-pair">
-                          <span class="swatch" style="background: #14171D; border-color: rgba(255,255,255,0.2)" />
-                          <span>#14171D</span>
+                          <span class="swatch" style="background: #070709; border-color: rgba(255,255,255,0.22)" />
+                          <span>#070709</span>
                         </span>
                       </span>
                     </div>
@@ -273,8 +273,8 @@
                       <div class="row-copy"><div class="row-title">前景</div></div>
                       <span class="token-pill uniform mono-num">
                         <span class="swatch-pair">
-                          <span class="swatch" style="background: #EDF0F5; border-color: #94A3B8" />
-                          <span>#EDF0F5</span>
+                          <span class="swatch" style="background: #F4F4F6; border-color: rgba(255,255,255,0.28)" />
+                          <span>#F4F4F6</span>
                         </span>
                       </span>
                     </div>

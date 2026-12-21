@@ -60,6 +60,8 @@ describe('useAppUpdateStore', () => {
       cancelUpdateDownload: vi.fn().mockResolvedValue(true),
       installDownloadedUpdate: installMock,
       openExternalUrl: vi.fn().mockResolvedValue(true),
+      saveMarkdownFile: vi.fn().mockResolvedValue({ saved: false }),
+      revealInFolder: vi.fn().mockResolvedValue({ opened: true }),
       onUpdateProgress: vi.fn((cb) => {
         progressListener = cb
         return () => {

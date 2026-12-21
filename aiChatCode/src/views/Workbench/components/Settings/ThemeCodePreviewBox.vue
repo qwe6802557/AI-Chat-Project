@@ -58,9 +58,9 @@ const accentColor = computed(() =>
 }
 
 .mode-dark {
-  background: #14171d;
+  background: #070709;
   border: 1px solid rgba(255, 255, 255, 0.11);
-  color: #edf0f5;
+  color: #f4f4f6;
 }
 
 .preview-header {
@@ -79,9 +79,9 @@ const accentColor = computed(() =>
 }
 
 .mode-dark .preview-header {
-  background: #0f1115;
+  background: #111015;
   border-bottom: 1px solid rgba(255, 255, 255, 0.065);
-  color: #7e8899;
+  color: #93929b;
 }
 
 .preview-accent-pill {

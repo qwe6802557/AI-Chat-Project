@@ -823,6 +823,10 @@ const handleOpenRecent = async (dir: string) => {
   user-select: none;
 }
 
+:root[data-theme='dark'] .stage-top-header {
+  border-bottom-color: transparent;
+}
+
 .header-left {
   min-width: 0;
   display: flex;

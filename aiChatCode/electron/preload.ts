@@ -48,6 +48,13 @@ const erjCodeAPI = {
     ipcRenderer.invoke('erj-code:update-install', filePath),
   openExternalUrl: (url: string): Promise<boolean> =>
     ipcRenderer.invoke('erj-code:open-external', url),
+  saveMarkdownFile: (payload: {
+    defaultFileName: string
+    content: string
+  }): Promise<{ saved: boolean; filePath?: string }> =>
+    ipcRenderer.invoke('erj-code:save-markdown-file', payload),
+  revealInFolder: (dirPath: string): Promise<{ opened: boolean; error?: string }> =>
+    ipcRenderer.invoke('erj-code:reveal-in-folder', dirPath),
   onUpdateProgress: (
     listener: (event: DesktopUpdateProgressEvent) => void,
   ): (() => void) => {

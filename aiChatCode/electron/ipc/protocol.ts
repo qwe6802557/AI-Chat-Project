@@ -890,6 +890,8 @@ export interface LocalSessionSummary {
   updatedAt: number
   messageCount: number
   pinned?: boolean
+  archived?: boolean
+  unread?: boolean
   worktree?: SessionWorktreeBinding
 }
 
@@ -1177,6 +1179,48 @@ export type RuntimeRequest =
       type: 'agent:toggle-pin-session'
       workspaceRoot: string
       sessionId: string
+    }
+  | {
+      id: string
+      type: 'agent:rename-session'
+      workspaceRoot: string
+      sessionId: string
+      title: string
+    }
+  | {
+      id: string
+      type: 'agent:set-session-unread'
+      workspaceRoot: string
+      sessionId: string
+      unread: boolean
+    }
+  | {
+      id: string
+      type: 'agent:set-session-archived'
+      workspaceRoot: string
+      sessionId: string
+      archived: boolean
+    }
+  | {
+      id: string
+      type: 'agent:fork-session'
+      workspaceRoot: string
+      sessionId: string
+      title?: string
+      worktree?: SessionWorktreeBinding
+    }
+  | {
+      id: string
+      type: 'agent:get-session-path'
+      workspaceRoot: string
+      sessionId: string
+    }
+  | {
+      id: string
+      type: 'agent:rewind-session'
+      workspaceRoot: string
+      sessionId: string
+      targetMessageId: string
     }
   | {
       id: string

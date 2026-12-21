@@ -943,7 +943,7 @@ const handleClearLogs = async () => {
 .trust-confirm-btn {
   border: 1px solid var(--erj-amber);
   background: var(--erj-amber);
-  color: #11141b;
+  color: #070709;
   font-weight: 600;
   flex-shrink: 0;
 }

@@ -1378,6 +1378,65 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       )
       return { pinned }
     }
+    case 'agent:rename-session': {
+      const storageRoot = resolveSessionStorageRoot(req.workspaceRoot)
+      const summary = await sessionStore.renameSession(
+        storageRoot,
+        req.sessionId,
+        req.title,
+      )
+      if (!summary) {
+        throw new Error('目标会话不存在或尚未落盘')
+      }
+      return summary
+    }
+    case 'agent:set-session-unread': {
+      const storageRoot = resolveSessionStorageRoot(req.workspaceRoot)
+      const unread = await sessionStore.setSessionUnread(
+        storageRoot,
+        req.sessionId,
+        req.unread,
+      )
+      return { unread }
+    }
+    case 'agent:set-session-archived': {
+      const storageRoot = resolveSessionStorageRoot(req.workspaceRoot)
+      const archived = await sessionStore.setSessionArchived(
+        storageRoot,
+        req.sessionId,
+        req.archived,
+      )
+      return { archived }
+    }
+    case 'agent:fork-session': {
+      const storageRoot = resolveSessionStorageRoot(req.workspaceRoot)
+      const forked = await sessionStore.forkSession(storageRoot, req.sessionId, {
+        title: req.title,
+        worktree: req.worktree,
+      })
+      if (!forked) {
+        throw new Error('源会话不存在或尚未落盘，无法创建分支会话')
+      }
+      return forked
+    }
+    case 'agent:get-session-path': {
+      const storageRoot = resolveSessionStorageRoot(req.workspaceRoot)
+      return {
+        filePath: sessionStore.getSessionFilePath(storageRoot, req.sessionId),
+      }
+    }
+    case 'agent:rewind-session': {
+      const storageRoot = resolveSessionStorageRoot(req.workspaceRoot)
+      const result = await sessionStore.rewindSession(
+        storageRoot,
+        req.sessionId,
+        req.targetMessageId,
+      )
+      if (!result) {
+        throw new Error('目标会话不存在或尚未落盘，无法撤回')
+      }
+      return result
+    }
     case 'agent:load-session': {
       const storageRoot = resolveSessionStorageRoot(req.workspaceRoot)
       return sessionStore.loadSession(storageRoot, req.sessionId)

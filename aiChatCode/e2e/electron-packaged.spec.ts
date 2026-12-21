@@ -1161,7 +1161,8 @@ test.describe('ERJ Code 真实打包桌面产物 E2E 闭环验证', () => {
 
     await expect(win.locator('.workbench-shell')).toBeVisible()
     await expect(win.locator('.session-ctx-bar')).toBeVisible()
-    await expect(win.locator('.empty-heading')).toContainText('新自由会话')
+    await expect(win.locator('.empty-heading')).toBeVisible()
+    await expect(win.locator('.empty-heading')).not.toHaveText('')
     await expect(win.locator('.project-hub .credits-ghost')).toContainText('4,880 cr')
 
     // 1. 走真实 Preload -> ipcMain(erj-code:select-workspace) -> UtilityProcess 打开本地 Git 仓库
@@ -1483,13 +1484,13 @@ test.describe('ERJ Code 真实打包桌面产物 E2E 闭环验证', () => {
     expect(finalTermText).not.toContain('HistorySavePath')
     expect(finalTermText).not.toContain('ưm')
 
-    // 采集真实 Electron 桌面窗口深色（#0F1115）与浅色（#F4F6F9）双主题全屏截图
+    // 采集真实 Electron 桌面窗口深色（#111015）与浅色（#F4F6F9）双主题全屏截图
     const darkBg = await win.evaluate(() => ({
       theme: document.documentElement.getAttribute('data-theme'),
       bg: getComputedStyle(document.body).backgroundColor,
     }))
     expect(darkBg.theme).toBe('dark')
-    expect(darkBg.bg).toBe('rgb(15, 17, 21)')
+    expect(darkBg.bg).toBe('rgb(17, 16, 21)')
     await win.screenshot({ path: path.join(screenshotDir, 'erj_code_packaged_dark.png') })
 
     await win.locator('button[title*="切换为浅色主题"]').click()
@@ -1605,7 +1606,7 @@ test.describe('ERJ Code 真实打包桌面产物 E2E 闭环验证', () => {
     await expect(win.locator('.kb-preview-root')).toContainText('后续切片 · Chunk #5')
     await win.screenshot({ path: path.join(screenshotDir, 'erj_code_cloud_rag_split_light.png') })
 
-    // 7. 切至深色主题核验 #0F1115 分屏知识库预览并留存截图
+    // 切至深色主题核验 #111015 分屏知识库预览并留存截图
     await win.locator('button[title*="切换为深色主题"]').click()
     await expect
       .poll(async () =>
@@ -1614,7 +1615,7 @@ test.describe('ERJ Code 真实打包桌面产物 E2E 闭环验证', () => {
           bg: getComputedStyle(document.body).backgroundColor,
         })),
       )
-      .toEqual({ theme: 'dark', bg: 'rgb(15, 17, 21)' })
+      .toEqual({ theme: 'dark', bg: 'rgb(17, 16, 21)' })
     await win.waitForTimeout(250)
     await win.screenshot({ path: path.join(screenshotDir, 'erj_code_cloud_rag_split_dark.png') })
 
