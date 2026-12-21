@@ -740,7 +740,7 @@ export class McpClientManager {
     try {
       transport = this.createTransport(entry)
       client = new Client(
-        { name: 'erj-code', version: '0.2.7' },
+        { name: 'erj-code', version: '0.2.8' },
         {
           capabilities: {},
           listChanged: {

@@ -224,20 +224,20 @@ export class AppVersionService {
   ): AppVersionInfo {
     if (platformKey === 'windows-code') {
       return {
-        latestVersion: '0.2.7',
-        latestVersionCode: 207,
+        latestVersion: '0.2.8',
+        latestVersionCode: 208,
         minSupportedVersion: '0.1.0',
-        fileName: 'ERJ-Code-0.2.7-Setup.exe',
-        downloadUrl: `${baseUrl}/downloads/ERJ-Code-0.2.7-Setup.exe`,
-        packageSize: '88.5 MB',
+        fileName: 'ERJ-Code-0.2.8-Setup.exe',
+        downloadUrl: `${baseUrl}/downloads/ERJ-Code-0.2.8-Setup.exe`,
+        packageSize: '88.7 MB',
         releaseNotes: [
-          '全量移除卡片彩色左边框与高饱和彩虹标签，收敛全局徽章为 1px 中性细描边 + 5px 低饱和语义微点体系',
-          '建立高对比单色主操作按钮体系（Light 深墨 / Dark 纯白），清零主 CTA 蓝色发光投影与脏蓝禁用态，原生控件同步单色化',
-          '全面精修核心工作台与登录门户：修复暗色模式图形验证码纯白贴片、消除终端审批卡琥珀全框与箱中箱、修复分屏窄栏 Composer 横向裁切',
-          '统一插件与工程治理弹窗（MCP、技能、规则、Hooks、知识库、记忆库、内置工具）为 1px 扁平分割线列表，并收敛设置中心 6px 工业圆角与 SSH 分段控件',
+          '新增全舞台「插件」中心面板（市场 / 已安装分组与子页 Drilldown），统一治理云端知识库、跨会话长期记忆、MCP 服务、技能、规则与生命周期 Hooks',
+          '接入云端 ERJ PPT 引擎与内嵌工作室：支持双门控 generate_presentation 工具、16:9 交互放映、0 积分换肤与文案微调、5 积分单页 AI 重绘及品牌 Kit，并内置 6 项按关键词静默触发的基础云端工具',
+          '重构思考过程展示体验：流式思考 180px 限高自动追底（上滚不抢焦）、完成后自动折叠，手动展开 260px 限高内部滚动并兼容双主题柔和边缘渐隐',
+          '修复真实云端登录后 /user/account 嵌套结构未解包导致侧栏错显 0 cr 的缺陷，并修正 PPT 工作室抽屉 Toast 层级与吸底操作栏体验',
         ],
         forceUpdate: false,
-        publishedAt: '2026-12-18T08:50:00.000Z',
+        publishedAt: '2026-12-21T02:15:00.000Z',
       };
     }
 
