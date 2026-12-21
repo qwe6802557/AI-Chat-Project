@@ -185,9 +185,16 @@
               {{ layoutStore.isByokActive ? 'BYOK 直连' : 'ERJ 网关' }}
             </dd>
           </div>
-          <div class="fact-row is-link" @click="layoutStore.openMcpModal()">
+          <div
+            class="fact-row is-link"
+            :title="pluginsStore.pluginSummaryTooltip"
+            @click="layoutStore.openPluginsView({ segment: 'installed', manageTab: null })"
+          >
             <dt>扩展能力</dt>
-            <dd>{{ ecosystemStore.activeEcosystemCount }} 项已启用</dd>
+            <dd>
+              {{ pluginsStore.activePluginBadgeCount }} 插件 ·
+              {{ ecosystemStore.activeEcosystemCount }} 扩展
+            </dd>
           </div>
         </dl>
       </section>
@@ -213,6 +220,7 @@ import { useAppearanceStore } from '@/stores/appearance'
 import { useAuthStore } from '@/stores/auth'
 import { useDiffReviewStore } from '@/stores/diffReview'
 import { useEcosystemStore } from '@/stores/ecosystem'
+import { usePluginsStore } from '@/stores/plugins'
 import { useSshStore } from '@/stores/ssh'
 import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -228,6 +236,7 @@ const appearanceStore = useAppearanceStore()
 const agentStore = useAgentTaskStore()
 const diffStore = useDiffReviewStore()
 const ecosystemStore = useEcosystemStore()
+const pluginsStore = usePluginsStore()
 const sshStore = useSshStore()
 const workspaceStore = useWorkspaceStore()
 const layoutStore = useWorkbenchLayoutStore()

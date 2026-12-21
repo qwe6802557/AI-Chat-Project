@@ -22,16 +22,20 @@
         <button
           type="button"
           :class="['nav-row', { 'is-active': layoutStore.viewMode === 'plugins' }]"
-          :title="layoutStore.leftHubCollapsed ? '插件' : undefined"
+          :title="
+            layoutStore.leftHubCollapsed
+              ? `插件（${pluginsStore.pluginSummaryTooltip}）`
+              : pluginsStore.pluginSummaryTooltip
+          "
           @click="layoutStore.openPluginsView({ manageTab: null })"
         >
           <Blocks :size="14" :stroke-width="1.5" class="nav-icon" />
           <span v-if="!layoutStore.leftHubCollapsed" class="nav-label">插件</span>
           <span
-            v-if="!layoutStore.leftHubCollapsed && ecosystemStore.activeEcosystemCount > 0"
+            v-if="!layoutStore.leftHubCollapsed && pluginsStore.activePluginBadgeCount > 0"
             class="eco-count mono-num"
           >
-            {{ ecosystemStore.activeEcosystemCount }}
+            {{ pluginsStore.activePluginBadgeCount }}
           </span>
         </button>
 
@@ -430,6 +434,7 @@ import { useAgentTaskStore } from '@/stores/agentTask'
 import { useAppearanceStore } from '@/stores/appearance'
 import { useAuthStore } from '@/stores/auth'
 import { useEcosystemStore } from '@/stores/ecosystem'
+import { usePluginsStore } from '@/stores/plugins'
 import { useSshStore } from '@/stores/ssh'
 import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -442,6 +447,7 @@ const authStore = useAuthStore()
 const appearanceStore = useAppearanceStore()
 const agentStore = useAgentTaskStore()
 const ecosystemStore = useEcosystemStore()
+const pluginsStore = usePluginsStore()
 const sshStore = useSshStore()
 const workspaceStore = useWorkspaceStore()
 const layoutStore = useWorkbenchLayoutStore()

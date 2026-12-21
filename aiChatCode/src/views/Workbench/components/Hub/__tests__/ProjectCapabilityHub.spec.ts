@@ -3,6 +3,8 @@ import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { useAgentTaskStore } from '@/stores/agentTask'
 import { useAuthStore } from '@/stores/auth'
+import { useEcosystemStore } from '@/stores/ecosystem'
+import { usePluginsStore } from '@/stores/plugins'
 import { useWorkspaceStore } from '@/stores/workspace'
 import ProjectCapabilityHub from '../ProjectCapabilityHub.vue'
 
@@ -69,5 +71,73 @@ describe('ProjectCapabilityHub', () => {
     await unpinBtn.trigger('click')
     expect(agentStore.pinnedSessions).toHaveLength(0)
     expect(wrapper.findAll('.section-title').map((el) => el.text())).toEqual(['项目', '会话'])
+  })
+
+  it('左侧「插件」导航徽章仅统计已启用核心插件与已连接 MCP 服务，不随大量全局技能膨胀', async () => {
+    const ecosystemStore = useEcosystemStore()
+    const pluginsStore = usePluginsStore()
+
+    ecosystemStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'skills:catalog-changed',
+      catalog: {
+        workspaceRoot: '/repo',
+        skills: Array.from({ length: 12 }, (_, idx) => ({
+          name: `global-skill-${idx + 1}`,
+          description: '全局技能',
+          scope: 'global',
+          relativePath: `skills/global-skill-${idx + 1}/SKILL.md`,
+          resourceFiles: [],
+        })),
+        diagnostics: [],
+      },
+    })
+
+    const wrapper = mount(ProjectCapabilityHub, {
+      global: {
+        stubs: {
+          'a-dropdown': { template: '<div><slot /><slot name="overlay" /></div>' },
+          'a-menu': { template: '<div><slot /></div>' },
+          'a-menu-item': { template: '<div><slot /></div>' },
+          'a-menu-divider': { template: '<hr />' },
+        },
+      },
+    })
+
+    // 默认 3 个核心内置插件已启用 + 0 个 MCP 服务，忽略 12 个全局技能噪音
+    const pluginsBtn = wrapper.find('.nav-row')
+    expect(pluginsBtn.find('.eco-count').text()).toBe('3')
+    expect(pluginsBtn.attributes('title')).toContain('3 个核心插件已启用')
+    expect(pluginsBtn.attributes('title')).toContain('12 项技能与规则')
+
+    // 停用 ERJ PPT 引擎后徽章实时降为 2
+    pluginsStore.enabledPluginIds = []
+    await wrapper.vm.$nextTick()
+    expect(pluginsBtn.find('.eco-count').text()).toBe('2')
+
+    // 连接 1 个 MCP 服务器后徽章实时升为 3
+    ecosystemStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'mcp:state-changed',
+      servers: [
+        {
+          config: {
+            id: 'srv-1',
+            name: 'context7',
+            transport: 'stdio',
+            command: 'npx',
+            enabled: true,
+          },
+          status: 'connected',
+          tools: [],
+          resources: [],
+          resourceTemplates: [],
+          prompts: [],
+          stderrTail: [],
+        },
+      ],
+    })
+    await wrapper.vm.$nextTick()
+    expect(pluginsBtn.find('.eco-count').text()).toBe('3')
   })
 })

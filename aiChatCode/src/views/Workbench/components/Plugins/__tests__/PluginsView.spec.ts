@@ -49,6 +49,7 @@ describe('PluginsView', () => {
     expect(layout.pluginViewSegment).toBe('installed')
     expect(wrapper.text()).toContain('ERJ PPT 引擎')
     expect(wrapper.text()).toContain('技能与规则')
+    expect(wrapper.text()).toContain('+ 5 内置')
     expect(wrapper.text()).toContain('MCP 服务器')
   })
 

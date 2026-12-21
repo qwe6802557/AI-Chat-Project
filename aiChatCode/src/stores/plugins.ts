@@ -315,6 +315,36 @@ export const usePluginsStore = defineStore('plugins', () => {
     )
   })
 
+  /** 已启用的核心内置插件数（不受搜索筛选影响，作为全局徽章单一真相源） */
+  const enabledBuiltinPluginCount = computed(
+    () =>
+      PLUGIN_MARKETPLACE_CATALOG.filter(
+        (entry) =>
+          entry.builtin &&
+          (entry.category === 'creative' || entry.category === 'cloud') &&
+          isPluginEnabled(entry.id),
+      ).length,
+  )
+
+  /** 左侧「插件」导航徽章计数：仅统计已启用核心插件与已连接 MCP 服务，避免全局技能造成噪音 */
+  const activePluginBadgeCount = computed(() => {
+    const eco = useEcosystemStore()
+    return enabledBuiltinPluginCount.value + eco.connectedServerCount
+  })
+
+  /** 悬停分项提示，确保侧栏、检查器与已安装页各维度计数即时对账 */
+  const pluginSummaryTooltip = computed(() => {
+    const eco = useEcosystemStore()
+    const parts = [
+      `${enabledBuiltinPluginCount.value} 个核心插件已启用`,
+      `${eco.connectedServerCount} 个 MCP 服务已连接`,
+    ]
+    const skillRuleCount = eco.workspaceSkills.length + eco.enabledRuleCount
+    if (skillRuleCount > 0) parts.push(`${skillRuleCount} 项技能与规则`)
+    if (eco.enabledHookCount > 0) parts.push(`${eco.enabledHookCount} 条 Hooks`)
+    return parts.join(' · ')
+  })
+
   const getPluginById = (id: string): PluginCatalogEntry | undefined =>
     PLUGIN_MARKETPLACE_CATALOG.find((item) => item.id === id)
 
@@ -440,6 +470,9 @@ export const usePluginsStore = defineStore('plugins', () => {
     featuredPlugin,
     filteredShelves,
     installedBuiltinPlugins,
+    enabledBuiltinPluginCount,
+    activePluginBadgeCount,
+    pluginSummaryTooltip,
     isPluginEnabled,
     isMcpPresetInstalled,
     isPluginInstalled,

@@ -30,7 +30,7 @@
           @click="openSections.plugins = !openSections.plugins"
         >
           <span class="group-title">插件</span>
-          <span class="count-chip mono-num">{{ installedPlugins.length }}</span>
+          <span class="count-chip mono-num">{{ pluginsCountLabel }}</span>
           <ChevronDown
             :size="13.5"
             :stroke-width="1.6"
@@ -104,7 +104,7 @@
           @click="openSections.skillsRules = !openSections.skillsRules"
         >
           <span class="group-title">技能与规则</span>
-          <span class="count-chip mono-num">{{ filteredSkillsAndRules.length }}</span>
+          <span class="count-chip mono-num">{{ skillsAndRulesCountLabel }}</span>
           <ChevronDown
             :size="13.5"
             :stroke-width="1.6"
@@ -296,6 +296,19 @@ const openSections = reactive({
 const needle = computed(() => pluginsStore.searchQuery.trim().toLowerCase())
 
 const installedPlugins = computed(() => pluginsStore.installedBuiltinPlugins)
+
+const pluginsCountLabel = computed(() => {
+  const total = installedPlugins.value.length
+  if (needle.value) return String(total)
+  const enabled = pluginsStore.enabledBuiltinPluginCount
+  return enabled === total ? String(total) : `${enabled}/${total}`
+})
+
+const skillsAndRulesCountLabel = computed(() => {
+  if (needle.value) return String(filteredSkillsAndRules.value.length)
+  const externalCount = ecosystemStore.workspaceSkills.length + ecosystemStore.rules.length
+  return `${externalCount} + ${BUILTIN_SLASH_SKILLS.length} 内置`
+})
 
 const filteredSkillsAndRules = computed(() => {
   const rows: Array<{
