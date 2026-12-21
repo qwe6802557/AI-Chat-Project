@@ -1140,12 +1140,17 @@ select.field-input {
 }
 
 .drawer-foot {
-  margin-top: auto;
-  padding-top: 12px;
+  position: sticky;
+  bottom: -20px;
+  margin: auto -20px -20px;
+  padding: 12px 20px;
   border-top: 1px solid var(--erj-border-hairline);
+  background: var(--erj-bg-elevated);
   display: flex;
   justify-content: flex-end;
+  align-items: center;
   gap: 8px;
+  z-index: 2;
 }
 
 .cta-primary {

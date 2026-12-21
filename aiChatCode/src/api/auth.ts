@@ -27,6 +27,10 @@ export function login(data: LoginParams) {
   return request.post<never, ResponseData<LoginResult>>('/auth/login', data)
 }
 
+export interface UserAccountResult {
+  user: SharedUserProfile
+}
+
 export function getCurrentUserAccount() {
-  return request.get<never, ResponseData<SharedUserProfile>>('/user/account')
+  return request.get<never, ResponseData<UserAccountResult>>('/user/account')
 }

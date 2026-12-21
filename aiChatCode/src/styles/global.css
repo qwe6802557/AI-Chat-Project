@@ -116,7 +116,11 @@ textarea:focus-visible {
   background-clip: content-box;
 }
 
-/* 统一全局 AntD Toast 提示条至光学双主题规范 */
+/* 统一全局 AntD Toast 提示条至光学双主题规范，确保高于全站抽屉与弹窗层级 */
+.ant-message {
+  z-index: 1500 !important;
+}
+
 .ant-message .ant-message-notice-content {
   padding: 7px 14px;
   border-radius: var(--erj-radius-md);

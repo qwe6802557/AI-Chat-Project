@@ -126,13 +126,22 @@ async function startLocalMockGateway(appVersion: string): Promise<LocalMockServe
           code: 0,
           message: 'ok',
           data: {
-            id: 'e2e-user-01',
-            username: 'luoyang',
-            credits: {
-              total: 5000,
-              consumed: 120,
-              remaining: 4880,
-              reserved: 0,
+            user: {
+              id: 'e2e-user-01',
+              username: 'luoyang',
+              credits: {
+                total: 5000,
+                consumed: 120,
+                remaining: 4880,
+                reserved: 0,
+              },
+            },
+            recentLedger: {
+              items: [],
+              total: 0,
+              page: 1,
+              pageSize: 10,
+              hasMore: false,
             },
           },
         }),
@@ -198,6 +207,48 @@ async function startLocalMockGateway(appVersion: string): Promise<LocalMockServe
             hasUpdate: false,
             currentVersion: appVersion,
           },
+        }),
+      )
+      return
+    }
+
+    if (reqPath === '/tools/presentations/themes' && req.method === 'GET') {
+      res.writeHead(200)
+      res.end(
+        JSON.stringify({
+          code: 0,
+          message: 'ok',
+          data: [
+            {
+              id: 'editorial_cobalt',
+              label: '建筑画廊蓝',
+              description: '高对比冷静商业画廊风格',
+              canvasBg: '#F8FAFC',
+              surfaceBg: '#FFFFFF',
+              accent: '#2563EB',
+              coverBg: '#0F172A',
+              coverAccent: '#38BDF8',
+              isDark: false,
+            },
+          ],
+        }),
+      )
+      return
+    }
+
+    if (reqPath === '/tools/presentations' && req.method === 'GET') {
+      res.writeHead(200)
+      res.end(JSON.stringify({ code: 0, message: 'ok', data: { items: [], total: 0 } }))
+      return
+    }
+
+    if (reqPath === '/tools/presentations/brand-presets' && req.method === 'GET') {
+      res.writeHead(200)
+      res.end(
+        JSON.stringify({
+          code: 0,
+          message: 'ok',
+          data: { presets: [], maxPresets: 8, currentLogo: null },
         }),
       )
       return
@@ -1339,39 +1390,42 @@ test.describe('ERJ Code 真实打包桌面产物 E2E 闭环验证', () => {
     await visionSessionRow.click()
     await expect(win.locator('.msg-image-gallery .gallery-img')).toBeVisible({ timeout: 10_000 })
 
-    // 打开「插件」弹窗验证真实 Streamable HTTP MCP 握手、工具发现与 .agents/skills 渐进式加载
+    // 打开全舞台「插件」中心验证真实 Streamable HTTP MCP 握手、工具发现与 .agents/skills 渐进式加载
     await win.locator('.project-hub .nav-row', { hasText: '插件' }).click()
-    await expect(win.locator('.eco-window')).toBeVisible()
-    await win.locator('.eco-window .primary-btn', { hasText: '新增服务' }).click()
+    await expect(win.locator('.plugins-stage')).toBeVisible()
+    await win.locator('.plugins-stage [role="tab"]', { hasText: '已安装' }).click()
+    await win.locator('.plugins-stage button[title="新增或管理 MCP 服务器"]').click()
+    await win.locator('.plugins-stage .primary-btn', { hasText: '新增服务' }).click()
     await win.getByRole('textbox', { name: '服务名称' }).fill('e2e-http-mcp')
-    await win.locator('.eco-window .seg-btn', { hasText: 'Streamable HTTP' }).click()
-    await win.locator('.eco-window input[type="url"]').fill(localMcpServer!.baseUrl)
-    await win.locator('.eco-window button[type="submit"]').click()
+    await win.locator('.plugins-stage .seg-btn', { hasText: 'Streamable HTTP' }).click()
+    await win.locator('.plugins-stage input[type="url"]').fill(localMcpServer!.baseUrl)
+    await win.locator('.plugins-stage button[type="submit"]').click()
 
-    await expect(win.locator('.eco-window .server-row')).toContainText(
+    await expect(win.locator('.plugins-stage .server-row')).toContainText(
       '已连接 · 1 工具 · 1 资源 · 1 提示词',
       { timeout: 15_000 },
     )
-    await expect(win.locator('.eco-window .mcp-tool-name')).toContainText('ping_workspace')
+    await expect(win.locator('.plugins-stage .mcp-tool-name')).toContainText('ping_workspace')
 
-    // 切换至「资源与提示词」预览 Resource 并一键引用到对话
-    await win.locator('.eco-window .rail-item', { hasText: '资源与提示词' }).click()
-    await expect(win.locator('.eco-window')).toContainText('E2E 架构说明')
-    await win.locator('.eco-window .row-btn', { hasText: '预览' }).first().click()
-    await expect(win.locator('.eco-window .preview-pre')).toContainText('严格零兜底与双进程安全隔离')
-    await win.locator('.eco-window .row-btn', { hasText: '引用到对话' }).first().click()
-    await expect(win.locator('.eco-window')).toBeHidden()
+    // 返回已安装列表并进入「资源与提示词」预览 Resource 并一键引用到对话
+    await win.locator('.plugins-stage .back-btn').click()
+    await win.locator('.plugins-stage').getByRole('button', { name: '资源', exact: true }).click()
+    await expect(win.locator('.plugins-stage')).toContainText('E2E 架构说明')
+    await win.locator('.plugins-stage .row-btn', { hasText: '预览' }).first().click()
+    await expect(win.locator('.plugins-stage .preview-pre')).toContainText('严格零兜底与双进程安全隔离')
+    await win.locator('.plugins-stage .row-btn', { hasText: '引用到对话' }).first().click()
+    await expect(win.locator('.plugins-stage')).toBeHidden()
     await expect(win.locator('.mentioned-strip')).toContainText('@mcp:E2E 架构说明')
 
-    // 重新打开插件验证 Prompts 填参渲染载入与运行日志观测
+    // 重新进入插件中心验证 Prompts 填参渲染载入与运行日志观测
     await win.locator('.project-hub .nav-row', { hasText: '插件' }).click()
-    await win.locator('.eco-window .rail-item', { hasText: '资源与提示词' }).click()
-    await win.locator('.eco-window [role="tab"]', { hasText: 'Prompts' }).click()
-    await expect(win.locator('.eco-window')).toContainText('E2E 审查模板')
-    await win.locator('.eco-window .row-btn', { hasText: '填写参数' }).first().click()
-    await win.locator('.eco-window .param-input').first().fill('mcp-runtime')
-    await win.locator('.eco-window .row-btn', { hasText: '渲染并载入' }).first().click()
-    await expect(win.locator('.eco-window')).toBeHidden()
+    await win.locator('.plugins-stage').getByRole('button', { name: '资源', exact: true }).click()
+    await win.locator('.plugins-stage [role="tab"]', { hasText: 'Prompts' }).click()
+    await expect(win.locator('.plugins-stage')).toContainText('E2E 审查模板')
+    await win.locator('.plugins-stage .row-btn', { hasText: '填写参数' }).first().click()
+    await win.locator('.plugins-stage .param-input').first().fill('mcp-runtime')
+    await win.locator('.plugins-stage .row-btn', { hasText: '渲染并载入' }).first().click()
+    await expect(win.locator('.plugins-stage')).toBeHidden()
     await expect(win.locator('.composer-textarea')).toHaveValue(
       '请重点审计模块 mcp-runtime 的边界与安全策略',
     )
@@ -1379,11 +1433,12 @@ test.describe('ERJ Code 真实打包桌面产物 E2E 闭环验证', () => {
 
     // 打开「运行日志」核验连接生命周期与 readResource / getPrompt 实时埋点
     await win.locator('.project-hub .nav-row', { hasText: '插件' }).click()
-    await win.locator('.eco-window .rail-item', { hasText: '运行日志' }).click()
-    await expect(win.locator('.eco-window .log-stream')).toContainText('连接成功')
-    await expect(win.locator('.eco-window .log-stream')).toContainText('readResource')
-    await expect(win.locator('.eco-window .log-stream')).toContainText('getPrompt e2e_review')
-    await win.locator('.eco-window .rail-item', { hasText: 'MCP 服务' }).click()
+    await win.locator('.plugins-stage').getByRole('button', { name: '日志', exact: true }).click()
+    await expect(win.locator('.plugins-stage .log-stream')).toContainText('连接成功')
+    await expect(win.locator('.plugins-stage .log-stream')).toContainText('readResource')
+    await expect(win.locator('.plugins-stage .log-stream')).toContainText('getPrompt e2e_review')
+    await win.locator('.plugins-stage .back-btn').click()
+    await win.locator('.plugins-stage button[title="新增或管理 MCP 服务器"]').click()
 
     const screenshotDir =
       process.env['ERJ_E2E_SCREENSHOT_DIR'] ||
@@ -1391,14 +1446,15 @@ test.describe('ERJ Code 真实打包桌面产物 E2E 闭环验证', () => {
     await fs.mkdir(screenshotDir, { recursive: true })
     await win.screenshot({ path: path.join(screenshotDir, 'erj_code_mcp_modal_dark.png') })
 
-    await win.locator('.eco-window .rail-item', { hasText: '工程技能' }).click()
-    await expect(win.locator('.eco-window .skill-cmd', { hasText: '/code-audit' })).toBeVisible()
-    await win.locator('.eco-window .row-btn', { hasText: '查看正文' }).first().click()
-    await expect(win.locator('.eco-window .preview-pre')).toContainText('严禁静默兜底代码')
-    await expect(win.locator('.eco-window .resource-strip')).toContainText('references/checklist.md')
+    await win.locator('.plugins-stage .back-btn').click()
+    await win.locator('.plugins-stage .head-link', { hasText: '管理技能' }).click()
+    await expect(win.locator('.plugins-stage .skill-cmd', { hasText: '/code-audit' })).toBeVisible()
+    await win.locator('.plugins-stage .row-btn', { hasText: '查看正文' }).first().click()
+    await expect(win.locator('.plugins-stage .preview-pre')).toContainText('严禁静默兜底代码')
+    await expect(win.locator('.plugins-stage .resource-strip')).toContainText('references/checklist.md')
     await win.screenshot({ path: path.join(screenshotDir, 'erj_code_skills_modal_dark.png') })
-    await win.locator('.eco-window .apply-btn', { hasText: '填入输入框' }).first().click()
-    await expect(win.locator('.eco-window')).toBeHidden()
+    await win.locator('.plugins-stage .apply-btn', { hasText: '填入输入框' }).first().click()
+    await expect(win.locator('.plugins-stage')).toBeHidden()
     await expect(win.locator('.composer-textarea')).toHaveValue('/code-audit ')
     await win.locator('.composer-textarea').fill('')
 
@@ -1492,32 +1548,33 @@ test.describe('ERJ Code 真实打包桌面产物 E2E 闭环验证', () => {
       .click()
     await expect(win.locator('.is-cloud-panel')).toBeHidden()
 
-    // 3. 在「知识库挂载」面板中浏览文档、运行 Hybrid RAG 沙盒检索并采集浅色弹窗截图
-    await expect(win.locator('.eco-window')).toBeVisible()
-    await expect(win.locator('.eco-window .section-title')).toHaveText('云端知识库挂载')
-    await win.locator('.eco-window .kb-card .row-btn', { hasText: '浏览文档' }).first().click()
-    await expect(win.locator('.eco-window .doc-list')).toContainText(
+    // 在「知识库挂载」全舞台子页中浏览文档、运行 Hybrid RAG 沙盒检索并采集浅色截图
+    await expect(win.locator('.plugins-stage')).toBeVisible()
+    await expect(win.locator('.plugins-stage .section-title')).toHaveText('云端知识库挂载')
+    await win.locator('.plugins-stage .kb-card .row-btn', { hasText: '浏览文档' }).first().click()
+    await expect(win.locator('.plugins-stage .doc-list')).toContainText(
       'aiChatNode 混合 RAG 与记忆分层契约.md',
     )
-    await win.locator('.eco-window .sandbox-form .field-input').fill('Prompt Cache')
-    await win.locator('.eco-window .sandbox-form button[type="submit"]').click()
-    await expect(win.locator('.eco-window .hit-row')).toContainText('0.934')
+    await win.locator('.plugins-stage .sandbox-form .field-input').fill('Prompt Cache')
+    await win.locator('.plugins-stage .sandbox-form button[type="submit"]').click()
+    await expect(win.locator('.plugins-stage .hit-row')).toContainText('0.934')
     await win.screenshot({ path: path.join(screenshotDir, 'erj_code_cloud_kb_light.png') })
 
-    // 4. 切换至「记忆库管理」面板验证 Layer 3 画像、手工写入记忆与从当前会话一键沉淀
-    await win.locator('.eco-window .rail-item', { hasText: '记忆库管理' }).click()
-    await expect(win.locator('.eco-window .section-title')).toHaveText('跨会话长期记忆')
-    await expect(win.locator('.eco-window .memory-list')).toContainText('synchronize: true')
-    await win.locator('.eco-window .row-btn', { hasText: '记一条' }).click()
+    // 返回已安装插件列表并进入「跨会话长期记忆」验证 Layer 3 画像与手工写入记忆
+    await win.locator('.plugins-stage .back-btn').click()
+    await win.locator('.plugins-stage .plugin-row', { hasText: '跨会话长期记忆' }).click()
+    await expect(win.locator('.plugins-stage .section-title')).toHaveText('跨会话长期记忆')
+    await expect(win.locator('.plugins-stage .memory-list')).toContainText('synchronize: true')
+    await win.locator('.plugins-stage .row-btn', { hasText: '记一条' }).click()
     await win
-      .locator('.eco-window .create-box .field-textarea')
+      .locator('.plugins-stage .create-box .field-textarea')
       .fill('E2E 新增规范：RAG 分数统一采用 tabular-nums 等宽呈现')
-    await win.locator('.eco-window .create-box button[type="submit"]').click()
-    await expect(win.locator('.eco-window .memory-list')).toContainText('tabular-nums')
+    await win.locator('.plugins-stage .create-box button[type="submit"]').click()
+    await expect(win.locator('.plugins-stage .memory-list')).toContainText('tabular-nums')
     await win.screenshot({ path: path.join(screenshotDir, 'erj_code_cloud_memory_light.png') })
 
-    await win.keyboard.press('Escape')
-    await expect(win.locator('.eco-window')).toBeHidden()
+    await win.locator('.project-hub .new-session-btn').click()
+    await expect(win.locator('.plugins-stage')).toBeHidden()
 
     // 5. 在 Composer 中输入 @kb 附加云端知识库上下文并发起 CLOUD_RAG_E2E 真实运行链路
     const composer = win.locator('.composer-textarea')

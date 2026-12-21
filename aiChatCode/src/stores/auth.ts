@@ -99,7 +99,7 @@ export const useAuthStore = defineStore('auth', () => {
   const refreshAccount = async () => {
     if (!token.value) return
     const res = await getCurrentUserAccount()
-    user.value = res.data
+    user.value = res.data.user
   }
 
   const updateCreditsSnapshot = (snapshot: UserCreditsSnapshot) => {
