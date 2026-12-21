@@ -224,20 +224,20 @@ export class AppVersionService {
   ): AppVersionInfo {
     if (platformKey === 'windows-code') {
       return {
-        latestVersion: '0.2.8',
-        latestVersionCode: 208,
+        latestVersion: '0.2.9',
+        latestVersionCode: 209,
         minSupportedVersion: '0.1.0',
-        fileName: 'ERJ-Code-0.2.8-Setup.exe',
-        downloadUrl: `${baseUrl}/downloads/ERJ-Code-0.2.8-Setup.exe`,
-        packageSize: '88.7 MB',
+        fileName: 'ERJ-Code-0.2.9-Setup.exe',
+        downloadUrl: `${baseUrl}/downloads/ERJ-Code-0.2.9-Setup.exe`,
+        packageSize: '88.46 MB',
         releaseNotes: [
-          '新增全舞台「插件」中心面板（市场 / 已安装分组与子页 Drilldown），统一治理云端知识库、跨会话长期记忆、MCP 服务、技能、规则与生命周期 Hooks',
-          '接入云端 ERJ PPT 引擎与内嵌工作室：支持双门控 generate_presentation 工具、16:9 交互放映、0 积分换肤与文案微调、5 积分单页 AI 重绘及品牌 Kit，并内置 6 项按关键词静默触发的基础云端工具',
-          '重构思考过程展示体验：流式思考 180px 限高自动追底（上滚不抢焦）、完成后自动折叠，手动展开 260px 限高内部滚动并兼容双主题柔和边缘渐隐',
-          '修复真实云端登录后 /user/account 嵌套结构未解包导致侧栏错显 0 cr 的缺陷，并修正 PPT 工作室抽屉 Toast 层级与吸底操作栏体验',
+          '对齐 Antigravity 深色体系（#111015/#070709/#16151B 色阶与发丝边画布），并修复 Electron 开发启动自动弹窗竞态与全局 Toast 遮挡顶部搜索框问题',
+          '统一左侧「插件」导航计数口径至核心插件与 MCP 服务；补齐项目栏与会话栏悬停操作及全中文上下文菜单（160ms 淡入淡出、再次点击收回、二级菜单防漂移、安全隐藏移除及资源管理器定位）',
+          '新增右对齐用户消息悬停操作栏（复制/撤回至此处/原地编辑重发）与双会话拆分视图；精简新建会话空态为真实品牌大图标与按会话稳定随机中文欢迎语',
+          '优化流式回复分块冻结消除文字抖动，升级输入舱长文本自适应增高与光标感知 / @ 触发（排除路径/URL），并修复 grep_search 单文件路径报错 ENOTDIR 缺陷',
         ],
         forceUpdate: false,
-        publishedAt: '2026-12-21T02:15:00.000Z',
+        publishedAt: '2026-12-21T08:37:05.000Z',
       };
     }
 

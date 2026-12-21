@@ -24,16 +24,16 @@ describe('AppVersionService', () => {
     );
   });
 
-  it('returns dedicated ERJ Code 0.2.8 metadata for windows-code and erj-code platforms', () => {
+  it('returns dedicated ERJ Code 0.2.9 metadata for windows-code and erj-code platforms', () => {
     const service = createService();
     const winCode = service.getLatestVersionInfo('windows-code');
     const aliasCode = service.getLatestVersionInfo('erj-code');
 
-    expect(winCode.latestVersion).toBe('0.2.8');
-    expect(winCode.latestVersionCode).toBe(208);
-    expect(winCode.fileName).toBe('ERJ-Code-0.2.8-Setup.exe');
+    expect(winCode.latestVersion).toBe('0.2.9');
+    expect(winCode.latestVersionCode).toBe(209);
+    expect(winCode.fileName).toBe('ERJ-Code-0.2.9-Setup.exe');
     expect(winCode.downloadUrl).toBe(
-      'https://aichat.yanggenbwebsite.site/downloads/ERJ-Code-0.2.8-Setup.exe',
+      'https://aichat.yanggenbwebsite.site/downloads/ERJ-Code-0.2.9-Setup.exe',
     );
     expect(aliasCode).toEqual(winCode);
   });
@@ -41,7 +41,7 @@ describe('AppVersionService', () => {
   it('computes hasUpdate and minSupportedVersion forceUpdate accurately', () => {
     const service = createService();
     const outdated = service.checkVersion('0.2.7', 'windows-code');
-    const latest = service.checkVersion('0.2.8', 'windows-code');
+    const latest = service.checkVersion('0.2.9', 'windows-code');
     const belowMin = service.checkVersion('0.0.9', 'windows-code');
 
     expect(outdated.hasUpdate).toBe(true);
