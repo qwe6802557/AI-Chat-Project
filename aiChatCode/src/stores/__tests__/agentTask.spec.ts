@@ -634,6 +634,42 @@ describe('useAgentTaskStore', () => {
       dataBase64: pngB64,
       previewDataUrl: pngUrl,
     })
+    expect(rewindRes?.localOnlyFallback).toBe(false)
+
+    // 当磁盘快照因落盘失败缺失目标报错消息时，应降级本地视图撤回并清除错误态
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:run-started',
+      sessionId: sid,
+      turnId: 't-err-unsaved',
+      userMessage: {
+        id: 'u-err-unsaved',
+        turnId: 't-err-unsaved',
+        role: 'user',
+        content: '到底是什么',
+        timestamp: Date.now(),
+        status: 'done',
+      },
+      assistantMessageId: 'a-err-unsaved',
+    })
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:run-finished',
+      sessionId: sid,
+      messageId: 'a-err-unsaved',
+      status: 'error',
+      error: '当前模型 "Conatus Free" 不支持图像视觉输入',
+    })
+    invokeSpy.mockImplementationOnce(async () => {
+      throw new Error('目标消息不存在，无法撤回')
+    })
+    const fallbackRes = await agentStore.rewindToMessage('u-err-unsaved', {
+      revertFiles: false,
+    })
+    expect(fallbackRes?.localOnlyFallback).toBe(true)
+    expect(fallbackRes?.targetMessage.content).toBe('到底是什么')
+    expect(agentStore.messages.some((m) => m.id === 'u-err-unsaved')).toBe(false)
+    expect(agentStore.lastError).toBe('')
 
     // 重新塞入消息后测试编辑过滤 keptImageIds=['img_2']
     agentStore.handleRuntimeEvent({

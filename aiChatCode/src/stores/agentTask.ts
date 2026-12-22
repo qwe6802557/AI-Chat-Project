@@ -1500,17 +1500,31 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
 
     const targetIdx = bucket.messages.findIndex((m) => m.id === targetMessageId)
     let nextMessages = bucket.messages.slice(0, Math.max(0, targetIdx))
+    let localOnlyFallback = false
     if (!authStore.isUiPreviewMode) {
-      const res = await runtimeBridge.invoke<{
-        messages: LocalAgentMessage[]
-        removedCount: number
-      }>({
-        type: 'agent:rewind-session',
-        workspaceRoot: storageRoot,
-        sessionId: sid,
-        targetMessageId,
-      })
-      nextMessages = res.messages
+      try {
+        const res = await runtimeBridge.invoke<{
+          messages: LocalAgentMessage[]
+          removedCount: number
+        }>({
+          type: 'agent:rewind-session',
+          workspaceRoot: storageRoot,
+          sessionId: sid,
+          targetMessageId,
+        })
+        nextMessages = res.messages
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err)
+        // 仅当内存态消息尚未落盘或与磁盘快照失步时，降级为本地视图撤回并回填草稿，避免报错轮次卡死
+        if (
+          errMsg.includes('目标消息不存在') ||
+          errMsg.includes('目标会话不存在或尚未落盘')
+        ) {
+          localOnlyFallback = true
+        } else {
+          throw err
+        }
+      }
     }
 
     bucket.messages = nextMessages
@@ -1529,6 +1543,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
       restoredImages,
       restoredFiles,
       removedCount: preview.removedCount,
+      localOnlyFallback,
     }
   }
 
@@ -1995,7 +2010,12 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
       return
     }
 
-    if (event.type === 'ppt:generated' || !('sessionId' in event) || !event.sessionId) {
+    if (
+      event.type === 'ppt:generated' ||
+      event.type === 'telemetry:recorded' ||
+      !('sessionId' in event) ||
+      !event.sessionId
+    ) {
       return
     }
 

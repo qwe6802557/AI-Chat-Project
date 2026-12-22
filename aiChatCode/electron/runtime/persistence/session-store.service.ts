@@ -360,9 +360,24 @@ export class SessionStoreService {
       }),
     }
     const filePath = this.getSessionPath(detail.workspaceRoot, detail.id)
-    const tmpPath = `${filePath}.${process.pid}.tmp`
+    const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`
     await fs.writeFile(tmpPath, JSON.stringify(sanitizedDetail, null, 2), 'utf8')
-    await fs.rename(tmpPath, filePath)
+    const retryableCodes = new Set(['EPERM', 'EBUSY', 'EACCES'])
+    const backoffs = [30, 60, 120, 200]
+    let lastErr: unknown
+    for (let attempt = 0; attempt <= backoffs.length; attempt += 1) {
+      try {
+        await fs.rename(tmpPath, filePath)
+        return
+      } catch (err) {
+        lastErr = err
+        const code = (err as NodeJS.ErrnoException)?.code || ''
+        if (!retryableCodes.has(code) || attempt === backoffs.length) break
+        await new Promise((resolve) => setTimeout(resolve, backoffs[attempt]))
+      }
+    }
+    await fs.rm(tmpPath, { force: true }).catch(() => undefined)
+    throw lastErr
   }
 
   async loadSession(

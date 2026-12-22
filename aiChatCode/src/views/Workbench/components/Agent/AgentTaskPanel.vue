@@ -272,6 +272,9 @@ const confirmRewindDialog = async (payload: { revertFiles: boolean }) => {
           ? result.restoredFiles
           : []
         composerRef.value?.restoreDraft(restoredContent, restoredImages, restoredFiles)
+        if (result.localOnlyFallback) {
+          message.warning('已从当前视图撤回并回填草稿（本地会话文件未同步，请检查目录写入权限）')
+        }
       }
     }
     rewindDialog.open = false
