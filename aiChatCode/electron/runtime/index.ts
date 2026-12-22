@@ -36,6 +36,7 @@ import { buildSanitizedMemoryDigestMessages } from './cloud/coding-memory.saniti
 import { PluginPrefsStore } from './cloud/plugin-prefs.store'
 import { WorkspaceCloudPrefsStore } from './cloud/workspace-cloud-prefs.store'
 import { resolveAnonymousWorkspaceKey } from './cloud/workspace-scope.util'
+import { DocumentParserService } from './files/document-parser.service'
 import { normalizePathKey } from './git/git-exec'
 import { GitWorkspaceService } from './git/git-workspace.service'
 import { GitWorktreeService } from './git/git-worktree.service'
@@ -96,6 +97,7 @@ const sshHostStore = new SshHostStore(storageBaseDir)
 const cloudSyncClient = new CloudSyncClient()
 const pluginPrefsStore = new PluginPrefsStore(storageBaseDir)
 const workspaceCloudPrefsStore = new WorkspaceCloudPrefsStore(storageBaseDir)
+const documentParser = new DocumentParserService()
 const remoteTurnCheckpoints = new Map<string, string>()
 const remoteTerminalHosts = new Map<string, string>()
 const subagentRunner = new SubagentRunnerService(
@@ -167,6 +169,7 @@ const agentEngine = new AgentLoopEngine(
   cloudSyncClient,
   workspaceCloudPrefsStore,
   pluginPrefsStore,
+  documentParser,
 )
 
 const sshManager = new SshConnectionManager(sshHostStore, {
@@ -1299,6 +1302,7 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
         mentionedFiles: isStandalone ? undefined : req.mentionedFiles,
         contextMentions: req.contextMentions,
         images: req.images,
+        files: req.files,
         activatedSkills: req.activatedSkills,
         manualRuleIds: req.manualRuleIds,
         activeEditorPath: isStandalone ? undefined : req.activeEditorPath,
@@ -1455,6 +1459,73 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
         req.mimeType,
       )
       return { dataUrl }
+    }
+    case 'file:inspect-draft': {
+      if (req.workspaceRelativePath) {
+        if (!activeGuard) {
+          throw new Error('当前未关联本地工作区，无法读取工作区文件')
+        }
+        const { absolutePath } = activeGuard.resolveSafePath(req.workspaceRelativePath)
+        return documentParser.inspectFile(absolutePath, req.name || path.basename(absolutePath))
+      }
+      if (req.sourcePath?.trim()) {
+        const resolved = path.resolve(req.sourcePath.trim())
+        return documentParser.inspectFile(resolved, req.name || path.basename(resolved))
+      }
+      if (req.dataBase64) {
+        const rawB64 = req.dataBase64.replace(/^data:[^;]+;base64,/i, '').trim()
+        const buf = Buffer.from(rawB64, 'base64')
+        return documentParser.inspectBuffer(buf, req.name || 'attachment.txt')
+      }
+      throw new Error('缺少可探测的文件路径或数据载荷')
+    }
+    case 'session:read-file-preview': {
+      if (req.sourcePath?.trim()) {
+        const resolved = path.resolve(req.sourcePath.trim())
+        return documentParser.readPreviewFromFile(
+          resolved,
+          req.name || path.basename(resolved),
+          { sheet: req.sheet, maxRows: req.maxRows, maxLines: req.maxLines },
+        )
+      }
+      if (req.dataBase64) {
+        const rawB64 = req.dataBase64.replace(/^data:[^;]+;base64,/i, '').trim()
+        const buf = Buffer.from(rawB64, 'base64')
+        return documentParser.readPreviewFromBuffer(buf, req.name || 'attachment.txt', {
+          sheet: req.sheet,
+          maxRows: req.maxRows,
+          maxLines: req.maxLines,
+        })
+      }
+      if (req.sessionId && req.attachmentFileName) {
+        const storageRoot = resolveSessionStorageRoot(req.workspaceRoot)
+        const primaryPath = sessionStore.resolveSessionAttachmentPath(
+          storageRoot,
+          req.sessionId,
+          req.attachmentFileName,
+        )
+        const outputPath = sessionStore.resolveSessionAttachmentPath(
+          storageRoot,
+          req.sessionId,
+          req.attachmentFileName,
+          'outputs',
+        )
+        let diskPath: string | null = null
+        if (primaryPath && (await fsp.stat(primaryPath).then(() => true).catch(() => false))) {
+          diskPath = primaryPath
+        } else if (outputPath && (await fsp.stat(outputPath).then(() => true).catch(() => false))) {
+          diskPath = outputPath
+        }
+        if (!diskPath) {
+          throw new Error('附件文件不存在或路径无效，无法预览')
+        }
+        return documentParser.readPreviewFromFile(
+          diskPath,
+          req.name || req.attachmentFileName,
+          { sheet: req.sheet, maxRows: req.maxRows, maxLines: req.maxLines },
+        )
+      }
+      throw new Error('缺少可预览的文件目标')
     }
     case 'agent:mark-worktree-cleaned': {
       const updated = await sessionStore.markWorktreeCleaned(

@@ -294,21 +294,6 @@ const handleGlobalKeydown = (e: KeyboardEvent) => {
       })
     return
   }
-  if (mod && (e.key === '=' || e.key === '+')) {
-    e.preventDefault()
-    void layoutStore.zoomIn()
-    return
-  }
-  if (mod && e.key === '-') {
-    e.preventDefault()
-    void layoutStore.zoomOut()
-    return
-  }
-  if (mod && e.key === '0') {
-    e.preventDefault()
-    void layoutStore.resetZoom()
-    return
-  }
   if (mod && key === 'j') {
     e.preventDefault()
     terminalStore.toggleDock()
@@ -359,7 +344,6 @@ watch(
 onMounted(async () => {
   window.addEventListener('keydown', handleGlobalKeydown)
   window.addEventListener('focus', handleWindowFocus)
-  void layoutStore.syncZoomFactor()
 
   if (authStore.isUiPreviewMode) {
     workspaceStore.hydratePreviewWorkspace()

@@ -26,6 +26,7 @@ export interface ToolPolicyMetadata {
 const READONLY_TOOLS = new Set([
   'list_dir',
   'read_file',
+  'read_attachment_file',
   'grep_search',
   'git_inspect',
   'load_skill',
@@ -200,6 +201,35 @@ export class PermissionPolicyEngine {
         level: 'high',
         decision: 'ask',
         reason: `外部 MCP 工具 "${serverName}/${originalName}" 可能产生写入或外部副作用，需人工审批放行`,
+      }
+    }
+
+    if (toolName === 'export_file_artifact') {
+      const writesWorkspace =
+        typeof args.workspaceRelativePath === 'string' &&
+        args.workspaceRelativePath.trim().length > 0
+      if (mode === 'turbo') {
+        return {
+          level: 'low',
+          decision: 'auto',
+          reason: '完全访问模式已自动放行文件产物导出',
+        }
+      }
+      if (mode === 'strict' || (writesWorkspace && options.requireEditApproval)) {
+        return {
+          level: 'medium',
+          decision: 'ask',
+          reason: writesWorkspace
+            ? '将向工作区写入导出的文件产物，请确认授权'
+            : '当前处于严格确认模式，生成文件产物需人工确认',
+        }
+      }
+      return {
+        level: 'low',
+        decision: 'auto',
+        reason: writesWorkspace
+          ? '向工作区导出文件产物并记录 Checkpoint 快照'
+          : '文件产物写入当前会话隔离目录，不影响本地项目文件',
       }
     }
 

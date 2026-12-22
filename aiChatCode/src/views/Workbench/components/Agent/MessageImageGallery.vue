@@ -33,6 +33,18 @@
         </span>
       </button>
 
+      <button
+        v-if="resolvedSrc(img)"
+        type="button"
+        class="hover-copy-btn"
+        :title="copiedImageId === img.id ? '已复制图片' : '复制图片'"
+        :aria-label="`复制图片 ${img.name}`"
+        @click.stop="handleCopySingleImage(img)"
+      >
+        <Check v-if="copiedImageId === img.id" :size="12" :stroke-width="1.9" class="is-copied" />
+        <Copy v-else :size="12" :stroke-width="1.7" />
+      </button>
+
       <div
         v-else-if="loadingMap[img.id]"
         class="gallery-skeleton"
@@ -51,11 +63,13 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, watch } from 'vue'
-import { ImageOff, Maximize2 } from 'lucide-vue-next'
+import { onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { message } from 'ant-design-vue'
+import { Check, Copy, ImageOff, Maximize2 } from 'lucide-vue-next'
 import type { LocalImageAttachmentMeta } from '../../../../../electron/ipc/protocol'
 import { useAgentTaskStore } from '@/stores/agentTask'
 import { formatByteSize } from '@/utils/image-attachment'
+import { writeSingleImageToClipboard } from '@/utils/message-clipboard'
 
 export interface LightboxImageItem {
   id: string
@@ -79,6 +93,31 @@ const emit = defineEmits<{
 const agentStore = useAgentTaskStore()
 const hydratedMap = reactive<Record<string, string | null>>({})
 const loadingMap = reactive<Record<string, boolean>>({})
+const copiedImageId = ref<string | null>(null)
+let copiedTimer: ReturnType<typeof setTimeout> | null = null
+
+const handleCopySingleImage = async (img: LocalImageAttachmentMeta) => {
+  const src = resolvedSrc(img)
+  if (!src) return
+  try {
+    await writeSingleImageToClipboard(src, img.mimeType)
+    copiedImageId.value = img.id
+    if (copiedTimer) clearTimeout(copiedTimer)
+    copiedTimer = setTimeout(() => {
+      copiedImageId.value = null
+      copiedTimer = null
+    }, 1500)
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '复制图片失败')
+  }
+}
+
+onBeforeUnmount(() => {
+  if (copiedTimer) {
+    clearTimeout(copiedTimer)
+    copiedTimer = null
+  }
+})
 
 const resolvedSrc = (img: LocalImageAttachmentMeta): string | null => {
   if (img.previewDataUrl) return img.previewDataUrl
@@ -171,6 +210,7 @@ const handleOpen = (clickedIdx: number) => {
 }
 
 .gallery-cell {
+  position: relative;
   min-width: 0;
 }
 
@@ -244,6 +284,37 @@ const handleOpen = (clickedIdx: number) => {
   transition: opacity 150ms ease;
 }
 
+.hover-copy-btn {
+  position: absolute;
+  top: 7px;
+  right: 35px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #f8fafc;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 150ms ease, background-color 140ms ease;
+  backdrop-filter: blur(6px);
+  z-index: 2;
+}
+
+.hover-copy-btn:hover {
+  background: rgba(15, 23, 42, 0.9);
+}
+
+.hover-copy-btn .is-copied {
+  color: var(--erj-mint-bright);
+}
+
+.gallery-cell:hover .hover-copy-btn,
+.gallery-cell:focus-within .hover-copy-btn,
 .gallery-card:hover .hover-zoom-badge,
 .gallery-card:hover .gallery-caption,
 .gallery-card:focus-visible .hover-zoom-badge,

@@ -56,4 +56,44 @@ describe('session-export', () => {
     expect(md).toContain('src/views/Login.vue')
     expect(md).toContain('已定位并修复重复提交问题。')
   })
+
+  it('含多轮 reasoning 分段时按时间线交错导出思考与工具轨迹', () => {
+    const detail: LocalSessionDetail = {
+      id: 'sess-exp-2',
+      title: '多轮推理导出',
+      workspaceRoot: '',
+      updatedAt: new Date('2026-12-22T13:45:00+08:00').getTime(),
+      messageCount: 1,
+      messages: [
+        {
+          id: 'a2',
+          turnId: 't2',
+          role: 'assistant',
+          reasoning: '第一轮思考\n\n第二轮思考',
+          content: '最终结论',
+          timestamp: new Date('2026-12-22T13:45:00+08:00').getTime(),
+          status: 'done',
+          toolSteps: [
+            { id: 'c1', name: 'search_memory', title: 'search_memory', status: 'success', args: {} },
+          ],
+          segments: [
+            { id: 'seg_reason_1', kind: 'reasoning', content: '第一轮思考', status: 'done' },
+            { id: 'seg_tools_2', kind: 'tools', stepIds: ['c1'] },
+            { id: 'seg_reason_3', kind: 'reasoning', content: '第二轮思考', status: 'done' },
+            { id: 'seg_txt_4', kind: 'text', content: '最终结论' },
+          ],
+        },
+      ],
+    }
+
+    const md = formatSessionAsMarkdown(detail)
+    const idxR1 = md.indexOf('第一轮思考')
+    const idxTool = md.indexOf('search_memory')
+    const idxR2 = md.indexOf('第二轮思考')
+    const idxAns = md.indexOf('最终结论')
+    expect(idxR1).toBeGreaterThan(-1)
+    expect(idxTool).toBeGreaterThan(idxR1)
+    expect(idxR2).toBeGreaterThan(idxTool)
+    expect(idxAns).toBeGreaterThan(idxR2)
+  })
 })

@@ -2,6 +2,9 @@
   <a-config-provider :theme="antdThemeConfig">
     <div class="erj-code-app">
       <div v-if="booting" class="boot-skeleton">
+        <div class="boot-titlebar">
+          <WindowControls :show-divider="false" />
+        </div>
         <div class="boot-card">
           <div class="boot-bar" />
           <div class="boot-bar short" />
@@ -17,14 +20,17 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { theme as antdTheme } from 'ant-design-vue'
+import WindowControls from '@/components/WindowControls.vue'
 import { useAppearanceStore } from '@/stores/appearance'
 import { useAuthStore } from '@/stores/auth'
+import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import LoginView from '@/views/Login/LoginView.vue'
 import AppearanceSettingsModal from '@/views/Workbench/components/Settings/AppearanceSettingsModal.vue'
 import WorkbenchView from '@/views/Workbench/WorkbenchView.vue'
 
 const authStore = useAuthStore()
 const appearanceStore = useAppearanceStore()
+const layoutStore = useWorkbenchLayoutStore()
 const booting = ref(true)
 
 const antdThemeConfig = computed(() => {
@@ -44,16 +50,34 @@ const antdThemeConfig = computed(() => {
   }
 })
 
-const handleSettingsShortcut = (e: KeyboardEvent) => {
-  if ((e.ctrlKey || e.metaKey) && e.key === ',') {
+const handleGlobalAppShortcuts = (e: KeyboardEvent) => {
+  const mod = e.ctrlKey || e.metaKey
+  if (!mod) return
+  if (e.key === ',') {
     e.preventDefault()
     appearanceStore.toggleSettings()
+    return
+  }
+  if (e.key === '=' || e.key === '+') {
+    e.preventDefault()
+    void layoutStore.zoomIn()
+    return
+  }
+  if (e.key === '-') {
+    e.preventDefault()
+    void layoutStore.zoomOut()
+    return
+  }
+  if (e.key === '0') {
+    e.preventDefault()
+    void layoutStore.resetZoom()
   }
 }
 
 onMounted(async () => {
   appearanceStore.initAppearance()
-  window.addEventListener('keydown', handleSettingsShortcut)
+  void layoutStore.syncZoomFactor()
+  window.addEventListener('keydown', handleGlobalAppShortcuts)
   try {
     await authStore.initSession()
   } finally {
@@ -62,7 +86,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('keydown', handleSettingsShortcut)
+  window.removeEventListener('keydown', handleGlobalAppShortcuts)
 })
 </script>
 
@@ -77,11 +101,24 @@ onBeforeUnmount(() => {
 }
 
 .boot-skeleton {
+  position: relative;
   width: 100%;
   height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.boot-titlebar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  -webkit-app-region: drag;
 }
 
 .boot-card {

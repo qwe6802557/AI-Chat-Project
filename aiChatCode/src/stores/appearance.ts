@@ -158,6 +158,9 @@ export const useAppearanceStore = defineStore('appearance', () => {
       root.style.setProperty('--erj-font-size-sm', `${codeFontSize.value - 1}px`)
       root.style.setProperty('--erj-code-font-size', `${codeFontSize.value}px`)
     }
+    if (typeof window !== 'undefined' && window.erjCodeAPI?.setWindowTheme) {
+      void window.erjCodeAPI.setWindowTheme(resolvedTheme.value).catch(() => undefined)
+    }
     if (syncTerminal) {
       try {
         const terminalStore = useTerminalStore()

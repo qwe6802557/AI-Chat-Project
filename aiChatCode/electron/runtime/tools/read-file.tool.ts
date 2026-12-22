@@ -48,6 +48,20 @@ export const readFileTool: ILocalTool = {
     const { absolutePath, relativePath } = requireWorkspaceGuard(ctx).resolveSafePath(rawPath)
 
     const buf = await fs.readFile(absolutePath)
+    if (ctx.fileAttachmentService?.isStructuredDocumentPath(relativePath)) {
+      const startLine = args.startLine !== undefined ? Math.trunc(Number(args.startLine)) : undefined
+      const endLine = args.endLine !== undefined ? Math.trunc(Number(args.endLine)) : undefined
+      const parsed = await ctx.fileAttachmentService.readStructuredWorkspaceDocument(
+        absolutePath,
+        relativePath,
+        { startLine, endLine },
+      )
+      return {
+        ok: true,
+        summary: parsed.summary,
+        content: parsed.content,
+      }
+    }
     if (looksLikeBinary(buf)) {
       return {
         ok: false,

@@ -127,6 +127,20 @@
           <Maximize2 :size="13" :stroke-width="1.7" />
           <span>适配</span>
         </button>
+
+        <span class="tool-sep" aria-hidden="true" />
+
+        <button
+          type="button"
+          class="mode-pill"
+          title="复制当前图片到剪贴板"
+          aria-label="复制当前图片"
+          @click="handleCopyActiveImage"
+        >
+          <Check v-if="copied" :size="13" :stroke-width="1.9" />
+          <Copy v-else :size="13" :stroke-width="1.7" />
+          <span>{{ copied ? '已复制' : '复制图片' }}</span>
+        </button>
       </footer>
     </div>
   </Teleport>
@@ -134,8 +148,10 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { ChevronLeft, ChevronRight, Maximize2, X, ZoomIn, ZoomOut } from 'lucide-vue-next'
+import { message } from 'ant-design-vue'
+import { Check, ChevronLeft, ChevronRight, Copy, Maximize2, X, ZoomIn, ZoomOut } from 'lucide-vue-next'
 import { formatByteSize } from '@/utils/image-attachment'
+import { writeSingleImageToClipboard } from '@/utils/message-clipboard'
 import type { LightboxImageItem } from './MessageImageGallery.vue'
 
 const MIN_ZOOM = 0.25
@@ -157,6 +173,8 @@ const isPixelMode = ref(false)
 const panX = ref(0)
 const panY = ref(0)
 const dragging = ref(false)
+const copied = ref(false)
+let copiedTimer: ReturnType<typeof setTimeout> | null = null
 const stageRef = ref<HTMLElement | null>(null)
 const imgRef = ref<HTMLImageElement | null>(null)
 
@@ -191,6 +209,22 @@ const resetView = () => {
   isPixelMode.value = false
   panX.value = 0
   panY.value = 0
+}
+
+const handleCopyActiveImage = async () => {
+  const item = activeItem.value
+  if (!item?.src) return
+  try {
+    await writeSingleImageToClipboard(item.src)
+    copied.value = true
+    if (copiedTimer) clearTimeout(copiedTimer)
+    copiedTimer = setTimeout(() => {
+      copied.value = false
+      copiedTimer = null
+    }, 1500)
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '复制图片失败')
+  }
 }
 
 const clampZoom = (val: number): number =>
@@ -291,6 +325,10 @@ watch(
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleKeydown, true)
+  if (copiedTimer) {
+    clearTimeout(copiedTimer)
+    copiedTimer = null
+  }
 })
 </script>
 

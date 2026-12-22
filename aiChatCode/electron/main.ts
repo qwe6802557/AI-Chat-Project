@@ -4,9 +4,12 @@ import { fileURLToPath } from 'node:url'
 import {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   ipcMain,
   MessageChannelMain,
+  nativeImage,
+  nativeTheme,
   safeStorage,
   session,
   shell,
@@ -28,9 +31,28 @@ if (customUserDataDir) {
   app.setPath('userData', customUserDataDir)
 }
 
+const BASE_ZOOM_FACTOR = 1.2
+const MIN_LOGICAL_ZOOM = 0.75
+const MAX_LOGICAL_ZOOM = 1.5
+const LIGHT_CHROME_BG = '#F4F6F9'
+const DARK_CHROME_BG = '#111015'
+
 let mainWindow: BrowserWindow | null = null
 let runtimeProcess: UtilityProcess | null = null
 let desktopUpdater: DesktopUpdaterService | null = null
+let currentLogicalZoom = 1
+
+function clampLogicalZoom(value: number): number {
+  return Math.min(MAX_LOGICAL_ZOOM, Math.max(MIN_LOGICAL_ZOOM, Math.round(value * 100) / 100))
+}
+
+// 逻辑 100% 映射为物理 1.20× 缩放，避免小屏高密字号过小
+function applyLogicalZoom(win: BrowserWindow, logicalZoom: number): number {
+  const clamped = clampLogicalZoom(logicalZoom)
+  currentLogicalZoom = clamped
+  win.webContents.setZoomFactor(Number((clamped * BASE_ZOOM_FACTOR).toFixed(2)))
+  return clamped
+}
 
 interface StoredCredentials {
   encrypted: boolean
@@ -123,6 +145,67 @@ function registerIpcHandlers(): void {
     return result.filePaths[0]
   })
 
+  ipcMain.handle('erj-code:select-attachment-files', async (): Promise<string[]> => {
+    if (!mainWindow) return []
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: '选择文件或图片',
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        {
+          name: '支持的文件与图片',
+          extensions: [
+            'xlsx',
+            'xls',
+            'csv',
+            'tsv',
+            'pdf',
+            'docx',
+            'pptx',
+            'txt',
+            'md',
+            'json',
+            'jsonl',
+            'yaml',
+            'yml',
+            'xml',
+            'sql',
+            'log',
+            'ini',
+            'env',
+            'html',
+            'css',
+            'js',
+            'ts',
+            'tsx',
+            'jsx',
+            'vue',
+            'py',
+            'java',
+            'go',
+            'rs',
+            'c',
+            'cpp',
+            'h',
+            'sh',
+            'ps1',
+            'png',
+            'jpg',
+            'jpeg',
+            'webp',
+            'gif',
+          ],
+        },
+        { name: '表格与办公文档', extensions: ['xlsx', 'xls', 'csv', 'tsv', 'pdf', 'docx', 'pptx'] },
+        { name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] },
+        { name: '所有文件', extensions: ['*'] },
+      ],
+    })
+    if (result.canceled || result.filePaths.length === 0) {
+      return []
+    }
+    return result.filePaths
+  })
+
   ipcMain.handle('erj-code:request-runtime-port', (event) => {
     const win = BrowserWindow.fromWebContents(event.sender)
     if (win) {
@@ -171,16 +254,74 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('erj-code:get-zoom-factor', (event) => {
     const win = BrowserWindow.fromWebContents(event.sender)
-    return win ? Number(win.webContents.getZoomFactor().toFixed(2)) : 1
+    if (!win) return 1
+    return clampLogicalZoom(win.webContents.getZoomFactor() / BASE_ZOOM_FACTOR)
   })
 
   ipcMain.handle('erj-code:set-zoom-factor', (event, factor: number) => {
     const win = BrowserWindow.fromWebContents(event.sender)
     if (!win || typeof factor !== 'number' || !Number.isFinite(factor)) return 1
-    const clamped = Math.min(1.5, Math.max(0.75, Math.round(factor * 100) / 100))
-    win.webContents.setZoomFactor(clamped)
-    return clamped
+    return applyLogicalZoom(win, factor)
   })
+
+  ipcMain.handle('erj-code:window-minimize', (event) => {
+    BrowserWindow.fromWebContents(event.sender)?.minimize()
+  })
+
+  ipcMain.handle('erj-code:window-toggle-maximize', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (!win) return false
+    if (win.isMaximized()) {
+      win.unmaximize()
+    } else {
+      win.maximize()
+    }
+    return win.isMaximized()
+  })
+
+  ipcMain.handle('erj-code:window-close', (event) => {
+    BrowserWindow.fromWebContents(event.sender)?.close()
+  })
+
+  ipcMain.handle('erj-code:window-is-maximized', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    return Boolean(win?.isMaximized())
+  })
+
+  ipcMain.handle('erj-code:set-window-theme', (event, theme: 'light' | 'dark') => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (!win || win.isDestroyed()) return
+    win.setBackgroundColor(theme === 'dark' ? DARK_CHROME_BG : LIGHT_CHROME_BG)
+  })
+
+  ipcMain.handle(
+    'erj-code:write-rich-clipboard',
+    (
+      _event,
+      payload: { text?: string; html?: string; imageDataUrl?: string },
+    ): boolean => {
+      if (!payload || typeof payload !== 'object') return false
+      const data: Electron.Data = {}
+      if (typeof payload.text === 'string' && payload.text.length > 0) {
+        data.text = payload.text
+      }
+      if (typeof payload.html === 'string' && payload.html.length > 0) {
+        data.html = payload.html
+      }
+      if (
+        typeof payload.imageDataUrl === 'string' &&
+        payload.imageDataUrl.startsWith('data:image/')
+      ) {
+        const img = nativeImage.createFromDataURL(payload.imageDataUrl)
+        if (!img.isEmpty()) {
+          data.image = img
+        }
+      }
+      if (!data.text && !data.html && !data.image) return false
+      clipboard.write(data)
+      return true
+    },
+  )
 
   ipcMain.handle(
     'erj-code:update-download',
@@ -259,6 +400,69 @@ function registerIpcHandlers(): void {
       return { opened: true }
     },
   )
+
+  ipcMain.handle(
+    'erj-code:open-local-file',
+    async (_event, rawPath: string): Promise<{ opened: boolean; error?: string }> => {
+      if (typeof rawPath !== 'string') {
+        return { opened: false, error: '无效的文件路径' }
+      }
+      const clean = rawPath.trim()
+      if (!clean || /^ssh:\/\//i.test(clean) || !path.isAbsolute(clean)) {
+        return { opened: false, error: '仅支持打开本地磁盘文件' }
+      }
+      const resolved = path.resolve(clean)
+      try {
+        await fs.stat(resolved)
+      } catch {
+        return { opened: false, error: '文件不存在或已被移动' }
+      }
+      const errText = await shell.openPath(resolved)
+      return errText ? { opened: false, error: errText } : { opened: true }
+    },
+  )
+
+  ipcMain.handle(
+    'erj-code:save-artifact-as',
+    async (
+      _event,
+      payload: { sourcePath: string; defaultFileName: string },
+    ): Promise<{ saved: boolean; filePath?: string; error?: string }> => {
+      if (!mainWindow || typeof payload?.sourcePath !== 'string') {
+        return { saved: false, error: '无效的源文件路径' }
+      }
+      const cleanSource = payload.sourcePath.trim()
+      if (!cleanSource || /^ssh:\/\//i.test(cleanSource) || !path.isAbsolute(cleanSource)) {
+        return { saved: false, error: '仅支持另存为本地文件' }
+      }
+      const resolvedSource = path.resolve(cleanSource)
+      try {
+        await fs.stat(resolvedSource)
+      } catch {
+        return { saved: false, error: '源文件不存在或已被清理' }
+      }
+      const rawName = (payload.defaultFileName || path.basename(resolvedSource))
+        .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
+        .trim()
+      const ext = path.extname(rawName).replace(/^\./, '').toLowerCase()
+      const filters = ext
+        ? [
+            { name: `${ext.toUpperCase()} 文件`, extensions: [ext] },
+            { name: '所有文件', extensions: ['*'] },
+          ]
+        : [{ name: '所有文件', extensions: ['*'] }]
+      const result = await dialog.showSaveDialog(mainWindow, {
+        title: '另存为文件',
+        defaultPath: path.join(app.getPath('downloads'), rawName),
+        filters,
+      })
+      if (result.canceled || !result.filePath) {
+        return { saved: false }
+      }
+      await fs.copyFile(resolvedSource, result.filePath)
+      return { saved: true, filePath: result.filePath }
+    },
+  )
 }
 
 function createMainWindow(): void {
@@ -266,6 +470,7 @@ function createMainWindow(): void {
     VITE_DEV_SERVER_URL ? path.join(APP_ROOT, 'public') : RENDERER_DIST,
     'favicon.ico',
   )
+  const isMac = process.platform === 'darwin'
   mainWindow = new BrowserWindow({
     title: 'ERJ Code',
     icon: iconPath,
@@ -273,7 +478,9 @@ function createMainWindow(): void {
     height: 900,
     minWidth: 1080,
     minHeight: 700,
-    backgroundColor: '#F4F7FA',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? DARK_CHROME_BG : LIGHT_CHROME_BG,
+    titleBarStyle: isMac ? 'hiddenInset' : 'hidden',
+    ...(isMac ? { trafficLightPosition: { x: 12, y: 12 } } : {}),
     show: false,
     autoHideMenuBar: true,
     webPreferences: {
@@ -285,8 +492,28 @@ function createMainWindow(): void {
     },
   })
 
+  // 在首帧展示前注入默认 1.20× 物理缩放，避免窗口显示后再发生尺寸跳变
+  mainWindow.webContents.on('dom-ready', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      applyLogicalZoom(mainWindow, currentLogicalZoom)
+    }
+  })
+
+  const emitMaximizedState = () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('erj-code:window-maximized-changed', mainWindow.isMaximized())
+    }
+  }
+  mainWindow.on('maximize', emitMaximizedState)
+  mainWindow.on('unmaximize', emitMaximizedState)
+  mainWindow.on('enter-full-screen', emitMaximizedState)
+  mainWindow.on('leave-full-screen', emitMaximizedState)
+
   mainWindow.once('ready-to-show', () => {
-    mainWindow?.show()
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      applyLogicalZoom(mainWindow, currentLogicalZoom)
+      mainWindow.show()
+    }
   })
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {

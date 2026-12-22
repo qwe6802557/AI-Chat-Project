@@ -1,5 +1,6 @@
 import type {
   LocalImageAttachmentInput,
+  LocalImageAttachmentMeta,
   LocalImageAttachmentSource,
   LocalImageMimeType,
   WorkspaceImageFilePayload,
@@ -360,6 +361,35 @@ export async function processWorkspaceImagePayload(
     source: 'workspace',
     workspaceRelativePath: payload.relativePath,
   })
+}
+
+/**
+ * 基于已落盘附件元数据与 dataUrl 构建输入舱可编辑草稿对象（撤回、编辑、剪贴板共用）
+ */
+export function createDraftFromResolvedAttachment(
+  meta: Pick<
+    LocalImageAttachmentMeta,
+    'id' | 'name' | 'mimeType' | 'sizeBytes' | 'width' | 'height' | 'source' | 'workspaceRelativePath'
+  >,
+  dataUrl: string,
+  options?: { regenerateId?: boolean },
+): DraftImageAttachment {
+  const parsed = parseDataUrlParts(dataUrl)
+  const resolvedMime = normalizeImageMime(meta.mimeType, meta.name) || parsed.mimeType
+  return {
+    id: options?.regenerateId ? createImageId() : meta.id || createImageId(),
+    name: meta.name || `image-${Date.now().toString(36)}.png`,
+    mimeType: resolvedMime,
+    dataBase64: parsed.dataBase64,
+    sizeBytes: meta.sizeBytes > 0 ? meta.sizeBytes : parsed.sizeBytes,
+    width: meta.width || 0,
+    height: meta.height || 0,
+    source: meta.source || 'paste',
+    ...(meta.workspaceRelativePath
+      ? { workspaceRelativePath: meta.workspaceRelativePath }
+      : {}),
+    previewDataUrl: dataUrl,
+  }
 }
 
 /**

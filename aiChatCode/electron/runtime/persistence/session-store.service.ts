@@ -2,12 +2,19 @@ import crypto from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import type {
+  LocalFileAttachmentInput,
+  LocalFileAttachmentMeta,
+  LocalGeneratedArtifact,
   LocalImageAttachmentInput,
   LocalImageAttachmentMeta,
   LocalImageMimeType,
   LocalSessionDetail,
   LocalSessionSummary,
 } from '../../ipc/protocol'
+import {
+  DocumentParserService,
+  MAX_FILE_ATTACHMENT_BYTES,
+} from '../files/document-parser.service'
 import { isSshWorkspaceUri, normalizeWorkspaceKey } from '../../ipc/workspace-uri'
 
 const MIME_TO_EXT: Record<LocalImageMimeType, string> = {
@@ -26,6 +33,7 @@ const EXT_TO_MIME: Record<string, LocalImageMimeType> = {
 }
 
 const MAX_ATTACHMENT_COUNT_PER_TURN = 4
+const MAX_FILE_ATTACHMENT_COUNT_PER_TURN = 6
 const MAX_SINGLE_ATTACHMENT_BYTES = 2 * 1024 * 1024
 const STANDALONE_BUCKET_DIR = 'standalone'
 
@@ -164,6 +172,176 @@ export class SessionStoreService {
       return `data:${resolvedMime};base64,${buf.toString('base64')}`
     } catch {
       return null
+    }
+  }
+
+  /**
+   * 校验并解析会话附件目录（含 outputs/ 子目录）下的安全绝对路径，防目录穿越
+   */
+  resolveSessionAttachmentPath(
+    workspaceRoot: string,
+    sessionId: string,
+    attachmentFileName: string,
+    subdir?: 'outputs',
+  ): string | null {
+    const safeName = this.sanitizeAttachmentFileName(attachmentFileName)
+    if (!safeName) return null
+    const baseDir = this.getSessionAttachmentsDir(workspaceRoot, sessionId)
+    const dir = subdir ? path.join(baseDir, subdir) : baseDir
+    const resolvedDir = path.resolve(dir)
+    const resolvedTarget = path.resolve(path.join(dir, safeName))
+    if (!resolvedTarget.startsWith(`${resolvedDir}${path.sep}`)) {
+      return null
+    }
+    return resolvedTarget
+  }
+
+  /**
+   * 将单轮用户附带的通用文件持久化至会话附件目录并返回轻量元数据（支持零拷贝路径与跨会话引用复用）
+   */
+  async saveFileAttachments(
+    workspaceRoot: string,
+    sessionId: string,
+    inputs: LocalFileAttachmentInput[],
+    parser: DocumentParserService,
+  ): Promise<Array<{ meta: LocalFileAttachmentMeta; absolutePath: string }>> {
+    if (!inputs.length) return []
+    const capped = inputs.slice(0, MAX_FILE_ATTACHMENT_COUNT_PER_TURN)
+    const dir = this.getSessionAttachmentsDir(workspaceRoot, sessionId)
+    await fs.mkdir(dir, { recursive: true })
+
+    const saved: Array<{ meta: LocalFileAttachmentMeta; absolutePath: string }> = []
+    for (const item of capped) {
+      const safeFileId =
+        this.sanitizeSafeId(item.id) || `file_${crypto.randomUUID().slice(0, 10)}`
+      const displayName = path.basename(item.name || `${safeFileId}.txt`)
+      const rawExt = path.extname(displayName).toLowerCase().replace(/[^a-z0-9.]/g, '')
+      const safeExt = rawExt && rawExt.length <= 16 ? rawExt : '.txt'
+      const attachmentFileName = `${safeFileId}${safeExt}`
+      const targetPath = path.join(dir, attachmentFileName)
+
+      let sourceDiskPath: string | null = null
+      if (item.existingSessionId && item.existingAttachmentFileName) {
+        sourceDiskPath = this.resolveSessionAttachmentPath(
+          item.existingWorkspaceRoot ?? workspaceRoot,
+          item.existingSessionId,
+          item.existingAttachmentFileName,
+        )
+      } else if (item.sourcePath?.trim()) {
+        sourceDiskPath = path.resolve(item.sourcePath.trim())
+      }
+
+      if (sourceDiskPath) {
+        const stat = await fs.stat(sourceDiskPath)
+        if (!stat.isFile() || stat.size === 0 || stat.size > MAX_FILE_ATTACHMENT_BYTES) {
+          continue
+        }
+        if (path.resolve(sourceDiskPath) !== path.resolve(targetPath)) {
+          const tmpPath = `${targetPath}.${process.pid}.tmp`
+          await fs.copyFile(sourceDiskPath, tmpPath)
+          await fs.rename(tmpPath, targetPath)
+        }
+      } else if (item.dataBase64) {
+        const rawBase64 = item.dataBase64.replace(/^data:[^;]+;base64,/i, '').trim()
+        const buf = Buffer.from(rawBase64, 'base64')
+        if (buf.byteLength === 0 || buf.byteLength > MAX_FILE_ATTACHMENT_BYTES) {
+          continue
+        }
+        const tmpPath = `${targetPath}.${process.pid}.tmp`
+        await fs.writeFile(tmpPath, buf)
+        await fs.rename(tmpPath, targetPath)
+      } else {
+        continue
+      }
+
+      try {
+        const inspected = await parser.inspectFile(targetPath, displayName)
+        saved.push({
+          absolutePath: targetPath,
+          meta: {
+            id: safeFileId,
+            name: displayName,
+            ext: inspected.ext,
+            mimeType: inspected.mimeType,
+            category: inspected.category,
+            sizeBytes: inspected.sizeBytes,
+            attachmentFileName,
+            source: item.source,
+            ...(item.workspaceRelativePath
+              ? { workspaceRelativePath: item.workspaceRelativePath }
+              : {}),
+            summaryLabel: inspected.summaryLabel,
+            ...(inspected.sheetNames ? { sheetNames: inspected.sheetNames } : {}),
+            ...(inspected.pageCount !== undefined ? { pageCount: inspected.pageCount } : {}),
+            ...(inspected.lineCount !== undefined ? { lineCount: inspected.lineCount } : {}),
+            ...(inspected.encoding ? { encoding: inspected.encoding } : {}),
+            estimatedTokens: inspected.estimatedTokens,
+          },
+        })
+      } catch (err) {
+        const stat = await fs.stat(targetPath).catch(() => null)
+        const errorMsg = err instanceof Error ? err.message : String(err)
+        saved.push({
+          absolutePath: targetPath,
+          meta: {
+            id: safeFileId,
+            name: displayName,
+            ext: safeExt,
+            mimeType: item.mimeType || 'application/octet-stream',
+            category: 'text',
+            sizeBytes: stat?.size ?? item.sizeBytes ?? 0,
+            attachmentFileName,
+            source: item.source,
+            ...(item.workspaceRelativePath
+              ? { workspaceRelativePath: item.workspaceRelativePath }
+              : {}),
+            summaryLabel: '解析失败',
+            parseError: errorMsg,
+          },
+        })
+      }
+    }
+    return saved
+  }
+
+  /**
+   * 将 Agent 处理生成的产物落盘至当前会话 outputs 目录，随会话生命周期统一复制与清理
+   */
+  async saveArtifactOutput(
+    workspaceRoot: string,
+    sessionId: string,
+    params: {
+      fileName: string
+      ext: string
+      category: LocalGeneratedArtifact['category']
+      summaryLabel: string
+      buffer: Buffer
+    },
+  ): Promise<LocalGeneratedArtifact> {
+    const dir = path.join(this.getSessionAttachmentsDir(workspaceRoot, sessionId), 'outputs')
+    await fs.mkdir(dir, { recursive: true })
+    const artifactId = `art_${crypto.randomUUID().slice(0, 10)}`
+    const safeExt = params.ext.startsWith('.') ? params.ext.toLowerCase() : `.${params.ext.toLowerCase()}`
+    const storageFileName = `${artifactId}${safeExt}`
+    const targetPath = path.join(dir, storageFileName)
+    const tmpPath = `${targetPath}.${process.pid}.tmp`
+    await fs.writeFile(tmpPath, params.buffer)
+    await fs.rename(tmpPath, targetPath)
+
+    const displayName = path.basename(params.fileName).endsWith(safeExt)
+      ? path.basename(params.fileName)
+      : `${path.basename(params.fileName)}${safeExt}`
+
+    return {
+      id: artifactId,
+      name: displayName,
+      ext: safeExt,
+      category: params.category,
+      sizeBytes: params.buffer.byteLength,
+      summaryLabel: params.summaryLabel,
+      absolutePath: targetPath,
+      storageFileName,
+      createdAt: Date.now(),
     }
   }
 

@@ -9,6 +9,8 @@ import type {
 } from '@erj/shared'
 import {
   appendAnswerToSegments,
+  appendReasoningToSegments,
+  finishActiveReasoningSegments,
   registerToolStepInSegments,
   stripPlanBlockFromSegments,
 } from '../../ipc/agent-segments'
@@ -20,6 +22,9 @@ import type {
   ExecutionPermissionMode,
   FileDiffRecord,
   LocalAgentMessage,
+  LocalFileAttachmentInput,
+  LocalFileAttachmentMeta,
+  LocalGeneratedArtifact,
   LocalImageAttachmentInput,
   LocalImageAttachmentMeta,
   LocalSessionDetail,
@@ -55,6 +60,11 @@ import type { RemoteWorkspaceDelegate } from '../ssh/remote-workspace.adapter'
 import type { TerminalManagerService } from '../terminal/terminal-manager.service'
 import type { HookBatchOutcome, HookRunContext } from '../hooks/hook-runner.service'
 import { isSshWorkspaceUri, parseSshWorkspaceUri } from '../../ipc/workspace-uri'
+import {
+  DocumentParserService,
+  isStructuredDocumentPath,
+} from '../files/document-parser.service'
+import type { ILocalFileAttachmentService } from '../tools/tool.interface'
 import type { ToolRegistryService } from '../tools/tool-registry.service'
 import { compactConversationMessages } from './context-compactor'
 import { DiagnosticsGateService } from './diagnostics-gate.service'
@@ -109,6 +119,7 @@ export interface AgentRunParams {
   mentionedFiles?: string[]
   contextMentions?: ContextMentionPayload[]
   images?: LocalImageAttachmentInput[]
+  files?: LocalFileAttachmentInput[]
   activatedSkills?: string[]
   manualRuleIds?: string[]
   activeEditorPath?: string
@@ -131,6 +142,7 @@ export class AgentLoopEngine {
   private readonly memoryExtractTimers = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly permissionPolicy = new PermissionPolicyEngine()
   private readonly diagnosticsGate: DiagnosticsGateService
+  private readonly documentParser: DocumentParserService
 
   constructor(
     private readonly toolRegistry: ToolRegistryService,
@@ -154,8 +166,10 @@ export class AgentLoopEngine {
     private readonly cloudSyncClient?: CloudSyncClient,
     private readonly workspacePrefsStore?: WorkspaceCloudPrefsStore,
     private readonly pluginPrefsStore?: PluginPrefsStore,
+    documentParser?: DocumentParserService,
   ) {
     this.diagnosticsGate = diagnosticsGate ?? new DiagnosticsGateService()
+    this.documentParser = documentParser ?? new DocumentParserService()
   }
 
   disposeCloudTimers(): void {
@@ -458,12 +472,36 @@ export class AgentLoopEngine {
       })
     }
 
+    let persistedFiles: LocalFileAttachmentMeta[] = []
+    let attachedFilesContextBlock = ''
+    if (params.files && params.files.length > 0) {
+      const savedFileEntries = await this.sessionStore.saveFileAttachments(
+        sessionStorageRoot,
+        sessionId,
+        params.files,
+        this.documentParser,
+      )
+      persistedFiles = savedFileEntries.map((entry) => entry.meta)
+      attachedFilesContextBlock = await this.documentParser.buildPromptAttachmentContext(
+        savedFileEntries,
+        hasWorkspace,
+      )
+    }
+
+    const effectiveCombinedExtraContext = [
+      combinedExtraContext,
+      attachedFilesContextBlock,
+    ]
+      .filter(Boolean)
+      .join('\n\n')
+
     const userMsg: LocalAgentMessage = {
       id: `msg_${crypto.randomUUID().slice(0, 12)}`,
       turnId,
       role: 'user',
       content: `${params.prompt.trim()}${mentionedBlock}`,
       ...(persistedImages.length > 0 ? { images: persistedImages } : {}),
+      ...(persistedFiles.length > 0 ? { files: persistedFiles } : {}),
       mode,
       modelId: params.modelId,
       timestamp: Date.now(),
@@ -555,6 +593,117 @@ export class AgentLoopEngine {
         // 忽略列表展示异常，保留系统提示词降级说明
       }
     }
+    // 汇总本会话（含历史轮次）全部已落盘附件索引，供 read_attachment_file 跨轮深读
+    const sessionFilesById = new Map<string, LocalFileAttachmentMeta>()
+    for (const msg of historyMessages) {
+      for (const fileMeta of msg.files || []) {
+        sessionFilesById.set(fileMeta.id, fileMeta)
+      }
+    }
+    const hasFileAttachments = sessionFilesById.size > 0
+
+    const fileAttachmentService: ILocalFileAttachmentService = {
+      isStructuredDocumentPath,
+      readAttachmentSlice: async (sliceParams) => {
+        const queryKey = sliceParams.fileId.trim()
+        let matched = sessionFilesById.get(queryKey)
+        if (!matched) {
+          const lower = queryKey.toLowerCase()
+          for (const candidate of sessionFilesById.values()) {
+            if (
+              candidate.name.toLowerCase() === lower ||
+              candidate.attachmentFileName.toLowerCase() === lower
+            ) {
+              matched = candidate
+              break
+            }
+          }
+        }
+        if (!matched) {
+          const available = Array.from(sessionFilesById.values())
+            .map((f) => `${f.id} (${f.name})`)
+            .join(', ')
+          return {
+            ok: false,
+            summary: `未找到附件 ${queryKey}`,
+            content: `未在本会话中找到 fileId="${queryKey}" 的附件。可用附件：${available || '(无)'}`,
+          }
+        }
+        const diskPath = this.sessionStore.resolveSessionAttachmentPath(
+          sessionStorageRoot,
+          sessionId,
+          matched.attachmentFileName,
+        )
+        if (!diskPath) {
+          return {
+            ok: false,
+            summary: `附件路径无效 ${matched.name}`,
+            content: `附件 ${matched.name} 的本地存储路径校验失败。`,
+          }
+        }
+        const sliced = await this.documentParser.readDocumentSlice(
+          diskPath,
+          matched.name,
+          sliceParams,
+        )
+        return { ok: true, ...sliced }
+      },
+      readStructuredWorkspaceDocument: (filePath, displayName, sliceParams) =>
+        this.documentParser.readDocumentSlice(filePath, displayName, sliceParams),
+      exportArtifact: async (exportParams) => {
+        const built = this.documentParser.buildExportBuffer({
+          format: exportParams.format,
+          content: exportParams.content,
+          sheets: exportParams.sheets,
+        })
+        if (exportParams.workspaceRelativePath && workspaceGuard) {
+          const normalizedRel = exportParams.workspaceRelativePath.endsWith(built.ext)
+            ? exportParams.workspaceRelativePath
+            : `${exportParams.workspaceRelativePath}${built.ext}`
+          const { absolutePath, relativePath } = workspaceGuard.resolveSafePath(normalizedRel)
+          const baseline = await this.checkpointService.captureBaseline(
+            turnId,
+            absolutePath,
+            relativePath,
+          )
+          await fsp.mkdir(path.dirname(absolutePath), { recursive: true })
+          await fsp.writeFile(absolutePath, built.buffer)
+          const diffRecord = this.checkpointService.recordDiff(
+            turnId,
+            baseline,
+            built.ext === '.xlsx'
+              ? `[表格产物 ${built.summaryLabel} · ${built.buffer.byteLength} bytes]`
+              : built.buffer.toString('utf8'),
+          )
+          this.emitEvent({
+            kind: 'event',
+            type: 'workspace:file-changed-by-agent',
+            diff: diffRecord,
+            sessionId,
+            workspaceRoot: executionRoot,
+          })
+          return {
+            id: `art_${crypto.randomUUID().slice(0, 10)}`,
+            name: path.basename(absolutePath),
+            ext: built.ext,
+            category: built.category,
+            sizeBytes: built.buffer.byteLength,
+            summaryLabel: built.summaryLabel,
+            absolutePath,
+            relativePath,
+            createdAt: Date.now(),
+          }
+        }
+        return this.sessionStore.saveArtifactOutput(sessionStorageRoot, sessionId, {
+          fileName: exportParams.fileName,
+          ext: built.ext,
+          category: built.category,
+          summaryLabel: built.summaryLabel,
+          buffer: built.buffer,
+        })
+      },
+    }
+
     const systemPrompt = await buildCodingSystemPrompt({
       workspaceRoot: executionRoot || undefined,
       mode,
@@ -565,6 +714,7 @@ export class AgentLoopEngine {
       osLabelOverride: remoteWorkspace?.osLabel,
       topLevelSummaryOverride: remoteTopLevel,
       isRemoteWorkspace: Boolean(remoteWorkspace),
+      hasFileAttachments,
       cloudCapabilities: hasCloudAuth
         ? { hasAuth: true, boundKnowledgeBaseNames: boundKbNames }
         : undefined,
@@ -596,7 +746,7 @@ export class AgentLoopEngine {
       sessionStorageRoot,
       sessionId,
       historyMessages: historyMessages.slice(0, -1),
-      combinedExtraContext,
+      combinedExtraContext: effectiveCombinedExtraContext,
       currentTurnDataUrls,
     })
     const llmMessages: CodeCompletionMessage[] = [
@@ -647,6 +797,7 @@ export class AgentLoopEngine {
           hasSkills: availableSkills.length > 0,
           hasWorkspace,
           hasCloudAuth,
+          hasFileAttachments,
           enabledPluginIds: pluginPrefs?.enabledPluginIds,
           activeSilentToolNames,
         })
@@ -682,17 +833,25 @@ export class AgentLoopEngine {
               }
               assistantMsg.reasoning = `${assistantMsg.reasoning || ''}${chunk}`
               assistantMsg.reasoningStatus = 'thinking'
+              assistantMsg.segments = appendReasoningToSegments(
+                assistantMsg.segments || [],
+                delta,
+              )
               this.emitEvent({
                 kind: 'event',
                 type: 'agent:reasoning-delta',
                 sessionId,
                 messageId: assistantMsg.id,
-                delta: chunk,
+                delta,
               })
             },
             onReasoningDone: () => {
               if (assistantMsg.reasoning) {
                 assistantMsg.reasoningStatus = 'done'
+                assistantMsg.segments = finishActiveReasoningSegments(
+                  assistantMsg.segments || [],
+                  'done',
+                )
                 this.emitEvent({
                   kind: 'event',
                   type: 'agent:reasoning-done',
@@ -1024,7 +1183,9 @@ export class AgentLoopEngine {
               Boolean(remoteWorkspace) &&
               (!tool.source || tool.source === 'builtin') &&
               tool.name !== 'load_skill' &&
-              tool.name !== 'delegate_subagent'
+              tool.name !== 'delegate_subagent' &&
+              tool.name !== 'read_attachment_file' &&
+              tool.name !== 'export_file_artifact'
             const toolResult = shouldRunRemotely
               ? await (async () => {
                   const remoteRes = await remoteWorkspace!.executeTool({
@@ -1053,6 +1214,7 @@ export class AgentLoopEngine {
                   terminalManager: this.terminalManager,
                   skillRegistry: this.skillRegistry,
                   cloudSyncClient: this.cloudSyncClient,
+                  fileAttachmentService,
                   boundKnowledgeBaseIds: cloudPrefs?.boundKnowledgeBaseIds,
                   explicitMentionKbIds: mentionResolution.mentionKbIds,
                   explicitMentionDocIds: mentionResolution.mentionDocIds,
@@ -1068,6 +1230,16 @@ export class AgentLoopEngine {
                       type: 'ppt:generated',
                       presentation,
                       sessionId,
+                    })
+                  },
+                  onArtifactCreated: (artifact: LocalGeneratedArtifact) => {
+                    assistantMsg.artifacts = [...(assistantMsg.artifacts || []), artifact]
+                    this.emitEvent({
+                      kind: 'event',
+                      type: 'agent:artifact-created',
+                      sessionId,
+                      messageId: assistantMsg.id,
+                      artifact,
                     })
                   },
                   onFileChanged: (diff: FileDiffRecord) => {
@@ -1287,9 +1459,15 @@ export class AgentLoopEngine {
       assistantMsg.status =
         finalStatus === 'max_steps_reached' ? 'done' : finalStatus
       assistantMsg.error = finalError
+      const reasoningEndStatus = finalStatus === 'stopped' ? 'stopped' : 'done'
       if (assistantMsg.reasoningStatus === 'thinking') {
-        assistantMsg.reasoningStatus =
-          finalStatus === 'stopped' ? 'stopped' : 'done'
+        assistantMsg.reasoningStatus = reasoningEndStatus
+      }
+      if (assistantMsg.segments?.length) {
+        assistantMsg.segments = finishActiveReasoningSegments(
+          assistantMsg.segments,
+          reasoningEndStatus,
+        )
       }
 
       // Plan 模式正常结束时自动解析结构化实施蓝图供前端渲染一键批准交接卡
@@ -1520,6 +1698,17 @@ export class AgentLoopEngine {
           ? `${m.content}\n\n${combinedExtraContext}`.trim()
           : m.content
 
+      // 历史轮次的通用文件仅注入轻量索引，避免多轮对话上下文重复膨胀，需要时由模型按 fileId 深读
+      if (!isLast && m.role === 'user' && m.files && m.files.length > 0) {
+        const fileRefs = m.files
+          .map(
+            (f) =>
+              `[历史附件索引: fileId="${f.id}" name="${f.name}" (${f.summaryLabel})，如需复查请调用 read_attachment_file]`,
+          )
+          .join('\n')
+        textContent = [textContent, fileRefs].filter(Boolean).join('\n\n')
+      }
+
       const notices = downgradedNoticesByIndex.get(idx)
       if (notices && notices.length > 0) {
         textContent = [textContent, notices.join('\n')].filter(Boolean).join('\n\n')
@@ -1527,9 +1716,13 @@ export class AgentLoopEngine {
 
       const imageParts = resolvedImagePartsByIndex.get(idx)
       if (!imageParts || imageParts.length === 0) {
+        const fallbackPrompt =
+          m.role === 'user' && m.files && m.files.length > 0 && !textContent.trim()
+            ? '请结合用户附带的文件进行分析与处理。'
+            : textContent
         return {
           role: m.role,
-          content: textContent,
+          content: fallbackPrompt,
         }
       }
 

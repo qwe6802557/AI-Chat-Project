@@ -253,6 +253,85 @@ describe('useAgentTaskStore', () => {
     ])
   })
 
+  it('多轮思考与工具调用交替流式推送时构建独立 reasoning 分段并在切换工具/正文时自动收口', () => {
+    const agentStore = useAgentTaskStore()
+    const sid = agentStore.activeSessionId
+
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:run-started',
+      sessionId: sid,
+      turnId: 't-rseg',
+      userMessage: {
+        id: 'u-rseg',
+        turnId: 't-rseg',
+        role: 'user',
+        content: '这是什么',
+        timestamp: Date.now(),
+      },
+      assistantMessageId: 'a-rseg',
+    })
+
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:reasoning-delta',
+      sessionId: sid,
+      messageId: 'a-rseg',
+      delta: '先检索个人记忆',
+    })
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:reasoning-done',
+      sessionId: sid,
+      messageId: 'a-rseg',
+    })
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:tool-step',
+      sessionId: sid,
+      messageId: 'a-rseg',
+      step: { id: 'call_1', name: 'search_memory', title: 'search_memory', status: 'success', args: {} },
+    })
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:reasoning-delta',
+      sessionId: sid,
+      messageId: 'a-rseg',
+      delta: '再记录消息摘要',
+    })
+    // 故意省略 reasoning-done，验证进入工具调用时自动收口前一段思考
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:tool-step',
+      sessionId: sid,
+      messageId: 'a-rseg',
+      step: { id: 'call_2', name: 'add_message', title: 'add_message', status: 'success', args: {} },
+    })
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:reasoning-delta',
+      sessionId: sid,
+      messageId: 'a-rseg',
+      delta: '最后组织回复内容',
+    })
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:answer-delta',
+      sessionId: sid,
+      messageId: 'a-rseg',
+      delta: '这是一只毛绒兔子玩偶。',
+    })
+
+    expect(agentStore.messages[1]?.segments).toEqual([
+      { id: 'seg_reason_1', kind: 'reasoning', content: '先检索个人记忆', status: 'done' },
+      { id: 'seg_tools_2', kind: 'tools', stepIds: ['call_1'] },
+      { id: 'seg_reason_3', kind: 'reasoning', content: '再记录消息摘要', status: 'done' },
+      { id: 'seg_tools_4', kind: 'tools', stepIds: ['call_2'] },
+      { id: 'seg_reason_5', kind: 'reasoning', content: '最后组织回复内容', status: 'done' },
+      { id: 'seg_txt_6', kind: 'text', content: '这是一只毛绒兔子玩偶。' },
+    ])
+  })
+
   it('支持多会话后台并发收流、切新会话不中断原任务、子代理实时快照与完成后未读角标', () => {
     const agentStore = useAgentTaskStore()
     const sessA = agentStore.activeSessionId
@@ -465,6 +544,133 @@ describe('useAgentTaskStore', () => {
       sessionId: freeSessionId,
       workspaceRoot: '',
     })
+
+    invokeSpy.mockRestore()
+  })
+
+  it('带图消息撤回返回完整 restoredImages，编辑重发按 keptImageIds 精准过滤原图附件', async () => {
+    const authStore = useAuthStore()
+    const agentStore = useAgentTaskStore()
+    const pngB64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+    const pngUrl = `data:image/png;base64,${pngB64}`
+
+    authStore.token = 'jwt-test-token'
+    agentStore.models = [
+      {
+        id: 'm-vis',
+        modelId: 'deepseek/deepseek-v4.1-flash-1214',
+        modelName: 'DeepSeek V4.1 Flash 1214',
+        supportsVision: true,
+        isActive: true,
+      },
+    ]
+    agentStore.selectedModelId = 'deepseek/deepseek-v4.1-flash-1214'
+
+    const invokeSpy = vi.spyOn(runtimeBridge, 'invoke').mockImplementation(async (payload) => {
+      if (payload.type === 'agent:rewind-session') {
+        return { messages: [], removedCount: 2 }
+      }
+      if (payload.type === 'agent:start-run') {
+        return { started: true }
+      }
+      return null
+    })
+
+    const sid = agentStore.activeSessionId
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:run-started',
+      sessionId: sid,
+      turnId: 't-rw-img',
+      userMessage: {
+        id: 'u-rw-img',
+        turnId: 't-rw-img',
+        role: 'user',
+        content: '这是什么',
+        timestamp: Date.now(),
+        status: 'done',
+        images: [
+          {
+            id: 'img_1',
+            name: 'rabbit.png',
+            mimeType: 'image/png',
+            sizeBytes: 68,
+            width: 437,
+            height: 436,
+            attachmentFileName: 'img_1.png',
+            source: 'drop',
+            previewDataUrl: pngUrl,
+          },
+          {
+            id: 'img_2',
+            name: 'coffee.png',
+            mimeType: 'image/png',
+            sizeBytes: 68,
+            width: 300,
+            height: 300,
+            attachmentFileName: 'img_2.png',
+            source: 'drop',
+            previewDataUrl: pngUrl,
+          },
+        ],
+      },
+      assistantMessageId: 'a-rw-img',
+    })
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:run-finished',
+      sessionId: sid,
+      messageId: 'a-rw-img',
+      status: 'done',
+    })
+
+    // 撤回场景应完整返回 2 张 DraftImageAttachment
+    const rewindRes = await agentStore.rewindToMessage('u-rw-img', { revertFiles: false })
+    expect(rewindRes?.restoredImages).toHaveLength(2)
+    expect(rewindRes?.restoredImages[0]).toMatchObject({
+      id: 'img_1',
+      name: 'rabbit.png',
+      dataBase64: pngB64,
+      previewDataUrl: pngUrl,
+    })
+
+    // 重新塞入消息后测试编辑过滤 keptImageIds=['img_2']
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:run-started',
+      sessionId: sid,
+      turnId: 't-edit-img',
+      userMessage: rewindRes!.targetMessage,
+      assistantMessageId: 'a-edit-img',
+    })
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:run-finished',
+      sessionId: sid,
+      messageId: 'a-edit-img',
+      status: 'done',
+    })
+
+    invokeSpy.mockClear()
+    await agentStore.editMessageAndResend('u-rw-img', '只看第二张图', {
+      revertFiles: false,
+      keptImageIds: ['img_2'],
+    })
+
+    expect(invokeSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'agent:start-run',
+        prompt: '只看第二张图',
+        images: [
+          expect.objectContaining({
+            id: 'img_2',
+            name: 'coffee.png',
+            dataBase64: pngB64,
+          }),
+        ],
+      }),
+    )
 
     invokeSpy.mockRestore()
   })

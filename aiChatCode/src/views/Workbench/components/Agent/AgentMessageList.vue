@@ -23,6 +23,18 @@
             v-if="editingMessageId === msg.id"
             class="user-prompt-block is-editing"
           >
+            <ImageAttachmentStrip
+              v-if="editingImages.length > 0"
+              :images="editingImages"
+              @remove="removeEditingImage"
+              @preview="openEditingImageLightbox"
+            />
+            <FileAttachmentStrip
+              v-if="editingFiles.length > 0"
+              :files="editingFiles"
+              @remove="removeEditingFile"
+              @preview="openEditingFilePreview"
+            />
             <textarea
               ref="editTextareaRef"
               v-model="editingDraft"
@@ -45,7 +57,7 @@
                 <button
                   type="button"
                   class="edit-act-btn is-primary"
-                  :disabled="!editingDraft.trim() && !msg.images?.length"
+                  :disabled="!editingDraft.trim() && editingImages.length === 0 && editingFiles.length === 0"
                   @click="submitInlineEdit(msg)"
                 >
                   保存并重发
@@ -60,30 +72,35 @@
               :session-id="sessionId"
               @open-lightbox="openLightbox"
             />
+            <MessageFileAttachments
+              v-if="msg.files && msg.files.length > 0"
+              :files="msg.files"
+              @preview-file="openMessageFilePreview"
+            />
             <div v-if="msg.content" class="user-prompt-text">{{ msg.content }}</div>
           </div>
 
           <UserMessageActions
             v-if="editingMessageId !== msg.id"
             :age-label="formatAge(msg.timestamp)"
-            :has-copy-text="Boolean(msg.content)"
+            :has-copy-text="Boolean(msg.content.trim() || msg.images?.length || msg.files?.length)"
             :allow-mutations="allowUserMutations"
             :busy="isRunning || isAwaitingApproval"
-            @copy="copyMessage(msg.content)"
+            @copy="copyUserMessage(msg)"
             @rewind="handleRequestRewind(msg)"
             @edit="beginInlineEdit(msg)"
           />
         </div>
 
         <div v-else class="assistant-block">
-          <ReasoningCollapseCard
-            v-if="msg.reasoning"
-            :content="msg.reasoning"
-            :status="msg.reasoningStatus"
-          />
-
           <template v-for="(seg, segIdx) in getRenderSegments(msg)" :key="seg.key">
-            <div v-if="seg.kind === 'tools'" class="tool-steps-stack">
+            <ReasoningCollapseCard
+              v-if="seg.kind === 'reasoning'"
+              :content="seg.content"
+              :status="seg.status"
+            />
+
+            <div v-else-if="seg.kind === 'tools'" class="tool-steps-stack">
               <button
                 v-if="shouldShowToolGroupToggle(seg.steps)"
                 type="button"
@@ -136,6 +153,12 @@
             @open-file="(p) => emit('open-file', p)"
           />
 
+          <MessageFileAttachments
+            v-if="msg.artifacts && msg.artifacts.length > 0"
+            :artifacts="msg.artifacts"
+            @preview-artifact="openArtifactPreview"
+          />
+
           <div v-if="msg.error" class="msg-error">{{ msg.error }}</div>
 
           <div v-if="msg.status === 'stopped'" class="msg-stopped-note">
@@ -152,10 +175,11 @@
             <button
               type="button"
               class="turn-act-btn"
-              title="复制回复内容"
-              @click="copyMessage(msg.content)"
+              :title="copiedAssistantId === msg.id ? '已复制' : '复制回复内容'"
+              @click="copyAssistantMessage(msg.id, msg.content)"
             >
-              <Copy :size="13.5" :stroke-width="1.6" />
+              <Check v-if="copiedAssistantId === msg.id" :size="13.5" :stroke-width="1.8" class="is-copied" />
+              <Copy v-else :size="13.5" :stroke-width="1.6" />
             </button>
             <span class="turn-age mono-num">{{ formatAge(msg.timestamp) }}</span>
           </div>
@@ -176,26 +200,47 @@
       :initial-index="lightboxIndex"
       @close="lightboxOpen = false"
     />
+
+    <FileAttachmentPreviewModal
+      :open="filePreviewOpen"
+      :title="filePreviewTitle"
+      :loading="filePreviewLoading"
+      :error="filePreviewError"
+      :preview="filePreviewPayload"
+      @close="filePreviewOpen = false"
+      @switch-sheet="handleSwitchFilePreviewSheet"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
-import { ChevronRight, Copy } from 'lucide-vue-next'
+import { Check, ChevronRight, Copy } from 'lucide-vue-next'
 import brandLogoUrl from '@/assets/logo.png'
 import type {
   FileDiffRecord,
   LocalAgentMessage,
+  LocalFileAttachmentMeta,
+  LocalFilePreviewPayload,
+  LocalGeneratedArtifact,
   LocalToolStep,
   ProposedExecutionPlan,
 } from '../../../../../electron/ipc/protocol'
+import { useAgentTaskStore } from '@/stores/agentTask'
 import { useAppearanceStore } from '@/stores/appearance'
 import { useAuthStore } from '@/stores/auth'
 import { useDiffReviewStore } from '@/stores/diffReview'
+import type { DraftFileAttachment } from '@/utils/file-attachment'
+import type { DraftImageAttachment } from '@/utils/image-attachment'
+import { writeMessageToClipboard } from '@/utils/message-clipboard'
+import FileAttachmentPreviewModal from './FileAttachmentPreviewModal.vue'
+import FileAttachmentStrip from './FileAttachmentStrip.vue'
+import ImageAttachmentStrip from './ImageAttachmentStrip.vue'
 import InlineDiffPreviewCard from './InlineDiffPreviewCard.vue'
 import ImageLightboxModal from './ImageLightboxModal.vue'
 import MarkdownSegmentView from './MarkdownSegmentView.vue'
+import MessageFileAttachments from './MessageFileAttachments.vue'
 import MessageImageGallery, { type LightboxImageItem } from './MessageImageGallery.vue'
 import PlanApprovalCard, { type PlanModelOption } from './PlanApprovalCard.vue'
 import ReasoningCollapseCard from './ReasoningCollapseCard.vue'
@@ -261,9 +306,15 @@ const emit = defineEmits<{
   'approve-plan': [messageId: string, executorModelId?: string]
   'revise-plan': [plan: ProposedExecutionPlan]
   'rewind-message': [messageId: string]
-  'edit-message': [messageId: string, content: string]
+  'edit-message': [
+    messageId: string,
+    content: string,
+    keptImageIds?: string[],
+    keptFileIds?: string[],
+  ]
 }>()
 
+const agentStore = useAgentTaskStore()
 const appearanceStore = useAppearanceStore()
 const authStore = useAuthStore()
 const diffStore = useDiffReviewStore()
@@ -302,8 +353,26 @@ const lightboxItems = ref<LightboxImageItem[]>([])
 const lightboxIndex = ref(0)
 const editingMessageId = ref<string | null>(null)
 const editingDraft = ref('')
+const editingImages = ref<DraftImageAttachment[]>([])
+const editingInitialImageIds = ref<string[]>([])
+const editingFiles = ref<DraftFileAttachment[]>([])
+const editingInitialFileIds = ref<string[]>([])
+const filePreviewOpen = ref(false)
+const filePreviewTitle = ref('')
+const filePreviewLoading = ref(false)
+const filePreviewError = ref('')
+const filePreviewPayload = ref<LocalFilePreviewPayload | null>(null)
+const filePreviewParams = ref<{
+  sessionId?: string
+  workspaceRoot?: string
+  attachmentFileName?: string
+  sourcePath?: string
+  name?: string
+} | null>(null)
+const copiedAssistantId = ref<string | null>(null)
 const editTextareaRef = ref<HTMLTextAreaElement | HTMLTextAreaElement[] | null>(null)
 let scrollRafId: number | null = null
+let copiedAssistantTimer: ReturnType<typeof setTimeout> | null = null
 
 const openLightbox = (items: LightboxImageItem[], activeIndex: number) => {
   lightboxItems.value = items
@@ -314,13 +383,19 @@ const openLightbox = (items: LightboxImageItem[], activeIndex: number) => {
 const TOOL_COLLAPSE_THRESHOLD = 3
 
 type RenderTimelineSegment =
+  | {
+      key: string
+      kind: 'reasoning'
+      content: string
+      status: 'thinking' | 'done' | 'stopped'
+    }
   | { key: string; kind: 'text'; content: string }
   | { key: string; kind: 'tools'; steps: LocalToolStep[] }
 
 /**
  * 将消息解析为按时间顺序交错渲染的分段序列：
- * - 新会话优先按 msg.segments 真实发生顺序交替呈现旁白与工具批；
- * - 历史无 segments 的持久化消息保持「工具在上、正文在下」的兼容视图。
+ * - 新会话优先按 msg.segments 真实发生顺序交替呈现思考、旁白与工具批；
+ * - 历史无 reasoning 分段或无 segments 的持久化消息保持兼容展示。
  */
 const getRenderSegments = (msg: LocalAgentMessage): RenderTimelineSegment[] => {
   const allSteps = msg.toolSteps || []
@@ -332,9 +407,20 @@ const getRenderSegments = (msg: LocalAgentMessage): RenderTimelineSegment[] => {
 
     const result: RenderTimelineSegment[] = []
     const seenStepIds = new Set<string>()
+    let hasReasoningSegment = false
 
     for (const seg of msg.segments) {
-      if (seg.kind === 'text') {
+      if (seg.kind === 'reasoning') {
+        if (seg.content.trim()) {
+          hasReasoningSegment = true
+          result.push({
+            key: `${msg.id}:${seg.id}`,
+            kind: 'reasoning',
+            content: seg.content,
+            status: seg.status || 'done',
+          })
+        }
+      } else if (seg.kind === 'text') {
         if (seg.content.trim()) {
           result.push({
             key: `${msg.id}:${seg.id}`,
@@ -370,10 +456,27 @@ const getRenderSegments = (msg: LocalAgentMessage): RenderTimelineSegment[] => {
       })
     }
 
+    if (!hasReasoningSegment && msg.reasoning?.trim()) {
+      result.unshift({
+        key: `${msg.id}:legacy-reasoning`,
+        kind: 'reasoning',
+        content: msg.reasoning,
+        status: msg.reasoningStatus || 'done',
+      })
+    }
+
     if (result.length > 0) return result
   }
 
   const legacy: RenderTimelineSegment[] = []
+  if (msg.reasoning?.trim()) {
+    legacy.push({
+      key: `${msg.id}:legacy-reasoning`,
+      kind: 'reasoning',
+      content: msg.reasoning,
+      status: msg.reasoningStatus || 'done',
+    })
+  }
   if (allSteps.length > 0) {
     legacy.push({ key: `${msg.id}:legacy-tools`, kind: 'tools', steps: allSteps })
   }
@@ -547,6 +650,10 @@ onBeforeUnmount(() => {
     cancelAnimationFrame(scrollRafId)
     scrollRafId = null
   }
+  if (copiedAssistantTimer) {
+    clearTimeout(copiedAssistantTimer)
+    copiedAssistantTimer = null
+  }
 })
 
 const showPreStreamCue = computed(() => {
@@ -565,15 +672,19 @@ const getStreamingCueText = (msg: LocalAgentMessage): string => {
       s.status === 'pending_approval',
   )
   if (hasActiveTool) return ''
-  if (msg.reasoningStatus === 'thinking' && msg.reasoning) return ''
+  const hasActiveReasoning =
+    Boolean(
+      msg.segments?.some(
+        (seg) => seg.kind === 'reasoning' && seg.status === 'thinking',
+      ),
+    ) || (msg.reasoningStatus === 'thinking' && Boolean(msg.reasoning))
+  if (hasActiveReasoning) return ''
 
   if (!msg.content && !msg.reasoning && steps.length === 0) {
     return '正在思考与分析工作区...'
   }
   if (steps.length > 0 && !msg.content) {
-    return props.currentStepIndex > 1
-      ? `第 ${props.currentStepIndex} 步推理中...`
-      : '正在整合工具结果...'
+    return '分析推理中...'
   }
   return '正在生成回复...'
 }
@@ -599,12 +710,118 @@ const formatAge = (timestamp: number): string => {
   return `${Math.round(diffHr / 24)}d ago`
 }
 
-const copyMessage = async (content: string) => {
+const copyAssistantMessage = async (msgId: string, content: string) => {
   try {
     await navigator.clipboard.writeText(content)
-    message.success('已复制到剪贴板')
+    copiedAssistantId.value = msgId
+    if (copiedAssistantTimer) clearTimeout(copiedAssistantTimer)
+    copiedAssistantTimer = setTimeout(() => {
+      copiedAssistantId.value = null
+      copiedAssistantTimer = null
+    }, 1500)
   } catch {
     message.error('复制失败')
+  }
+}
+
+const copyUserMessage = async (msg: LocalAgentMessage) => {
+  try {
+    const hydratedImages = msg.images?.length
+      ? await agentStore.hydrateMessageImagesToDrafts(msg.images, props.sessionId || undefined)
+      : []
+    const hydratedFiles = msg.files?.length
+      ? agentStore.hydrateMessageFilesToDrafts(msg.files, props.sessionId || undefined)
+      : []
+    await writeMessageToClipboard({
+      text: msg.content,
+      images: hydratedImages,
+      files: hydratedFiles,
+    })
+  } catch {
+    message.error('复制失败')
+  }
+}
+
+const removeEditingImage = (id: string) => {
+  editingImages.value = editingImages.value.filter((item) => item.id !== id)
+}
+
+const removeEditingFile = (id: string) => {
+  editingFiles.value = editingFiles.value.filter((item) => item.id !== id)
+}
+
+const fetchFilePreview = async (
+  params: {
+    sessionId?: string
+    workspaceRoot?: string
+    attachmentFileName?: string
+    sourcePath?: string
+    name?: string
+  },
+  sheet?: string,
+) => {
+  filePreviewParams.value = params
+  filePreviewTitle.value = params.name || '文件预览'
+  filePreviewOpen.value = true
+  filePreviewLoading.value = true
+  filePreviewError.value = ''
+  try {
+    filePreviewPayload.value = await agentStore.resolveFilePreview({
+      ...params,
+      sheet,
+    })
+  } catch (err) {
+    filePreviewPayload.value = null
+    filePreviewError.value = err instanceof Error ? err.message : '预览文件失败'
+  } finally {
+    filePreviewLoading.value = false
+  }
+}
+
+const openMessageFilePreview = (file: LocalFileAttachmentMeta) => {
+  void fetchFilePreview({
+    sessionId: props.sessionId || undefined,
+    attachmentFileName: file.attachmentFileName,
+    name: file.name,
+  })
+}
+
+const openEditingFilePreview = (file: DraftFileAttachment) => {
+  void fetchFilePreview({
+    sessionId: file.existingSessionId || props.sessionId || undefined,
+    workspaceRoot: file.existingWorkspaceRoot,
+    attachmentFileName: file.existingAttachmentFileName,
+    sourcePath: file.sourcePath,
+    name: file.name,
+  })
+}
+
+const openArtifactPreview = (artifact: LocalGeneratedArtifact) => {
+  void fetchFilePreview({
+    sessionId: props.sessionId || undefined,
+    sourcePath: artifact.absolutePath,
+    attachmentFileName: artifact.storageFileName,
+    name: artifact.name,
+  })
+}
+
+const handleSwitchFilePreviewSheet = (sheetName: string) => {
+  if (!filePreviewParams.value) return
+  void fetchFilePreview(filePreviewParams.value, sheetName)
+}
+
+const openEditingImageLightbox = (index: number) => {
+  const items: LightboxImageItem[] = editingImages.value.map((img) => ({
+    id: img.id,
+    name: img.name,
+    src: img.previewDataUrl,
+    width: img.width,
+    height: img.height,
+    sizeBytes: img.sizeBytes,
+    workspaceRelativePath: img.workspaceRelativePath,
+  }))
+  if (items.length > 0) {
+    openLightbox(items, index)
   }
 }
 
@@ -623,6 +840,21 @@ const beginInlineEdit = async (msg: LocalAgentMessage) => {
   }
   editingMessageId.value = msg.id
   editingDraft.value = msg.content
+  editingInitialImageIds.value = (msg.images || []).map((img) => img.id)
+  editingImages.value = []
+  editingInitialFileIds.value = (msg.files || []).map((file) => file.id)
+  editingFiles.value = msg.files?.length
+    ? agentStore.hydrateMessageFilesToDrafts(msg.files, props.sessionId || undefined)
+    : []
+  if (msg.images?.length) {
+    const loaded = await agentStore.hydrateMessageImagesToDrafts(
+      msg.images,
+      props.sessionId || undefined,
+    )
+    if (editingMessageId.value === msg.id) {
+      editingImages.value = loaded
+    }
+  }
   await nextTick()
   const raw = editTextareaRef.value
   const el = Array.isArray(raw) ? raw[0] : raw
@@ -638,15 +870,43 @@ const beginInlineEdit = async (msg: LocalAgentMessage) => {
 const cancelInlineEdit = () => {
   editingMessageId.value = null
   editingDraft.value = ''
+  editingImages.value = []
+  editingInitialImageIds.value = []
+  editingFiles.value = []
+  editingInitialFileIds.value = []
 }
 
 const submitInlineEdit = (msg: LocalAgentMessage) => {
   const trimmed = editingDraft.value.trim()
-  if (!trimmed && !msg.images?.length) return
-  editingMessageId.value = null
-  editingDraft.value = ''
-  if (trimmed === msg.content.trim()) return
-  emit('edit-message', msg.id, trimmed)
+  const hasOriginalImages = editingInitialImageIds.value.length > 0
+  const hasOriginalFiles = editingInitialFileIds.value.length > 0
+  const keptImageIds = editingImages.value.map((item) => item.id)
+  const keptFileIds = editingFiles.value.map((item) => item.id)
+  if (!trimmed && keptImageIds.length === 0 && keptFileIds.length === 0) return
+
+  const textChanged = trimmed !== msg.content.trim()
+  const imagesChanged =
+    editingInitialImageIds.value.length !== keptImageIds.length ||
+    editingInitialImageIds.value.some((id, idx) => keptImageIds[idx] !== id)
+  const filesChanged =
+    editingInitialFileIds.value.length !== keptFileIds.length ||
+    editingInitialFileIds.value.some((id, idx) => keptFileIds[idx] !== id)
+
+  cancelInlineEdit()
+  if (!textChanged && !imagesChanged && !filesChanged) return
+  if (hasOriginalFiles) {
+    emit(
+      'edit-message',
+      msg.id,
+      trimmed,
+      hasOriginalImages ? keptImageIds : undefined,
+      keptFileIds,
+    )
+  } else if (hasOriginalImages) {
+    emit('edit-message', msg.id, trimmed, keptImageIds)
+  } else {
+    emit('edit-message', msg.id, trimmed)
+  }
 }
 
 const handleEditKeydown = (event: KeyboardEvent, msg: LocalAgentMessage) => {
@@ -706,7 +966,7 @@ watch(
 watch(
   () => {
     const last = props.messages[props.messages.length - 1]
-    return `${props.messages.length}:${last?.content.length || 0}:${last?.toolSteps?.length || 0}:${last?.segments?.length || 0}`
+    return `${props.messages.length}:${last?.content.length || 0}:${last?.reasoning?.length || 0}:${last?.toolSteps?.length || 0}:${last?.segments?.length || 0}`
   },
   async () => {
     await nextTick()
@@ -891,7 +1151,7 @@ watch(
     color 0.11s var(--erj-ease-fast);
 }
 
-.edit-act-btn:hover:not(:disabled) {
+.edit-act-btn:not(.is-primary):hover:not(:disabled) {
   border-color: var(--erj-border-strong);
   color: var(--erj-ink-primary);
 }
@@ -905,6 +1165,7 @@ watch(
 .edit-act-btn.is-primary:hover:not(:disabled) {
   border-color: var(--erj-cta-hover);
   background: var(--erj-cta-hover);
+  color: var(--erj-cta-ink);
 }
 
 .edit-act-btn:disabled {
@@ -1343,6 +1604,10 @@ watch(
 .turn-act-btn:hover {
   background: var(--erj-surface-subtle);
   color: var(--erj-ink-primary);
+}
+
+.turn-act-btn .is-copied {
+  color: var(--erj-mint);
 }
 
 .turn-age {

@@ -1,8 +1,11 @@
 <template>
   <div class="login-stage">
-    <div class="login-theme-corner">
-      <ThemeModeSegment tooltip-placement="bottom" />
-    </div>
+    <header class="login-titlebar">
+      <div class="login-titlebar-actions">
+        <ThemeModeSegment tooltip-placement="bottom" />
+      </div>
+      <WindowControls />
+    </header>
 
     <main class="login-portal">
       <header class="portal-head">
@@ -141,6 +144,7 @@ import { getCaptcha } from '@/api/auth'
 import { DEFAULT_CLOUD_API_BASE, DEFAULT_LOCAL_API_BASE } from '@/api/request'
 import ErjBrandLogo from '@/components/ErjBrandLogo.vue'
 import ThemeModeSegment from '@/components/ThemeModeSegment.vue'
+import WindowControls from '@/components/WindowControls.vue'
 import { runtimeBridge } from '@/services/runtime-bridge'
 import { useAuthStore } from '@/stores/auth'
 
@@ -252,11 +256,25 @@ onMounted(() => {
   overflow-y: auto;
 }
 
-.login-theme-corner {
+.login-titlebar {
   position: fixed;
-  top: 16px;
-  right: 20px;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
   z-index: 10;
+  -webkit-app-region: drag;
+}
+
+.login-titlebar-actions {
+  display: inline-flex;
+  align-items: center;
+  padding-right: 8px;
+  -webkit-app-region: no-drag;
 }
 
 .login-portal {

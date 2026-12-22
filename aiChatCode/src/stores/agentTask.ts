@@ -1,8 +1,10 @@
 import { computed, ref } from 'vue'
-import { defineStore } from 'pinia'
+import { acceptHMRUpdate, defineStore } from 'pinia'
 import type { SharedAiModel } from '@erj/shared'
 import {
   appendAnswerToSegments,
+  appendReasoningToSegments,
+  finishActiveReasoningSegments,
   registerToolStepInSegments,
 } from '../../electron/ipc/agent-segments'
 import {
@@ -15,8 +17,12 @@ import type {
   ActiveAgentRunSnapshot,
   AgentExecutionMode,
   ContextMentionPayload,
+  DraftFileInspectionResult,
   ExecutionPermissionMode,
   LocalAgentMessage,
+  LocalFileAttachmentInput,
+  LocalFileAttachmentMeta,
+  LocalFilePreviewPayload,
   LocalImageAttachmentInput,
   LocalImageAttachmentMeta,
   LocalSessionDetail,
@@ -26,6 +32,16 @@ import type {
   RuntimeEvent,
   SessionWorktreeBinding,
 } from '../../electron/ipc/protocol'
+import {
+  createDraftFromPersistedFile,
+  toRuntimeFileInput,
+  type DraftFileAttachment,
+} from '@/utils/file-attachment'
+import {
+  createDraftFromResolvedAttachment,
+  toRuntimeImageInput,
+  type DraftImageAttachment,
+} from '@/utils/image-attachment'
 import { getActiveChatModels } from '@/api/model'
 import {
   PREVIEW_DIFF_RECORD,
@@ -1328,7 +1344,123 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
   }
 
   /**
-   * 撤回当前会话至目标消息之前，并按需逆序回滚受影响轮次的本地文件 Checkpoint
+   * 批量读取历史消息附带图片并转换为输入舱与剪贴板可直接消费的草稿对象
+   */
+  const hydrateMessageImagesToDrafts = async (
+    images: LocalImageAttachmentMeta[] | undefined,
+    sessionId: string = activeSessionId.value,
+    workspaceRoot?: string,
+  ): Promise<DraftImageAttachment[]> => {
+    if (!images || images.length === 0) return []
+    const resolvedRoot =
+      workspaceRoot !== undefined ? workspaceRoot : resolveRewindStorageRoot(sessionId)
+    const restored: DraftImageAttachment[] = []
+    for (const meta of images) {
+      const dataUrl = await resolveAttachmentPreview(meta, {
+        sessionId,
+        workspaceRoot: resolvedRoot,
+      })
+      if (!dataUrl) continue
+      restored.push(createDraftFromResolvedAttachment(meta, dataUrl))
+    }
+    return restored
+  }
+
+  const resolveSessionStorageRootForUi = (
+    sessionId?: string,
+    workspaceRoot?: string,
+  ): string => {
+    const workspaceStore = useWorkspaceStore()
+    const sid = sessionId || activeSessionId.value
+    const bucket = sessionStates.value[sid]
+    const sessionMeta = sessions.value.find((s) => s.id === sid)
+    const isStandaloneTarget =
+      workspaceRoot !== undefined
+        ? !workspaceRoot.trim()
+        : Boolean(bucket?.standalone) ||
+          (sessionMeta
+            ? !sessionMeta.workspaceRoot.trim()
+            : !bucket?.workspaceRoot?.trim() && !workspaceStore.workspaceRoot.trim())
+    return isStandaloneTarget
+      ? ''
+      : workspaceRoot ||
+        bucket?.workspaceRoot ||
+        bucket?.worktree?.parentWorkspaceRoot ||
+        sessionMeta?.workspaceRoot ||
+        workspaceStore.primaryProjectRoot ||
+        workspaceStore.workspaceRoot
+  }
+
+  /**
+   * 轻量探测待发送草稿文件元信息（工作表、页数、行数、编码与估算 Token）
+   */
+  const inspectDraftFile = async (params: {
+    sourcePath?: string
+    name?: string
+    dataBase64?: string
+    workspaceRelativePath?: string
+  }): Promise<DraftFileInspectionResult | null> => {
+    if (!runtimeBridge.isElectronRuntimeAvailable()) return null
+    return runtimeBridge.invoke<DraftFileInspectionResult>({
+      type: 'file:inspect-draft',
+      sourcePath: params.sourcePath,
+      name: params.name,
+      dataBase64: params.dataBase64,
+      workspaceRelativePath: params.workspaceRelativePath,
+    })
+  }
+
+  /**
+   * 读取草稿文件、已落盘消息附件或助手产物的结构化预览载荷
+   */
+  const resolveFilePreview = async (params: {
+    sessionId?: string
+    workspaceRoot?: string
+    attachmentFileName?: string
+    sourcePath?: string
+    dataBase64?: string
+    name?: string
+    sheet?: string
+    maxRows?: number
+    maxLines?: number
+  }): Promise<LocalFilePreviewPayload> => {
+    if (!runtimeBridge.isElectronRuntimeAvailable()) {
+      throw new Error('离线预览模式暂不支持解析本地文件内容')
+    }
+    const sid = params.sessionId || activeSessionId.value
+    const storageRoot = resolveSessionStorageRootForUi(sid, params.workspaceRoot)
+    return runtimeBridge.invoke<LocalFilePreviewPayload>({
+      type: 'session:read-file-preview',
+      workspaceRoot: storageRoot,
+      sessionId: sid,
+      attachmentFileName: params.attachmentFileName,
+      sourcePath: params.sourcePath,
+      dataBase64: params.dataBase64,
+      name: params.name,
+      sheet: params.sheet,
+      maxRows: params.maxRows,
+      maxLines: params.maxLines,
+    })
+  }
+
+  /**
+   * 将消息内已落盘文件元数据还原为输入舱可编辑草稿数组（撤回、编辑、复合复制共用）
+   */
+  const hydrateMessageFilesToDrafts = (
+    files: LocalFileAttachmentMeta[] | undefined,
+    sessionId?: string,
+    workspaceRoot?: string,
+  ): DraftFileAttachment[] => {
+    if (!files || files.length === 0) return []
+    const sid = sessionId || activeSessionId.value
+    const storageRoot = resolveSessionStorageRootForUi(sid, workspaceRoot)
+    return files.map((meta) =>
+      createDraftFromPersistedFile(meta, { sessionId: sid, workspaceRoot: storageRoot }),
+    )
+  }
+
+  /**
+   * 撤回当前会话至目标消息之前，并按需逆序回滚受影响轮次的本地文件 Checkpoint（同时还原原消息图片与文件附件）
    */
   const rewindToMessage = async (
     targetMessageId: string,
@@ -1346,6 +1478,18 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
       throw new Error('目标消息不存在，无法撤回')
     }
 
+    const storageRoot = resolveRewindStorageRoot(sid)
+    const restoredImages = await hydrateMessageImagesToDrafts(
+      preview.targetMessage.images,
+      sid,
+      storageRoot,
+    )
+    const restoredFiles = hydrateMessageFilesToDrafts(
+      preview.targetMessage.files,
+      sid,
+      storageRoot,
+    )
+
     const authStore = useAuthStore()
     const diffStore = useDiffReviewStore()
     if (options.revertFiles && preview.affectedTurnIds.length > 0) {
@@ -1357,7 +1501,6 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     const targetIdx = bucket.messages.findIndex((m) => m.id === targetMessageId)
     let nextMessages = bucket.messages.slice(0, Math.max(0, targetIdx))
     if (!authStore.isUiPreviewMode) {
-      const storageRoot = resolveRewindStorageRoot(sid)
       const res = await runtimeBridge.invoke<{
         messages: LocalAgentMessage[]
         removedCount: number
@@ -1383,17 +1526,19 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     )
     return {
       targetMessage: preview.targetMessage,
+      restoredImages,
+      restoredFiles,
       removedCount: preview.removedCount,
     }
   }
 
   /**
-   * 原地编辑已发送用户消息并从该节点重新发起对话（保留原有图片附件）
+   * 原地编辑已发送用户消息并从该节点重新发起对话（按需保留或筛选原有图片与文件附件）
    */
   const editMessageAndResend = async (
     targetMessageId: string,
     nextContent: string,
-    options: { revertFiles: boolean },
+    options: { revertFiles: boolean; keptImageIds?: string[]; keptFileIds?: string[] },
   ) => {
     const cleanText = nextContent.trim()
     const sid = activeSessionId.value
@@ -1401,40 +1546,36 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     if (!preview) {
       throw new Error('目标消息不存在，无法编辑')
     }
-    if (!cleanText && !preview.targetMessage.images?.length) {
+    const keptImageSet = Array.isArray(options.keptImageIds)
+      ? new Set(options.keptImageIds)
+      : null
+    const sourceImages = (preview.targetMessage.images || []).filter(
+      (meta) => !keptImageSet || keptImageSet.has(meta.id),
+    )
+    const keptFileSet = Array.isArray(options.keptFileIds)
+      ? new Set(options.keptFileIds)
+      : null
+    const sourceFiles = (preview.targetMessage.files || []).filter(
+      (meta) => !keptFileSet || keptFileSet.has(meta.id),
+    )
+    if (!cleanText && sourceImages.length === 0 && sourceFiles.length === 0) {
       throw new Error('消息内容不能为空')
     }
 
-    const restoredImages: LocalImageAttachmentInput[] = []
-    if (preview.targetMessage.images?.length) {
-      const storageRoot = resolveRewindStorageRoot(sid)
-      for (const meta of preview.targetMessage.images) {
-        const dataUrl = await resolveAttachmentPreview(meta, {
-          sessionId: sid,
-          workspaceRoot: storageRoot,
-        })
-        if (!dataUrl) continue
-        const commaIdx = dataUrl.indexOf(',')
-        const dataBase64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl
-        restoredImages.push({
-          id: meta.id,
-          name: meta.name,
-          mimeType: meta.mimeType,
-          sizeBytes: meta.sizeBytes,
-          width: meta.width,
-          height: meta.height,
-          source: meta.source,
-          dataBase64,
-          ...(meta.workspaceRelativePath
-            ? { workspaceRelativePath: meta.workspaceRelativePath }
-            : {}),
-        })
-      }
-    }
+    const storageRoot = resolveRewindStorageRoot(sid)
+    const restoredDrafts = await hydrateMessageImagesToDrafts(
+      sourceImages,
+      sid,
+      storageRoot,
+    )
+    const restoredImages = restoredDrafts.map(toRuntimeImageInput)
+    const restoredFileDrafts = hydrateMessageFilesToDrafts(sourceFiles, sid, storageRoot)
+    const restoredFiles = restoredFileDrafts.map(toRuntimeFileInput)
 
     await rewindToMessage(targetMessageId, { revertFiles: options.revertFiles })
     await startTask(cleanText, [], {
       images: restoredImages.length > 0 ? restoredImages : undefined,
+      files: restoredFiles.length > 0 ? restoredFiles : undefined,
     })
   }
 
@@ -1444,6 +1585,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     options?: {
       contextMentions?: ContextMentionPayload[]
       images?: LocalImageAttachmentInput[]
+      files?: LocalFileAttachmentInput[]
       activatedSkills?: string[]
       approvedPlan?: ProposedExecutionPlan
     },
@@ -1456,6 +1598,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     const useByok = layoutStore.byokConfig.enabled
     const resolvedModelId = effectiveModelId.value
     const attachedImages = options?.images || []
+    const attachedFiles = options?.files || []
     if (useByok) {
       if (!layoutStore.isByokActive) {
         throw new Error('已启用自有 Key (BYOK)，请先在「模型与自有 Key」完善 Base URL、API Key 与模型 ID')
@@ -1497,13 +1640,15 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     bucket.startedAt = Date.now()
     if (!bucket.titleHint) {
       const compactPrompt = prompt.replace(/\s+/g, ' ').trim()
-      const imageFallbackTitle =
-        attachedImages.length > 0
-          ? `图片分析 · ${attachedImages[0]?.name || '截图'}`
-          : ''
+      const fileFallbackTitle =
+        attachedFiles.length > 0
+          ? `文件处理 · ${attachedFiles[0]?.name || '附件'}`
+          : attachedImages.length > 0
+            ? `图片分析 · ${attachedImages[0]?.name || '截图'}`
+            : ''
       bucket.titleHint =
         (compactPrompt.length > 36 ? `${compactPrompt.slice(0, 36)}…` : compactPrompt) ||
-        imageFallbackTitle
+        fileFallbackTitle
     }
 
     // 若新会话尚未落盘，先乐观登记至侧栏对应分区（项目下或「会话」分区），便于切走后随时查看并发进度
@@ -1545,6 +1690,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
         mentionedFiles: standaloneRun ? undefined : mentionedFiles,
         contextMentions: options?.contextMentions,
         images: attachedImages.length > 0 ? attachedImages : undefined,
+        files: attachedFiles.length > 0 ? attachedFiles : undefined,
         activatedSkills: options?.activatedSkills,
         manualRuleIds:
           ecosystemStore.manualActiveRuleIds.length > 0
@@ -1881,13 +2027,23 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
         if (target) {
           target.reasoning = `${target.reasoning || ''}${event.delta}`
           target.reasoningStatus = 'thinking'
+          target.segments = appendReasoningToSegments(
+            target.segments || [],
+            event.delta,
+          )
         }
         break
       }
       case 'agent:reasoning-done': {
         const target = bucket.messages.find((m) => m.id === event.messageId)
-        if (target && target.reasoning) {
-          target.reasoningStatus = 'done'
+        if (target) {
+          if (target.reasoning) {
+            target.reasoningStatus = 'done'
+          }
+          target.segments = finishActiveReasoningSegments(
+            target.segments || [],
+            'done',
+          )
         }
         break
       }
@@ -1941,6 +2097,16 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
         }
         break
       }
+      case 'agent:artifact-created': {
+        const target = bucket.messages.find((m) => m.id === event.messageId)
+        if (target) {
+          const current = target.artifacts || []
+          if (!current.some((item) => item.id === event.artifact.id)) {
+            target.artifacts = [...current, event.artifact]
+          }
+        }
+        break
+      }
       case 'agent:run-finished': {
         const target = bucket.messages.find((m) => m.id === event.messageId)
         if (target) {
@@ -1951,15 +2117,20 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
           if (typeof event.cleanedContent === 'string') {
             target.content = event.cleanedContent
           }
+          const reasoningEndStatus = event.status === 'stopped' ? 'stopped' : 'done'
           if (Array.isArray(event.segments)) {
             target.segments = event.segments
+          } else if (target.segments?.length) {
+            target.segments = finishActiveReasoningSegments(
+              target.segments,
+              reasoningEndStatus,
+            )
           }
           if (event.proposedPlan !== undefined) {
             target.proposedPlan = event.proposedPlan
           }
           if (target.reasoningStatus === 'thinking') {
-            target.reasoningStatus =
-              event.status === 'stopped' ? 'stopped' : 'done'
+            target.reasoningStatus = reasoningEndStatus
           }
         }
         if (event.status === 'done') {
@@ -1995,6 +2166,10 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     recommendedVisionModel,
     switchToRecommendedVisionModel,
     resolveAttachmentPreview,
+    inspectDraftFile,
+    resolveFilePreview,
+    hydrateMessageImagesToDrafts,
+    hydrateMessageFilesToDrafts,
     maxContextWindow,
     contextBreakdown,
     estimatedContextTokens,
@@ -2058,3 +2233,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     resetPreviewSession,
   }
 })
+
+if (import.meta.hot) {
+  import.meta.hot.accept(acceptHMRUpdate(useAgentTaskStore, import.meta.hot))
+}

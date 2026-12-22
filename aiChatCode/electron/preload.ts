@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import type {
   DesktopUpdateDownloadPayload,
   DesktopUpdateDownloadResult,
@@ -24,6 +24,22 @@ const erjCodeAPI = {
   },
   selectWorkspaceDirectory: (): Promise<string | null> =>
     ipcRenderer.invoke('erj-code:select-workspace'),
+  selectAttachmentFiles: (): Promise<string[]> =>
+    ipcRenderer.invoke('erj-code:select-attachment-files'),
+  getPathForFile: (file: File): string => {
+    try {
+      return webUtils.getPathForFile(file) || ''
+    } catch {
+      return ''
+    }
+  },
+  openLocalFile: (filePath: string): Promise<{ opened: boolean; error?: string }> =>
+    ipcRenderer.invoke('erj-code:open-local-file', filePath),
+  saveArtifactAs: (payload: {
+    sourcePath: string
+    defaultFileName: string
+  }): Promise<{ saved: boolean; filePath?: string; error?: string }> =>
+    ipcRenderer.invoke('erj-code:save-artifact-as', payload),
   saveCredentials: (token: string): Promise<boolean> =>
     ipcRenderer.invoke('erj-code:save-credentials', token),
   loadCredentials: (): Promise<string | null> =>
@@ -38,6 +54,33 @@ const erjCodeAPI = {
     ipcRenderer.invoke('erj-code:get-zoom-factor'),
   setZoomFactor: (factor: number): Promise<number> =>
     ipcRenderer.invoke('erj-code:set-zoom-factor', factor),
+  windowMinimize: (): Promise<void> =>
+    ipcRenderer.invoke('erj-code:window-minimize'),
+  windowToggleMaximize: (): Promise<boolean> =>
+    ipcRenderer.invoke('erj-code:window-toggle-maximize'),
+  windowClose: (): Promise<void> =>
+    ipcRenderer.invoke('erj-code:window-close'),
+  windowIsMaximized: (): Promise<boolean> =>
+    ipcRenderer.invoke('erj-code:window-is-maximized'),
+  setWindowTheme: (theme: 'light' | 'dark'): Promise<void> =>
+    ipcRenderer.invoke('erj-code:set-window-theme', theme),
+  writeRichClipboard: (payload: {
+    text?: string
+    html?: string
+    imageDataUrl?: string
+  }): Promise<boolean> =>
+    ipcRenderer.invoke('erj-code:write-rich-clipboard', payload),
+  onWindowMaximizedChange: (
+    listener: (maximized: boolean) => void,
+  ): (() => void) => {
+    const handler = (_ipcEvent: IpcRendererEvent, maximized: boolean) => {
+      listener(maximized)
+    }
+    ipcRenderer.on('erj-code:window-maximized-changed', handler)
+    return () => {
+      ipcRenderer.off('erj-code:window-maximized-changed', handler)
+    }
+  },
   downloadUpdate: (
     payload: DesktopUpdateDownloadPayload,
   ): Promise<DesktopUpdateDownloadResult> =>

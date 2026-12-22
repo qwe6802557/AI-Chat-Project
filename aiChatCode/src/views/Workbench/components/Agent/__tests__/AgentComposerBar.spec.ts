@@ -421,4 +421,72 @@ describe('AgentComposerBar', () => {
       '深度查看 D:\\newProject\\stw-s2-web 项目代码 和 /stw-web-with-notes 内的文档内容\n后续段落',
     )
   })
+
+  it('restoreDraft 同步还原撤回文案与图片附件，且粘贴 ERJ 复合图文剪贴板时无损还原多图不重复首图', async () => {
+    const pngB64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+    const pngUrl = `data:image/png;base64,${pngB64}`
+
+    const wrapper = mount(AgentComposerBar, {
+      global: {
+        stubs: {
+          teleport: true,
+          NewSessionContextBar: { template: '<div />' },
+          ContextRingMeter: { template: '<div />' },
+          ImageLightboxModal: { template: '<div />' },
+        },
+      },
+    })
+
+    const vm = wrapper.vm as unknown as {
+      restoreDraft: (prompt: string, images?: unknown[]) => void
+    }
+    vm.restoreDraft('撤回回填测试', [
+      {
+        id: 'img_r1',
+        name: 'rewound.png',
+        mimeType: 'image/png',
+        dataBase64: pngB64,
+        sizeBytes: 68,
+        width: 437,
+        height: 436,
+        source: 'drop',
+        previewDataUrl: pngUrl,
+      },
+    ])
+    await wrapper.vm.$nextTick()
+
+    expect((wrapper.find('.composer-textarea').element as HTMLTextAreaElement).value).toBe(
+      '撤回回填测试',
+    )
+    expect(wrapper.findAll('.image-strip .thumb-tile')).toHaveLength(1)
+
+    // 清空后模拟从 ERJ Code 复合复制粘贴 2 张图 + 原生 image/png 槽位，应只还原 2 张不重复
+    await wrapper.find('.image-strip .remove-btn').trigger('click')
+    expect(wrapper.findAll('.image-strip .thumb-tile')).toHaveLength(0)
+
+    const clipHtml = `<div data-erj-message-clip="1"><img data-erj-img="1" data-name="p1.png" data-mime="image/png" data-width="100" data-height="100" src="${pngUrl}" /><img data-erj-img="1" data-name="p2.png" data-mime="image/png" data-width="200" data-height="200" src="${pngUrl}" /><p>这是什么</p></div>`
+    const fakePngFile = new File([new Uint8Array([137, 80, 78, 71])], 'dup.png', {
+      type: 'image/png',
+    })
+    await wrapper.find('.composer-textarea').trigger('paste', {
+      clipboardData: {
+        getData: (type: string) =>
+          type === 'text/html' ? clipHtml : type === 'text/plain' ? '这是什么' : '',
+        items: [
+          {
+            kind: 'file',
+            type: 'image/png',
+            getAsFile: () => fakePngFile,
+          },
+        ],
+      },
+    })
+    await wrapper.vm.$nextTick()
+
+    const tiles = wrapper.findAll('.image-strip .thumb-tile')
+    expect(tiles).toHaveLength(2)
+    expect(tiles[0]?.attributes('title')).toContain('p1.png')
+    expect(tiles[1]?.attributes('title')).toContain('p2.png')
+  })
 })

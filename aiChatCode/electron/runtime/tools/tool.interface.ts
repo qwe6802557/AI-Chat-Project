@@ -3,6 +3,7 @@ import type {
   AgentExecutionMode,
   CloudRagCitationItem,
   FileDiffRecord,
+  LocalGeneratedArtifact,
   SharedPptStylePreference,
   SharedPresentationSummary,
   SubagentExecutionSnapshot,
@@ -36,6 +37,51 @@ export interface SubagentDelegateResult {
 }
 
 /**
+ * 工具层注入的本地附件解析与产物导出抽象（通过接口解耦，避免远端 SSH 单文件产物引入解析依赖）
+ */
+export interface ILocalFileAttachmentService {
+  isStructuredDocumentPath(filePath: string): boolean
+  readAttachmentSlice(params: {
+    fileId: string
+    sheet?: string
+    startRow?: number
+    endRow?: number
+    columns?: string[]
+    startPage?: number
+    endPage?: number
+    startLine?: number
+    endLine?: number
+    query?: string
+    summarizeColumn?: string
+  }): Promise<{ ok: boolean; summary: string; content: string }>
+  readStructuredWorkspaceDocument(
+    filePath: string,
+    displayName: string,
+    params?: {
+      sheet?: string
+      startRow?: number
+      endRow?: number
+      startPage?: number
+      endPage?: number
+      startLine?: number
+      endLine?: number
+      query?: string
+    },
+  ): Promise<{ summary: string; content: string }>
+  exportArtifact(params: {
+    fileName: string
+    format: 'xlsx' | 'csv' | 'txt' | 'md' | 'json'
+    content?: string
+    sheets?: Array<{
+      name: string
+      headers: string[]
+      rows: Array<Array<string | number | boolean | null | undefined>>
+    }>
+    workspaceRelativePath?: string
+  }): Promise<LocalGeneratedArtifact>
+}
+
+/**
  * 本地工具执行上下文
  */
 export interface LocalToolContext {
@@ -46,6 +92,7 @@ export interface LocalToolContext {
   terminalManager: TerminalManagerService
   skillRegistry?: SkillRegistryService
   cloudSyncClient?: CloudSyncClient
+  fileAttachmentService?: ILocalFileAttachmentService
   boundKnowledgeBaseIds?: string[]
   explicitMentionKbIds?: string[]
   explicitMentionDocIds?: string[]
@@ -58,6 +105,7 @@ export interface LocalToolContext {
   onFileChanged?: (diff: FileDiffRecord) => void
   onCommandOutput?: (chunk: string) => void
   onPresentationGenerated?: (presentation: SharedPresentationSummary) => void
+  onArtifactCreated?: (artifact: LocalGeneratedArtifact) => void
   delegateSubagent?: (input: SubagentDelegateInput) => Promise<SubagentDelegateResult>
 }
 

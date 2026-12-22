@@ -2,11 +2,13 @@ import type { CodeToolDefinition } from '@erj/shared'
 import type { AgentExecutionMode } from '../../ipc/protocol'
 import { delegateSubagentTool } from './delegate-subagent.tool'
 import { editFileTool } from './edit-file.tool'
+import { exportFileArtifactTool } from './export-file-artifact.tool'
 import { generatePresentationTool } from './generate-presentation.tool'
 import { gitInspectTool } from './git-inspect.tool'
 import { grepSearchTool } from './grep-search.tool'
 import { listDirTool } from './list-dir.tool'
 import { loadSkillTool } from './load-skill.tool'
+import { readAttachmentFileTool } from './read-attachment-file.tool'
 import { readFileTool } from './read-file.tool'
 import { readKnowledgeChunkContextTool } from './read-knowledge-chunk-context.tool'
 import { recallCloudMemoryTool } from './recall-cloud-memory.tool'
@@ -36,6 +38,8 @@ export class ToolRegistryService {
       runCommandTool,
       gitInspectTool,
       loadSkillTool,
+      readAttachmentFileTool,
+      exportFileArtifactTool,
       delegateSubagentTool,
       searchKnowledgeBaseTool,
       readKnowledgeChunkContextTool,
@@ -80,11 +84,17 @@ export class ToolRegistryService {
   }
 
   /**
-   * 判断工具是否依赖本地项目工作区（load_skill 与外部 MCP 工具可在不关联项目的独立会话中使用）
+   * 判断工具是否依赖本地项目工作区（load_skill、附件深读/导出及外部 MCP/云端工具可在独立会话中使用）
    */
   requiresWorkspace(tool: ILocalTool): boolean {
     if (tool.source === 'mcp' || tool.source === 'cloud') return false
-    if (tool.name === 'load_skill') return false
+    if (
+      tool.name === 'load_skill' ||
+      tool.name === 'read_attachment_file' ||
+      tool.name === 'export_file_artifact'
+    ) {
+      return false
+    }
     return true
   }
 
@@ -98,6 +108,7 @@ export class ToolRegistryService {
       hasSkills?: boolean
       hasWorkspace?: boolean
       hasCloudAuth?: boolean
+      hasFileAttachments?: boolean
       enabledPluginIds?: string[]
       activeSilentToolNames?: string[]
     },
@@ -105,10 +116,13 @@ export class ToolRegistryService {
     const includeLoadSkill = options?.hasSkills === true
     const hasWorkspace = options?.hasWorkspace !== false
     const hasCloudAuth = options?.hasCloudAuth === true
+    const hasFileAttachments = options?.hasFileAttachments === true
     const enabledPlugins = new Set(options?.enabledPluginIds ?? ['erj-ppt'])
     const activeSilentSet = new Set(options?.activeSilentToolNames ?? [])
     const builtins = Array.from(this.builtinTools.values()).filter((tool) => {
       if (tool.name === 'load_skill') return includeLoadSkill
+      if (tool.name === 'read_attachment_file') return hasFileAttachments
+      if (tool.name === 'export_file_artifact') return hasFileAttachments || !hasWorkspace
       if (tool.source === 'cloud' && !hasCloudAuth) return false
       if (tool.name === 'generate_presentation' && !enabledPlugins.has('erj-ppt')) {
         return false

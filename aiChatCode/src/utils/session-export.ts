@@ -35,6 +35,12 @@ export function formatSessionAsMarkdown(detail: LocalSessionDetail): string {
         lines.push(`> 附带图片: ${msg.images.map((img) => img.name || img.attachmentFileName).join(', ')}`)
         lines.push('')
       }
+      if (msg.files && msg.files.length > 0) {
+        lines.push(
+          `> 附带文件: ${msg.files.map((f) => `${f.name} (${f.summaryLabel})`).join(', ')}`,
+        )
+        lines.push('')
+      }
       if (msg.content.trim()) {
         lines.push(msg.content.trim())
         lines.push('')
@@ -45,29 +51,78 @@ export function formatSessionAsMarkdown(detail: LocalSessionDetail): string {
     lines.push(`## ERJ Code · ${timeLabel}`)
     lines.push('')
 
-    if (msg.reasoning?.trim()) {
-      lines.push('<details>')
-      lines.push('<summary>思考过程</summary>')
-      lines.push('')
-      lines.push(msg.reasoning.trim())
-      lines.push('')
-      lines.push('</details>')
-      lines.push('')
-    }
+    const hasReasoningTimeline = Boolean(
+      msg.segments?.some((seg) => seg.kind === 'reasoning'),
+    )
 
-    if (msg.toolSteps && msg.toolSteps.length > 0) {
-      lines.push('### 执行轨迹')
-      lines.push('')
-      for (const step of msg.toolSteps) {
-        const summaryPart = step.summary ? ` — \`${step.summary}\`` : ''
-        const durationPart = step.durationMs !== undefined ? ` (${step.durationMs}ms)` : ''
-        lines.push(`- **${step.title}**${summaryPart}${durationPart} [${step.status}]`)
+    if (hasReasoningTimeline && msg.segments) {
+      const stepMap = new Map((msg.toolSteps || []).map((step) => [step.id, step]))
+      for (const seg of msg.segments) {
+        if (seg.kind === 'reasoning' && seg.content.trim()) {
+          lines.push('<details>')
+          lines.push('<summary>思考过程</summary>')
+          lines.push('')
+          lines.push(seg.content.trim())
+          lines.push('')
+          lines.push('</details>')
+          lines.push('')
+        } else if (seg.kind === 'tools') {
+          const steps = seg.stepIds
+            .map((id) => stepMap.get(id))
+            .filter((s): s is NonNullable<typeof s> => Boolean(s))
+          if (steps.length > 0) {
+            lines.push('### 执行轨迹')
+            lines.push('')
+            for (const step of steps) {
+              const summaryPart = step.summary ? ` — \`${step.summary}\`` : ''
+              const durationPart =
+                step.durationMs !== undefined ? ` (${step.durationMs}ms)` : ''
+              lines.push(
+                `- **${step.title}**${summaryPart}${durationPart} [${step.status}]`,
+              )
+            }
+            lines.push('')
+          }
+        } else if (seg.kind === 'text' && seg.content.trim()) {
+          lines.push(seg.content.trim())
+          lines.push('')
+        }
       }
-      lines.push('')
+    } else {
+      if (msg.reasoning?.trim()) {
+        lines.push('<details>')
+        lines.push('<summary>思考过程</summary>')
+        lines.push('')
+        lines.push(msg.reasoning.trim())
+        lines.push('')
+        lines.push('</details>')
+        lines.push('')
+      }
+
+      if (msg.toolSteps && msg.toolSteps.length > 0) {
+        lines.push('### 执行轨迹')
+        lines.push('')
+        for (const step of msg.toolSteps) {
+          const summaryPart = step.summary ? ` — \`${step.summary}\`` : ''
+          const durationPart = step.durationMs !== undefined ? ` (${step.durationMs}ms)` : ''
+          lines.push(`- **${step.title}**${summaryPart}${durationPart} [${step.status}]`)
+        }
+        lines.push('')
+      }
+
+      if (msg.content.trim()) {
+        lines.push(msg.content.trim())
+        lines.push('')
+      }
     }
 
-    if (msg.content.trim()) {
-      lines.push(msg.content.trim())
+    if (msg.artifacts && msg.artifacts.length > 0) {
+      lines.push('### 生成的文件产物')
+      lines.push('')
+      for (const art of msg.artifacts) {
+        const loc = art.relativePath ? ` · \`${art.relativePath}\`` : ''
+        lines.push(`- **${art.name}** (${art.summaryLabel}${loc})`)
+      }
       lines.push('')
     }
 

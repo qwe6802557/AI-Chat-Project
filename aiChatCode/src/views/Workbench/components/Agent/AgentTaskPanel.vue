@@ -96,6 +96,8 @@ const rewindDialog = reactive<{
   mode: 'rewind' | 'edit'
   messageId: string
   pendingContent: string
+  pendingKeptImageIds: string[] | undefined
+  pendingKeptFileIds: string[] | undefined
   removedCount: number
   affectedFiles: string[]
   submitting: boolean
@@ -104,6 +106,8 @@ const rewindDialog = reactive<{
   mode: 'rewind',
   messageId: '',
   pendingContent: '',
+  pendingKeptImageIds: undefined,
+  pendingKeptFileIds: undefined,
   removedCount: 0,
   affectedFiles: [],
   submitting: false,
@@ -205,12 +209,19 @@ const handleRequestRewind = (messageId: string) => {
   rewindDialog.mode = 'rewind'
   rewindDialog.messageId = messageId
   rewindDialog.pendingContent = preview.targetMessage.content
+  rewindDialog.pendingKeptImageIds = undefined
+  rewindDialog.pendingKeptFileIds = undefined
   rewindDialog.removedCount = preview.removedCount
   rewindDialog.affectedFiles = preview.affectedFiles
   rewindDialog.open = true
 }
 
-const handleEditMessage = async (messageId: string, nextContent: string) => {
+const handleEditMessage = async (
+  messageId: string,
+  nextContent: string,
+  keptImageIds?: string[],
+  keptFileIds?: string[],
+) => {
   const preview = agentStore.getRewindPreview(messageId)
   if (!preview) return
   // 存在可回滚的文件快照时先显式确认；无快照时直接就地重发保持流畅
@@ -218,13 +229,19 @@ const handleEditMessage = async (messageId: string, nextContent: string) => {
     rewindDialog.mode = 'edit'
     rewindDialog.messageId = messageId
     rewindDialog.pendingContent = nextContent
+    rewindDialog.pendingKeptImageIds = keptImageIds
+    rewindDialog.pendingKeptFileIds = keptFileIds
     rewindDialog.removedCount = preview.removedCount
     rewindDialog.affectedFiles = preview.affectedFiles
     rewindDialog.open = true
     return
   }
   try {
-    await agentStore.editMessageAndResend(messageId, nextContent, { revertFiles: false })
+    await agentStore.editMessageAndResend(messageId, nextContent, {
+      revertFiles: false,
+      keptImageIds,
+      keptFileIds,
+    })
   } catch (err) {
     message.error(err instanceof Error ? err.message : '编辑重发失败')
   }
@@ -238,14 +255,24 @@ const confirmRewindDialog = async (payload: { revertFiles: boolean }) => {
       await agentStore.editMessageAndResend(
         rewindDialog.messageId,
         rewindDialog.pendingContent,
-        payload,
+        {
+          ...payload,
+          keptImageIds: rewindDialog.pendingKeptImageIds,
+          keptFileIds: rewindDialog.pendingKeptFileIds,
+        },
       )
     } else {
       const result = await agentStore.rewindToMessage(rewindDialog.messageId, payload)
-      if (result?.targetMessage.content) {
-        composerRef.value?.applyStarterPrompt(result.targetMessage.content)
+      if (result) {
+        const restoredContent = result.targetMessage?.content ?? ''
+        const restoredImages = Array.isArray(result.restoredImages)
+          ? result.restoredImages
+          : []
+        const restoredFiles = Array.isArray(result.restoredFiles)
+          ? result.restoredFiles
+          : []
+        composerRef.value?.restoreDraft(restoredContent, restoredImages, restoredFiles)
       }
-      message.success('已撤回至该条消息')
     }
     rewindDialog.open = false
   } catch (err) {

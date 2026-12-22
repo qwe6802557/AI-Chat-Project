@@ -57,13 +57,13 @@
           type="button"
           :class="['match-row', 'plus-item', { active: plusActiveKey === 'action:image' }]"
           role="menuitem"
-          title="选择本地截图、UI 原型或报错图片（单轮最多 4 张）"
+          title="选择表格、文档、文本、代码或截图（支持混合多选、拖拽与 Ctrl+V 粘贴）"
           @mouseenter="plusActiveKey = 'action:image'"
           @mousedown.prevent="selectPlusImage()"
         >
-          <ImagePlus :size="15" :stroke-width="1.6" class="match-icon" />
-          <span class="match-name">添加图片</span>
-          <span class="match-desc">上传截图或设计稿（支持 Ctrl+V 粘贴与拖放，最多 4 张）</span>
+          <Paperclip :size="15" :stroke-width="1.6" class="match-icon" />
+          <span class="match-name">添加文件或图片</span>
+          <span class="match-desc">支持 xlsx/csv/pdf/docx/pptx/txt/代码 与图片（支持拖拽、粘贴）</span>
         </button>
 
         <button
@@ -162,7 +162,7 @@
       <input
         ref="fileInputRef"
         type="file"
-        accept="image/png,image/jpeg,image/webp,image/gif"
+        :accept="UNIVERSAL_FILE_ACCEPT"
         multiple
         class="hidden-file-input"
         tabindex="-1"
@@ -210,8 +210,8 @@
         </div>
 
         <div v-if="isDragOver" class="drop-overlay" aria-hidden="true">
-          <ImagePlus :size="18" :stroke-width="1.7" />
-          <span>松开即可添加图片（单轮最多 4 张，高保真压缩）</span>
+          <Paperclip :size="18" :stroke-width="1.7" />
+          <span>松开即可添加文件或图片（表格 / PDF / Word / PPT / 文本 / 代码 / 截图）</span>
         </div>
 
         <div class="composer-box">
@@ -220,6 +220,13 @@
             :images="draftImages"
             @remove="removeDraftImage"
             @preview="openComposerLightbox"
+          />
+
+          <FileAttachmentStrip
+            v-if="draftFiles.length > 0"
+            :files="draftFiles"
+            @remove="removeDraftFile"
+            @preview="openDraftFilePreview"
           />
 
           <textarea
@@ -232,8 +239,8 @@
                 : compact
                   ? '输入消息、@ 引用文件或 / 技能'
                   : agentStore.isActiveSessionStandalone
-                    ? '输入消息，/ 选择技能，Ctrl+V 粘贴截图'
-                    : '输入消息，@ 引用文件，/ 选择技能，Ctrl+V 粘贴截图'
+                    ? '输入消息，/ 选择技能，拖拽或粘贴图片/文件'
+                    : '输入消息，@ 引用文件，/ 选择技能，拖拽或粘贴图片/文件'
             "
             :rows="1"
             @input="syncCaretPosition"
@@ -409,10 +416,10 @@
             </ErjPopover>
 
             <ContextRingMeter
-              :percent="agentStore.contextBreakdown.percent"
-              :estimated-tokens="agentStore.contextBreakdown.totalUsedTokens"
+              :percent="effectiveContextPercent"
+              :estimated-tokens="effectiveContextTokens"
               :instructions-tokens="agentStore.contextBreakdown.instructionsTokens"
-              :conversation-tokens="agentStore.contextBreakdown.conversationTokens"
+              :conversation-tokens="agentStore.contextBreakdown.conversationTokens + draftFilesEstimatedTokens"
               :max-tokens="agentStore.contextBreakdown.maxTokens"
               :can-compact="agentStore.messages.length > 2 && !agentStore.isRunning"
               @compact="handleCompactSession"
@@ -543,6 +550,16 @@
       :initial-index="composerLightboxIndex"
       @close="composerLightboxOpen = false"
     />
+
+    <FileAttachmentPreviewModal
+      :open="draftPreviewOpen"
+      :title="draftPreviewTarget?.name || ''"
+      :loading="draftPreviewLoading"
+      :error="draftPreviewError"
+      :preview="draftPreviewPayload"
+      @close="draftPreviewOpen = false"
+      @switch-sheet="handleSwitchDraftPreviewSheet"
+    />
   </div>
 </template>
 
@@ -569,10 +586,10 @@ import {
   GitCompare,
   Globe,
   Image as ImageIcon,
-  ImagePlus,
   Lock,
   MessageSquare,
   Palette,
+  Paperclip,
   Plus,
   Shield,
   ShieldAlert,
@@ -590,6 +607,7 @@ import type {
   ContextMentionKind,
   ContextMentionPayload,
   ExecutionPermissionMode,
+  LocalFilePreviewPayload,
   WorkspaceImageFilePayload,
   WorkspaceSymbolMatch,
 } from '../../../../../electron/ipc/protocol'
@@ -608,14 +626,28 @@ import {
 } from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
 import {
+  buildDraftFileFromBrowserFile,
+  MAX_FILES_PER_TURN,
+  mergeInspectionIntoDraft,
+  partitionIncomingFiles,
+  toRuntimeFileInput,
+  UNIVERSAL_FILE_ACCEPT,
+  validateDraftFileQuota,
+  type DraftFileAttachment,
+} from '@/utils/file-attachment'
+import {
   isWorkspaceImagePath,
+  MAX_IMAGES_PER_TURN,
   processImageBlobToAttachment,
   processWorkspaceImagePayload,
   toRuntimeImageInput,
   validateDraftImageQuota,
   type DraftImageAttachment,
 } from '@/utils/image-attachment'
+import { parseErjClipboardPayload } from '@/utils/message-clipboard'
 import ContextRingMeter from './ContextRingMeter.vue'
+import FileAttachmentPreviewModal from './FileAttachmentPreviewModal.vue'
+import FileAttachmentStrip from './FileAttachmentStrip.vue'
 import ImageAttachmentStrip from './ImageAttachmentStrip.vue'
 import ImageLightboxModal from './ImageLightboxModal.vue'
 import type { LightboxImageItem } from './MessageImageGallery.vue'
@@ -657,6 +689,12 @@ const plusBtnRef = ref<HTMLButtonElement | null>(null)
 const draft = ref('')
 const caretIndex = ref<number | null>(null)
 const draftImages = ref<DraftImageAttachment[]>([])
+const draftFiles = ref<DraftFileAttachment[]>([])
+const draftPreviewOpen = ref(false)
+const draftPreviewLoading = ref(false)
+const draftPreviewError = ref('')
+const draftPreviewPayload = ref<LocalFilePreviewPayload | null>(null)
+const draftPreviewTarget = ref<DraftFileAttachment | null>(null)
 const isDragOver = ref(false)
 let dragDepth = 0
 const composerLightboxOpen = ref(false)
@@ -687,8 +725,25 @@ const recommendedVisionLabel = computed(() => {
   return rec.plazaMeta?.shortName || rec.modelName || rec.modelId
 })
 
+const draftFilesEstimatedTokens = computed(() =>
+  draftFiles.value.reduce((sum, item) => sum + (item.estimatedTokens || 0), 0),
+)
+
+const effectiveContextTokens = computed(
+  () => agentStore.contextBreakdown.totalUsedTokens + draftFilesEstimatedTokens.value,
+)
+
+const effectiveContextPercent = computed(() => {
+  const max = agentStore.contextBreakdown.maxTokens || 1
+  return Math.min(100, Math.round((effectiveContextTokens.value / max) * 100))
+})
+
 const canSend = computed(
-  () => (Boolean(draft.value.trim()) || draftImages.value.length > 0) && !isVisionBlocked.value,
+  () =>
+    (Boolean(draft.value.trim()) ||
+      draftImages.value.length > 0 ||
+      draftFiles.value.length > 0) &&
+    !isVisionBlocked.value,
 )
 
 const composerLightboxItems = computed<LightboxImageItem[]>(() =>
@@ -708,7 +763,9 @@ watch(
   () => {
     draft.value = ''
     draftImages.value = []
+    draftFiles.value = []
     composerLightboxOpen.value = false
+    draftPreviewOpen.value = false
     isDragOver.value = false
     dragDepth = 0
     plusMenuOpen.value = false
@@ -807,6 +864,18 @@ const applyStarterPrompt = (prompt: string) => {
   restoreCaret(prompt.length)
 }
 
+const restoreDraft = (
+  prompt: string,
+  images: DraftImageAttachment[] = [],
+  files: DraftFileAttachment[] = [],
+) => {
+  const safePrompt = typeof prompt === 'string' ? prompt : ''
+  draft.value = safePrompt
+  draftImages.value = Array.isArray(images) ? images.slice(0, MAX_IMAGES_PER_TURN) : []
+  draftFiles.value = Array.isArray(files) ? files.slice(0, MAX_FILES_PER_TURN) : []
+  restoreCaret(safePrompt.length)
+}
+
 const attachContextMention = (mention: ContextMentionPayload) => {
   const key = `${mention.kind}:${mention.value}`
   const exists = contextMentions.value.some((item) => `${item.kind}:${item.value}` === key)
@@ -818,6 +887,7 @@ const attachContextMention = (mention: ContextMentionPayload) => {
 
 defineExpose({
   applyStarterPrompt,
+  restoreDraft,
   attachContextMention,
 })
 
@@ -1442,39 +1512,124 @@ const appendImageBlobs = async (
   }
 }
 
+const appendDocumentFiles = async (
+  files: File[],
+  source: 'paste' | 'drop' | 'picker',
+) => {
+  for (const file of files) {
+    const quota = validateDraftFileQuota(draftFiles.value, 1)
+    if (!quota.ok) {
+      message.warning(quota.reason)
+      break
+    }
+    try {
+      const initialDraft = await buildDraftFileFromBrowserFile(file, source)
+      draftFiles.value = [...draftFiles.value, initialDraft]
+      if (runtimeBridge.isElectronRuntimeAvailable()) {
+        void agentStore
+          .inspectDraftFile({
+            sourcePath: initialDraft.sourcePath,
+            name: initialDraft.name,
+            dataBase64: initialDraft.dataBase64,
+          })
+          .then((inspected) => {
+            if (!inspected) return
+            draftFiles.value = draftFiles.value.map((item) =>
+              item.id === initialDraft.id ? mergeInspectionIntoDraft(item, inspected) : item,
+            )
+          })
+          .catch((err) => {
+            const errText = err instanceof Error ? err.message : '文件解析失败'
+            draftFiles.value = draftFiles.value.map((item) =>
+              item.id === initialDraft.id
+                ? { ...item, inspecting: false, parseError: errText }
+                : item,
+            )
+          })
+      } else {
+        draftFiles.value = draftFiles.value.map((item) =>
+          item.id === initialDraft.id ? { ...item, inspecting: false } : item,
+        )
+      }
+    } catch (err) {
+      message.warning(err instanceof Error ? err.message : `添加文件 ${file.name} 失败`)
+    }
+  }
+}
+
+const appendMixedFiles = async (
+  files: File[],
+  source: 'paste' | 'drop' | 'picker',
+) => {
+  const { imageFiles, documentFiles, rejected } = partitionIncomingFiles(files)
+  if (imageFiles.length > 0) {
+    await appendImageBlobs(
+      imageFiles.map((file) => ({ blob: file, name: file.name })),
+      source,
+    )
+  }
+  if (documentFiles.length > 0) {
+    await appendDocumentFiles(documentFiles, source)
+  }
+  for (const bad of rejected.slice(0, 2)) {
+    message.warning(`${bad.name}：${bad.reason}`)
+  }
+}
+
 const handleFileInputChange = async (event: Event) => {
   const input = event.target as HTMLInputElement | null
   const files = input?.files ? Array.from(input.files) : []
   if (input) input.value = ''
   if (files.length === 0) return
-  await appendImageBlobs(
-    files.map((file) => ({ blob: file, name: file.name })),
-    'picker',
-  )
+  await appendMixedFiles(files, 'picker')
   textareaRef.value?.focus()
 }
 
 const handlePaste = async (event: ClipboardEvent) => {
+  const html = event.clipboardData?.getData('text/html') || ''
+  const erjPayload = parseErjClipboardPayload(html)
+  if (erjPayload && (erjPayload.images.length > 0 || erjPayload.files.length > 0)) {
+    const plainText = event.clipboardData?.getData('text/plain') || ''
+    if (!plainText.trim()) {
+      event.preventDefault()
+    }
+    // 跳过系统剪贴板自带的 image/png 首图槽位，防止与复合 HTML 里的全部图片/文件重复追加
+    for (const img of erjPayload.images) {
+      const quota = validateDraftImageQuota(draftImages.value, img)
+      if (!quota.ok) {
+        message.warning(quota.reason)
+        break
+      }
+      draftImages.value = [...draftImages.value, img]
+    }
+    for (const fileItem of erjPayload.files) {
+      const quota = validateDraftFileQuota(draftFiles.value, 1)
+      if (!quota.ok) {
+        message.warning(quota.reason)
+        break
+      }
+      draftFiles.value = [...draftFiles.value, fileItem]
+    }
+    return
+  }
+
   const items = event.clipboardData?.items
   if (!items || items.length === 0) return
-  const imageFiles: Array<{ blob: Blob; name?: string }> = []
+  const pastedFiles: File[] = []
   for (const item of Array.from(items)) {
-    if (item.kind === 'file' && item.type.startsWith('image/')) {
+    if (item.kind === 'file') {
       const file = item.getAsFile()
       if (file) {
-        imageFiles.push({
-          blob: file,
-          name: file.name || `clipboard-${Date.now().toString(36)}.png`,
-        })
+        pastedFiles.push(file)
       }
     }
   }
-  if (imageFiles.length === 0) return
+  if (pastedFiles.length === 0) return
   const plainText = event.clipboardData?.getData('text/plain') || ''
   if (!plainText.trim()) {
     event.preventDefault()
   }
-  await appendImageBlobs(imageFiles, 'paste')
+  await appendMixedFiles(pastedFiles, 'paste')
 }
 
 const hasFileTransfer = (event: DragEvent): boolean => {
@@ -1513,19 +1668,8 @@ const handleDrop = async (event: DragEvent) => {
   isDragOver.value = false
 
   const files = event.dataTransfer?.files ? Array.from(event.dataTransfer.files) : []
-  const imageFiles = files.filter(
-    (file) => file.type.startsWith('image/') || isWorkspaceImagePath(file.name),
-  )
-  if (imageFiles.length === 0) {
-    if (files.length > 0) {
-      message.info('当前仅支持拖放 PNG、JPEG、WebP 或 GIF 图片文件')
-    }
-    return
-  }
-  await appendImageBlobs(
-    imageFiles.map((file) => ({ blob: file, name: file.name })),
-    'drop',
-  )
+  if (files.length === 0) return
+  await appendMixedFiles(files, 'drop')
   textareaRef.value?.focus()
 }
 
@@ -1557,6 +1701,42 @@ const attachWorkspaceImageFromMention = async (relativePath: string) => {
 
 const removeDraftImage = (id: string) => {
   draftImages.value = draftImages.value.filter((item) => item.id !== id)
+}
+
+const removeDraftFile = (id: string) => {
+  draftFiles.value = draftFiles.value.filter((item) => item.id !== id)
+}
+
+const loadDraftPreview = async (item: DraftFileAttachment, sheet?: string) => {
+  draftPreviewTarget.value = item
+  draftPreviewOpen.value = true
+  draftPreviewLoading.value = true
+  draftPreviewError.value = ''
+  try {
+    draftPreviewPayload.value = await agentStore.resolveFilePreview({
+      sessionId: item.existingSessionId,
+      workspaceRoot: item.existingWorkspaceRoot,
+      attachmentFileName: item.existingAttachmentFileName,
+      sourcePath: item.sourcePath,
+      dataBase64: item.dataBase64,
+      name: item.name,
+      sheet,
+    })
+  } catch (err) {
+    draftPreviewPayload.value = null
+    draftPreviewError.value = err instanceof Error ? err.message : '预览文件失败'
+  } finally {
+    draftPreviewLoading.value = false
+  }
+}
+
+const openDraftFilePreview = (item: DraftFileAttachment) => {
+  void loadDraftPreview(item)
+}
+
+const handleSwitchDraftPreviewSheet = (sheetName: string) => {
+  if (!draftPreviewTarget.value) return
+  void loadDraftPreview(draftPreviewTarget.value, sheetName)
 }
 
 const openComposerLightbox = (index: number) => {
@@ -1695,18 +1875,19 @@ const removeMention = (kind: ContextMentionKind, value: string) => {
 const handleSend = async () => {
   let text = draft.value.trim()
   const attachedDrafts = [...draftImages.value]
-  if (!text && attachedDrafts.length === 0) return
+  const attachedFileDrafts = [...draftFiles.value]
+  if (!text && attachedDrafts.length === 0 && attachedFileDrafts.length === 0) return
   if (isVisionBlocked.value) {
     message.warning('当前模型不支持图像视觉输入，请先点击切换视觉模型或移除图片')
     return
   }
-  if (text === '/compact' && attachedDrafts.length === 0) {
+  if (text === '/compact' && attachedDrafts.length === 0 && attachedFileDrafts.length === 0) {
     draft.value = ''
     await handleCompactSession()
     return
   }
   const exactBuiltin =
-    attachedDrafts.length === 0
+    attachedDrafts.length === 0 && attachedFileDrafts.length === 0
       ? builtinSlashOptions.value.find(
           (s) => s.command.toLowerCase() === text.toLowerCase(),
         )
@@ -1737,20 +1918,25 @@ const handleSend = async () => {
   const activatedSkills = activatedSet.size > 0 ? Array.from(activatedSet).slice(0, 3) : undefined
   const runtimeImages =
     attachedDrafts.length > 0 ? attachedDrafts.map(toRuntimeImageInput) : undefined
+  const runtimeFiles =
+    attachedFileDrafts.length > 0 ? attachedFileDrafts.map(toRuntimeFileInput) : undefined
 
   draft.value = ''
   contextMentions.value = []
   draftImages.value = []
+  draftFiles.value = []
   try {
     await agentStore.startTask(text, files, {
       contextMentions: mentions,
       images: runtimeImages,
+      files: runtimeFiles,
       activatedSkills,
     })
   } catch (err) {
     draft.value = text
     contextMentions.value = mentions
     draftImages.value = attachedDrafts
+    draftFiles.value = attachedFileDrafts
     message.error(err instanceof Error ? err.message : '启动编码任务失败')
   }
 }

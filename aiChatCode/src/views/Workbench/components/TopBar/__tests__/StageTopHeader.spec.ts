@@ -1,6 +1,6 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { mount } from '@vue/test-utils'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CURRENT_APP_VERSION } from '@/api/version'
 import { useAppearanceStore } from '@/stores/appearance'
 import { useAppUpdateStore } from '@/stores/appUpdate'
@@ -8,12 +8,16 @@ import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import StageTopHeader from '../StageTopHeader.vue'
 
 describe('StageTopHeader', () => {
+  const originalErjCodeAPI = window.erjCodeAPI
+
   beforeEach(() => {
     localStorage.clear()
     setActivePinia(createPinia())
+    window.erjCodeAPI = undefined
   })
 
   afterEach(() => {
+    window.erjCodeAPI = originalErjCodeAPI
     document.body.innerHTML = ''
   })
 
@@ -34,18 +38,28 @@ describe('StageTopHeader', () => {
     expect(menuLayer?.textContent).toContain('缩放')
     expect(menuLayer?.textContent).toContain(`版本 ${CURRENT_APP_VERSION}`)
     expect(menuLayer?.textContent).toContain('检查更新')
-    expect(menuLayer?.textContent).toContain('新建会话')
-    expect(menuLayer?.textContent).toContain('Ctrl+N')
-    expect(menuLayer?.textContent).toContain('打开命令面板')
-    expect(menuLayer?.textContent).toContain('Ctrl+Shift+P')
+    // 默认打开不展开二级子菜单，悬停至「文件」后才显示
+    expect(document.body.querySelector('.sub-file')).toBeNull()
+    expect(document.body.querySelector('.sub-zoom')).toBeNull()
 
-    // 悬停或点击「缩放」切换至缩放二级菜单并执行放大
     const primaryRows = Array.from(
       document.body.querySelectorAll<HTMLButtonElement>('.primary-card .logo-menu-row'),
     )
+    const fileRow = primaryRows.find((el) => el.textContent?.includes('文件'))
+    expect(fileRow).toBeTruthy()
+    fileRow?.dispatchEvent(new MouseEvent('mouseenter'))
+    await wrapper.vm.$nextTick()
+
+    const fileSub = document.body.querySelector('.sub-file')
+    expect(fileSub?.textContent).toContain('新建会话')
+    expect(fileSub?.textContent).toContain('Ctrl+N')
+    expect(fileSub?.textContent).toContain('打开命令面板')
+    expect(fileSub?.textContent).toContain('Ctrl+Shift+P')
+
+    // 悬停或点击「缩放」切换至缩放二级菜单并执行放大
     const zoomRow = primaryRows.find((el) => el.textContent?.includes('缩放'))
     expect(zoomRow).toBeTruthy()
-    zoomRow?.click()
+    zoomRow?.dispatchEvent(new MouseEvent('mouseenter'))
     await wrapper.vm.$nextTick()
 
     const zoomSub = document.body.querySelector('.sub-zoom')
@@ -59,10 +73,15 @@ describe('StageTopHeader', () => {
     zoomInBtn?.click()
     await wrapper.vm.$nextTick()
     expect(layoutStore.zoomFactor).toBe(1.1)
-    expect(document.body.querySelector('.logo-menu-layer')).toBeNull()
 
-    // 重新打开并触发「打开命令面板」
+    // 重新打开、悬停「文件」并触发「打开命令面板」
     await brandBtn.trigger('click')
+    expect(document.body.querySelector('.sub-file')).toBeNull()
+    const reopenFileRow = Array.from(
+      document.body.querySelectorAll<HTMLButtonElement>('.primary-card .logo-menu-row'),
+    ).find((el) => el.textContent?.includes('文件'))
+    reopenFileRow?.dispatchEvent(new MouseEvent('mouseenter'))
+    await wrapper.vm.$nextTick()
     const cmdBtn = Array.from(
       document.body.querySelectorAll<HTMLButtonElement>('.sub-file .logo-menu-row'),
     ).find((el) => el.textContent?.includes('打开命令面板'))
@@ -104,5 +123,85 @@ describe('StageTopHeader', () => {
     expect(appearanceStore.settingsOpen).toBe(true)
     expect(appearanceStore.activeSettingsSection).toBe('general')
     wrapper.unmount()
+  })
+
+  it('Windows 桌面端渲染一体化窗口控制按钮并同步逻辑缩放与最大化状态，macOS 隐藏 Win 按钮并预留红绿灯安全区', async () => {
+    const listenerHolder: { onChange?: (maximized: boolean) => void } = {}
+    const windowMinimize = vi.fn().mockResolvedValue(undefined)
+    const windowToggleMaximize = vi.fn().mockResolvedValue(true)
+    const windowClose = vi.fn().mockResolvedValue(undefined)
+    const setZoomFactor = vi.fn(async (factor: number) => factor)
+
+    window.erjCodeAPI = {
+      platform: 'win32',
+      versions: { node: '22', chrome: '132', electron: '39' },
+      selectWorkspaceDirectory: vi.fn(),
+      selectAttachmentFiles: vi.fn().mockResolvedValue([]),
+      getPathForFile: vi.fn(() => ''),
+      openLocalFile: vi.fn().mockResolvedValue({ opened: true }),
+      saveArtifactAs: vi.fn().mockResolvedValue({ saved: false }),
+      saveCredentials: vi.fn(),
+      loadCredentials: vi.fn(),
+      clearCredentials: vi.fn(),
+      requestRuntimePort: vi.fn(),
+      getAppVersion: vi.fn().mockResolvedValue(CURRENT_APP_VERSION),
+      getZoomFactor: vi.fn().mockResolvedValue(1),
+      setZoomFactor,
+      windowMinimize,
+      windowToggleMaximize,
+      windowClose,
+      windowIsMaximized: vi.fn().mockResolvedValue(false),
+      setWindowTheme: vi.fn().mockResolvedValue(undefined),
+      writeRichClipboard: vi.fn().mockResolvedValue(true),
+      onWindowMaximizedChange: vi.fn((cb) => {
+        listenerHolder.onChange = cb
+        return () => {
+          listenerHolder.onChange = undefined
+        }
+      }),
+      downloadUpdate: vi.fn(),
+      cancelUpdateDownload: vi.fn(),
+      installDownloadedUpdate: vi.fn(),
+      openExternalUrl: vi.fn(),
+      saveMarkdownFile: vi.fn(),
+      revealInFolder: vi.fn(),
+      onUpdateProgress: vi.fn(() => () => undefined),
+    }
+
+    const layoutStore = useWorkbenchLayoutStore()
+    await layoutStore.syncZoomFactor()
+    expect(setZoomFactor).toHaveBeenCalledWith(1)
+    expect(layoutStore.zoomFactor).toBe(1)
+
+    const wrapper = mount(StageTopHeader, { attachTo: document.body })
+    await flushPromises()
+
+    expect(wrapper.find('.stage-top-header').classes()).toContain('has-win-controls')
+    expect(wrapper.find('.window-controls').exists()).toBe(true)
+
+    await wrapper.find('button[aria-label="最小化窗口"]').trigger('click')
+    expect(windowMinimize).toHaveBeenCalledTimes(1)
+
+    await wrapper.find('button[aria-label="最大化窗口"]').trigger('click')
+    await flushPromises()
+    expect(windowToggleMaximize).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('button[aria-label="还原窗口"]').exists()).toBe(true)
+
+    listenerHolder.onChange?.(false)
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('button[aria-label="最大化窗口"]').exists()).toBe(true)
+
+    await wrapper.find('button[aria-label="关闭窗口"]').trigger('click')
+    expect(windowClose).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+
+    window.erjCodeAPI = {
+      ...window.erjCodeAPI,
+      platform: 'darwin',
+    }
+    const macWrapper = mount(StageTopHeader, { attachTo: document.body })
+    expect(macWrapper.find('.stage-top-header').classes()).toContain('is-macos')
+    expect(macWrapper.find('.window-controls').exists()).toBe(false)
+    macWrapper.unmount()
   })
 })

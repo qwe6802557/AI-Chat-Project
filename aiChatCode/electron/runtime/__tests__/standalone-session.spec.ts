@@ -245,7 +245,10 @@ describe('不关联项目独立自由会话运行时闭环', () => {
     expect(systemPrompt).toContain('不关联项目')
     expect(systemPrompt).toContain('global-helper')
     expect(systemPrompt).not.toContain('repo-only')
-    expect(firstReq?.tools?.map((t) => t.function.name)).toEqual(['load_skill'])
+    expect(firstReq?.tools?.map((t) => t.function.name)).toEqual([
+      'load_skill',
+      'export_file_artifact',
+    ])
 
     // 第二轮中幻觉工具被优雅拒绝并返回中文提示，最终完成回复
     const finished = events.find((e) => e.type === 'agent:run-finished')

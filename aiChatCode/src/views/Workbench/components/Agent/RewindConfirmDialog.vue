@@ -165,7 +165,7 @@ const handleConfirm = () => {
     color 0.11s var(--erj-ease-fast);
 }
 
-.dlg-btn:hover:not(:disabled) {
+.dlg-btn:not(.is-primary):hover:not(:disabled) {
   border-color: var(--erj-border-strong);
   color: var(--erj-ink-primary);
 }
@@ -179,6 +179,7 @@ const handleConfirm = () => {
 .dlg-btn.is-primary:hover:not(:disabled) {
   border-color: var(--erj-cta-hover);
   background: var(--erj-cta-hover);
+  color: var(--erj-cta-ink);
 }
 
 .dlg-btn:disabled {

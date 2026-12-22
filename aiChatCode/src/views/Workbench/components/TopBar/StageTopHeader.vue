@@ -1,5 +1,13 @@
 <template>
-  <header class="stage-top-header">
+  <header
+    :class="[
+      'stage-top-header',
+      {
+        'is-macos': isMacDesktop,
+        'has-win-controls': hasWinControls,
+      },
+    ]"
+  >
     <div class="header-left">
       <div class="nav-cluster">
         <div class="brand-menu-anchor">
@@ -18,163 +26,171 @@
           </button>
 
           <Teleport to="body">
-            <div
-              v-if="brandMenuOpen"
-              ref="brandMenuRootRef"
-              class="logo-menu-layer"
-              :style="brandMenuStyle"
-              role="menu"
-              aria-label="ERJ Code 主菜单"
-            >
-              <div class="logo-menu-card primary-card">
-                <button
-                  type="button"
-                  :class="['logo-menu-row', { active: activeSubmenu === 'file' }]"
-                  role="menuitem"
-                  aria-haspopup="menu"
-                  :aria-expanded="activeSubmenu === 'file'"
-                  @mouseenter="activeSubmenu = 'file'"
-                  @focus="activeSubmenu = 'file'"
-                  @click="activeSubmenu = 'file'"
-                >
-                  <span class="menu-row-label">文件</span>
-                  <ChevronRight :size="13" :stroke-width="1.65" class="menu-row-arrow" />
-                </button>
-
-                <button
-                  type="button"
-                  :class="['logo-menu-row', { active: activeSubmenu === 'zoom' }]"
-                  role="menuitem"
-                  aria-haspopup="menu"
-                  :aria-expanded="activeSubmenu === 'zoom'"
-                  @mouseenter="activeSubmenu = 'zoom'"
-                  @focus="activeSubmenu = 'zoom'"
-                  @click="activeSubmenu = 'zoom'"
-                >
-                  <span class="menu-row-label">缩放</span>
-                  <ChevronRight :size="13" :stroke-width="1.65" class="menu-row-arrow" />
-                </button>
-
-                <div class="logo-menu-divider" role="separator" />
-
-                <div class="logo-menu-version mono-num">版本 {{ updateStore.currentVersion }}</div>
-
-                <button
-                  type="button"
-                  class="logo-menu-row"
-                  role="menuitem"
-                  @mouseenter="activeSubmenu = null"
-                  @click="handleCheckUpdates"
-                >
-                  <span class="menu-row-label">检查更新</span>
-                  <span v-if="menuUpdateHint" class="menu-row-kbd mono-num">{{ menuUpdateHint }}</span>
-                </button>
-              </div>
-
-              <!-- 二级浮层：文件 -->
+            <Transition name="erj-menu-fade">
               <div
-                v-if="activeSubmenu === 'file'"
-                class="logo-menu-card sub-card sub-file"
+                v-if="brandMenuOpen"
+                ref="brandMenuRootRef"
+                class="logo-menu-layer"
+                :style="brandMenuStyle"
                 role="menu"
-                aria-label="文件菜单"
+                aria-label="ERJ Code 主菜单"
+                @mouseenter="cancelCloseSubmenu"
+                @mouseleave="scheduleCloseSubmenu(140)"
               >
-                <button
-                  type="button"
-                  class="logo-menu-row"
-                  role="menuitem"
-                  :disabled="agentStore.isRunning && !authStore.isUiPreviewMode"
-                  @click="handleNewSession"
-                >
-                  <span class="menu-row-label">新建会话</span>
-                  <span class="menu-row-kbd mono-num">Ctrl+N</span>
-                </button>
-
-                <button
-                  type="button"
-                  class="logo-menu-row"
-                  role="menuitem"
-                  @click="handlePickWorkspace"
-                >
-                  <span class="menu-row-label">打开项目</span>
-                  <span class="menu-row-kbd mono-num">Ctrl+O</span>
-                </button>
-
-                <button
-                  type="button"
-                  class="logo-menu-row"
-                  role="menuitem"
-                  @click="handleOpenSshModal"
-                >
-                  <span class="menu-row-label">连接 SSH 远程主机...</span>
-                </button>
-
-                <button
-                  type="button"
-                  class="logo-menu-row"
-                  role="menuitem"
-                  @click="handleOpenCommandPalette"
-                >
-                  <span class="menu-row-label">打开命令面板</span>
-                  <span class="menu-row-kbd mono-num">Ctrl+Shift+P</span>
-                </button>
-
-                <template v-if="otherRecentWorkspaces.length > 0">
-                  <div class="logo-menu-divider" role="separator" />
-                  <div class="logo-menu-section-label">最近项目</div>
+                <div class="logo-menu-card primary-card">
                   <button
-                    v-for="dir in otherRecentWorkspaces"
-                    :key="dir"
                     type="button"
-                    class="logo-menu-row recent-row"
+                    :class="['logo-menu-row', { active: activeSubmenu === 'file' }]"
                     role="menuitem"
-                    :title="dir"
-                    @click="handleOpenRecent(dir)"
+                    aria-haspopup="menu"
+                    :aria-expanded="activeSubmenu === 'file'"
+                    @mouseenter="openSubmenu('file')"
+                    @focus="openSubmenu('file')"
+                    @click="openSubmenu('file')"
                   >
-                    <span class="menu-row-label recent-name">{{ extractDirName(dir) }}</span>
+                    <span class="menu-row-label">文件</span>
+                    <ChevronRight :size="13" :stroke-width="1.65" class="menu-row-arrow" />
                   </button>
-                </template>
+
+                  <button
+                    type="button"
+                    :class="['logo-menu-row', { active: activeSubmenu === 'zoom' }]"
+                    role="menuitem"
+                    aria-haspopup="menu"
+                    :aria-expanded="activeSubmenu === 'zoom'"
+                    @mouseenter="openSubmenu('zoom')"
+                    @focus="openSubmenu('zoom')"
+                    @click="openSubmenu('zoom')"
+                  >
+                    <span class="menu-row-label">缩放</span>
+                    <ChevronRight :size="13" :stroke-width="1.65" class="menu-row-arrow" />
+                  </button>
+
+                  <div class="logo-menu-divider" role="separator" />
+
+                  <div
+                    class="logo-menu-version mono-num"
+                    @mouseenter="scheduleCloseSubmenu(80)"
+                  >
+                    版本 {{ updateStore.currentVersion }}
+                  </div>
+
+                  <button
+                    type="button"
+                    class="logo-menu-row"
+                    role="menuitem"
+                    @mouseenter="scheduleCloseSubmenu(80)"
+                    @click="handleCheckUpdates"
+                  >
+                    <span class="menu-row-label">检查更新</span>
+                    <span v-if="menuUpdateHint" class="menu-row-kbd mono-num">{{ menuUpdateHint }}</span>
+                  </button>
+                </div>
+
+                <!-- 二级浮层：仅在悬停/聚焦时平滑淡入淡出 -->
+                <Transition name="erj-submenu-fade">
+                  <div
+                    v-if="activeSubmenu"
+                    :class="['logo-menu-card', 'sub-card', `sub-${activeSubmenu}`]"
+                    role="menu"
+                    :aria-label="activeSubmenu === 'file' ? '文件菜单' : '缩放菜单'"
+                    @mouseenter="cancelCloseSubmenu"
+                  >
+                    <template v-if="activeSubmenu === 'file'">
+                      <button
+                        type="button"
+                        class="logo-menu-row"
+                        role="menuitem"
+                        :disabled="agentStore.isRunning && !authStore.isUiPreviewMode"
+                        @click="handleNewSession"
+                      >
+                        <span class="menu-row-label">新建会话</span>
+                        <span class="menu-row-kbd mono-num">Ctrl+N</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        class="logo-menu-row"
+                        role="menuitem"
+                        @click="handlePickWorkspace"
+                      >
+                        <span class="menu-row-label">打开项目</span>
+                        <span class="menu-row-kbd mono-num">Ctrl+O</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        class="logo-menu-row"
+                        role="menuitem"
+                        @click="handleOpenSshModal"
+                      >
+                        <span class="menu-row-label">连接 SSH 远程主机...</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        class="logo-menu-row"
+                        role="menuitem"
+                        @click="handleOpenCommandPalette"
+                      >
+                        <span class="menu-row-label">打开命令面板</span>
+                        <span class="menu-row-kbd mono-num">Ctrl+Shift+P</span>
+                      </button>
+
+                      <template v-if="otherRecentWorkspaces.length > 0">
+                        <div class="logo-menu-divider" role="separator" />
+                        <div class="logo-menu-section-label">最近项目</div>
+                        <button
+                          v-for="dir in otherRecentWorkspaces"
+                          :key="dir"
+                          type="button"
+                          class="logo-menu-row recent-row"
+                          role="menuitem"
+                          :title="dir"
+                          @click="handleOpenRecent(dir)"
+                        >
+                          <span class="menu-row-label recent-name">{{ extractDirName(dir) }}</span>
+                        </button>
+                      </template>
+                    </template>
+
+                    <template v-else-if="activeSubmenu === 'zoom'">
+                      <button
+                        type="button"
+                        class="logo-menu-row"
+                        role="menuitem"
+                        @click="handleZoomAction('in')"
+                      >
+                        <span class="menu-row-label">放大</span>
+                        <span class="menu-row-kbd mono-num">Ctrl+=</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        class="logo-menu-row"
+                        role="menuitem"
+                        @click="handleZoomAction('out')"
+                      >
+                        <span class="menu-row-label">缩小</span>
+                        <span class="menu-row-kbd mono-num">Ctrl+-</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        class="logo-menu-row"
+                        role="menuitem"
+                        @click="handleZoomAction('reset')"
+                      >
+                        <span class="menu-row-label">重置缩放</span>
+                        <span class="menu-row-kbd mono-num">
+                          {{ zoomPercentLabel }}
+                        </span>
+                      </button>
+                    </template>
+                  </div>
+                </Transition>
               </div>
-
-              <!-- 二级浮层：缩放 -->
-              <div
-                v-else-if="activeSubmenu === 'zoom'"
-                class="logo-menu-card sub-card sub-zoom"
-                role="menu"
-                aria-label="缩放菜单"
-              >
-                <button
-                  type="button"
-                  class="logo-menu-row"
-                  role="menuitem"
-                  @click="handleZoomAction('in')"
-                >
-                  <span class="menu-row-label">放大</span>
-                  <span class="menu-row-kbd mono-num">Ctrl+=</span>
-                </button>
-
-                <button
-                  type="button"
-                  class="logo-menu-row"
-                  role="menuitem"
-                  @click="handleZoomAction('out')"
-                >
-                  <span class="menu-row-label">缩小</span>
-                  <span class="menu-row-kbd mono-num">Ctrl+-</span>
-                </button>
-
-                <button
-                  type="button"
-                  class="logo-menu-row"
-                  role="menuitem"
-                  @click="handleZoomAction('reset')"
-                >
-                  <span class="menu-row-label">重置缩放</span>
-                  <span class="menu-row-kbd mono-num">
-                    {{ zoomPercentLabel }}
-                  </span>
-                </button>
-              </div>
-            </div>
+            </Transition>
           </Teleport>
         </div>
 
@@ -367,6 +383,8 @@
         <Sun v-if="appearanceStore.isDark" :size="14" :stroke-width="1.5" />
         <Moon v-else :size="14" :stroke-width="1.5" />
       </button>
+
+      <WindowControls />
     </div>
   </header>
 </template>
@@ -396,6 +414,7 @@ import {
   parseSshWorkspaceUri,
 } from '../../../../../electron/ipc/workspace-uri'
 import ErjBrandLogo from '@/components/ErjBrandLogo.vue'
+import WindowControls from '@/components/WindowControls.vue'
 import { useAgentTaskStore } from '@/stores/agentTask'
 import { useAppearanceStore } from '@/stores/appearance'
 import { useAppUpdateStore } from '@/stores/appUpdate'
@@ -422,11 +441,21 @@ const brandBtnRef = ref<HTMLButtonElement | null>(null)
 const brandMenuRootRef = ref<HTMLElement | null>(null)
 const brandMenuOpen = ref(false)
 const activeSubmenu = ref<LogoSubmenuKey>(null)
+let submenuCloseTimer: ReturnType<typeof setTimeout> | null = null
 const menuPos = ref({ top: 40, left: 8 })
 const sshCapsuleRef = ref<HTMLButtonElement | null>(null)
 const sshPopoverRef = ref<HTMLElement | null>(null)
 const sshPopoverOpen = ref(false)
 const sshPopoverPos = ref({ top: 40, left: 160 })
+
+const isMacDesktop = computed(
+  () => typeof window !== 'undefined' && window.erjCodeAPI?.platform === 'darwin',
+)
+const hasWinControls = computed(
+  () =>
+    typeof window !== 'undefined' &&
+    Boolean(window.erjCodeAPI?.windowMinimize && window.erjCodeAPI.platform !== 'darwin'),
+)
 
 const menuUpdateHint = computed(() => {
   if (updateStore.status === 'downloaded') return '待安装'
@@ -487,7 +516,28 @@ const extractDirName = (dir: string): string => {
   return info.name
 }
 
+const cancelCloseSubmenu = () => {
+  if (submenuCloseTimer) {
+    clearTimeout(submenuCloseTimer)
+    submenuCloseTimer = null
+  }
+}
+
+const openSubmenu = (key: Exclude<LogoSubmenuKey, null>) => {
+  cancelCloseSubmenu()
+  activeSubmenu.value = key
+}
+
+const scheduleCloseSubmenu = (delayMs = 140) => {
+  cancelCloseSubmenu()
+  submenuCloseTimer = setTimeout(() => {
+    activeSubmenu.value = null
+    submenuCloseTimer = null
+  }, delayMs)
+}
+
 const closeBrandMenu = () => {
+  cancelCloseSubmenu()
   brandMenuOpen.value = false
   activeSubmenu.value = null
 }
@@ -505,7 +555,7 @@ const toggleBrandMenu = () => {
     }
   }
   brandMenuOpen.value = true
-  activeSubmenu.value = 'file'
+  activeSubmenu.value = null
 }
 
 const closeSshPopover = () => {
@@ -567,6 +617,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  cancelCloseSubmenu()
   window.removeEventListener('pointerdown', handleDocumentPointerDown)
   window.removeEventListener('keydown', handleDocumentKeydown)
 })
@@ -821,6 +872,15 @@ const handleOpenRecent = async (dir: string) => {
   flex-shrink: 0;
   overflow: hidden;
   user-select: none;
+  -webkit-app-region: drag;
+}
+
+.stage-top-header.is-macos {
+  padding-left: 76px;
+}
+
+.stage-top-header.has-win-controls {
+  padding-right: 0;
 }
 
 :root[data-theme='dark'] .stage-top-header {
@@ -854,6 +914,7 @@ const handleOpenRecent = async (dir: string) => {
   align-items: center;
   gap: 7px;
   cursor: pointer;
+  -webkit-app-region: no-drag;
   transition:
     background-color 0.11s var(--erj-ease-fast),
     border-color 0.11s var(--erj-ease-fast),
@@ -896,6 +957,7 @@ const handleOpenRecent = async (dir: string) => {
   align-items: center;
   gap: 2px;
   flex-shrink: 0;
+  -webkit-app-region: no-drag;
 }
 
 .brand-menu-anchor {
@@ -997,6 +1059,7 @@ const handleOpenRecent = async (dir: string) => {
   flex-shrink: 0;
   max-width: 140px;
   cursor: pointer;
+  -webkit-app-region: no-drag;
   transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
@@ -1056,10 +1119,15 @@ const handleOpenRecent = async (dir: string) => {
 
 .header-right {
   justify-self: end;
+  height: 100%;
   display: inline-flex;
   align-items: center;
   gap: 2px;
   flex-shrink: 0;
+}
+
+.header-right button {
+  -webkit-app-region: no-drag;
 }
 
 .ghost-icon-btn {
@@ -1111,6 +1179,35 @@ const handleOpenRecent = async (dir: string) => {
   display: flex;
   align-items: flex-start;
   user-select: none;
+  transform-origin: top left;
+}
+
+.erj-menu-fade-enter-active {
+  transition: opacity 0.14s var(--erj-ease-fast), transform 0.14s var(--erj-ease-fast);
+}
+
+.erj-menu-fade-leave-active {
+  transition: opacity 0.12s var(--erj-ease-fast), transform 0.12s var(--erj-ease-fast);
+}
+
+.erj-menu-fade-enter-from,
+.erj-menu-fade-leave-to {
+  opacity: 0;
+  transform: translateY(-4px) scale(0.985);
+}
+
+.erj-submenu-fade-enter-active {
+  transition: opacity 0.14s var(--erj-ease-fast), transform 0.14s var(--erj-ease-fast);
+}
+
+.erj-submenu-fade-leave-active {
+  transition: opacity 0.13s var(--erj-ease-fast), transform 0.13s var(--erj-ease-fast);
+}
+
+.erj-submenu-fade-enter-from,
+.erj-submenu-fade-leave-to {
+  opacity: 0;
+  transform: translateX(-5px);
 }
 
 .logo-menu-card {

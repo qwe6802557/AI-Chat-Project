@@ -257,6 +257,26 @@ function loadByokSettings(): ByokSettingsState {
   }
 }
 
+const ZOOM_STORAGE_KEY = 'erj_code_zoom_logical_v1'
+const MIN_LOGICAL_ZOOM = 0.75
+const MAX_LOGICAL_ZOOM = 1.5
+
+function clampLogicalZoomValue(value: number): number {
+  return Math.min(MAX_LOGICAL_ZOOM, Math.max(MIN_LOGICAL_ZOOM, Math.round(value * 100) / 100))
+}
+
+function loadPersistedLogicalZoom(): number {
+  try {
+    const raw = localStorage.getItem(ZOOM_STORAGE_KEY)
+    if (!raw) return 1
+    const parsed = Number(raw)
+    if (!Number.isFinite(parsed)) return 1
+    return clampLogicalZoomValue(parsed)
+  } catch {
+    return 1
+  }
+}
+
 export type SessionSplitDirection = 'horizontal' | 'vertical'
 
 export interface SecondarySessionPaneState {
@@ -294,7 +314,7 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
   const sshModalInitialHostId = ref<string | null>(null)
   const sshModalInitialTab = ref<'browse' | 'config' | 'logs'>('browse')
   const sshModalCreateMode = ref(false)
-  const zoomFactor = ref(1)
+  const zoomFactor = ref(loadPersistedLogicalZoom())
 
   const byokConfig = ref<ByokSettingsState>(loadByokSettings())
   const dualModelConfig = ref<DualModelConfig>(loadDualModelConfig())
@@ -418,11 +438,17 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
     searchModalInitialQuery.value = ''
   }
 
-  const clampZoom = (value: number): number =>
-    Math.min(1.5, Math.max(0.75, Math.round(value * 100) / 100))
+  const persistZoom = (value: number) => {
+    try {
+      localStorage.setItem(ZOOM_STORAGE_KEY, String(value))
+    } catch {
+      // 忽略本地存储异常
+    }
+  }
 
   const applyZoomFactor = async (next: number): Promise<number> => {
-    const clamped = clampZoom(next)
+    const clamped = clampLogicalZoomValue(next)
+    persistZoom(clamped)
     if (typeof window !== 'undefined' && window.erjCodeAPI?.setZoomFactor) {
       const actual = await window.erjCodeAPI.setZoomFactor(clamped)
       zoomFactor.value = actual
@@ -436,8 +462,16 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
   }
 
   const syncZoomFactor = async (): Promise<void> => {
-    if (typeof window !== 'undefined' && window.erjCodeAPI?.getZoomFactor) {
-      zoomFactor.value = await window.erjCodeAPI.getZoomFactor().catch(() => 1)
+    const preferred = loadPersistedLogicalZoom()
+    if (typeof window !== 'undefined' && window.erjCodeAPI?.setZoomFactor) {
+      zoomFactor.value = await window.erjCodeAPI
+        .setZoomFactor(preferred)
+        .catch(() => preferred)
+      return
+    }
+    zoomFactor.value = preferred
+    if (typeof document !== 'undefined') {
+      document.documentElement.style.zoom = preferred === 1 ? '' : String(preferred)
     }
   }
 

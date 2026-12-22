@@ -415,4 +415,76 @@ describe('AgentLoopEngine', () => {
     )
     expect(finishedEvt?.segments).toEqual(saved?.messages[1]?.segments)
   })
+
+  it('多步思考与工具调用交错执行时在 segments 中按真实顺序落盘独立 reasoning 分段', async () => {
+    const events: RuntimeEvent[] = []
+    const toolRegistry = new ToolRegistryService()
+    const checkpoint = new CheckpointService()
+    const terminal = new TerminalManagerService()
+    const store = new SessionStoreService(tmpStorage)
+    const engine = new AgentLoopEngine(toolRegistry, checkpoint, terminal, store, (evt) => {
+      events.push(evt)
+    })
+
+    let stepNum = 0
+    const provider: ILlmProvider = {
+      name: 'mock-multi-reasoning',
+      async streamCompletion(_req, callbacks): Promise<LlmStreamResult> {
+        stepNum += 1
+        if (stepNum === 1) {
+          callbacks.onReasoningDelta?.('先列出目录确认结构')
+          callbacks.onReasoningDone?.()
+          return {
+            answer: '',
+            reasoning: '先列出目录确认结构',
+            toolCalls: [{ id: 'c_dir', name: 'list_dir', arguments: JSON.stringify({ path: '.' }) }],
+            finishReason: 'tool_calls',
+            usage: null,
+            charge: null,
+            creditsSnapshot: null,
+          }
+        }
+        callbacks.onReasoningDelta?.('已拿到目录结果，整理最终回复')
+        callbacks.onReasoningDone?.()
+        callbacks.onAnswerDelta?.('工作区检查完成。')
+        return {
+          answer: '工作区检查完成。',
+          reasoning: '已拿到目录结果，整理最终回复',
+          toolCalls: [],
+          finishReason: 'stop',
+          usage: null,
+          charge: null,
+          creditsSnapshot: null,
+        }
+      },
+    }
+
+    const sessionId = '55555555-5555-4555-8555-555555555555'
+    await engine.executeRun({
+      sessionId,
+      prompt: '检查工作区',
+      modelId: 'test-model',
+      mode: 'agent',
+      provider,
+      workspaceGuard: new WorkspaceGuard(tmpWorkspace),
+    })
+
+    const saved = await store.loadSession(tmpWorkspace, sessionId)
+    expect(saved?.messages[1]?.segments).toEqual([
+      { id: 'seg_reason_1', kind: 'reasoning', content: '先列出目录确认结构', status: 'done' },
+      { id: 'seg_tools_2', kind: 'tools', stepIds: ['c_dir'] },
+      {
+        id: 'seg_reason_3',
+        kind: 'reasoning',
+        content: '已拿到目录结果，整理最终回复',
+        status: 'done',
+      },
+      { id: 'seg_txt_4', kind: 'text', content: '工作区检查完成。' },
+    ])
+    const finishedEvt = events.find(
+      (e): e is Extract<RuntimeEvent, { type: 'agent:run-finished' }> =>
+        e.type === 'agent:run-finished',
+    )
+    expect(finishedEvt?.segments).toEqual(saved?.messages[1]?.segments)
+  })
 })

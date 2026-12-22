@@ -788,11 +788,18 @@ export interface FileDiffRecord {
 }
 
 /**
- * 助手消息时间线分段（支持多步旁白文本与工具调用批按真实发生顺序交错呈现）
+ * 助手消息时间线分段（支持多轮思考过程、旁白文本与工具调用批按真实发生顺序交错呈现）
+ * - reasoning 段记录单轮推理正文与独立生命周期状态，避免跨轮思考回流至顶部
  * - text 段存储该阶段的 Markdown 旁白/正文
  * - tools 段仅引用对应 LocalToolStep 的 id 列表，步骤详情以 msg.toolSteps 为唯一事实源
  */
 export type LocalAgentSegment =
+  | {
+      id: string
+      kind: 'reasoning'
+      content: string
+      status?: 'thinking' | 'done' | 'stopped'
+    }
   | {
       id: string
       kind: 'text'
@@ -857,6 +864,117 @@ export interface WorkspaceImageFilePayload {
 }
 
 /**
+ * 通用非图片文件附件分类与来源
+ */
+export type LocalFileCategory =
+  | 'spreadsheet'
+  | 'pdf'
+  | 'word'
+  | 'presentation'
+  | 'text'
+  | 'code'
+  | 'data'
+
+export type LocalFileAttachmentSource = 'paste' | 'drop' | 'picker' | 'workspace'
+
+/**
+ * 会话持久化与消息渲染用的轻量通用文件元数据
+ */
+export interface LocalFileAttachmentMeta {
+  id: string
+  name: string
+  ext: string
+  mimeType: string
+  category: LocalFileCategory
+  sizeBytes: number
+  attachmentFileName: string
+  source: LocalFileAttachmentSource
+  workspaceRelativePath?: string
+  summaryLabel: string
+  sheetNames?: string[]
+  pageCount?: number
+  lineCount?: number
+  encoding?: string
+  estimatedTokens?: number
+  parseError?: string
+}
+
+/**
+ * Renderer -> Runtime 发送通用文件附件时的输入载荷（桌面端优先通过 sourcePath 零拷贝落盘）
+ */
+export interface LocalFileAttachmentInput {
+  id: string
+  name: string
+  mimeType?: string
+  sizeBytes?: number
+  source: LocalFileAttachmentSource
+  sourcePath?: string
+  dataBase64?: string
+  workspaceRelativePath?: string
+  existingSessionId?: string
+  existingWorkspaceRoot?: string
+  existingAttachmentFileName?: string
+}
+
+/**
+ * 草稿文件轻量探测结果（用于输入舱实时展示元信息与 Token 估算）
+ */
+export interface DraftFileInspectionResult {
+  name: string
+  ext: string
+  mimeType: string
+  category: LocalFileCategory
+  sizeBytes: number
+  summaryLabel: string
+  sheetNames?: string[]
+  pageCount?: number
+  lineCount?: number
+  encoding?: string
+  estimatedTokens: number
+  parseError?: string
+}
+
+/**
+ * 前端文件预览弹窗载荷（电子表格返回多 Sheet 表结构，文档/文本返回行切片正文）
+ */
+export interface LocalFilePreviewPayload {
+  name: string
+  ext: string
+  category: LocalFileCategory
+  sizeBytes: number
+  summaryLabel: string
+  absolutePath?: string
+  encoding?: string
+  kind: 'spreadsheet' | 'text'
+  sheetNames?: string[]
+  activeSheet?: string
+  headers?: string[]
+  rows?: string[][]
+  totalRows?: number
+  totalCols?: number
+  textContent?: string
+  totalLines?: number
+  totalPages?: number
+  truncated?: boolean
+}
+
+/**
+ * Agent 处理生成并交付给用户的文件产物元数据
+ */
+export interface LocalGeneratedArtifact {
+  id: string
+  name: string
+  ext: string
+  category: LocalFileCategory
+  sizeBytes: number
+  summaryLabel: string
+  absolutePath: string
+  relativePath?: string
+  storageFileName?: string
+  createdAt: number
+}
+
+/**
  * 会话轮次消息（用于本地持久化与 UI 渲染）
  */
 export interface LocalAgentMessage {
@@ -865,6 +983,8 @@ export interface LocalAgentMessage {
   role: 'user' | 'assistant'
   content: string
   images?: LocalImageAttachmentMeta[]
+  files?: LocalFileAttachmentMeta[]
+  artifacts?: LocalGeneratedArtifact[]
   reasoning?: string
   reasoningStatus?: 'thinking' | 'done' | 'stopped'
   toolSteps?: LocalToolStep[]
@@ -1141,6 +1261,7 @@ export type RuntimeRequest =
       mentionedFiles?: string[]
       contextMentions?: ContextMentionPayload[]
       images?: LocalImageAttachmentInput[]
+      files?: LocalFileAttachmentInput[]
       activatedSkills?: string[]
       manualRuleIds?: string[]
       activeEditorPath?: string
@@ -1241,6 +1362,27 @@ export type RuntimeRequest =
       sessionId: string
       attachmentFileName: string
       mimeType?: LocalImageMimeType
+    }
+  | {
+      id: string
+      type: 'file:inspect-draft'
+      sourcePath?: string
+      name?: string
+      dataBase64?: string
+      workspaceRelativePath?: string
+    }
+  | {
+      id: string
+      type: 'session:read-file-preview'
+      workspaceRoot?: string
+      sessionId?: string
+      attachmentFileName?: string
+      sourcePath?: string
+      dataBase64?: string
+      name?: string
+      sheet?: string
+      maxRows?: number
+      maxLines?: number
     }
   | {
       id: string
@@ -1562,6 +1704,13 @@ export type RuntimeEvent =
       type: 'agent:credits-updated'
       creditsSnapshot: UserCreditsSnapshot
       charge?: ChatCreditChargeSummary | null
+    }
+  | {
+      kind: 'event'
+      type: 'agent:artifact-created'
+      sessionId: string
+      messageId: string
+      artifact: LocalGeneratedArtifact
     }
   | {
       kind: 'event'

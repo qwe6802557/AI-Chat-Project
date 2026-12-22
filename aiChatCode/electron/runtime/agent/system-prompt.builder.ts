@@ -33,6 +33,7 @@ export async function buildCodingSystemPrompt(params: {
   osLabelOverride?: string
   topLevelSummaryOverride?: string
   isRemoteWorkspace?: boolean
+  hasFileAttachments?: boolean
   cloudCapabilities?: {
     hasAuth: boolean
     boundKnowledgeBaseNames?: string[]
@@ -48,6 +49,7 @@ export async function buildCodingSystemPrompt(params: {
     osLabelOverride,
     topLevelSummaryOverride,
     isRemoteWorkspace,
+    hasFileAttachments,
     cloudCapabilities,
   } = params
   const normalizedRoot = workspaceRoot?.trim() || ''
@@ -90,15 +92,23 @@ export async function buildCodingSystemPrompt(params: {
       ].join('\n')
     : ''
 
-  // 未关联本地项目工作区时，切换为纯净的自由对话 / 视觉分析 / 全局能力提示词
+  const fileAttachmentGuideBlock = hasFileAttachments
+    ? [
+        '\n## 本地附件文件读取与处理协作',
+        '- 若用户附带了大型表格、PDF、Word、PPT 或日志（标记 `mode="outline"`），切勿臆造省略行或页的内容，应调用 `read_attachment_file` 按工作表、行区间、页码或关键词精准深读，也可用 `summarizeColumn` 做全量统计。',
+        '- 当用户要求清洗、汇总、转换并输出新文件时，可调用 `export_file_artifact` 直接导出 `.xlsx`（多 Sheet）、`.csv`、`.txt`、`.md` 或 `.json` 产物卡片供用户一键预览与打开。',
+      ].join('\n')
+    : ''
+
+  // 未关联本地项目工作区时，切换为纯净的自由对话 / 视觉分析 / 文件处理 / 全局能力提示词
   if (!normalizedRoot) {
     const standaloneModeRule =
       mode === 'plan'
         ? [
-            '当前处于【不关联项目 · 架构规划 Plan 模式】：基于用户提供的需求、截图与上下文输出清晰的分步方案，不读写本地项目目录。',
+            '当前处于【不关联项目 · 架构规划 Plan 模式】：基于用户提供的需求、截图、文件附件与上下文输出清晰的分步方案，不读写本地项目目录。',
             '完成文字说明后，如需生成结构化实施蓝图，可在回复末尾附带 ```erj-plan JSON 代码块。',
           ].join('\n')
-        : '当前处于【不关联项目 · 自由对话模式】：当前会话未挂载本地项目工作区，可直接解答技术与架构问题、分析用户上传的图片/截图、编写示例代码，并按需调用全局技能或已连接的外部 MCP 工具。'
+        : '当前处于【不关联项目 · 自由对话模式】：当前会话未挂载本地项目工作区，可直接解答技术与架构问题、分析用户上传的图片与各类文件（Excel/CSV/PDF/Word/PPT/文本/代码）、调用 `export_file_artifact` 导出处理后的新文件，并按需调用全局技能或已连接的外部 MCP 工具。'
 
     return [
       '你是 ERJ Code 桌面端专业全栈智能体，始终使用简洁、专业、准确的中文回复。',
@@ -108,6 +118,7 @@ export async function buildCodingSystemPrompt(params: {
       '- 回答紧扣用户目标，提供清晰可落地的技术结论或示例代码。',
       '- 若工具执行被用户拒绝或权限策略拦截，立即尊重决策并向用户说明后续可选方案。',
       `当前运行环境：${osLabel}`,
+      fileAttachmentGuideBlock,
       rulesBlock,
       skillsIndexBlock,
       mcpSummaryBlock,
@@ -194,6 +205,7 @@ export async function buildCodingSystemPrompt(params: {
     `当前授权工作区根目录：${normalizedRoot}`,
     `工作区顶层结构：${topLevelSummary}`,
     projectGuide,
+    fileAttachmentGuideBlock,
     skillsIndexBlock,
     mcpSummaryBlock,
     cloudGuideBlock,
