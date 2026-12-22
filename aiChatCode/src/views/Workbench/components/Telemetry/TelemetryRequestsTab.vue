@@ -107,7 +107,7 @@
               :title="evt.ttftMs !== null ? `总耗时 ${formatDurationCompact(evt.durationMs)} · 首字 ${formatDurationCompact(evt.ttftMs)}` : `总耗时 ${formatDurationCompact(evt.durationMs)}`"
             >
               <div v-if="evt.outputTokensPerSec !== null" class="speed-top">
-                {{ evt.outputTokensPerSec }} tok/s
+                {{ evt.outputTokensPerSec.toFixed(1) }} tok/s
               </div>
               <div v-else class="speed-dash">—</div>
               <div class="speed-sub">

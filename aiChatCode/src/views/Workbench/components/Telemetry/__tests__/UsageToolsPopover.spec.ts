@@ -216,6 +216,11 @@ describe('UsageToolsPopover', () => {
       true,
     )
 
+    // 验证请求事件速度固定保留一位小数
+    tabs[1].click()
+    await wrapper.vm.$nextTick()
+    expect(document.body.textContent).toContain('88.5 tok/s')
+
     // 切换到错误事件并验证一键复制
     tabs[2].click()
     await wrapper.vm.$nextTick()
@@ -233,7 +238,7 @@ describe('UsageToolsPopover', () => {
           title: '对话扣费',
           amount: -5,
           balanceAfter: 2445,
-          createdAt: '2026-12-22T13:00:00.000Z',
+          createdAt: '2026-12-22T13:00:00',
         },
         {
           id: 'l-pos',
@@ -267,6 +272,12 @@ describe('UsageToolsPopover', () => {
       document.body.querySelectorAll('.cr-ledger-amount'),
     ).map((el) => el.textContent?.trim())
     expect(ledgerAmounts).toEqual(['-5', '+10', '0'])
+    const expectedLocalTime = (() => {
+      const d = new Date('2026-12-22T13:00:00Z')
+      const pad = (n: number) => String(n).padStart(2, '0')
+      return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+    })()
+    expect(document.body.querySelector('.cr-ledger-time')?.textContent?.trim()).toBe(expectedLocalTime)
     const oneMBtn = Array.from(
       document.body.querySelectorAll<HTMLButtonElement>('.cr-unit-btn'),
     ).find((b) => b.textContent?.trim() === '1M')

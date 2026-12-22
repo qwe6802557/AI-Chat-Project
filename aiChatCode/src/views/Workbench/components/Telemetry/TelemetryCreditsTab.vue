@@ -369,8 +369,13 @@ const filteredRateRows = computed(() => {
 })
 
 const formatLedgerTime = (raw: string) => {
-  const ms = Date.parse(raw)
-  return Number.isFinite(ms) ? formatEventTime(ms).slice(5, 16) : raw
+  const trimmed = (raw || '').trim()
+  if (!trimmed) return ''
+  // 后端 credit_ledger.createdAt 若为无时区字符串（UTC），补齐 Z 以正确换算为本地时间
+  const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed)
+  const normalized = hasZone ? trimmed : `${trimmed.replace(' ', 'T')}Z`
+  const ms = Date.parse(normalized)
+  return Number.isFinite(ms) ? formatEventTime(ms).slice(5, 16) : trimmed
 }
 </script>
 
@@ -549,7 +554,7 @@ const formatLedgerTime = (raw: string) => {
   list-style: none;
   display: flex;
   flex-direction: column;
-  max-height: 216px;
+  max-height: 236px;
   overflow-y: auto;
 }
 

@@ -314,9 +314,33 @@ export class AgentLoopEngine {
   }
 
   /**
-   * 执行单次用户指令对应的完整 ReAct 闭环
+   * 执行单次用户指令对应的完整 ReAct 闭环（外层兜底保证初始化阶段异常也会释放会话锁并通知前端）
    */
   async executeRun(params: AgentRunParams): Promise<void> {
+    const executionRoot = params.remoteWorkspace?.workspaceUri || params.workspaceGuard?.getRoot() || ''
+    const writeRootKey = executionRoot ? normalizePathKey(executionRoot) : ''
+    try {
+      await this.executeRunInternal(params)
+    } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : String(err)
+      this.activeRuns.delete(params.sessionId)
+      if (writeRootKey && this.activeWriteRoots.get(writeRootKey) === params.sessionId) {
+        this.activeWriteRoots.delete(writeRootKey)
+      }
+      console.warn(`[AgentLoop] 运行初始化异常已释放会话锁 (${params.sessionId}): ${errorMsg}`)
+      this.emitEvent({
+        kind: 'event',
+        type: 'agent:run-finished',
+        sessionId: params.sessionId,
+        messageId: '',
+        status: 'error',
+        error: errorMsg,
+        usage: null,
+      })
+    }
+  }
+
+  private async executeRunInternal(params: AgentRunParams): Promise<void> {
     const { sessionId, workspaceGuard, remoteWorkspace, mode } = params
     const hasWorkspace = Boolean(workspaceGuard || remoteWorkspace)
     const executionRoot = remoteWorkspace?.workspaceUri || workspaceGuard?.getRoot() || ''

@@ -229,6 +229,7 @@ onBeforeUnmount(() => {
   position: fixed;
   pointer-events: auto;
   width: min(856px, calc(100vw - 20px));
+  min-height: min(520px, calc(100vh - 60px));
   max-height: min(656px, calc(100vh - 50px));
   display: flex;
   flex-direction: column;
