@@ -85,6 +85,11 @@ export class ErjCloudGatewayProvider implements ILlmProvider {
         return
       }
 
+      if (evt.type === 'failover_notice' && evt.failover) {
+        callbacks.onFailover?.(evt.failover)
+        return
+      }
+
       if (evt.type === 'answer_delta' && evt.content) {
         answer += evt.content
         callbacks.onAnswerDelta?.(evt.content)

@@ -38,6 +38,12 @@ export interface LlmStreamCallbacks {
     snapshot: UserCreditsSnapshot,
     charge?: ChatCreditChargeSummary | null,
   ) => void
+  onFailover?: (failover: {
+    primaryModelId: string
+    activeModelId: string
+    providerName: string
+    reason: string
+  }) => void
 }
 
 /**

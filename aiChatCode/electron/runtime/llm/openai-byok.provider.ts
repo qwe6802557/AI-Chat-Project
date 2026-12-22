@@ -30,6 +30,10 @@ interface OpenAiStreamChunk {
     prompt_tokens?: number
     completion_tokens?: number
     total_tokens?: number
+    prompt_tokens_details?: {
+      cached_tokens?: number
+    }
+    cache_read_input_tokens?: number
   }
 }
 
@@ -119,10 +123,17 @@ export class OpenAiByokProvider implements ILlmProvider {
       if (chunk.usage) {
         const promptTokens = chunk.usage.prompt_tokens ?? 0
         const completionTokens = chunk.usage.completion_tokens ?? 0
+        const cachedPromptTokens =
+          typeof chunk.usage.prompt_tokens_details?.cached_tokens === 'number'
+            ? chunk.usage.prompt_tokens_details.cached_tokens
+            : typeof chunk.usage.cache_read_input_tokens === 'number'
+              ? chunk.usage.cache_read_input_tokens
+              : undefined
         usage = {
           promptTokens,
           completionTokens,
           totalTokens: chunk.usage.total_tokens ?? promptTokens + completionTokens,
+          ...(cachedPromptTokens !== undefined ? { cachedPromptTokens } : {}),
         }
       }
 

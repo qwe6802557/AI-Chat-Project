@@ -375,6 +375,24 @@
       </button>
 
       <button
+        ref="toolsBtnRef"
+        type="button"
+        :class="['ghost-icon-btn', 'tools-trigger-btn', { active: telemetryStore.open }]"
+        title="工具观测（概览 / 请求 / 错误 / 积分换算）"
+        aria-label="工具观测"
+        aria-haspopup="dialog"
+        :aria-expanded="telemetryStore.open"
+        @click="handleToggleToolsPopover"
+      >
+        <SlidersHorizontal :size="14" :stroke-width="1.5" />
+        <span
+          v-if="telemetryStore.hasUnreadError && !telemetryStore.open"
+          class="icon-dot is-error"
+          aria-hidden="true"
+        />
+      </button>
+
+      <button
         type="button"
         class="ghost-icon-btn"
         :title="appearanceStore.isDark ? '切换为浅色主题（系统设置 Ctrl+,）' : '切换为深色主题（系统设置 Ctrl+,）'"
@@ -386,6 +404,8 @@
 
       <WindowControls />
     </div>
+
+    <UsageToolsPopover :anchor-el="toolsBtnRef" />
   </header>
 </template>
 
@@ -404,6 +424,7 @@ import {
   Pin,
   PinOff,
   Search,
+  SlidersHorizontal,
   SquareTerminal,
   Sun,
 } from 'lucide-vue-next'
@@ -415,12 +436,14 @@ import {
 } from '../../../../../electron/ipc/workspace-uri'
 import ErjBrandLogo from '@/components/ErjBrandLogo.vue'
 import WindowControls from '@/components/WindowControls.vue'
+import UsageToolsPopover from '../Telemetry/UsageToolsPopover.vue'
 import { useAgentTaskStore } from '@/stores/agentTask'
 import { useAppearanceStore } from '@/stores/appearance'
 import { useAppUpdateStore } from '@/stores/appUpdate'
 import { useAuthStore } from '@/stores/auth'
 import { useDiffReviewStore } from '@/stores/diffReview'
 import { useSshStore } from '@/stores/ssh'
+import { useTelemetryStore } from '@/stores/telemetry'
 import { useTerminalStore } from '@/stores/terminal'
 import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -430,6 +453,7 @@ const appearanceStore = useAppearanceStore()
 const updateStore = useAppUpdateStore()
 const workspaceStore = useWorkspaceStore()
 const sshStore = useSshStore()
+const telemetryStore = useTelemetryStore()
 const agentStore = useAgentTaskStore()
 const diffStore = useDiffReviewStore()
 const terminalStore = useTerminalStore()
@@ -447,6 +471,7 @@ const sshCapsuleRef = ref<HTMLButtonElement | null>(null)
 const sshPopoverRef = ref<HTMLElement | null>(null)
 const sshPopoverOpen = ref(false)
 const sshPopoverPos = ref({ top: 40, left: 160 })
+const toolsBtnRef = ref<HTMLButtonElement | null>(null)
 
 const isMacDesktop = computed(
   () => typeof window !== 'undefined' && window.erjCodeAPI?.platform === 'darwin',
@@ -556,10 +581,18 @@ const toggleBrandMenu = () => {
   }
   brandMenuOpen.value = true
   activeSubmenu.value = null
+  closeSshPopover()
+  telemetryStore.closePanel()
 }
 
 const closeSshPopover = () => {
   sshPopoverOpen.value = false
+}
+
+const handleToggleToolsPopover = () => {
+  closeBrandMenu()
+  closeSshPopover()
+  telemetryStore.togglePanel()
 }
 
 const toggleSshPopover = () => {
@@ -575,6 +608,8 @@ const toggleSshPopover = () => {
     }
   }
   sshPopoverOpen.value = true
+  closeBrandMenu()
+  telemetryStore.closePanel()
 }
 
 const handleDocumentPointerDown = (e: PointerEvent) => {
@@ -613,11 +648,13 @@ const handleDocumentKeydown = (e: KeyboardEvent) => {
 onMounted(() => {
   window.addEventListener('pointerdown', handleDocumentPointerDown)
   window.addEventListener('keydown', handleDocumentKeydown)
+  telemetryStore.ensureSubscribed()
   void updateStore.syncCurrentVersion()
 })
 
 onBeforeUnmount(() => {
   cancelCloseSubmenu()
+  telemetryStore.disposeSubscription()
   window.removeEventListener('pointerdown', handleDocumentPointerDown)
   window.removeEventListener('keydown', handleDocumentKeydown)
 })
@@ -1168,6 +1205,10 @@ const handleOpenRecent = async (dir: string) => {
   height: 4px;
   border-radius: 50%;
   background: var(--erj-accent);
+}
+
+.icon-dot.is-error {
+  background: var(--erj-coral);
 }
 </style>
 

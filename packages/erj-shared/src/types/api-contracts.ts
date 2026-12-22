@@ -34,6 +34,41 @@ export interface SharedUserProfile {
   credits?: UserCreditsSnapshot
 }
 
+export interface SharedAiModelTieredPricingRule {
+  /** 常规区最小保底积分（起步价） */
+  minCredits: number
+  /** 缓存命中输入折算倍率（如 0.1 表示缓存 Token 按 1/10 计费） */
+  cachedInputRatio?: number
+  /** 长上下文跳档阈值（promptTokens 超过该值切换长上下文单价与保底） */
+  longContextThreshold?: number
+  /** 长上下文区输入单价（积分 / 1k tokens） */
+  longContextInputPrice?: number
+  /** 长上下文区输出单价（积分 / 1k tokens） */
+  longContextOutputPrice?: number
+  /** 长上下文区最小保底积分 */
+  longContextMinCredits?: number
+  /** 前端展示短标签 */
+  billingBadge?: string
+}
+
+export interface RecentCreditLedgerItem {
+  id: string
+  type: 'grant' | 'reserve' | 'capture' | 'release' | 'refund' | 'adjust' | string
+  title: string
+  description?: string | null
+  amount: number
+  balanceAfter: number
+  createdAt: string
+}
+
+export interface RecentCreditLedgerPage {
+  items: RecentCreditLedgerItem[]
+  total: number
+  page: number
+  pageSize: number
+  hasMore: boolean
+}
+
 export interface SharedAiModel {
   id: string
   modelId: string
@@ -42,6 +77,8 @@ export interface SharedAiModel {
   contextLength?: number
   maxOutput?: number
   creditCost?: number
+  inputPrice?: number
+  outputPrice?: number
   billingMode?: string
   isActive?: boolean
   isDefault?: boolean
@@ -54,10 +91,9 @@ export interface SharedAiModel {
     tags?: string[]
     badges?: string[]
     supportsToolCalling?: boolean
-    pricingRule?: {
-      billingBadge?: string
-      minCredits?: number
-    }
+    inputModalities?: string[]
+    recommendedFor?: string
+    pricingRule?: SharedAiModelTieredPricingRule
   } | null
 }
 

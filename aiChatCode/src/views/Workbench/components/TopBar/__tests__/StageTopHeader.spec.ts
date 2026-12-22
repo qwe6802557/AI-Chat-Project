@@ -204,4 +204,33 @@ describe('StageTopHeader', () => {
     expect(macWrapper.find('.window-controls').exists()).toBe(false)
     macWrapper.unmount()
   })
+
+  it('右上角渲染工具观测按钮，点击弹出四标签工具卡片并与 Logo 菜单互斥', async () => {
+    const wrapper = mount(StageTopHeader, { attachTo: document.body })
+
+    const toolsBtn = wrapper.find('.header-right .tools-trigger-btn')
+    expect(toolsBtn.exists()).toBe(true)
+    expect(document.body.querySelector('.usage-tools-card')).toBeNull()
+
+    // 先打开 Logo 菜单，再点右上角工具观测图标应自动收起 Logo 菜单
+    await wrapper.find('.brand-menu-btn').trigger('click')
+    expect(document.body.querySelector('.logo-menu-layer')).not.toBeNull()
+
+    await toolsBtn.trigger('click')
+    await wrapper.vm.$nextTick()
+    expect(document.body.querySelector('.logo-menu-layer')).toBeNull()
+
+    const card = document.body.querySelector('.usage-tools-card')
+    expect(card).not.toBeNull()
+    const tabLabels = Array.from(card?.querySelectorAll('.tools-tab-btn') || []).map((el) =>
+      el.textContent?.trim(),
+    )
+    expect(tabLabels).toEqual(['概览', '请求事件', '错误事件', '积分换算'])
+
+    // Esc 关闭浮层
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await wrapper.vm.$nextTick()
+    expect(document.body.querySelector('.usage-tools-card')).toBeNull()
+    wrapper.unmount()
+  })
 })

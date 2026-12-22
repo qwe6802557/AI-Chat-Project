@@ -1,4 +1,8 @@
-import type { ResponseData, SharedUserProfile } from '@erj/shared'
+import type {
+  RecentCreditLedgerPage,
+  ResponseData,
+  SharedUserProfile,
+} from '@erj/shared'
 import request from './request'
 
 export interface CaptchaData {
@@ -29,8 +33,14 @@ export function login(data: LoginParams) {
 
 export interface UserAccountResult {
   user: SharedUserProfile
+  recentLedger?: RecentCreditLedgerPage
 }
 
-export function getCurrentUserAccount() {
-  return request.get<never, ResponseData<UserAccountResult>>('/user/account')
+export function getCurrentUserAccount(params?: {
+  ledgerPage?: number
+  ledgerPageSize?: number
+}) {
+  return request.get<never, ResponseData<UserAccountResult>>('/user/account', {
+    params,
+  })
 }

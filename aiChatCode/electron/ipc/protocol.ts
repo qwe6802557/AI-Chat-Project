@@ -1616,6 +1616,166 @@ export type RuntimeRequest =
       scope?: 'current' | 'preset'
     }
   | { id: string; type: 'ppt:delete-brand-logo' }
+  | { id: string; type: 'telemetry:query'; filter: TelemetryQueryFilter }
+
+export type TelemetrySource = 'cloud' | 'byok'
+export type TelemetryStatus = 'success' | 'error' | 'stopped'
+export type TelemetryTimeRange =
+  | 'session'
+  | 'today'
+  | '24h'
+  | 'yesterday'
+  | 'week'
+  | 'month'
+  | '7d'
+  | '30d'
+  | 'all'
+
+/**
+ * 单步 LLM 调用遥测事件记录（本地 JSONL 持久化，零后端迁移）
+ */
+export interface TelemetryEventRecord {
+  id: string
+  timestamp: number
+  sessionId: string
+  sessionTitle: string
+  /** 会话所属工作区根目录（独立会话为空字符串） */
+  workspaceRoot?: string
+  /** 项目展示名（独立会话默认为「未归属项目」） */
+  projectName?: string
+  turnId: string
+  stepIndex: number
+  modelId: string
+  source: TelemetrySource
+  status: TelemetryStatus
+  durationMs: number
+  ttftMs: number | null
+  outputTokensPerSec: number | null
+  promptTokens: number
+  completionTokens: number
+  cachedPromptTokens: number
+  totalTokens: number
+  creditsCharged: number | null
+  finishReason: string | null
+  errorMessage: string | null
+  retried: boolean
+  failoverFromModelId: string | null
+}
+
+export interface TelemetryQueryFilter {
+  range: TelemetryTimeRange
+  activeSessionId?: string
+  source?: 'all' | TelemetrySource
+  modelId?: string
+  sessionId?: string
+  status?: 'all' | TelemetryStatus
+  search?: string
+  limit?: number
+}
+
+export interface TelemetrySparklinePoint {
+  label: string
+  requests: number
+  tokens: number
+  credits: number
+}
+
+export interface TelemetryHeatmapBucket {
+  key: string
+  label: string
+  startMs: number
+  endMs: number
+  requests: number
+  tokens: number
+  credits: number
+}
+
+export interface TelemetryModelHealthRow {
+  modelId: string
+  totalRequests: number
+  successCount: number
+  errorCount: number
+  successRate: number
+  slots: TelemetryStatus[]
+}
+
+export interface TelemetryDistributionItem {
+  modelId: string
+  value: number
+  share: number
+}
+
+export interface TelemetryProjectSlot {
+  label: string
+  requests: number
+  tokens: number
+  credits: number
+}
+
+/**
+ * 按项目聚合的用量统计与 24 槽活动条
+ */
+export interface TelemetryProjectStatRow {
+  key: string
+  name: string
+  workspaceRoot: string
+  requests: number
+  tokens: number
+  credits: number
+  tokenShare: number
+  requestShare: number
+  creditShare: number
+  slots: TelemetryProjectSlot[]
+}
+
+/**
+ * 按模型聚合的性能与消耗明细表行
+ */
+export interface TelemetryModelStatRow {
+  modelId: string
+  requests: number
+  retryCount: number
+  tokens: number
+  cacheHitRate: number
+  credits: number
+  avgTtftMs: number | null
+  avgTokensPerSec: number | null
+  peakTokensPerSec: number | null
+}
+
+export interface TelemetrySnapshot {
+  summary: {
+    totalRequests: number
+    successRequests: number
+    errorRequests: number
+    stoppedRequests: number
+    retryCount: number
+    totalTokens: number
+    totalPromptTokens: number
+    totalCompletionTokens: number
+    totalCachedPromptTokens: number
+    cacheHitRate: number
+    totalCredits: number
+    avgCreditsPerRequest: number
+    cloudCredits: number
+    byokTokens: number
+    windowStartMs: number | null
+    windowEndMs: number | null
+  }
+  sparklines: TelemetrySparklinePoint[]
+  heatmap: TelemetryHeatmapBucket[]
+  modelHealth: TelemetryModelHealthRow[]
+  tokenDistribution: TelemetryDistributionItem[]
+  creditDistribution: TelemetryDistributionItem[]
+  projectStats: TelemetryProjectStatRow[]
+  modelStats: TelemetryModelStatRow[]
+  events: TelemetryEventRecord[]
+  errorEvents: TelemetryEventRecord[]
+  facets: {
+    models: string[]
+    sessions: Array<{ id: string; title: string }>
+  }
+}
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
   ? Omit<T, K>
@@ -1803,6 +1963,11 @@ export type RuntimeEvent =
       type: 'ppt:generated'
       presentation: SharedPresentationSummary
       sessionId?: string
+    }
+  | {
+      kind: 'event'
+      type: 'telemetry:recorded'
+      record: TelemetryEventRecord
     }
 
 export type RuntimeOutgoingMessage = RuntimeResponse | RuntimeEvent

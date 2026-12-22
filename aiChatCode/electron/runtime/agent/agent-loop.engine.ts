@@ -42,6 +42,7 @@ import type { WorkspaceCloudPrefsStore } from '../cloud/workspace-cloud-prefs.st
 import { matchSilentCloudToolNames } from '../tools/silent-cloud-tools'
 import { resolveAnonymousWorkspaceKey } from '../cloud/workspace-scope.util'
 import { normalizePathKey } from '../git/git-exec'
+import type { TelemetryEventRecord } from '../../ipc/protocol'
 import type {
   HookRunnerService,
   HookSingleExecutionOutcome,
@@ -59,7 +60,11 @@ import type { SkillRegistryService } from '../skills/skill-registry.service'
 import type { RemoteWorkspaceDelegate } from '../ssh/remote-workspace.adapter'
 import type { TerminalManagerService } from '../terminal/terminal-manager.service'
 import type { HookBatchOutcome, HookRunContext } from '../hooks/hook-runner.service'
-import { isSshWorkspaceUri, parseSshWorkspaceUri } from '../../ipc/workspace-uri'
+import {
+  extractWorkspaceDisplayInfo,
+  isSshWorkspaceUri,
+  parseSshWorkspaceUri,
+} from '../../ipc/workspace-uri'
 import {
   DocumentParserService,
   isStructuredDocumentPath,
@@ -129,6 +134,8 @@ export interface AgentRunParams {
   requireEditApproval?: boolean
   trustReadonlyCommands?: boolean
   maxSteps?: number
+  /** 可选单步 LLM 遥测采集回调（内部异常被隔离，不影响主执行流） */
+  onTelemetryEvent?: (record: TelemetryEventRecord) => void
 }
 
 /**
@@ -765,6 +772,28 @@ export class AgentLoopEngine {
     const editedRelativePaths = new Set<string>()
     let finalStatus: 'done' | 'stopped' | 'error' | 'max_steps_reached' = 'done'
     let finalError: string | undefined
+    const emitTelemetrySafe = (record: TelemetryEventRecord) => {
+      if (!params.onTelemetryEvent) return
+      try {
+        params.onTelemetryEvent(record)
+      } catch {
+        // 遥测采集异常绝不阻断主对话链路
+      }
+    }
+    const telemetrySource = params.provider.name === 'openai-byok' ? 'byok' : 'cloud'
+    const telemetrySessionTitle =
+      existingSession?.title?.trim() || params.prompt.trim().slice(0, 48) || '新会话'
+    const telemetryWorkspaceRoot = sessionStorageRoot || executionRoot || ''
+    const telemetryProjectName = telemetryWorkspaceRoot
+      ? extractWorkspaceDisplayInfo(telemetryWorkspaceRoot).name || '未归属项目'
+      : '未归属项目'
+    let activeStepCtx: {
+      stepIndex: number
+      startedAt: number
+      firstTokenAt: number | null
+      retried: boolean
+      failoverFromModelId: string | null
+    } | null = null
 
     try {
       for (let step = 1; step <= maxSteps; step += 1) {
@@ -805,6 +834,14 @@ export class AgentLoopEngine {
         const clientRequestId = `cg_${runUuidCompact}_s${step}`
         let hasEmittedReasoningInStep = false
         let hasEmittedAnswerInStep = false
+        const stepCtx = {
+          stepIndex: step,
+          startedAt: Date.now(),
+          firstTokenAt: null as number | null,
+          retried: false,
+          failoverFromModelId: null as string | null,
+        }
+        activeStepCtx = stepCtx
 
         const stepResult = await params.provider.streamCompletion(
           {
@@ -816,8 +853,13 @@ export class AgentLoopEngine {
             toolChoice: tools.length > 0 ? 'auto' : undefined,
           },
           {
+            onFailover: (failover) => {
+              stepCtx.retried = true
+              stepCtx.failoverFromModelId = failover.primaryModelId
+            },
             onReasoningDelta: (delta) => {
               if (!delta) return
+              if (stepCtx.firstTokenAt === null) stepCtx.firstTokenAt = Date.now()
               let chunk = delta
               if (!hasEmittedReasoningInStep) {
                 hasEmittedReasoningInStep = true
@@ -862,6 +904,7 @@ export class AgentLoopEngine {
             },
             onAnswerDelta: (delta) => {
               if (!delta) return
+              if (stepCtx.firstTokenAt === null) stepCtx.firstTokenAt = Date.now()
               let chunk = delta
               // 多步工具调用之间强制补齐 Markdown 段落空行，避免前后步文本粘连
               if (!hasEmittedAnswerInStep) {
@@ -904,6 +947,54 @@ export class AgentLoopEngine {
         if (stepResult.usage) {
           totalPromptTokens += stepResult.usage.promptTokens || 0
           totalCompletionTokens += stepResult.usage.completionTokens || 0
+        }
+        {
+          const finishedAt = Date.now()
+          const durationMs = Math.max(0, finishedAt - stepCtx.startedAt)
+          const promptTokens = Math.max(0, stepResult.usage?.promptTokens || 0)
+          const completionTokens = Math.max(0, stepResult.usage?.completionTokens || 0)
+          const cachedPromptTokens = Math.max(0, stepResult.usage?.cachedPromptTokens || 0)
+          const totalTokens = Math.max(
+            0,
+            stepResult.usage?.totalTokens || promptTokens + completionTokens,
+          )
+          const ttftMs =
+            stepCtx.firstTokenAt !== null ? Math.max(0, stepCtx.firstTokenAt - stepCtx.startedAt) : null
+          const outputTokensPerSec =
+            completionTokens > 0 && durationMs > 0
+              ? Number((completionTokens / (durationMs / 1000)).toFixed(1))
+              : null
+          emitTelemetrySafe({
+            id: `tel_${runUuidCompact}_s${step}`,
+            timestamp: finishedAt,
+            sessionId,
+            sessionTitle: telemetrySessionTitle,
+            workspaceRoot: telemetryWorkspaceRoot,
+            projectName: telemetryProjectName,
+            turnId,
+            stepIndex: step,
+            modelId: params.modelId,
+            source: telemetrySource,
+            status: abortController.signal.aborted ? 'stopped' : 'success',
+            durationMs,
+            ttftMs,
+            outputTokensPerSec,
+            promptTokens,
+            completionTokens,
+            cachedPromptTokens,
+            totalTokens,
+            creditsCharged:
+              telemetrySource === 'cloud' && typeof stepResult.charge?.credits === 'number'
+                ? stepResult.charge.credits
+                : telemetrySource === 'byok'
+                  ? 0
+                  : null,
+            finishReason: stepResult.finishReason ?? null,
+            errorMessage: null,
+            retried: stepCtx.retried,
+            failoverFromModelId: stepCtx.failoverFromModelId,
+          })
+          activeStepCtx = null
         }
 
         if (abortController.signal.aborted) {
@@ -1440,6 +1531,38 @@ export class AgentLoopEngine {
         finalStatus = 'error'
         finalError = error instanceof Error ? error.message : String(error)
       }
+      if (activeStepCtx) {
+        const finishedAt = Date.now()
+        emitTelemetrySafe({
+          id: `tel_${runUuidCompact}_s${activeStepCtx.stepIndex}`,
+          timestamp: finishedAt,
+          sessionId,
+          sessionTitle: telemetrySessionTitle,
+          workspaceRoot: telemetryWorkspaceRoot,
+          projectName: telemetryProjectName,
+          turnId,
+          stepIndex: activeStepCtx.stepIndex,
+          modelId: params.modelId,
+          source: telemetrySource,
+          status: abortController.signal.aborted ? 'stopped' : 'error',
+          durationMs: Math.max(0, finishedAt - activeStepCtx.startedAt),
+          ttftMs:
+            activeStepCtx.firstTokenAt !== null
+              ? Math.max(0, activeStepCtx.firstTokenAt - activeStepCtx.startedAt)
+              : null,
+          outputTokensPerSec: null,
+          promptTokens: 0,
+          completionTokens: 0,
+          cachedPromptTokens: 0,
+          totalTokens: 0,
+          creditsCharged: 0,
+          finishReason: null,
+          errorMessage: abortController.signal.aborted ? null : finalError || '推理调用失败',
+          retried: activeStepCtx.retried,
+          failoverFromModelId: activeStepCtx.failoverFromModelId,
+        })
+        activeStepCtx = null
+      }
     } finally {
       this.activeRuns.delete(sessionId)
       if (writeRootKey && this.activeWriteRoots.get(writeRootKey) === sessionId) {
@@ -1514,7 +1637,10 @@ export class AgentLoopEngine {
         worktree: params.worktree ?? existingSession?.worktree,
         messages: historyMessages,
       }
-      await this.sessionStore.saveSession(sessionDetail).catch(() => undefined)
+      await this.sessionStore.saveSession(sessionDetail).catch((err: unknown) => {
+        const msg = err instanceof Error ? err.message : String(err)
+        console.warn(`[AgentLoop] 会话落盘失败 (${sessionId}): ${msg}`)
+      })
 
       // 回合结束触发 Stop 生命周期 Hook（异常静默隔离，不影响会话收口事件）
       await runHooks({

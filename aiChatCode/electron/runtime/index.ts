@@ -46,6 +46,7 @@ import { ErjCloudGatewayProvider } from './llm/cloud-gateway.provider'
 import { OpenAiByokProvider } from './llm/openai-byok.provider'
 import { McpClientManager } from './mcp/mcp-client.manager'
 import { SessionStoreService } from './persistence/session-store.service'
+import { TelemetryStoreService } from './persistence/telemetry-store.service'
 import { matchAnyGlob } from './rules/glob-matcher'
 import { RuleRegistryService } from './rules/rule-registry.service'
 import { WorkspaceGuard } from './security/workspace-guard'
@@ -88,6 +89,7 @@ const checkpointService = new CheckpointService()
 const terminalManager = new TerminalManagerService()
 const toolRegistry = new ToolRegistryService()
 const sessionStore = new SessionStoreService(storageBaseDir)
+const telemetryStore = new TelemetryStoreService(storageBaseDir)
 const skillRegistry = new SkillRegistryService()
 const ruleRegistry = new RuleRegistryService(storageBaseDir)
 const hookStore = new HookStoreService(storageBaseDir)
@@ -1311,6 +1313,15 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
         permissionMode: req.permissionMode,
         requireEditApproval: req.requireEditApproval,
         trustReadonlyCommands: req.trustReadonlyCommands,
+        onTelemetryEvent: (record) => {
+          void telemetryStore.recordEvent(record).then((saved) => {
+            emitEvent({
+              kind: 'event',
+              type: 'telemetry:recorded',
+              record: saved,
+            })
+          })
+        },
       })
       return { started: true, sessionId: req.sessionId }
     }
@@ -2176,6 +2187,9 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
     }
     case 'ppt:delete-brand-logo': {
       return cloudSyncClient.deleteBrandLogo()
+    }
+    case 'telemetry:query': {
+      return telemetryStore.queryTelemetry(req.filter)
     }
     default:
       throw new Error('不支持的 Runtime 请求类型')
