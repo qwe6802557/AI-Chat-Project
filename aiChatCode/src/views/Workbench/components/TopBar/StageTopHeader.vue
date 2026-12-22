@@ -378,10 +378,13 @@
         ref="toolsBtnRef"
         type="button"
         :class="['ghost-icon-btn', 'tools-trigger-btn', { active: telemetryStore.open }]"
-        title="工具观测（概览 / 请求 / 错误 / 积分换算）"
         aria-label="工具观测"
         aria-haspopup="dialog"
         :aria-expanded="telemetryStore.open"
+        @mouseenter="showToolsTooltip"
+        @mouseleave="hideToolsTooltip"
+        @focus="showToolsTooltip"
+        @blur="hideToolsTooltip"
         @click="handleToggleToolsPopover"
       >
         <SlidersHorizontal :size="14" :stroke-width="1.5" />
@@ -391,6 +394,20 @@
           aria-hidden="true"
         />
       </button>
+
+      <Teleport to="body">
+        <Transition name="erj-tools-tip-fade">
+          <div
+            v-if="toolsTooltipVisible && !telemetryStore.open"
+            ref="toolsTooltipRef"
+            class="tools-hover-tooltip"
+            :style="toolsTooltipStyle"
+            role="tooltip"
+          >
+            工具观测（概览 / 请求 / 错误 / 积分换算）
+          </div>
+        </Transition>
+      </Teleport>
 
       <button
         type="button"
@@ -410,7 +427,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { message } from 'ant-design-vue'
 import {
   ArrowLeft,
@@ -472,6 +489,41 @@ const sshPopoverRef = ref<HTMLElement | null>(null)
 const sshPopoverOpen = ref(false)
 const sshPopoverPos = ref({ top: 40, left: 160 })
 const toolsBtnRef = ref<HTMLButtonElement | null>(null)
+const toolsTooltipRef = ref<HTMLElement | null>(null)
+const toolsTooltipVisible = ref(false)
+const toolsTooltipPos = ref({ top: 44, left: 0, right: 12 })
+
+const toolsTooltipStyle = computed(() => ({
+  top: `${toolsTooltipPos.value.top}px`,
+  left: toolsTooltipPos.value.left > 0 ? `${toolsTooltipPos.value.left}px` : 'auto',
+  right: toolsTooltipPos.value.left > 0 ? 'auto' : `${toolsTooltipPos.value.right}px`,
+}))
+
+const syncToolsTooltipPos = () => {
+  const anchor = toolsBtnRef.value
+  if (!anchor || typeof window === 'undefined') return
+  const rect = anchor.getBoundingClientRect()
+  const tipWidth = toolsTooltipRef.value?.offsetWidth || 256
+  const idealLeft = rect.left + rect.width / 2 - tipWidth / 2
+  const maxLeft = Math.max(10, window.innerWidth - tipWidth - 10)
+  toolsTooltipPos.value = {
+    top: Math.round(rect.bottom + 8),
+    left: Math.round(Math.min(Math.max(10, idealLeft), maxLeft)),
+    right: 10,
+  }
+}
+
+const showToolsTooltip = async () => {
+  if (telemetryStore.open) return
+  toolsTooltipVisible.value = true
+  syncToolsTooltipPos()
+  await nextTick()
+  syncToolsTooltipPos()
+}
+
+const hideToolsTooltip = () => {
+  toolsTooltipVisible.value = false
+}
 
 const isMacDesktop = computed(
   () => typeof window !== 'undefined' && window.erjCodeAPI?.platform === 'darwin',
@@ -590,6 +642,7 @@ const closeSshPopover = () => {
 }
 
 const handleToggleToolsPopover = () => {
+  hideToolsTooltip()
   closeBrandMenu()
   closeSshPopover()
   telemetryStore.togglePanel()
@@ -1197,6 +1250,16 @@ const handleOpenRecent = async (dir: string) => {
   cursor: default;
 }
 
+.tools-trigger-btn {
+  border-radius: 9999px;
+}
+
+:root[data-theme='dark'] .tools-trigger-btn:hover:not(:disabled),
+:root[data-theme='dark'] .tools-trigger-btn.active {
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--erj-ink-primary);
+}
+
 .icon-dot {
   position: absolute;
   top: 5px;
@@ -1421,5 +1484,47 @@ const handleOpenRecent = async (dir: string) => {
 .ssh-pop-row.is-danger:hover {
   background: var(--erj-coral-soft);
   color: var(--erj-diff-del-ink);
+}
+
+/* 工具观测触发图标自定义圆角悬浮提示框（对齐参考图暗底微描边质感，双主题自适应） */
+.tools-hover-tooltip {
+  position: fixed;
+  z-index: 1280;
+  padding: 6px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--erj-border-default);
+  background: var(--erj-bg-elevated);
+  color: var(--erj-ink-primary);
+  box-shadow: var(--erj-shadow-popover);
+  font-family: var(--erj-font-body);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.25;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+}
+
+:root[data-theme='dark'] .tools-hover-tooltip {
+  border-color: rgba(255, 255, 255, 0.12);
+  background: #1b1a22;
+  color: #f4f4f6;
+  box-shadow:
+    0 8px 24px -4px rgba(0, 0, 0, 0.64),
+    0 2px 6px rgba(0, 0, 0, 0.42);
+}
+
+.erj-tools-tip-fade-enter-active {
+  transition: opacity 0.14s var(--erj-ease-fast), transform 0.14s var(--erj-ease-fast);
+}
+
+.erj-tools-tip-fade-leave-active {
+  transition: opacity 0.1s var(--erj-ease-fast), transform 0.1s var(--erj-ease-fast);
+}
+
+.erj-tools-tip-fade-enter-from,
+.erj-tools-tip-fade-leave-to {
+  opacity: 0;
+  transform: translateY(-2px);
 }
 </style>

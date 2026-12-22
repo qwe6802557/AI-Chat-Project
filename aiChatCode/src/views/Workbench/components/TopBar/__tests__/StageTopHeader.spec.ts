@@ -216,9 +216,17 @@ describe('StageTopHeader', () => {
     await wrapper.find('.brand-menu-btn').trigger('click')
     expect(document.body.querySelector('.logo-menu-layer')).not.toBeNull()
 
+    // 悬停显示自定义圆角淡出提示框（保持现有文案），点击后自动收起
+    await toolsBtn.trigger('mouseenter')
+    await wrapper.vm.$nextTick()
+    expect(document.body.querySelector('.tools-hover-tooltip')?.textContent?.trim()).toBe(
+      '工具观测（概览 / 请求 / 错误 / 积分换算）',
+    )
+
     await toolsBtn.trigger('click')
     await wrapper.vm.$nextTick()
     expect(document.body.querySelector('.logo-menu-layer')).toBeNull()
+    expect(document.body.querySelector('.tools-hover-tooltip')).toBeNull()
 
     const card = document.body.querySelector('.usage-tools-card')
     expect(card).not.toBeNull()
