@@ -810,7 +810,7 @@ export const useChatStreamStore = defineStore('chatStream', () => {
       targetSessionId,
       fileIds,
       serverFiles,
-      model: selectedModelId = 'grok-chat-fast',
+      model: selectedModelId = 'deepseek/deepseek-v4.1-flash-1214',
       webSearch = false,
       enabledTools = toolsStore.enabledTools,
       knowledgeBaseIds,

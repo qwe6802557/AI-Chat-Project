@@ -11,7 +11,7 @@
         :disabled="saving"
         @click="emit('reset-default')"
       >
-        恢复默认 6 款顺序
+        恢复默认 7 款顺序
       </button>
     </div>
 

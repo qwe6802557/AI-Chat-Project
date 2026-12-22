@@ -52,15 +52,16 @@ class ModelInfo {
 
 const List<ModelInfo> kAvailableChatModels = [
   ModelInfo(
-    id: 'grok-chat-fast',
-    name: 'grok-chat-fast',
-    category: '代码极速',
-    tag: '默认极速',
-    description: '本机 Grok2API 快速聊天模型，适合日常敏捷交互与快速问答',
+    id: 'deepseek/deepseek-v4.1-flash-1214',
+    name: 'DeepSeek V4.1 Flash 1214',
+    category: '通用全能',
+    tag: '默认推荐',
+    description: 'DeepSeek V4.1 Flash 1214，支持 1M 上下文、图文理解与并行工具调用',
     latency: '50ms',
-    contextWindow: '128k',
-    cost: 10,
+    contextWindow: '1M',
+    cost: 5,
     icon: Icons.bolt_rounded,
+    isDefault: true,
   ),
   ModelInfo(
     id: 'glm-4-flash',
@@ -169,7 +170,9 @@ class _ModelSwitcherBottomSheetState extends State<ModelSwitcherBottomSheet> {
           : (_geminiModels.isNotEmpty ? _geminiModels.first.id : '');
       _selectedOtherModel = model.isNotEmpty && !isCurrentGemini
           ? model
-          : (_otherModels.isNotEmpty ? _otherModels.first.id : 'grok-chat-fast');
+          : (_otherModels.isNotEmpty
+              ? _otherModels.first.id
+              : 'deepseek/deepseek-v4.1-flash-1214');
       _activeTab = (_hasGeminiModels && isCurrentGemini)
           ? ModelTab.gemini
           : ModelTab.others;

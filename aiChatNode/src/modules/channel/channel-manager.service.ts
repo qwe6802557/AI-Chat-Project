@@ -925,7 +925,8 @@ export class ChannelManagerService implements OnModuleInit {
     if (!targetModelId) {
       const allModels = await this.aiModelService.findAll(true);
       const defaultModel = allModels.find((m) => m.isDefault && m.isActive) || allModels.find((m) => m.isActive);
-      targetModelId = defaultModel?.modelId || 'spark-x2.6';
+      targetModelId =
+        defaultModel?.modelId || 'deepseek/deepseek-v4.1-flash-1214';
     }
 
     const effectivePrompt = config.role?.systemPrompt || config.systemPrompt || null;

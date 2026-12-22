@@ -463,8 +463,8 @@ describe('ChatPage integration', () => {
 
     const { wrapper } = await mountChatPage()
 
-    expect(mockMessageWarning).toHaveBeenCalledWith('模型列表加载失败，已使用默认模型 qiniu/conatus-free')
-    expect(wrapper.find('.model-probe').text()).toBe('qiniu/conatus-free')
+    expect(mockMessageWarning).toHaveBeenCalledWith('模型列表加载失败，已使用默认模型 deepseek/deepseek-v4.1-flash-1214')
+    expect(wrapper.find('.model-probe').text()).toBe('deepseek/deepseek-v4.1-flash-1214')
   })
 
   it('does not show model fallback warning when model request fails because auth expired', async () => {
@@ -472,8 +472,8 @@ describe('ChatPage integration', () => {
 
     const { wrapper } = await mountChatPage()
 
-    expect(mockMessageWarning).not.toHaveBeenCalledWith('模型列表加载失败，已使用默认模型 qiniu/conatus-free')
-    expect(wrapper.find('.model-probe').text()).toBe('qiniu/conatus-free')
+    expect(mockMessageWarning).not.toHaveBeenCalledWith('模型列表加载失败，已使用默认模型 deepseek/deepseek-v4.1-flash-1214')
+    expect(wrapper.find('.model-probe').text()).toBe('deepseek/deepseek-v4.1-flash-1214')
   })
 
   it('handles stop-generation by cancelling active stream and marking stopped state inline without toast', async () => {
@@ -665,7 +665,7 @@ describe('ChatPage integration', () => {
 
     expect(wrapper.find('.model-probe').text()).toBe('spark-x2.6-4b')
     expect(localStorage.getItem('selectedChatModel')).toBe('"spark-x2.6-4b"')
-    expect(localStorage.getItem('chat_model_default_version')).toBe('2026-12-08-model-plaza-default-6')
+    expect(localStorage.getItem('chat_model_default_version')).toBe('2026-12-22-default-deepseek-v4.1-flash-1214')
   })
 
   it('blocks sending when current credits are lower than selected model cost', async () => {
@@ -829,11 +829,12 @@ describe('ChatPage integration', () => {
     expect(close).toHaveBeenCalledTimes(1)
   })
 
-  it('orders default 6 enabled chat models with clean short names from top to bottom', async () => {
+  it('orders default 7 enabled chat models with clean short names from top to bottom', async () => {
     mockGetUserModelPreferences.mockResolvedValueOnce({
       code: 0,
       data: {
         enabledChatModelIds: [
+          'deepseek/deepseek-v4.1-flash-1214',
           'qiniu/conatus-free',
           'nvidia/nemotron-3-ultra-550b-a55b0-free',
           'minimax/minimax-m4',
@@ -843,6 +844,7 @@ describe('ChatPage integration', () => {
         ],
         disabledOtherModelIds: [],
         defaultChatModelIds: [
+          'deepseek/deepseek-v4.1-flash-1214',
           'qiniu/conatus-free',
           'nvidia/nemotron-3-ultra-550b-a55b0-free',
           'minimax/minimax-m4',
@@ -867,7 +869,7 @@ describe('ChatPage integration', () => {
           isActive: true,
         },
         {
-          id: 'm-6',
+          id: 'm-7',
           modelId: 'bytedance/doubao-seed-2-1-lite',
           modelName: 'Doubao Seed 2.1 Lite (Qiniu)',
           shortName: 'Doubao Seed 2.1 Lite',
@@ -876,7 +878,7 @@ describe('ChatPage integration', () => {
           isActive: true,
         },
         {
-          id: 'm-5',
+          id: 'm-6',
           modelId: 'z-ai/glm-5.4',
           modelName: 'GLM-5.4 (Qiniu)',
           shortName: 'GLM 5.4',
@@ -885,7 +887,7 @@ describe('ChatPage integration', () => {
           isActive: true,
         },
         {
-          id: 'm-4',
+          id: 'm-5',
           modelId: 'qwen/qwen4-max',
           modelName: 'Qwen4-Max (Qiniu)',
           shortName: 'Qwen4 Max',
@@ -894,7 +896,7 @@ describe('ChatPage integration', () => {
           isActive: true,
         },
         {
-          id: 'm-3',
+          id: 'm-4',
           modelId: 'minimax/minimax-m4',
           modelName: 'MiniMax M4 (Qiniu)',
           shortName: 'MiniMax M4',
@@ -903,7 +905,7 @@ describe('ChatPage integration', () => {
           isActive: true,
         },
         {
-          id: 'm-2',
+          id: 'm-3',
           modelId: 'nvidia/nemotron-3-ultra-550b-a55b0-free',
           modelName: 'Nemotron 3 Ultra (Qiniu)',
           shortName: 'Nemotron 3 Ultra',
@@ -912,12 +914,22 @@ describe('ChatPage integration', () => {
           isActive: true,
         },
         {
-          id: 'm-1',
+          id: 'm-2',
           modelId: 'qiniu/conatus-free',
           modelName: 'Conatus Free (Qiniu)',
           shortName: 'Conatus Free',
           category: 'chat',
           creditCost: 0,
+          isActive: true,
+        },
+        {
+          id: 'm-1',
+          modelId: 'deepseek/deepseek-v4.1-flash-1214',
+          modelName: 'DeepSeek V4.1 Flash 1214',
+          shortName: 'DeepSeek V4.1 Flash 1214',
+          category: 'chat',
+          creditCost: 5,
+          isDefault: true,
           isActive: true,
         },
       ],
@@ -930,6 +942,7 @@ describe('ChatPage integration', () => {
     }>
 
     expect(options.map((item) => item.label)).toEqual([
+      'DeepSeek V4.1 Flash 1214',
       'Conatus Free',
       'Nemotron 3 Ultra',
       'MiniMax M4',
@@ -937,7 +950,7 @@ describe('ChatPage integration', () => {
       'GLM 5.4',
       'Doubao Seed 2.1 Lite',
     ])
-    expect(wrapper.find('.model-probe').text()).toBe('qiniu/conatus-free')
+    expect(wrapper.find('.model-probe').text()).toBe('deepseek/deepseek-v4.1-flash-1214')
   })
 
   it('clears auth state, local conversations and redirects on logout', async () => {

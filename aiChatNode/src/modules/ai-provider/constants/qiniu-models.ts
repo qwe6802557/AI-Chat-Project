@@ -35,17 +35,38 @@ export const QINIU_RETIRED_MODEL_IDS: readonly string[] = [
 
 /**
  * 七牛云 52 款 OpenAI 兼容在役对话/多模态模型清单（含 48 款国产及开源主力 + 4 款海外进阶模型，全额走 Token 融合包或免费额度）
- * 排序 1~6 对应用户默认开启的 6 款推荐对话模型
+ * 排序 1~7 对应用户默认开启的 7 款推荐对话模型（首位为全局默认对话模型）
  */
 export const QINIU_ACTIVE_CHAT_MODELS: readonly QiniuChatModelSeed[] = [
-  // ===== 默认启用前 6 位（按指定顺序严格从上到下） =====
+  // ===== 默认启用前 7 位（按指定顺序严格从上到下） =====
+  {
+    modelId: 'deepseek/deepseek-v4.1-flash-1214',
+    modelName: 'DeepSeek V4.1 Flash 1214',
+    contextLength: 1000000,
+    maxOutput: 384000,
+    creditCost: 5,
+    sortOrder: 1,
+    supportsVision: true,
+    supportsReasoning: true,
+    description:
+      'DeepSeek V4.1 Flash 1214 最新迭代版，支持 1M 上下文、384K 超长输出、图文理解与思考模式切换，重点强化长程任务执行（Computer Use）与并行工具调用。',
+    plazaMeta: {
+      shortName: 'DeepSeek V4.1 Flash 1214',
+      vendor: 'DeepSeek',
+      badges: ['上新'],
+      tags: ['深度思考', '视觉理解', '工具调用', 'AI 编程', '1M 上下文'],
+      supportsToolCalling: true,
+      inputModalities: ['text', 'image'],
+      recommendedFor: '并行工具调用、长程编码 Agent 与高性价比图文推理',
+    },
+  },
   {
     modelId: 'qiniu/conatus-free',
     modelName: 'Conatus Free',
     contextLength: 1000000,
     maxOutput: 65536,
     creditCost: 0,
-    sortOrder: 1,
+    sortOrder: 2,
     supportsVision: false,
     supportsReasoning: true,
     description:
@@ -66,7 +87,7 @@ export const QINIU_ACTIVE_CHAT_MODELS: readonly QiniuChatModelSeed[] = [
     contextLength: 1000000,
     maxOutput: 65536,
     creditCost: 0,
-    sortOrder: 2,
+    sortOrder: 3,
     supportsVision: false,
     supportsReasoning: true,
     description:
@@ -87,7 +108,7 @@ export const QINIU_ACTIVE_CHAT_MODELS: readonly QiniuChatModelSeed[] = [
     contextLength: 1000000,
     maxOutput: 65536,
     creditCost: 10,
-    sortOrder: 3,
+    sortOrder: 4,
     supportsVision: true,
     supportsReasoning: true,
     description:
@@ -115,7 +136,7 @@ export const QINIU_ACTIVE_CHAT_MODELS: readonly QiniuChatModelSeed[] = [
     contextLength: 1000000,
     maxOutput: 65536,
     creditCost: 15,
-    sortOrder: 4,
+    sortOrder: 5,
     supportsVision: true,
     supportsReasoning: true,
     description:
@@ -136,7 +157,7 @@ export const QINIU_ACTIVE_CHAT_MODELS: readonly QiniuChatModelSeed[] = [
     contextLength: 1000000,
     maxOutput: 128000,
     creditCost: 15,
-    sortOrder: 5,
+    sortOrder: 6,
     supportsVision: true,
     supportsReasoning: true,
     description:
@@ -164,7 +185,7 @@ export const QINIU_ACTIVE_CHAT_MODELS: readonly QiniuChatModelSeed[] = [
     contextLength: 1024000,
     maxOutput: 65536,
     creditCost: 5,
-    sortOrder: 6,
+    sortOrder: 7,
     supportsVision: true,
     supportsReasoning: true,
     description:
@@ -180,28 +201,7 @@ export const QINIU_ACTIVE_CHAT_MODELS: readonly QiniuChatModelSeed[] = [
     },
   },
 
-  // ===== 其余 42 款七牛云在役对话/多模态模型 =====
-  {
-    modelId: 'deepseek/deepseek-v4.1-flash-1214',
-    modelName: 'DeepSeek V4.1 Flash 1214',
-    contextLength: 1000000,
-    maxOutput: 384000,
-    creditCost: 5,
-    sortOrder: 7,
-    supportsVision: true,
-    supportsReasoning: true,
-    description:
-      'DeepSeek V4.1 Flash 1214 最新迭代版，支持 1M 上下文、384K 超长输出、图文理解与思考模式切换，重点强化长程任务执行（Computer Use）与并行工具调用。',
-    plazaMeta: {
-      shortName: 'DeepSeek V4.1 Flash 1214',
-      vendor: 'DeepSeek',
-      badges: ['上新'],
-      tags: ['深度思考', '视觉理解', '工具调用', 'AI 编程', '1M 上下文'],
-      supportsToolCalling: true,
-      inputModalities: ['text', 'image'],
-      recommendedFor: '并行工具调用、长程编码 Agent 与高性价比图文推理',
-    },
-  },
+  // ===== 其余 41 款国产及开源在役对话/多模态模型 =====
   {
     modelId: 'sensenova/sensenova-6.9-flash',
     modelName: 'SenseNova 6.9 Flash',

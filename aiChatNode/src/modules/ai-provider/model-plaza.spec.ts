@@ -16,10 +16,13 @@ describe('Model Plaza metadata & Qiniu 52-model catalog', () => {
     expect(ids.size).toBe(52);
   });
 
-  it('places the 6 default user chat models first in exact order with clean short names', () => {
-    const top6 = QINIU_ACTIVE_CHAT_MODELS.slice(0, 6);
-    expect(top6.map((m) => m.modelId)).toEqual(DEFAULT_USER_ENABLED_CHAT_MODEL_IDS);
-    expect(top6.map((m) => m.plazaMeta.shortName)).toEqual([
+  it('places the 7 default user chat models first in exact order with clean short names', () => {
+    const top7 = QINIU_ACTIVE_CHAT_MODELS.slice(0, 7);
+    expect(top7.map((m) => m.modelId)).toEqual(
+      DEFAULT_USER_ENABLED_CHAT_MODEL_IDS,
+    );
+    expect(top7.map((m) => m.plazaMeta.shortName)).toEqual([
+      'DeepSeek V4.1 Flash 1214',
       'Conatus Free',
       'Nemotron 3 Ultra',
       'MiniMax M4',
@@ -27,8 +30,8 @@ describe('Model Plaza metadata & Qiniu 52-model catalog', () => {
       'GLM 5.4',
       'Doubao Seed 2.1 Lite',
     ]);
-    expect(top6.map((m) => m.sortOrder)).toEqual([1, 2, 3, 4, 5, 6]);
-    expect(top6.map((m) => m.creditCost)).toEqual([0, 0, 10, 15, 15, 5]);
+    expect(top7.map((m) => m.sortOrder)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(top7.map((m) => m.creditCost)).toEqual([5, 0, 0, 10, 15, 15, 5]);
   });
 
   it('never overlaps active models with retired model IDs', () => {
@@ -120,7 +123,7 @@ describe('Model Plaza metadata & Qiniu 52-model catalog', () => {
     const deepseek1214 = byId.get('deepseek/deepseek-v4.1-flash-1214');
     expect(deepseek1214).toBeDefined();
     expect(deepseek1214?.creditCost).toBe(5);
-    expect(deepseek1214?.sortOrder).toBe(7);
+    expect(deepseek1214?.sortOrder).toBe(1);
     expect(deepseek1214?.contextLength).toBe(1000000);
     expect(deepseek1214?.maxOutput).toBe(384000);
     expect(deepseek1214?.supportsVision).toBe(true);

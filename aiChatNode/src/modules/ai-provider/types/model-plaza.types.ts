@@ -44,6 +44,7 @@ export interface AiModelPlazaMeta {
  * 新用户 / 未自定义偏好用户的默认对话模型启用清单（严格按从上到下顺序）
  */
 export const DEFAULT_USER_ENABLED_CHAT_MODEL_IDS: readonly string[] = [
+  'deepseek/deepseek-v4.1-flash-1214',
   'qiniu/conatus-free',
   'nvidia/nemotron-3-ultra-550b-a55b0-free',
   'minimax/minimax-m4',
@@ -56,7 +57,7 @@ export const DEFAULT_USER_ENABLED_CHAT_MODEL_IDS: readonly string[] = [
  * 用户个性化模型偏好结构（持久化于 users.preferences.modelPreferences）
  */
 export interface UserModelPreferences {
-  /** 用户主动启用的对话模型有序列表；未配置时自动回退默认 6 款 */
+  /** 用户主动启用的对话模型有序列表；未配置时自动回退默认 7 款 */
   enabledChatModelIds?: string[];
   /** 非对话模态（image/video/voice）中用户手动停用的模型 ID */
   disabledOtherModelIds?: string[];

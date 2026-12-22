@@ -417,7 +417,7 @@ export class ChatService {
       this.configService.get<string>('DEFAULT_CHAT_MODEL') ||
       this.configService.get<string>('ZAIWEN_MODEL') ||
       this.configService.get<string>('CLAUDE_MODEL') ||
-      'GLM-5'
+      'deepseek/deepseek-v4.1-flash-1214'
     );
   }
 

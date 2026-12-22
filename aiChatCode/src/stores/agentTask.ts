@@ -752,7 +752,8 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     const res = await getActiveChatModels()
     models.value = Array.isArray(res.data) ? res.data : []
     if (!selectedModelId.value && models.value.length > 0) {
-      selectedModelId.value = models.value[0].modelId
+      const defaultModel = models.value.find((m) => m.isDefault) || models.value[0]
+      selectedModelId.value = defaultModel.modelId
     }
     ensureDualModelDefaults()
   }

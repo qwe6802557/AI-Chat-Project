@@ -160,7 +160,7 @@
             <p class="empty-desc">
               {{
                 scope === 'enabled'
-                  ? '你可以切换回“全部广场模型”开启任意模型，或一键恢复默认 6 款对话主力。'
+                  ? '你可以切换回“全部广场模型”开启任意模型，或一键恢复默认 7 款对话主力。'
                   : '尝试放宽能力标签或清空搜索关键词。'
               }}
             </p>
@@ -532,7 +532,7 @@ const handleMoveChatOrder = async (modelId: string, direction: 'top' | 'up' | 'd
 const handleResetDefaultPreferences = async () => {
   const ok = await modelPreferencesStore.resetToDefault()
   if (ok) {
-    message.success('已恢复默认 6 款有序对话模型')
+    message.success('已恢复默认 7 款有序对话模型')
   } else {
     message.error('恢复默认偏好失败，请稍后重试')
   }

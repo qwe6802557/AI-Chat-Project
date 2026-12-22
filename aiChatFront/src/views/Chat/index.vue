@@ -204,9 +204,9 @@ const isChatModel = (model: { modelId?: string; category?: string } | null | und
 }
 
 // 模型选择
-const DEFAULT_CHAT_MODEL = 'qiniu/conatus-free'
+const DEFAULT_CHAT_MODEL = 'deepseek/deepseek-v4.1-flash-1214'
 const MODEL_VERSION_KEY = 'chat_model_default_version'
-const CURRENT_MODEL_VERSION = '2026-12-08-model-plaza-default-6'
+const CURRENT_MODEL_VERSION = '2026-12-22-default-deepseek-v4.1-flash-1214'
 const DEPRECATED_CHAT_MODELS = [
   'grok-4.3',
   'grok-build-0.1',
@@ -230,9 +230,14 @@ const { data: selectedModel, save: saveSelectedModel } = useLocalStorage<string>
   DEFAULT_CHAT_MODEL
 )
 
-// 自动迁移旧版本模型至当前默认模型
+// 默认模型版本更新时迁移至当前默认模型，同时尊重当前会话已手动选择的模型
+const hasManuallySelectedInSession = sessionStorage.getItem('hasManuallySelectedChatModel') === 'true'
 if (localStorage.getItem(MODEL_VERSION_KEY) !== CURRENT_MODEL_VERSION) {
-  if (DEPRECATED_CHAT_MODELS.includes(selectedModel.value) || !isChatModel({ modelId: selectedModel.value })) {
+  if (
+    !hasManuallySelectedInSession ||
+    DEPRECATED_CHAT_MODELS.includes(selectedModel.value) ||
+    !isChatModel({ modelId: selectedModel.value })
+  ) {
     selectedModel.value = DEFAULT_CHAT_MODEL
     saveSelectedModel()
   }
@@ -425,7 +430,7 @@ const syncModelOptionsFromPreferences = () => {
     .filter((model): model is BackendAiModel => Boolean(model))
 
   // 用户已显式自定义偏好时严格遵从其勾选（允许为空态引导回广场）；
-  // 未自定义且环境与默认 6 款无交集时（例如私有部署或精简测试数据），平滑回退到全部在架对话模型
+  // 未自定义且环境与默认 7 款无交集时（例如私有部署或精简测试数据），平滑回退到全部在架对话模型
   const resolvedModels =
     modelPreferencesStore.isCustomized || personalizedModels.length > 0
       ? personalizedModels
@@ -451,7 +456,7 @@ const syncModelOptionsFromPreferences = () => {
   }
 
   const preferredFirst =
-    personalizedModels.length > 0
+    modelPreferencesStore.isCustomized && personalizedModels.length > 0
       ? nextOptions[0]
       : nextOptions.find((m) => m.isDefault) || nextOptions[0]
 

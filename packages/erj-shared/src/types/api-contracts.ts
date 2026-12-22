@@ -44,6 +44,7 @@ export interface SharedAiModel {
   creditCost?: number
   billingMode?: string
   isActive?: boolean
+  isDefault?: boolean
   supportsVision?: boolean
   supportsReasoning?: boolean
   description?: string | null

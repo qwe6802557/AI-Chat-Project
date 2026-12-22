@@ -227,7 +227,7 @@ export class UserController {
   @ApiOperation({
     summary: '获取当前用户个性化模型偏好',
     description:
-      '返回当前用户在模型广场中启用的对话模型有序列表及停用的非对话模型；未配置时返回系统默认 6 款推荐清单。',
+      '返回当前用户在模型广场中启用的对话模型有序列表及停用的非对话模型；未配置时返回系统默认 7 款推荐清单。',
   })
   @ApiResponse({ status: 200, description: '获取成功' })
   async getModelPreferences(@CurrentUser('id') currentUserId?: string) {
@@ -244,7 +244,7 @@ export class UserController {
   @ApiOperation({
     summary: '保存当前用户个性化模型偏好',
     description:
-      '保存用户在模型广场中启用/停用或重排后的模型列表，支持一键恢复默认 6 款配置。',
+      '保存用户在模型广场中启用/停用或重排后的模型列表，支持一键恢复默认 7 款配置。',
   })
   @ApiBody({ type: UpdateModelPreferencesDto })
   @ApiResponse({ status: 200, description: '保存成功' })

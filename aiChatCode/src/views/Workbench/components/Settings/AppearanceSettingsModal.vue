@@ -1175,7 +1175,10 @@ const handleQuickIssueByokKey = async () => {
   try {
     const res = await quickCreatePersonalApiKey({ name: 'ERJ Code BYOK' })
     const apiBase = (authStore.apiBaseUrl || DEFAULT_CLOUD_API_BASE).replace(/\/+$/, '')
-    const fallbackModelId = layoutStore.byokConfig.modelId.trim() || agentStore.selectedModelId || 'glm-4-flash'
+    const fallbackModelId =
+      layoutStore.byokConfig.modelId.trim() ||
+      agentStore.selectedModelId ||
+      'deepseek/deepseek-v4.1-flash-1214'
     layoutStore.updateByokConfig({
       enabled: true,
       baseUrl: `${apiBase}/v1`,

@@ -294,7 +294,7 @@ export function sendStreamMessage(
         response,
         abortSignal: abortController.signal,
         fallbackSessionId: data.sessionId || '',
-        fallbackModel: data.model || 'GLM-5',
+        fallbackModel: data.model || 'deepseek/deepseek-v4.1-flash-1214',
         callbacks,
       })
     } catch (error: unknown) {

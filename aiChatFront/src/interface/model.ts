@@ -90,8 +90,9 @@ export interface AiModelPlazaMeta {
   pricingRule?: AiModelTieredPricingRule
 }
 
-/** 新用户默认启用并按顺序展示的 6 款对话模型 */
+/** 新用户默认启用并按顺序展示的 7 款对话模型（首位为全局默认对话模型） */
 export const DEFAULT_USER_ENABLED_CHAT_MODEL_IDS: readonly string[] = [
+  'deepseek/deepseek-v4.1-flash-1214',
   'qiniu/conatus-free',
   'nvidia/nemotron-3-ultra-550b-a55b0-free',
   'minimax/minimax-m4',

@@ -79,7 +79,7 @@ export const useModelPreferencesStore = defineStore('modelPreferences', () => {
         }
         loaded.value = true
       } catch {
-        // 接口不可用或未 mock 场景下保持默认 6 款可用，不阻塞工作台渲染
+        // 接口不可用或未 mock 场景下保持默认 7 款可用，不阻塞工作台渲染
         loaded.value = true
       } finally {
         loading.value = false
@@ -238,7 +238,7 @@ export const useModelPreferencesStore = defineStore('modelPreferences', () => {
   }
 
   /**
-   * 一键恢复系统默认 6 款有序对话模型并清空非对话停用项
+   * 一键恢复系统默认 7 款有序对话模型并清空非对话停用项
    */
   const resetToDefault = async (): Promise<boolean> => {
     return persistPreferences([...defaultChatModelIds.value], [], false, true)

@@ -20,13 +20,14 @@ describe('useModelPreferencesStore', () => {
     vi.clearAllMocks()
   })
 
-  it('defaults to the exact 6 ordered chat models and enables other modalities by default', () => {
+  it('defaults to the exact 7 ordered chat models and enables other modalities by default', () => {
     const store = useModelPreferencesStore()
 
     expect(store.enabledChatModelIds).toEqual([...DEFAULT_USER_ENABLED_CHAT_MODEL_IDS])
-    expect(store.isModelEnabled({ modelId: 'qiniu/conatus-free', category: 'chat' })).toBe(true)
-    expect(store.getChatModelOrderIndex('qiniu/conatus-free')).toBe(1)
-    expect(store.getChatModelOrderIndex('z-ai/glm-5.4')).toBe(5)
+    expect(store.isModelEnabled({ modelId: 'deepseek/deepseek-v4.1-flash-1214', category: 'chat' })).toBe(true)
+    expect(store.getChatModelOrderIndex('deepseek/deepseek-v4.1-flash-1214')).toBe(1)
+    expect(store.getChatModelOrderIndex('qiniu/conatus-free')).toBe(2)
+    expect(store.getChatModelOrderIndex('z-ai/glm-5.4')).toBe(6)
     expect(store.isModelEnabled({ modelId: 'deepseek/deepseek-v4.1-flash', category: 'chat' })).toBe(false)
     expect(store.isModelEnabled({ modelId: 'cogview-3-flash', category: 'image' })).toBe(true)
   })
@@ -48,7 +49,7 @@ describe('useModelPreferencesStore', () => {
       true,
     )
     expect(ok).toBe(true)
-    expect(store.getChatModelOrderIndex('deepseek/deepseek-v4.1-flash')).toBe(7)
+    expect(store.getChatModelOrderIndex('deepseek/deepseek-v4.1-flash')).toBe(8)
 
     // 模拟服务端异常，校验自动回滚
     mockUpdateUserModelPreferences.mockRejectedValueOnce(new Error('network error'))
@@ -60,7 +61,7 @@ describe('useModelPreferencesStore', () => {
     expect(store.isModelEnabled({ modelId: 'qiniu/conatus-free', category: 'chat' })).toBe(true)
   })
 
-  it('supports moving order (top/up/down), disabling non-chat models, and resetting to default 6', async () => {
+  it('supports moving order (top/up/down), disabling non-chat models, and resetting to default 7', async () => {
     const store = useModelPreferencesStore()
     mockUpdateUserModelPreferences.mockImplementation(async (payload) => {
       if (payload.resetToDefault) {

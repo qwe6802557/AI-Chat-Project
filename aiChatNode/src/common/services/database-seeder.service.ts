@@ -824,6 +824,10 @@ export class DatabaseSeederService implements OnModuleInit {
       );
       if (!hasActiveDefaultChat) {
         const defaultCandidate =
+          allModels.find(
+            (m) =>
+              m.modelId === 'deepseek/deepseek-v4.1-flash-1214' && m.isActive,
+          ) ||
           allModels.find((m) => m.modelId === 'qiniu/conatus-free' && m.isActive) ||
           allModels.find((m) => m.modelId === 'spark-x2.6-4b' && m.isActive) ||
           allModels.find((m) => m.modelId === 'grok-chat-fast' && m.isActive) ||

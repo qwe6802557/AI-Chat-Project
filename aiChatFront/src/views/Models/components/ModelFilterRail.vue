@@ -105,7 +105,7 @@
         :disabled="saving"
         @click="emit('reset-default-preferences')"
       >
-        恢复默认 6 款对话模型
+        恢复默认 7 款对话模型
       </button>
     </div>
   </aside>
