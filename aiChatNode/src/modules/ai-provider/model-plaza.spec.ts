@@ -9,11 +9,11 @@ import {
   QINIU_RETIRED_MODEL_IDS,
 } from './constants/qiniu-models';
 
-describe('Model Plaza metadata & Qiniu 50-model catalog', () => {
-  it('contains exactly 50 unique Qiniu active OpenAI-compatible chat models (46 domestic + 4 overseas)', () => {
-    expect(QINIU_ACTIVE_CHAT_MODELS).toHaveLength(50);
+describe('Model Plaza metadata & Qiniu 52-model catalog', () => {
+  it('contains exactly 52 unique Qiniu active OpenAI-compatible chat models (48 domestic + 4 overseas)', () => {
+    expect(QINIU_ACTIVE_CHAT_MODELS).toHaveLength(52);
     const ids = new Set(QINIU_ACTIVE_CHAT_MODELS.map((m) => m.modelId));
-    expect(ids.size).toBe(50);
+    expect(ids.size).toBe(52);
   });
 
   it('places the 6 default user chat models first in exact order with clean short names', () => {
@@ -112,5 +112,37 @@ describe('Model Plaza metadata & Qiniu 50-model catalog', () => {
       plazaMeta: haiku!.plazaMeta,
     });
     expect(effective.pricingRule?.billingBadge).toBe('10 积分起 · >100K 阶梯');
+  });
+
+  it('registers DeepSeek V4.1 Flash 1214 and SenseNova 6.9 Flash with accurate multimodal specs and 5-credit pricing', () => {
+    const byId = new Map(QINIU_ACTIVE_CHAT_MODELS.map((m) => [m.modelId, m]));
+
+    const deepseek1214 = byId.get('deepseek/deepseek-v4.1-flash-1214');
+    expect(deepseek1214).toBeDefined();
+    expect(deepseek1214?.creditCost).toBe(5);
+    expect(deepseek1214?.sortOrder).toBe(7);
+    expect(deepseek1214?.contextLength).toBe(1000000);
+    expect(deepseek1214?.maxOutput).toBe(384000);
+    expect(deepseek1214?.supportsVision).toBe(true);
+    expect(deepseek1214?.supportsReasoning).toBe(true);
+    expect(deepseek1214?.plazaMeta.supportsToolCalling).toBe(true);
+    expect(deepseek1214?.plazaMeta.inputModalities).toEqual(['text', 'image']);
+    expect(
+      resolveModelVendor({ modelId: 'deepseek/deepseek-v4.1-flash-1214' }),
+    ).toBe('DeepSeek');
+
+    const sensenova69 = byId.get('sensenova/sensenova-6.9-flash');
+    expect(sensenova69).toBeDefined();
+    expect(sensenova69?.creditCost).toBe(5);
+    expect(sensenova69?.sortOrder).toBe(8);
+    expect(sensenova69?.contextLength).toBe(1000000);
+    expect(sensenova69?.maxOutput).toBe(393216);
+    expect(sensenova69?.supportsVision).toBe(true);
+    expect(sensenova69?.supportsReasoning).toBe(true);
+    expect(sensenova69?.plazaMeta.supportsToolCalling).toBe(true);
+    expect(sensenova69?.plazaMeta.inputModalities).toEqual(['text', 'image']);
+    expect(resolveModelVendor({ modelId: 'sensenova/sensenova-6.9-flash' })).toBe(
+      'SenseTime',
+    );
   });
 });

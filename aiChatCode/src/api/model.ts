@@ -6,6 +6,6 @@ import request from './request'
  */
 export function getActiveChatModels() {
   return request.get<never, ResponseData<SharedAiModel[]>>('/ai-model/list-active', {
-    params: { category: 'chat' },
+    params: { category: 'chat', includeProvider: true },
   })
 }

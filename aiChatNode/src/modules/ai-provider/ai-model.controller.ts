@@ -35,7 +35,7 @@ export class AiModelController {
     private readonly aiClientService: AIClientService,
   ) {}
 
-  private serializeModel(model: AiModel) {
+  private serializeModel(model: AiModel, exposeProvider = true) {
     const reasoningProfile = resolveModelReasoningProfile({
       providerName: model.provider?.name,
       adapterType: model.provider?.adapterType,
@@ -48,16 +48,17 @@ export class AiModelController {
       modelId: model.modelId,
       category: model.category,
     });
-    const safeProvider = model.provider
-      ? {
-          id: model.provider.id,
-          name: model.provider.name,
-          description: model.provider.description,
-          website: model.provider.website,
-          isActive: model.provider.isActive,
-          adapterType: model.provider.adapterType || 'builtin',
-        }
-      : undefined;
+    const safeProvider =
+      exposeProvider && model.provider
+        ? {
+            id: model.provider.id,
+            name: model.provider.name,
+            description: model.provider.description,
+            website: model.provider.website,
+            isActive: model.provider.isActive,
+            adapterType: model.provider.adapterType || 'builtin',
+          }
+        : undefined;
 
     const effectiveSupportsVision = resolveEffectiveSupportsVision({
       providerName: model.provider?.name,
@@ -196,11 +197,12 @@ export class AiModelController {
     @Query('includeProvider') includeProvider?: string,
     @Query('includeInactiveProviders') includeInactiveProviders?: string,
   ) {
+    const exposeProvider = includeProvider === 'true';
     const models = await this.modelService.findAll(
-      includeProvider === 'true',
+      true,
       includeInactiveProviders === 'true',
     );
-    return models.map((model) => this.serializeModel(model));
+    return models.map((model) => this.serializeModel(model, exposeProvider));
   }
 
   /**
@@ -218,8 +220,9 @@ export class AiModelController {
     @Query('id') id: string,
     @Query('includeProvider') includeProvider?: string,
   ) {
-    const model = await this.modelService.findOne(id, includeProvider === 'true');
-    return this.serializeModel(model);
+    const exposeProvider = includeProvider === 'true';
+    const model = await this.modelService.findOne(id, true);
+    return this.serializeModel(model, exposeProvider);
   }
 
   /**
@@ -237,11 +240,9 @@ export class AiModelController {
     @Query('modelId') modelId: string,
     @Query('includeProvider') includeProvider?: string,
   ) {
-    const model = await this.modelService.findByModelId(
-      modelId,
-      includeProvider === 'true',
-    );
-    return this.serializeModel(model);
+    const exposeProvider = includeProvider === 'true';
+    const model = await this.modelService.findByModelId(modelId, true);
+    return this.serializeModel(model, exposeProvider);
   }
 
   /**
@@ -284,11 +285,9 @@ export class AiModelController {
     @Query('includeProvider') includeProvider?: string,
     @Query('category') category?: 'chat' | 'image' | 'video' | 'voice',
   ) {
-    const models = await this.modelService.findActiveModels(
-      includeProvider === 'true',
-      category,
-    );
-    return models.map((model) => this.serializeModel(model));
+    const exposeProvider = includeProvider === 'true';
+    const models = await this.modelService.findActiveModels(true, category);
+    return models.map((model) => this.serializeModel(model, exposeProvider));
   }
 
   /**

@@ -162,8 +162,11 @@ const suggestAliasId = (providerName: string, upstreamId: string): string => {
 const inferDefaults = (id: string) => {
   const lower = id.toLowerCase()
   const isFree = lower.includes('free')
-  const supportsReasoning = /reason|thinking|-r1\b|glm-5|kimi-k|deepseek-v4/i.test(id)
-  const supportsVision = /vl|vision|omni|glm-5\.4|qwen4-max/i.test(id)
+  const supportsReasoning = /reason|thinking|-r1\b|glm-5|kimi-k|deepseek-v4|sensenova-6/i.test(id)
+  const supportsVision =
+    /vl|vision|omni|glm-5\.4|glm-5\.3-flash|qwen4|qwen3\.[5678]-(plus|flash|max|397b)|minimax-m[34]|doubao-seed-2|kimi-k(2\.[67]|3)|step-5|deepseek-v4\.1|hy4|sensenova-6|mimo-v2\.6|claude|gpt-(4o|5|6)|gemini/i.test(
+      id,
+    )
   return {
     supportsReasoning,
     supportsVision,

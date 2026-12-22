@@ -121,6 +121,15 @@
               </tr>
 
               <tr>
+                <td class="metric-label">输入模态</td>
+                <td v-for="model in models" :key="`${model.modelId}-modalities`">
+                  <span class="cap-indicator yes">
+                    {{ formatInputModalities(model) }}
+                  </span>
+                </td>
+              </tr>
+
+              <tr>
                 <td class="metric-label">工具调用</td>
                 <td v-for="model in models" :key="`${model.modelId}-tools`">
                   <span :class="['cap-indicator', { yes: model.plazaMeta?.supportsToolCalling }]">
@@ -171,6 +180,7 @@ import type { BackendAiModel } from '@/interface/model'
 import ArchitecturalDrawerHeader from '@/components/common/ArchitecturalDrawerHeader.vue'
 import {
   formatCreditBadge,
+  formatInputModalities,
   formatTokenLength,
   resolveCapabilityTags,
   resolveDisplayShortName,

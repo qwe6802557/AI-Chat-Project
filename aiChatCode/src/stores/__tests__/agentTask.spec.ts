@@ -386,6 +386,34 @@ describe('useAgentTaskStore', () => {
       modelId: 'my-custom-vlm',
     })
     expect(agentStore.activeModelSupportsVision).toBe(true)
+
+    // 同时存在 GLM 5.4 与旧版 GLM-4V 时应优先推荐 GLM 5.4
+    layoutStore.updateByokConfig({ enabled: false })
+    agentStore.models = [
+      {
+        id: 'm-text',
+        modelId: 'qiniu/conatus-free',
+        modelName: 'Conatus Free',
+        supportsVision: false,
+        isActive: true,
+      },
+      {
+        id: 'm-glm54',
+        modelId: 'z-ai/glm-5.4',
+        modelName: 'GLM 5.4',
+        supportsVision: true,
+        isActive: true,
+      },
+      {
+        id: 'm-glm4v',
+        modelId: 'glm-4v-flash',
+        modelName: 'GLM-4V-Flash',
+        supportsVision: true,
+        isActive: true,
+      },
+    ]
+    agentStore.selectedModelId = 'qiniu/conatus-free'
+    expect(agentStore.recommendedVisionModel?.modelId).toBe('z-ai/glm-5.4')
   })
 
   it('未打开任何项目或切换为不关联项目时，应直接放行发送消息并按 standalone 桶管理会话', async () => {

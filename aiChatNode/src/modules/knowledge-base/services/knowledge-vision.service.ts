@@ -83,6 +83,7 @@ export class KnowledgeVisionService {
     const visionModels = activeChatModels.filter((m) =>
       resolveEffectiveSupportsVision({
         providerName: m.provider?.name,
+        adapterType: m.provider?.adapterType,
         modelId: m.modelId,
         category: m.category,
         supportsVision: m.supportsVision,

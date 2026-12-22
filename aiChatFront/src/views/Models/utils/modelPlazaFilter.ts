@@ -230,6 +230,36 @@ export function formatPricingRuleSummary(
   return `${basePart}${longPart}${cachePart}`
 }
 
+const MODALITY_LABEL_MAP: Record<string, string> = {
+  text: '文本',
+  image: '图像',
+  video: '视频',
+  audio: '音频',
+  file: '文件',
+}
+
+/**
+ * 格式化模型支持的输入模态标签列表（文本 / 图像 / 视频 / 音频 / 文件）
+ */
+export function formatInputModalities(
+  model: Pick<BackendAiModel, 'supportsVision' | 'plazaMeta'>,
+): string {
+  const rawList =
+    Array.isArray(model.plazaMeta?.inputModalities) && model.plazaMeta.inputModalities.length > 0
+      ? model.plazaMeta.inputModalities
+      : model.supportsVision
+        ? ['text', 'image']
+        : ['text']
+  const labels = Array.from(
+    new Set(
+      rawList
+        .map((item) => MODALITY_LABEL_MAP[item.trim().toLowerCase()] || item.trim())
+        .filter(Boolean),
+    ),
+  )
+  return labels.join(' / ') || '文本'
+}
+
 /**
  * 归并模型能力标签（供卡片与详情抽屉渲染）
  */
@@ -240,6 +270,9 @@ export function resolveCapabilityTags(model: BackendAiModel): string[] {
   }
   if (model.supportsReasoning) set.add('深度思考')
   if (model.supportsVision) set.add('视觉理解')
+  const modalities = model.plazaMeta?.inputModalities || []
+  if (modalities.includes('video')) set.add('视频理解')
+  if (modalities.includes('audio')) set.add('音频理解')
   if (model.plazaMeta?.supportsToolCalling) set.add('工具调用')
   if (Number(model.contextLength ?? 0) >= 1000000) set.add('1M 上下文')
   return Array.from(set)

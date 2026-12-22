@@ -190,4 +190,37 @@ describe('KnowledgeVisionService', () => {
       mockAiClientService.createChatCompletion.mock.calls[0];
     expect(callOptions?.maxTokens).toBe(2048);
   });
+
+  it('支持选择动态 OpenAI 兼容多模态模型（如七牛云 GLM 5.4）执行视觉解析', async () => {
+    mockAiClientService.getAvailableModels.mockResolvedValue([
+      {
+        modelId: 'z-ai/glm-5.4',
+        isActive: true,
+        isDefault: false,
+        sortOrder: 5,
+        category: 'chat',
+        supportsVision: true,
+        provider: {
+          name: 'Qiniu',
+          adapterType: 'openai_compatible',
+          isActive: true,
+        } as AvailableModelItem['provider'],
+      },
+      {
+        modelId: 'glm-4v-flash',
+        isActive: true,
+        isDefault: false,
+        sortOrder: 8,
+        category: 'chat',
+        supportsVision: true,
+        provider: {
+          name: 'Zhipu',
+          adapterType: 'builtin',
+          isActive: true,
+        } as AvailableModelItem['provider'],
+      },
+    ]);
+
+    expect(await service.resolveVisionModelId()).toBe('z-ai/glm-5.4');
+  });
 });

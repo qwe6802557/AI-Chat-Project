@@ -477,8 +477,8 @@ export class AiModelService {
   }
 
   /**
-   * 幂等同步七牛云 46 款 OpenAI 兼容在役对话模型，并自动下架已退役旧模型
-   * 对已有在役模型保留管理员手动切换的 isActive 状态，仅补齐元数据、能力标记、排序与四档积分
+   * 幂等同步七牛云 OpenAI 兼容在役对话模型，并自动下架已退役旧模型
+   * 对已有在役模型保留管理员手动切换的 isActive 状态，仅同步元数据、能力标记、排序与计费配置
    */
   async syncQiniuActiveModels(providerId: string): Promise<{
     created: number;
@@ -489,7 +489,7 @@ export class AiModelService {
     let updated = 0;
     let retired = 0;
 
-    // 1. 下架七牛云侧已退役的旧模型
+    // 下架七牛云侧已退役的旧模型
     for (const retiredModelId of QINIU_RETIRED_MODEL_IDS) {
       const existing = await this.findByModelIdOrNull(retiredModelId);
       if (existing && existing.providerId === providerId && existing.isActive) {
@@ -501,7 +501,7 @@ export class AiModelService {
       }
     }
 
-    // 2. 幂等创建或回填 50 款在役模型（含海外阶梯按量模型与预注册模型）
+    // 幂等创建或回填在役模型（含海外阶梯按量模型与预注册模型）
     for (const seed of QINIU_ACTIVE_CHAT_MODELS) {
       const seedBillingMode = seed.billingMode ?? DEFAULT_CHAT_BILLING_MODE;
       const seedInputPrice = Number(seed.inputPrice ?? 0);
@@ -534,27 +534,19 @@ export class AiModelService {
         continue;
       }
 
-      // 已有模型保留管理员手动调整的 isActive 状态；仅在缺失或规格/计费规则升级时同步元数据与配额
+      // 已有模型保留管理员手动调整的 isActive 状态；能力开关、输入模态与计费规格与官方种子保持对齐
       const mergedPlazaMeta = {
         ...seed.plazaMeta,
         ...(existing.plazaMeta || {}),
         shortName: existing.plazaMeta?.shortName || seed.plazaMeta.shortName,
         vendor: existing.plazaMeta?.vendor || seed.plazaMeta.vendor,
-        tags:
-          Array.isArray(existing.plazaMeta?.tags) && existing.plazaMeta.tags.length > 0
-            ? existing.plazaMeta.tags
-            : seed.plazaMeta.tags,
+        tags: [...(seed.plazaMeta.tags || [])],
         badges:
           Array.isArray(existing.plazaMeta?.badges)
             ? existing.plazaMeta.badges
             : seed.plazaMeta.badges,
-        supportsToolCalling:
-          existing.plazaMeta?.supportsToolCalling ?? seed.plazaMeta.supportsToolCalling,
-        inputModalities:
-          Array.isArray(existing.plazaMeta?.inputModalities) &&
-          existing.plazaMeta.inputModalities.length > 0
-            ? existing.plazaMeta.inputModalities
-            : seed.plazaMeta.inputModalities,
+        supportsToolCalling: seed.plazaMeta.supportsToolCalling,
+        inputModalities: [...(seed.plazaMeta.inputModalities || ['text'])],
         recommendedFor:
           existing.plazaMeta?.recommendedFor || seed.plazaMeta.recommendedFor,
         ...(seed.plazaMeta.pricingRule
@@ -565,6 +557,15 @@ export class AiModelService {
       const pricingRuleChanged =
         JSON.stringify(existing.plazaMeta?.pricingRule || null) !==
         JSON.stringify(seed.plazaMeta.pricingRule || null);
+      const modalitiesChanged =
+        JSON.stringify(existing.plazaMeta?.inputModalities || []) !==
+        JSON.stringify(mergedPlazaMeta.inputModalities);
+      const tagsChanged =
+        JSON.stringify(existing.plazaMeta?.tags || []) !==
+        JSON.stringify(mergedPlazaMeta.tags);
+      const toolCallingChanged =
+        Boolean(existing.plazaMeta?.supportsToolCalling) !==
+        Boolean(mergedPlazaMeta.supportsToolCalling);
 
       const needsPatch =
         !existing.plazaMeta ||
@@ -575,9 +576,12 @@ export class AiModelService {
         Number(existing.inputPrice || 0) !== seedInputPrice ||
         Number(existing.outputPrice || 0) !== seedOutputPrice ||
         pricingRuleChanged ||
+        modalitiesChanged ||
+        tagsChanged ||
+        toolCallingChanged ||
         existing.sortOrder !== seed.sortOrder ||
         existing.supportsReasoning !== seed.supportsReasoning ||
-        (seed.supportsVision && !existing.supportsVision);
+        existing.supportsVision !== seed.supportsVision;
 
       if (needsPatch) {
         await this.modelRepository.update(existing.id, {
@@ -590,8 +594,8 @@ export class AiModelService {
           outputPrice: seedOutputPrice,
           sortOrder: seed.sortOrder,
           supportsReasoning: seed.supportsReasoning,
-          supportsVision: existing.supportsVision || seed.supportsVision,
-          description: existing.description || seed.description,
+          supportsVision: seed.supportsVision,
+          description: seed.description,
           plazaMeta: mergedPlazaMeta,
         });
         updated += 1;
@@ -600,7 +604,7 @@ export class AiModelService {
 
     if (created > 0 || updated > 0 || retired > 0) {
       this.logger.log(
-        `七牛云 46 款在役模型同步完成: 新增=${created}, 更新=${updated}, 下架退役=${retired}`,
+        `七牛云 ${QINIU_ACTIVE_CHAT_MODELS.length} 款在役模型同步完成: 新增=${created}, 更新=${updated}, 下架退役=${retired}`,
       );
     }
 

@@ -193,12 +193,27 @@ export function resolveEffectivePlazaMeta(params: {
     badges.unshift('免费');
   }
 
+  const inputModalities =
+    Array.isArray(existing.inputModalities) && existing.inputModalities.length > 0
+      ? [...existing.inputModalities]
+      : params.supportsVision
+        ? ['text', 'image']
+        : ['text'];
+
   const tagSet = new Set<string>(Array.isArray(existing.tags) ? existing.tags : []);
   if (params.supportsReasoning) {
     tagSet.add('深度思考');
   }
   if (params.supportsVision) {
     tagSet.add('视觉理解');
+  } else if (params.supportsVision === false) {
+    tagSet.delete('视觉理解');
+  }
+  if (inputModalities.includes('video')) {
+    tagSet.add('视频理解');
+  }
+  if (inputModalities.includes('audio')) {
+    tagSet.add('音频理解');
   }
   if (existing.supportsToolCalling) {
     tagSet.add('工具调用');
@@ -213,13 +228,6 @@ export function resolveEffectivePlazaMeta(params: {
   } else if (params.category === 'voice') {
     tagSet.add('语音交互');
   }
-
-  const inputModalities =
-    Array.isArray(existing.inputModalities) && existing.inputModalities.length > 0
-      ? [...existing.inputModalities]
-      : params.supportsVision
-        ? ['text', 'image']
-        : ['text'];
 
   return {
     shortName,

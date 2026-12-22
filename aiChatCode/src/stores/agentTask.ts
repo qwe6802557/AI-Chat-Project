@@ -454,7 +454,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     )
     if (visionCandidates.length === 0) return null
     const preferredPattern =
-      /claude|gpt-4o|gpt-5|gemini|glm-4(\.\d+)?v|qwen.*vl|vision/i
+      /glm-5\.4|glm-5\.3-flash|qwen4|minimax-m[34]|doubao-seed-2|kimi-k3|step-5|deepseek-v4\.1|sensenova-6\.9|claude|gpt-(4o|5|6)|gemini|glm-4(\.\d+)?v|qwen.*vl|vision/i
     return (
       visionCandidates.find((m) => preferredPattern.test(m.modelId)) ||
       visionCandidates[0] ||

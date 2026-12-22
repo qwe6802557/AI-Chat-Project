@@ -216,7 +216,7 @@ const fetchRoles = async () => {
 
 const fetchModels = async () => {
   try {
-    const res = await getActiveModels({ category: 'chat' })
+    const res = await getActiveModels({ category: 'chat', includeProvider: true })
     if (res.data) {
       modelList.value = res.data
     }

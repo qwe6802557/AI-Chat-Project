@@ -588,7 +588,7 @@ export class DatabaseSeederService implements OnModuleInit {
         summary[result === 'created' ? 'createdModels' : 'skippedModels'] += 1;
       }
 
-      // ===== 幂等同步七牛云 50 款 OpenAI 兼容在役对话模型并下架退役项 =====
+      // ===== 幂等同步七牛云 OpenAI 兼容在役对话模型并下架退役项 =====
       const qiniuSync = await this.aiModelService.syncQiniuActiveModels(
         qiniuProvider.id,
       );
