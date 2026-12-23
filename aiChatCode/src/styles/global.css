@@ -116,9 +116,24 @@ textarea:focus-visible {
   background-clip: content-box;
 }
 
-/* 统一全局 AntD Toast 提示条至光学双主题规范，确保高于全站抽屉与弹窗层级 */
+/* 统一全局 AntD Toast 至右下角避让区，重置默认居中 translateX(-50%) 避免偏移与遮挡 */
 .ant-message {
   z-index: 1500 !important;
+  top: auto !important;
+  inset-block-start: auto !important;
+  bottom: 20px !important;
+  left: auto !important;
+  right: 16px !important;
+  inset-inline-start: auto !important;
+  inset-inline-end: 16px !important;
+  width: auto !important;
+  max-width: min(420px, calc(100vw - 32px));
+  transform: none !important;
+  pointer-events: none;
+}
+
+.ant-message .ant-message-notice-wrapper {
+  text-align: right;
 }
 
 .ant-message .ant-message-notice-content {
@@ -129,4 +144,5 @@ textarea:focus-visible {
   box-shadow: var(--erj-shadow-popover);
   color: var(--erj-ink-primary);
   font-size: 12.5px;
+  pointer-events: auto;
 }

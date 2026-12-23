@@ -102,7 +102,7 @@ export function createRemoteRuntimeDispatcher(options: {
   const stateDir = options.stateDir || path.join(os.homedir(), '.erj-code-server', 'state')
 
   const toolRegistry = new ToolRegistryService()
-  const checkpointService = new CheckpointService()
+  const checkpointService = new CheckpointService(path.join(stateDir, 'checkpoints'))
   const terminalManager = new TerminalManagerService()
   const gitWorkspaceService = new GitWorkspaceService()
   const gitWorktreeService = new GitWorktreeService(path.dirname(stateDir))
@@ -280,6 +280,104 @@ export function createRemoteRuntimeDispatcher(options: {
         return { relativePath, saved: true }
       }
 
+      case 'fs:write-binary': {
+        const guard = getGuard(getString(params, 'workspaceRoot'))
+        const dataBase64 = getString(params, 'dataBase64')
+        const buf = Buffer.from(dataBase64, 'base64')
+        const { absolutePath, relativePath } = guard.resolveSafePath(
+          getString(params, 'relativePath'),
+        )
+        const turnId = getOptionalString(params, 'turnId')
+        const summaryLabel = getOptionalString(params, 'summaryLabel') || '二进制产物'
+        const baseline = turnId
+          ? await checkpointService.captureBaseline(turnId, absolutePath, relativePath)
+          : null
+        await fsp.mkdir(path.dirname(absolutePath), { recursive: true })
+        await fsp.writeFile(absolutePath, buf)
+        const diff =
+          turnId && baseline
+            ? checkpointService.recordDiff(
+                turnId,
+                baseline,
+                looksLikeBinaryBuffer(buf)
+                  ? `[产物 ${summaryLabel} · ${buf.byteLength} bytes]`
+                  : decodeWorkspaceTextBuffer(buf).text,
+              )
+            : null
+        return { absolutePath, relativePath, sizeBytes: buf.byteLength, diff }
+      }
+
+      case 'fs:create-entry': {
+        const guard = getGuard(getString(params, 'workspaceRoot'))
+        const entryType = params.entryType === 'directory' ? 'directory' : 'file'
+        const rawRel = getString(params, 'relativePath').trim()
+        if (!rawRel || rawRel === '.') {
+          throw new Error('目标路径不能为空或工作区根目录')
+        }
+        const { absolutePath, relativePath } = guard.resolveSafePath(rawRel, {
+          allowSensitive: true,
+        })
+        const exists = await fsp
+          .access(absolutePath)
+          .then(() => true)
+          .catch(() => false)
+        if (exists) {
+          throw new Error(`目标已存在: ${relativePath}`)
+        }
+        if (entryType === 'directory') {
+          await fsp.mkdir(absolutePath, { recursive: true })
+        } else {
+          await fsp.mkdir(path.dirname(absolutePath), { recursive: true })
+          await fsp.writeFile(absolutePath, '', 'utf8')
+        }
+        return { relativePath, entryType, created: true }
+      }
+
+      case 'fs:rename-entry': {
+        const guard = getGuard(getString(params, 'workspaceRoot'))
+        const oldRaw = getString(params, 'oldRelativePath').trim()
+        const newRaw = getString(params, 'newRelativePath').trim()
+        if (!oldRaw || oldRaw === '.' || !newRaw || newRaw === '.') {
+          throw new Error('重命名路径不能为空或工作区根目录')
+        }
+        const src = guard.resolveSafePath(oldRaw, { allowSensitive: true })
+        const dst = guard.resolveSafePath(newRaw, { allowSensitive: true })
+        if (src.absolutePath === dst.absolutePath) {
+          return { oldRelativePath: src.relativePath, newRelativePath: dst.relativePath, renamed: false }
+        }
+        await fsp.stat(src.absolutePath)
+        const isCaseOnlyRename = src.absolutePath.toLowerCase() === dst.absolutePath.toLowerCase()
+        if (!isCaseOnlyRename) {
+          const dstExists = await fsp
+            .access(dst.absolutePath)
+            .then(() => true)
+            .catch(() => false)
+          if (dstExists) {
+            throw new Error(`目标名称已存在: ${dst.relativePath}`)
+          }
+        }
+        await fsp.mkdir(path.dirname(dst.absolutePath), { recursive: true })
+        await fsp.rename(src.absolutePath, dst.absolutePath)
+        return { oldRelativePath: src.relativePath, newRelativePath: dst.relativePath, renamed: true }
+      }
+
+      case 'fs:delete-entry': {
+        const guard = getGuard(getString(params, 'workspaceRoot'))
+        const rawRel = getString(params, 'relativePath').trim()
+        if (!rawRel || rawRel === '.') {
+          throw new Error('禁止删除工作区根目录')
+        }
+        const { absolutePath, relativePath } = guard.resolveSafePath(rawRel, {
+          allowSensitive: true,
+        })
+        if (path.resolve(absolutePath) === path.resolve(guard.getRoot())) {
+          throw new Error('禁止删除工作区根目录')
+        }
+        await fsp.stat(absolutePath)
+        await fsp.rm(absolutePath, { recursive: true, force: false })
+        return { relativePath, deleted: true }
+      }
+
       case 'fs:search-text': {
         const guard = getGuard(getString(params, 'workspaceRoot'))
         const maxResults = Math.min(80, Math.max(5, getOptionalNumber(params, 'maxResults') ?? 40))
@@ -423,6 +521,11 @@ export function createRemoteRuntimeDispatcher(options: {
           safeRel,
         )
       }
+
+      case 'git:commit-draft-context':
+        return gitWorkspaceService.getCommitDraftContext(
+          getGuard(getString(params, 'workspaceRoot')).getRoot(),
+        )
 
       case 'git:fetch':
         return gitWorkspaceService.fetch(getGuard(getString(params, 'workspaceRoot')).getRoot())

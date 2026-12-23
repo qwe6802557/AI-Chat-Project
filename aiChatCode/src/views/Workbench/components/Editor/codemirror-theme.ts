@@ -68,6 +68,8 @@ export const erjCeramicEditorTheme = EditorView.theme(
     '.cm-deletedChunk': {
       position: 'relative',
       backgroundColor: 'rgba(220, 38, 38, 0.065)',
+      color: '#0B1220',
+      opacity: '1',
       borderLeft: '3px solid #F43F5E',
       paddingLeft: '0',
       paddingTop: '0',
@@ -125,7 +127,7 @@ export const erjCeramicEditorTheme = EditorView.theme(
     },
     '&.cm-editor.cm-merge-a .cm-changedText, &.cm-editor .cm-deletedChunk .cm-deletedText, .cm-deletedChunk del, .cm-deletedText': {
       textDecoration: 'none',
-      background: 'rgba(220, 38, 38, 0.13)',
+      background: 'rgba(220, 38, 38, 0.11)',
       backgroundImage: 'none',
       borderRadius: '4px',
     },
@@ -182,7 +184,7 @@ export const erjCeramicHighlight = syntaxHighlighting(
   HighlightStyle.define([
     { tag: [tags.keyword, tags.modifier, tags.operatorKeyword], color: '#1D4ED8', fontWeight: '500' },
     { tag: [tags.string, tags.special(tags.string)], color: '#059669' },
-    { tag: [tags.number, tags.bool, tags.atom], color: '#B45309' },
+    { tag: [tags.number, tags.bool, tags.atom], color: '#92400E' },
     { tag: [tags.typeName, tags.className, tags.namespace], color: '#0369A1' },
     { tag: [tags.function(tags.variableName), tags.propertyName], color: '#0F172A' },
     { tag: [tags.comment, tags.meta], color: '#64748B', fontStyle: 'normal' },

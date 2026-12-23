@@ -290,11 +290,14 @@ const formattedArgs = computed(() => {
 }
 
 .trace-title {
+  flex: 0 1 auto;
+  min-width: 52px;
   font-size: var(--erj-font-size-sm, 13px);
   font-weight: 500;
   color: var(--erj-ink-secondary);
   white-space: nowrap;
-  flex-shrink: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .trace-live-dot {
@@ -318,7 +321,7 @@ const formattedArgs = computed(() => {
 }
 
 .trace-summary {
-  flex: 0 1 auto;
+  flex: 1 1 56px;
   min-width: 0;
   max-width: 100%;
   font-size: var(--erj-font-size-sm, 13px);
@@ -404,5 +407,15 @@ const formattedArgs = computed(() => {
 .detail-error {
   font-size: 11.5px;
   color: var(--erj-coral);
+}
+
+@container msg-list (max-width: 330px) {
+  .trace-row {
+    gap: 5px;
+  }
+
+  .trace-ms {
+    display: none;
+  }
 }
 </style>

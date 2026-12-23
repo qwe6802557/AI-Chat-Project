@@ -736,6 +736,38 @@ export class AgentLoopEngine {
           content: exportParams.content,
           sheets: exportParams.sheets,
         })
+        if (exportParams.workspaceRelativePath && remoteWorkspace) {
+          const normalizedRel = exportParams.workspaceRelativePath.endsWith(built.ext)
+            ? exportParams.workspaceRelativePath
+            : `${exportParams.workspaceRelativePath}${built.ext}`
+          const remoteWritten = await remoteWorkspace.writeBinaryFile({
+            relativePath: normalizedRel,
+            dataBase64: built.buffer.toString('base64'),
+            turnId,
+            summaryLabel: built.summaryLabel,
+          })
+          if (remoteWritten.diff) {
+            this.emitEvent({
+              kind: 'event',
+              type: 'workspace:file-changed-by-agent',
+              diff: remoteWritten.diff,
+              sessionId,
+              workspaceRoot: executionRoot,
+            })
+          }
+          // 本地同步保留产物副本，确保桌面端卡片预览与另存为按钮可用
+          const localCopy = await this.sessionStore.saveArtifactOutput(sessionStorageRoot, sessionId, {
+            fileName: exportParams.fileName || path.posix.basename(remoteWritten.relativePath),
+            ext: built.ext,
+            category: built.category,
+            summaryLabel: `${built.summaryLabel} · SSH:${remoteWritten.relativePath}`,
+            buffer: built.buffer,
+          })
+          return {
+            ...localCopy,
+            relativePath: remoteWritten.relativePath,
+          }
+        }
         if (exportParams.workspaceRelativePath && workspaceGuard) {
           const normalizedRel = exportParams.workspaceRelativePath.endsWith(built.ext)
             ? exportParams.workspaceRelativePath

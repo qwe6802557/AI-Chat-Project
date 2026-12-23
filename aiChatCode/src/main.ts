@@ -14,8 +14,8 @@ import '@erj/shared/styles/tokens.css'
 import './styles/global.css'
 import App from './App.vue'
 
-// 避开 38px 顶部标题栏，避免 Toast 遮挡中央搜索框
-message.config({ top: '48px', maxCount: 2 })
+// Toast 由 global.css 固定至右下角避让区，这里仅控制并发条数与停留时长
+message.config({ maxCount: 2, duration: 2.8 })
 
 const app = createApp(App)
 app.use(createPinia())

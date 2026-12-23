@@ -11,6 +11,7 @@ import type {
   WorkspaceGitBranchesResult,
   WorkspaceGitSummary,
 } from '../../ipc/protocol'
+import { isBlockedOrSensitivePath } from '../security/workspace-guard'
 import {
   execGit,
   execGitBuffer,
@@ -21,6 +22,7 @@ import {
 
 const MAX_DIFF_PREVIEW_BYTES = 1024 * 1024
 const MAX_UNTRACKED_STAT_BYTES = 512 * 1024
+const MAX_COMMIT_DRAFT_DIFF_CHARS = 8000
 
 function normalizeRelativeGitPath(raw: string): string {
   const trimmed = raw.trim().replace(/^"+|"+$/g, '')
@@ -546,6 +548,59 @@ export class GitWorkspaceService {
       beforeBuf,
       afterBuf,
     })
+  }
+
+  /**
+   * 采集用于真实 LLM 拟稿的精简 Git diff 上下文，自动剔除敏感凭据与私钥文件
+   */
+  async getCommitDraftContext(repoRoot: string): Promise<{
+    scope: 'staged' | 'working-tree'
+    filePaths: string[]
+    statText: string
+    diffText: string
+  }> {
+    const status = await this.getStatus(repoRoot)
+    const stagedRaw = status.stagedPaths || []
+    const unstagedRaw = status.unstagedPaths || []
+    const scope: 'staged' | 'working-tree' = stagedRaw.length > 0 ? 'staged' : 'working-tree'
+    const rawTargets = scope === 'staged' ? stagedRaw : unstagedRaw
+    if (rawTargets.length === 0) {
+      throw new Error('当前工作区暂无可拟稿的 Git 变更')
+    }
+
+    const safePaths = rawTargets.filter((p) => !isBlockedOrSensitivePath(p))
+    if (safePaths.length === 0) {
+      throw new Error('当前变更仅涉及受保护敏感文件，已阻止发送至大模型拟稿')
+    }
+
+    const pathArgs = safePaths.slice(0, 40)
+    const diffBaseArgs = scope === 'staged' ? ['diff', '--cached'] : ['diff']
+    const [statOut, diffOut] = await Promise.all([
+      execGit(repoRoot, [...diffBaseArgs, '--stat', '--', ...pathArgs]).catch(() => ''),
+      execGit(repoRoot, [...diffBaseArgs, '--unified=2', '--no-color', '--', ...pathArgs]).catch(
+        () => '',
+      ),
+    ])
+
+    const untrackedPaths =
+      scope === 'working-tree'
+        ? safePaths.filter((p) => status.fileStatuses[p] === 'U' || status.fileStatuses[p] === '??')
+        : []
+    const untrackedSummary =
+      untrackedPaths.length > 0 ? `\n未追踪新文件:\n${untrackedPaths.join('\n')}` : ''
+
+    const combinedDiff = `${diffOut.trim()}${untrackedSummary}`.trim()
+    const boundedDiff =
+      combinedDiff.length > MAX_COMMIT_DRAFT_DIFF_CHARS
+        ? `${combinedDiff.slice(0, MAX_COMMIT_DRAFT_DIFF_CHARS)}\n... [diff 已截断]`
+        : combinedDiff
+
+    return {
+      scope,
+      filePaths: safePaths,
+      statText: statOut.trim() || safePaths.map((p) => `${status.fileStatuses[p] || 'M'} ${p}`).join('\n'),
+      diffText: boundedDiff,
+    }
   }
 
   /**

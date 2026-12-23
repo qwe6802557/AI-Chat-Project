@@ -217,7 +217,7 @@ const branchTooltip = computed(() => {
   border: none;
   border-right: 1px solid var(--erj-border-hairline);
   background: transparent;
-  color: var(--erj-ink-muted);
+  color: var(--erj-ink-secondary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -235,7 +235,8 @@ const branchTooltip = computed(() => {
 }
 
 .sync-icon-btn:disabled {
-  opacity: 0.72;
+  color: var(--erj-ink-muted);
+  opacity: 0.56;
   cursor: not-allowed;
 }
 

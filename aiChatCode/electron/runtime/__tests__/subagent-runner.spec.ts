@@ -323,6 +323,12 @@ describe('SubagentRunnerService 与 delegate_subagent 编排', () => {
       }),
       listTopLevelSummary: async () => 'src/',
       readFile: async (rel) => ({ relativePath: rel, content: '' }),
+      writeBinaryFile: async (p) => ({
+        absolutePath: `${remotePath}/${p.relativePath}`,
+        relativePath: p.relativePath,
+        sizeBytes: Buffer.from(p.dataBase64, 'base64').byteLength,
+        diff: null,
+      }),
       listDirNames: async () => [],
       getHeadDiff: async () => '',
       createWorktree: async ({ branch }) => ({

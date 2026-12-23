@@ -12,6 +12,10 @@ ipcRenderer.on('erj-code:runtime-port', (event) => {
   window.postMessage({ type: 'erj-code:runtime-port' }, '*', [port])
 })
 
+ipcRenderer.on('erj-code:runtime-status', (_event, payload) => {
+  window.postMessage({ type: 'erj-code:runtime-status', payload }, '*')
+})
+
 /**
  * 暴露给渲染进程的强类型安全桥接 API（不暴露任何原始 Node 能力）
  */

@@ -681,10 +681,14 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
       for (let j = msg.toolSteps.length - 1; j >= 0; j -= 1) {
         const step = msg.toolSteps[j]
         if (step.name === 'run_command' || step.name === 'diagnostics_gate') {
-          const cmd =
+          const rawCmd =
             typeof step.args.command === 'string'
               ? step.args.command
               : step.summary || step.title
+          const cmd =
+            rawCmd === 'syntax-skip'
+              ? step.summary || '无适用静态检查器，跳过门禁'
+              : rawCmd
           return {
             command: cmd,
             status: step.status,
@@ -2005,8 +2009,8 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     const diffReviewStore = useDiffReviewStore()
 
     if (event.type === 'workspace:tree-changed') {
-      void workspaceStore.refreshTree()
-      void workspaceStore.refreshGitStatus()
+      void workspaceStore.refreshTree().catch(() => undefined)
+      void workspaceStore.refreshGitStatus().catch(() => undefined)
       return
     }
 
@@ -2019,7 +2023,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
       if (sameWorkspace) {
         diffReviewStore.recordAgentDiff(event.diff)
         workspaceStore.handleAgentDiskChange(event.diff)
-        void workspaceStore.refreshGitStatus()
+        void workspaceStore.refreshGitStatus().catch(() => undefined)
       }
       return
     }
@@ -2190,7 +2194,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
         if (event.sessionId !== activeSessionId.value && event.status !== 'stopped') {
           bucket.unreadCompleted = true
         }
-        void refreshSessions()
+        void refreshSessions().catch(() => undefined)
         break
       }
     }

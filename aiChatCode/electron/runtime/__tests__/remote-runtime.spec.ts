@@ -221,4 +221,63 @@ describe('remote-runtime NDJSON-RPC 调度器与帧协议', () => {
       dispatcher.dispose()
     }
   }, 30_000)
+
+  it('支持远端 fs:write-binary 与 fs:create-entry / rename-entry / delete-entry 及越界拦截', async () => {
+    const root = await makeTempDir()
+    const ws = path.join(root, 'repo')
+    await fs.mkdir(ws, { recursive: true })
+    const dispatcher = createRemoteRuntimeDispatcher({ stateDir: path.join(root, 'state') })
+    try {
+      const payloadBytes = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0x01])
+      const writeBin = await dispatcher.dispatch({
+        id: 'bin-1',
+        method: 'fs:write-binary',
+        params: {
+          workspaceRoot: ws,
+          relativePath: 'out/report.xlsx',
+          dataBase64: payloadBytes.toString('base64'),
+          turnId: 'turn-bin',
+          summaryLabel: 'Excel',
+        },
+      })
+      expect(writeBin.ok).toBe(true)
+      const diskBytes = await fs.readFile(path.join(ws, 'out', 'report.xlsx'))
+      expect(diskBytes.equals(payloadBytes)).toBe(true)
+
+      const created = await dispatcher.dispatch({
+        id: 'crud-1',
+        method: 'fs:create-entry',
+        params: { workspaceRoot: ws, entryType: 'file', relativePath: 'notes/draft.md' },
+      })
+      expect(created.ok).toBe(true)
+
+      const renamed = await dispatcher.dispatch({
+        id: 'crud-2',
+        method: 'fs:rename-entry',
+        params: {
+          workspaceRoot: ws,
+          oldRelativePath: 'notes/draft.md',
+          newRelativePath: 'notes/final.md',
+        },
+      })
+      expect(renamed.ok).toBe(true)
+
+      const badDelete = await dispatcher.dispatch({
+        id: 'crud-3',
+        method: 'fs:delete-entry',
+        params: { workspaceRoot: ws, relativePath: '.' },
+      })
+      expect(badDelete.ok).toBe(false)
+
+      const deleted = await dispatcher.dispatch({
+        id: 'crud-4',
+        method: 'fs:delete-entry',
+        params: { workspaceRoot: ws, relativePath: 'notes' },
+      })
+      expect(deleted.ok).toBe(true)
+      await expect(fs.access(path.join(ws, 'notes'))).rejects.toThrow()
+    } finally {
+      dispatcher.dispose()
+    }
+  })
 })

@@ -5,6 +5,7 @@ import { killProcessTree } from '../terminal/terminal-manager.service'
 
 const DIAGNOSTICS_TIMEOUT_MS = 25_000
 const MAX_ERROR_OUTPUT_CHARS = 3600
+const MAX_DIAGNOSTIC_PACKAGES = 4
 
 export interface DiagnosticsGateResult {
   passed: boolean
@@ -126,9 +127,14 @@ function focusDiagnosticsOutput(
   return `${clean.slice(0, MAX_ERROR_OUTPUT_CHARS)}\n... [诊断输出已截断]`
 }
 
+interface PackageDiagnosticGroup {
+  pkgDir: string
+  files: string[]
+}
+
 /**
  * Monorepo 感知的写后静态诊断门禁服务
- * 在 Agent 完成文件改动尝试收敛前自动校验类型/语法，失败时将精简报错回注触发自愈
+ * 在 Agent 完成文件改动尝试收敛前自动并发校验所有受影响子包的类型/语法，失败时回注精简报错触发自愈
  */
 export class DiagnosticsGateService {
   /**
@@ -141,8 +147,14 @@ export class DiagnosticsGateService {
     const normalizedRoot = path.resolve(workspaceRoot)
     const firstEdited = editedRelativePaths[0]
     if (!firstEdited) return normalizedRoot
+    return this.resolvePackageDirForFile(normalizedRoot, firstEdited)
+  }
 
-    let cursor = path.dirname(path.resolve(normalizedRoot, firstEdited))
+  private async resolvePackageDirForFile(
+    normalizedRoot: string,
+    relativePath: string,
+  ): Promise<string> {
+    let cursor = path.dirname(path.resolve(normalizedRoot, relativePath))
     while (cursor.length >= normalizedRoot.length) {
       const rel = path.relative(normalizedRoot, cursor)
       if (rel.startsWith('..') || path.isAbsolute(rel)) break
@@ -160,7 +172,28 @@ export class DiagnosticsGateService {
   }
 
   /**
-   * 按改动文件类型与子包工具链执行确定性只读静态诊断
+   * 将跨子包改动的文件按所属最近包目录去重分组（上限 4 个子包并发校验）
+   */
+  async resolveAffectedPackageGroups(
+    workspaceRoot: string,
+    editedRelativePaths: string[],
+  ): Promise<PackageDiagnosticGroup[]> {
+    const normalizedRoot = path.resolve(workspaceRoot)
+    const groupsByDir = new Map<string, string[]>()
+    for (const relPath of editedRelativePaths) {
+      const pkgDir = await this.resolvePackageDirForFile(normalizedRoot, relPath)
+      const existing = groupsByDir.get(pkgDir)
+      if (existing) {
+        existing.push(relPath)
+      } else if (groupsByDir.size < MAX_DIAGNOSTIC_PACKAGES) {
+        groupsByDir.set(pkgDir, [relPath])
+      }
+    }
+    return Array.from(groupsByDir.entries()).map(([pkgDir, files]) => ({ pkgDir, files }))
+  }
+
+  /**
+   * 按改动文件类型与受影响子包工具链并发执行确定性只读静态诊断
    */
   async runPostEditDiagnostics(params: {
     workspaceRoot: string
@@ -180,7 +213,6 @@ export class DiagnosticsGateService {
       }
     }
 
-    // 1. 优先对修改的 JSON 文件执行零开销语法检查
     const jsonFiles = editedRelativePaths.filter((p) => p.toLowerCase().endsWith('.json'))
     for (const relPath of jsonFiles) {
       const absPath = path.resolve(workspaceRoot, relPath)
@@ -199,14 +231,92 @@ export class DiagnosticsGateService {
       }
     }
 
-    const pkgDir = await this.resolveNearestPackageDir(workspaceRoot, editedRelativePaths)
+    const groups = await this.resolveAffectedPackageGroups(workspaceRoot, editedRelativePaths)
+    if (groups.length === 1) {
+      return this.runPackageDiagnostics(
+        workspaceRoot,
+        groups[0].pkgDir,
+        groups[0].files,
+        jsonFiles.length,
+        abortSignal,
+        startedAt,
+      )
+    }
+
+    const results = await Promise.all(
+      groups.map(async (group) => {
+        const relPkg = path.relative(path.resolve(workspaceRoot), group.pkgDir).replace(/\\/g, '/') || '.'
+        const pkgJsonCount = group.files.filter((p) => p.toLowerCase().endsWith('.json')).length
+        const outcome = await this.runPackageDiagnostics(
+          workspaceRoot,
+          group.pkgDir,
+          group.files,
+          pkgJsonCount,
+          abortSignal,
+          startedAt,
+        )
+        return { relPkg, outcome }
+      }),
+    )
+
+    const failed = results.filter((item) => !item.outcome.passed)
+    const active = results.filter((item) => !item.outcome.skipped)
+    const durationMs = Date.now() - startedAt
+    if (active.length === 0) {
+      return {
+        passed: true,
+        skipped: true,
+        commandLabel: 'syntax-skip',
+        summary: '无适用静态检查器，跳过门禁',
+        errorOutput: '',
+        durationMs,
+      }
+    }
+
+    const commandLabel = active
+      .map((item) => `[${item.relPkg}] ${item.outcome.commandLabel}`)
+      .join(' + ')
+
+    if (failed.length === 0) {
+      return {
+        passed: true,
+        commandLabel,
+        summary: `多子包静态校验全部通过 (${active.length} 个子包 · 0 错误 · ${durationMs}ms)`,
+        errorOutput: '',
+        durationMs,
+      }
+    }
+
+    const combinedErrors = failed
+      .map((item) => `=== [${item.relPkg}] ${item.outcome.commandLabel} ===\n${item.outcome.errorOutput}`)
+      .join('\n\n')
+    const focused =
+      combinedErrors.length <= MAX_ERROR_OUTPUT_CHARS
+        ? combinedErrors
+        : `${combinedErrors.slice(0, MAX_ERROR_OUTPUT_CHARS)}\n... [诊断输出已截断]`
+    return {
+      passed: false,
+      commandLabel,
+      summary: `检测到 ${failed.length}/${active.length} 个子包静态校验失败`,
+      errorOutput: focused,
+      durationMs,
+    }
+  }
+
+  private async runPackageDiagnostics(
+    workspaceRoot: string,
+    pkgDir: string,
+    editedRelativePaths: string[],
+    jsonFileCount: number,
+    abortSignal: AbortSignal | undefined,
+    startedAt: number,
+  ): Promise<DiagnosticsGateResult> {
     const pkgJsonPath = path.join(pkgDir, 'package.json')
     const tsconfigPath = path.join(pkgDir, 'tsconfig.json')
     const hasTsChanges = editedRelativePaths.some((p) =>
       /\.(ts|tsx|mts|cts|vue)$/i.test(p),
     )
 
-    // 2. 若子包定义了 type-check 脚本且本次涉及 TS/Vue 代码改动，直接运行 npm run type-check
     if (hasTsChanges && (await pathExists(pkgJsonPath))) {
       try {
         const pkg = JSON.parse(await fs.readFile(pkgJsonPath, 'utf8')) as {
@@ -246,7 +356,6 @@ export class DiagnosticsGateService {
       }
     }
 
-    // 3. 若存在 tsconfig.json 且本地安装了 vue-tsc / tsc，直接运行 --noEmit
     if (hasTsChanges && (await pathExists(tsconfigPath))) {
       const binExt = process.platform === 'win32' ? '.cmd' : ''
       const vueTscBin = path.join(pkgDir, 'node_modules', '.bin', `vue-tsc${binExt}`)
@@ -284,7 +393,6 @@ export class DiagnosticsGateService {
       }
     }
 
-    // 4. 对纯 JS/MJS/CJS 文件改动执行 node --check 语法校验
     const jsFiles = editedRelativePaths.filter((p) => /\.(js|mjs|cjs)$/i.test(p))
     if (jsFiles.length > 0) {
       const failures: string[] = []
@@ -336,12 +444,12 @@ export class DiagnosticsGateService {
       }
     }
 
-    if (jsonFiles.length > 0) {
+    if (jsonFileCount > 0) {
       const durationMs = Date.now() - startedAt
       return {
         passed: true,
-        commandLabel: `JSON.parse (${jsonFiles.length} 文件)`,
-        summary: `JSON 语法校验通过 (${jsonFiles.length} 个文件)`,
+        commandLabel: `JSON.parse (${jsonFileCount} 文件)`,
+        summary: `JSON 语法校验通过 (${jsonFileCount} 个文件)`,
         errorOutput: '',
         durationMs,
       }

@@ -37,10 +37,16 @@ const MAX_LOGICAL_ZOOM = 1.5
 const LIGHT_CHROME_BG = '#F4F6F9'
 const DARK_CHROME_BG = '#111015'
 
+const MAX_RUNTIME_AUTO_RESTARTS = 5
+const CRASH_WINDOW_MS = 30_000
+
 let mainWindow: BrowserWindow | null = null
 let runtimeProcess: UtilityProcess | null = null
 let desktopUpdater: DesktopUpdaterService | null = null
 let currentLogicalZoom = 1
+let isShuttingDown = false
+let runtimeRestartTimer: ReturnType<typeof setTimeout> | null = null
+let runtimeCrashTimestamps: number[] = []
 
 function clampLogicalZoom(value: number): number {
   return Math.min(MAX_LOGICAL_ZOOM, Math.max(MIN_LOGICAL_ZOOM, Math.round(value * 100) / 100))
@@ -76,6 +82,11 @@ function getDesktopUpdater(): DesktopUpdaterService {
 }
 
 async function stopRuntimeProcessGracefully(timeoutMs = 800): Promise<void> {
+  isShuttingDown = true
+  if (runtimeRestartTimer) {
+    clearTimeout(runtimeRestartTimer)
+    runtimeRestartTimer = null
+  }
   const proc = runtimeProcess
   if (!proc) return
 
@@ -108,17 +119,50 @@ async function stopRuntimeProcessGracefully(timeoutMs = 800): Promise<void> {
 function ensureRuntimeProcess(): UtilityProcess {
   if (runtimeProcess) return runtimeProcess
   const runtimeEntry = path.join(__dirname, 'runtime.js')
-  runtimeProcess = utilityProcess.fork(runtimeEntry, [], {
+  const proc = utilityProcess.fork(runtimeEntry, [], {
     serviceName: 'erj-code-runtime',
     env: {
       ...process.env,
       ERJ_CODE_USER_DATA: app.getPath('userData'),
     },
   })
-  runtimeProcess.on('exit', () => {
-    runtimeProcess = null
+  runtimeProcess = proc
+  proc.on('exit', (code) => {
+    if (runtimeProcess === proc) {
+      runtimeProcess = null
+    }
+    if (isShuttingDown) return
+
+    const now = Date.now()
+    runtimeCrashTimestamps = runtimeCrashTimestamps.filter((ts) => now - ts <= CRASH_WINDOW_MS)
+    runtimeCrashTimestamps.push(now)
+
+    const win = mainWindow
+    if (!win || win.isDestroyed()) return
+
+    // 短时间内连续崩溃超过阈值则停止自动拉起，避免进程风暴
+    if (runtimeCrashTimestamps.length > MAX_RUNTIME_AUTO_RESTARTS) {
+      win.webContents.send('erj-code:runtime-status', {
+        status: 'crashed',
+        code,
+        fatal: true,
+      })
+      return
+    }
+
+    win.webContents.send('erj-code:runtime-status', {
+      status: 'restarting',
+      code,
+      fatal: false,
+    })
+    if (runtimeRestartTimer) clearTimeout(runtimeRestartTimer)
+    runtimeRestartTimer = setTimeout(() => {
+      runtimeRestartTimer = null
+      if (isShuttingDown || !mainWindow || mainWindow.isDestroyed()) return
+      attachRuntimePortToWindow(mainWindow)
+    }, 150)
   })
-  return runtimeProcess
+  return proc
 }
 
 function attachRuntimePortToWindow(win: BrowserWindow): void {
@@ -587,5 +631,10 @@ app.on('window-all-closed', () => {
 })
 
 app.on('before-quit', () => {
+  isShuttingDown = true
+  if (runtimeRestartTimer) {
+    clearTimeout(runtimeRestartTimer)
+    runtimeRestartTimer = null
+  }
   runtimeProcess?.postMessage({ type: 'shutdown' })
 })

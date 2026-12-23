@@ -147,10 +147,11 @@
       <button
         type="button"
         class="bar-text-btn"
-        title="根据变更自动生成提交说明草稿"
+        :disabled="generatingCommitMsg || committing"
+        title="调用当前模型根据真实 Git diff 生成中文提交说明"
         @click="handleGenerateCommitMsg"
       >
-        AI 拟稿
+        {{ generatingCommitMsg ? '拟稿中...' : 'AI 拟稿' }}
       </button>
       <button
         type="button"
@@ -530,6 +531,7 @@ const fileFilter = ref('')
 const commitDrawerOpen = ref(false)
 const commitMessageInput = ref('')
 const committing = ref(false)
+const generatingCommitMsg = ref(false)
 const worktreeMergeOpen = ref(false)
 const mergeModalRef = ref<InstanceType<typeof WorktreeMergeModal> | null>(null)
 
@@ -610,7 +612,7 @@ const verificationBadgeText = computed(() => {
 const verificationDetailText = computed(() => {
   const v = verification.value
   if (!v) return ''
-  const dur = v.durationMs !== undefined ? ` · ${v.durationMs}ms` : ''
+  const dur = v.durationMs !== undefined && v.durationMs > 0 ? ` · ${v.durationMs}ms` : ''
   return `${v.outputPreview || v.command}${dur}`
 })
 
@@ -901,15 +903,31 @@ const handleExitWorktree = async () => {
   }
 }
 
-const handleGenerateCommitMsg = () => {
-  commitMessageInput.value = workspaceStore.generateDraftCommitMessage()
+const handleGenerateCommitMsg = async () => {
+  if (generatingCommitMsg.value) return
   commitDrawerOpen.value = true
+  generatingCommitMsg.value = true
+  try {
+    const generated = await workspaceStore.generateAiCommitMessage({
+      modelId: agentStore.effectiveModelId,
+      byokConfig: layoutStore.byokConfig.enabled
+        ? {
+            enabled: true,
+            baseUrl: layoutStore.byokConfig.baseUrl,
+            apiKey: layoutStore.byokConfig.apiKey,
+            modelId: layoutStore.byokConfig.modelId,
+          }
+        : undefined,
+    })
+    commitMessageInput.value = generated
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : 'AI 提交说明拟稿失败')
+  } finally {
+    generatingCommitMsg.value = false
+  }
 }
 
 const toggleCommitDrawer = () => {
-  if (!commitDrawerOpen.value && !commitMessageInput.value.trim()) {
-    commitMessageInput.value = workspaceStore.generateDraftCommitMessage()
-  }
   commitDrawerOpen.value = !commitDrawerOpen.value
 }
 
@@ -1198,7 +1216,17 @@ const handleCommitSubmit = async () => {
 }
 
 .save-action-btn {
-  color: var(--erj-ink-primary);
+  padding: 0 9px;
+  border: 1px solid var(--erj-accent-border);
+  background: var(--erj-accent-soft);
+  color: var(--erj-link-ink);
+  font-weight: 600;
+}
+
+.save-action-btn:hover {
+  background: var(--erj-accent);
+  border-color: var(--erj-accent);
+  color: var(--erj-on-accent);
 }
 
 .commit-primary-btn {
@@ -1410,6 +1438,8 @@ const handleCommitSubmit = async () => {
 }
 
 .verify-cmd {
+  flex: 1;
+  min-width: 0;
   color: var(--erj-ink-muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1429,6 +1459,8 @@ const handleCommitSubmit = async () => {
   font-size: 11px;
   cursor: pointer;
   padding: 0;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .strip-btn:hover {

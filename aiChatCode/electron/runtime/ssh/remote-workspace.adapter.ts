@@ -37,6 +37,17 @@ export interface RemoteWorkspaceDelegate {
   runLifecycleHooks: (ctx: HookRunContext) => Promise<HookBatchOutcome>
   listTopLevelSummary: () => Promise<string>
   readFile: (relativePath: string) => Promise<{ relativePath: string; content: string }>
+  writeBinaryFile: (params: {
+    relativePath: string
+    dataBase64: string
+    turnId?: string
+    summaryLabel?: string
+  }) => Promise<{
+    absolutePath: string
+    relativePath: string
+    sizeBytes: number
+    diff: FileDiffRecord | null
+  }>
   listDirNames: (relativePath: string) => Promise<string[]>
   getHeadDiff: () => Promise<string>
   createWorktree: (params: {
@@ -179,6 +190,30 @@ export function createRemoteWorkspaceDelegate(params: {
         { workspaceRoot: remotePath, relativePath },
         { timeoutMs: 15_000 },
       )
+    },
+
+    async writeBinaryFile(writeParams) {
+      const response = await sshManager.call<{
+        absolutePath: string
+        relativePath: string
+        sizeBytes: number
+        diff: FileDiffRecord | null
+      }>(
+        hostId,
+        'fs:write-binary',
+        {
+          workspaceRoot: remotePath,
+          relativePath: writeParams.relativePath,
+          dataBase64: writeParams.dataBase64,
+          turnId: writeParams.turnId,
+          summaryLabel: writeParams.summaryLabel,
+        },
+        { timeoutMs: 30_000 },
+      )
+      if (response.diff && writeParams.turnId) {
+        onTurnCheckpointRecorded?.(writeParams.turnId, hostId)
+      }
+      return response
     },
 
     async listDirNames(relativePath) {

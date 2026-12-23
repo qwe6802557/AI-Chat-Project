@@ -23,13 +23,19 @@
       </div>
     </header>
 
-    <div class="inspector-scroll">
-      <section v-if="layoutStore.overviewDrawer === 'files'" class="inspector-block">
+    <div class="inspector-scroll-wrap">
+      <div v-if="canScrollUp" class="scroll-fade is-top" aria-hidden="true" />
+      <div ref="inspectorScrollRef" class="inspector-scroll" @scroll="syncInspectorScroll">
+        <section v-if="layoutStore.overviewDrawer === 'files'" class="inspector-block">
         <div class="block-head">
           <span class="block-title">工作区文件</span>
         </div>
-        <div class="inline-tree-wrap">
-          <FileTreePanel />
+        <div class="inline-tree-shell">
+          <div v-if="canTreeScrollUp" class="tree-scroll-fade is-top" aria-hidden="true" />
+          <div ref="inlineTreeRef" class="inline-tree-wrap" @scroll="syncTreeScroll">
+            <FileTreePanel />
+          </div>
+          <div v-if="canTreeScrollDown" class="tree-scroll-fade is-bottom" aria-hidden="true" />
         </div>
       </section>
 
@@ -198,12 +204,14 @@
           </div>
         </dl>
       </section>
+      </div>
+      <div v-if="canScrollDown" class="scroll-fade is-bottom" aria-hidden="true" />
     </div>
   </aside>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import {
   Check,
@@ -240,6 +248,101 @@ const pluginsStore = usePluginsStore()
 const sshStore = useSshStore()
 const workspaceStore = useWorkspaceStore()
 const layoutStore = useWorkbenchLayoutStore()
+
+const inspectorScrollRef = ref<HTMLElement | null>(null)
+const inlineTreeRef = ref<HTMLElement | null>(null)
+const canScrollUp = ref(false)
+const canScrollDown = ref(false)
+const canTreeScrollUp = ref(false)
+const canTreeScrollDown = ref(false)
+let inspectorResizeObserver: ResizeObserver | null = null
+let inspectorMutationObserver: MutationObserver | null = null
+let treeResizeObserver: ResizeObserver | null = null
+let treeMutationObserver: MutationObserver | null = null
+
+const syncInspectorScroll = () => {
+  const el = inspectorScrollRef.value
+  if (!el) {
+    canScrollUp.value = false
+    canScrollDown.value = false
+    return
+  }
+  canScrollUp.value = el.scrollTop > 4
+  canScrollDown.value = el.scrollHeight - el.clientHeight - el.scrollTop > 4
+}
+
+const syncTreeScroll = () => {
+  const el = inlineTreeRef.value
+  if (!el) {
+    canTreeScrollUp.value = false
+    canTreeScrollDown.value = false
+    return
+  }
+  canTreeScrollUp.value = el.scrollTop > 4
+  canTreeScrollDown.value = el.scrollHeight - el.clientHeight - el.scrollTop > 4
+}
+
+const attachTreeObservers = () => {
+  treeResizeObserver?.disconnect()
+  treeMutationObserver?.disconnect()
+  treeResizeObserver = null
+  treeMutationObserver = null
+  const el = inlineTreeRef.value
+  if (!el) {
+    canTreeScrollUp.value = false
+    canTreeScrollDown.value = false
+    return
+  }
+  syncTreeScroll()
+  if (typeof ResizeObserver !== 'undefined') {
+    treeResizeObserver = new ResizeObserver(() => syncTreeScroll())
+    treeResizeObserver.observe(el)
+  }
+  if (typeof MutationObserver !== 'undefined') {
+    treeMutationObserver = new MutationObserver(() => syncTreeScroll())
+    treeMutationObserver.observe(el, { childList: true, subtree: true })
+  }
+}
+
+watch(
+  () => [
+    layoutStore.overviewDrawer,
+    diffStore.changedFiles.length,
+    agentStore.activeTaskSteps.total,
+    diffStore.checkpoints.length,
+  ],
+  async () => {
+    await nextTick()
+    syncInspectorScroll()
+    attachTreeObservers()
+  },
+)
+
+onMounted(() => {
+  syncInspectorScroll()
+  attachTreeObservers()
+  const el = inspectorScrollRef.value
+  if (!el) return
+  if (typeof ResizeObserver !== 'undefined') {
+    inspectorResizeObserver = new ResizeObserver(() => syncInspectorScroll())
+    inspectorResizeObserver.observe(el)
+  }
+  if (typeof MutationObserver !== 'undefined') {
+    inspectorMutationObserver = new MutationObserver(() => syncInspectorScroll())
+    inspectorMutationObserver.observe(el, { childList: true, subtree: true })
+  }
+})
+
+onBeforeUnmount(() => {
+  inspectorResizeObserver?.disconnect()
+  inspectorResizeObserver = null
+  inspectorMutationObserver?.disconnect()
+  inspectorMutationObserver = null
+  treeResizeObserver?.disconnect()
+  treeResizeObserver = null
+  treeMutationObserver?.disconnect()
+  treeMutationObserver = null
+})
 
 const failedStepsCount = computed(
   () =>
@@ -420,12 +523,41 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
   color: var(--erj-ink-primary);
 }
 
+.inspector-scroll-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 .inspector-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   display: flex;
   flex-direction: column;
+}
+
+.scroll-fade {
+  position: absolute;
+  left: 0;
+  right: 7px;
+  height: 22px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.scroll-fade.is-top {
+  top: 0;
+  background: linear-gradient(to bottom, var(--erj-bg-chrome), transparent);
+}
+
+.scroll-fade.is-bottom {
+  bottom: 0;
+  background: linear-gradient(to top, var(--erj-bg-chrome), transparent);
 }
 
 .inspector-block {
@@ -482,12 +614,36 @@ const handleRevertCheckpoint = async (turnId: string, label: string) => {
   background: var(--erj-accent-soft);
 }
 
-.inline-tree-wrap {
-  max-height: 260px;
-  overflow-y: auto;
+.inline-tree-shell {
+  position: relative;
   border: 1px solid var(--erj-border-subtle);
   border-radius: var(--erj-radius-sm);
   background: var(--erj-bg-canvas);
+  overflow: hidden;
+}
+
+.inline-tree-wrap {
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.tree-scroll-fade {
+  position: absolute;
+  left: 0;
+  right: 7px;
+  height: 22px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.tree-scroll-fade.is-top {
+  top: 0;
+  background: linear-gradient(to bottom, var(--erj-bg-canvas), transparent);
+}
+
+.tree-scroll-fade.is-bottom {
+  bottom: 0;
+  background: linear-gradient(to top, var(--erj-bg-canvas), transparent);
 }
 
 .plain-list {

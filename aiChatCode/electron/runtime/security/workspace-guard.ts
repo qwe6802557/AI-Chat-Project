@@ -20,6 +20,36 @@ const SENSITIVE_BASENAMES = new Set([
   'id_ed25519',
 ])
 
+function normalizeGuardRelativePath(relativePosix: string): string {
+  return relativePosix.replace(/\\/g, '/').replace(/^(\.\/)+/, '').toLowerCase()
+}
+
+export function isBlockedPath(relativePosix: string): boolean {
+  const normalized = normalizeGuardRelativePath(relativePosix)
+  return BLOCKED_SEGMENTS.some(
+    (seg) =>
+      normalized === seg ||
+      normalized.startsWith(`${seg}/`) ||
+      normalized.includes(`/${seg}/`) ||
+      normalized.endsWith(`/${seg}`),
+  )
+}
+
+export function isSensitiveFilePath(relativePosix: string): boolean {
+  const normalized = normalizeGuardRelativePath(relativePosix)
+  const base = path.posix.basename(normalized)
+  return (
+    SENSITIVE_BASENAMES.has(base) ||
+    (base.startsWith('.env.') &&
+      !base.endsWith('.example') &&
+      !base.endsWith('.development'))
+  )
+}
+
+export function isBlockedOrSensitivePath(relativePosix: string): boolean {
+  return isBlockedPath(relativePosix) || isSensitiveFilePath(relativePosix)
+}
+
 /**
  * 工作区路径沙箱守卫
  * 强制校验目标路径（含符号链接 realpath）落在已授权的工作区根目录内
@@ -113,39 +143,21 @@ export class WorkspaceGuard {
    * 判定工作区相对路径是否命中受保护系统/仓库元数据段
    */
   isBlockedPath(relativePosix: string): boolean {
-    const normalized = this.normalizeRelativePath(relativePosix)
-    return BLOCKED_SEGMENTS.some(
-      (seg) =>
-        normalized === seg ||
-        normalized.startsWith(`${seg}/`) ||
-        normalized.includes(`/${seg}/`) ||
-        normalized.endsWith(`/${seg}`),
-    )
+    return isBlockedPath(relativePosix)
   }
 
   /**
    * 判定工作区相对路径是否为禁止默认检索或直读的敏感凭据文件
    */
   isSensitiveFilePath(relativePosix: string): boolean {
-    const normalized = this.normalizeRelativePath(relativePosix)
-    const base = path.posix.basename(normalized)
-    return (
-      SENSITIVE_BASENAMES.has(base) ||
-      (base.startsWith('.env.') &&
-        !base.endsWith('.example') &&
-        !base.endsWith('.development'))
-    )
+    return isSensitiveFilePath(relativePosix)
   }
 
   /**
    * 统一判定路径是否命中受保护段或敏感凭据规则
    */
   isBlockedOrSensitivePath(relativePosix: string): boolean {
-    return this.isBlockedPath(relativePosix) || this.isSensitiveFilePath(relativePosix)
-  }
-
-  private normalizeRelativePath(relativePosix: string): string {
-    return relativePosix.replace(/\\/g, '/').replace(/^(\.\/)+/, '').toLowerCase()
+    return isBlockedOrSensitivePath(relativePosix)
   }
 
   private assertNotBlockedPath(

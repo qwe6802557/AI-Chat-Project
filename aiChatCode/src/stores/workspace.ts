@@ -1438,41 +1438,214 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   /**
-   * 根据真实 Git 暂存区或工作树变更统计生成中文 Conventional Commit 提交说明草稿
+   * 同步工作区文件树中的新建文件或文件夹，新建文件完成后自动打开到编辑器
    */
-  const generateDraftCommitMessage = (): string => {
-    const staged = gitSummary.value.stagedPaths || []
-    const allChanged = Object.keys(gitSummary.value.fileStatuses)
-    const targetPaths = staged.length > 0 ? staged : allChanged
-    const primaryPath = targetPaths[0] || ''
-    const segments = primaryPath.split('/').filter(Boolean)
-    const scope =
-      segments.length >= 2
-        ? segments[segments.length - 2]
-        : segments[0]?.replace(/\.[^.]+$/, '') || 'workspace'
-    const fileName = segments[segments.length - 1] || '工作区变更'
-
-    if (targetPaths.length > 0) {
-      const statsMap = gitSummary.value.fileStats || {}
-      let adds = 0
-      let dels = 0
-      for (const p of targetPaths) {
-        adds += statsMap[p]?.additions ?? 0
-        dels += statsMap[p]?.deletions ?? 0
-      }
-      const allNew = targetPaths.every((p) => {
-        const code = gitSummary.value.fileStatuses[p]
-        return code === 'A' || code === 'U'
-      })
-      const prefix = allNew ? 'feat' : 'refactor'
-      const statSuffix = adds > 0 || dels > 0 ? ` (+${adds}/-${dels})` : ''
-      const summaryText =
-        targetPaths.length > 1
-          ? `更新 ${fileName} 等 ${targetPaths.length} 个文件${statSuffix}`
-          : `调整 ${fileName}${statSuffix}`
-      return `${prefix}(${scope}): ${summaryText}`
+  const createEntry = async (
+    entryType: 'file' | 'directory',
+    relativePath: string,
+  ): Promise<string> => {
+    const cleanRel = relativePath.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
+    if (!cleanRel || cleanRel === '.') {
+      throw new Error('请输入有效的文件或文件夹名称')
     }
-    return 'chore(workspace): 同步本地工作区变更'
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
+      const parentRel = cleanRel.includes('/') ? cleanRel.slice(0, cleanRel.lastIndexOf('/')) : ''
+      const name = cleanRel.includes('/') ? cleanRel.slice(cleanRel.lastIndexOf('/') + 1) : cleanRel
+      const targetList = parentRel
+        ? findTreeNode(fileTree.value, parentRel)?.children || []
+        : fileTree.value
+      if (targetList.some((n) => n.relativePath === cleanRel)) {
+        throw new Error(`目标已存在: ${cleanRel}`)
+      }
+      const newNode: WorkspaceTreeNode = {
+        name,
+        path: `${workspaceRoot.value}/${cleanRel}`,
+        relativePath: cleanRel,
+        type: entryType,
+        ...(entryType === 'directory' ? { hasChildren: false, children: [] } : {}),
+      }
+      targetList.push(newNode)
+      if (entryType === 'file') {
+        allWorkspaceFiles.value = [...allWorkspaceFiles.value, cleanRel]
+      }
+      return cleanRel
+    }
+
+    const res = await runtimeBridge.invoke<{ relativePath: string }>({
+      type: 'workspace:create-entry',
+      entryType,
+      relativePath: cleanRel,
+    })
+    const parentRel = res.relativePath.includes('/')
+      ? res.relativePath.slice(0, res.relativePath.lastIndexOf('/'))
+      : ''
+    if (parentRel) {
+      expandedLazyDirs.add(parentRel)
+    }
+    await Promise.all([refreshTree(), refreshGitStatus()])
+    if (entryType === 'file') {
+      await openFile(res.relativePath, 'code')
+    }
+    return res.relativePath
+  }
+
+  /**
+   * 重命名工作区文件或目录，同步更新已打开标签页路径
+   */
+  const renameEntry = async (
+    oldRelativePath: string,
+    newRelativePath: string,
+  ): Promise<{ oldRelativePath: string; newRelativePath: string }> => {
+    const cleanOld = oldRelativePath.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
+    const cleanNew = newRelativePath.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
+    if (!cleanOld || !cleanNew || cleanOld === '.' || cleanNew === '.') {
+      throw new Error('请输入有效的目标名称')
+    }
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
+      const node = findTreeNode(fileTree.value, cleanOld)
+      if (node) {
+        const nextName = cleanNew.includes('/') ? cleanNew.slice(cleanNew.lastIndexOf('/') + 1) : cleanNew
+        node.name = nextName
+        node.relativePath = cleanNew
+        node.path = `${workspaceRoot.value}/${cleanNew}`
+      }
+      for (const tab of openTabs.value) {
+        if (tab.relativePath === cleanOld) {
+          tab.relativePath = cleanNew
+          tab.name = cleanNew.includes('/') ? cleanNew.slice(cleanNew.lastIndexOf('/') + 1) : cleanNew
+        } else if (tab.relativePath.startsWith(`${cleanOld}/`)) {
+          tab.relativePath = `${cleanNew}${tab.relativePath.slice(cleanOld.length)}`
+        }
+      }
+      if (activeTabPath.value === cleanOld) {
+        activeTabPath.value = cleanNew
+      } else if (activeTabPath.value.startsWith(`${cleanOld}/`)) {
+        activeTabPath.value = `${cleanNew}${activeTabPath.value.slice(cleanOld.length)}`
+      }
+      return { oldRelativePath: cleanOld, newRelativePath: cleanNew }
+    }
+
+    const res = await runtimeBridge.invoke<{
+      oldRelativePath: string
+      newRelativePath: string
+    }>({
+      type: 'workspace:rename-entry',
+      oldRelativePath: cleanOld,
+      newRelativePath: cleanNew,
+    })
+    for (const tab of openTabs.value) {
+      if (tab.relativePath === res.oldRelativePath) {
+        tab.relativePath = res.newRelativePath
+        tab.name = res.newRelativePath.split('/').pop() || res.newRelativePath
+      } else if (tab.relativePath.startsWith(`${res.oldRelativePath}/`)) {
+        tab.relativePath = `${res.newRelativePath}${tab.relativePath.slice(res.oldRelativePath.length)}`
+      }
+    }
+    if (activeTabPath.value === res.oldRelativePath) {
+      activeTabPath.value = res.newRelativePath
+    } else if (activeTabPath.value.startsWith(`${res.oldRelativePath}/`)) {
+      activeTabPath.value = `${res.newRelativePath}${activeTabPath.value.slice(res.oldRelativePath.length)}`
+    }
+    await Promise.all([refreshTree(), refreshGitStatus()])
+    return res
+  }
+
+  /**
+   * 删除工作区文件或目录，同步关闭受影响的编辑器标签
+   */
+  const deleteEntry = async (relativePath: string): Promise<void> => {
+    const cleanRel = relativePath.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
+    if (!cleanRel || cleanRel === '.') {
+      throw new Error('禁止删除工作区根目录')
+    }
+    const authStore = useAuthStore()
+    if (!authStore.isUiPreviewMode && runtimeBridge.isElectronRuntimeAvailable()) {
+      await runtimeBridge.invoke({
+        type: 'workspace:delete-entry',
+        relativePath: cleanRel,
+      })
+    }
+    const affected = openTabs.value
+      .map((t) => t.relativePath)
+      .filter((p) => p === cleanRel || p.startsWith(`${cleanRel}/`))
+    for (const p of affected) {
+      closeTab(p)
+    }
+    expandedLazyDirs.delete(cleanRel)
+    if (!authStore.isUiPreviewMode && runtimeBridge.isElectronRuntimeAvailable()) {
+      await Promise.all([refreshTree(), refreshGitStatus()])
+    } else {
+      const removeFromList = (list: WorkspaceTreeNode[]): WorkspaceTreeNode[] =>
+        list
+          .filter((n) => n.relativePath !== cleanRel)
+          .map((n) =>
+            n.children ? { ...n, children: removeFromList(n.children) } : n,
+          )
+      fileTree.value = removeFromList(fileTree.value)
+      allWorkspaceFiles.value = allWorkspaceFiles.value.filter(
+        (p) => p !== cleanRel && !p.startsWith(`${cleanRel}/`),
+      )
+    }
+  }
+
+  /**
+   * 在系统资源管理器中定位工作区内的本地文件或目录
+   */
+  const revealEntryInExplorer = async (relativePath: string): Promise<void> => {
+    if (isRemoteWorkspace.value || !workspaceRoot.value) {
+      throw new Error('仅支持在系统资源管理器中定位本地文件')
+    }
+    if (!window.erjCodeAPI?.revealInFolder) {
+      throw new Error('当前环境不支持打开系统资源管理器')
+    }
+    const sep = workspaceRoot.value.includes('\\') ? '\\' : '/'
+    const cleanRoot = workspaceRoot.value.replace(/[\\/]+$/, '')
+    const cleanRel = relativePath.replace(/^[\\/]+/, '').replace(/[\\/]+/g, sep)
+    const absPath = cleanRel ? `${cleanRoot}${sep}${cleanRel}` : cleanRoot
+    const res = await window.erjCodeAPI.revealInFolder(absPath)
+    if (!res.opened) {
+      throw new Error(res.error || '无法在文件资源管理器中打开')
+    }
+  }
+
+  /**
+   * 调用当前激活的大模型根据真实 Git diff 生成单行中文 Conventional Commit 提交说明
+   */
+  const generateAiCommitMessage = async (params: {
+    modelId: string
+    byokConfig?: {
+      enabled: boolean
+      baseUrl: string
+      apiKey: string
+      modelId: string
+    }
+  }): Promise<string> => {
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode) {
+      return 'feat(preview): 演示模式示例提交说明'
+    }
+    const res = await runtimeBridge.invoke<{ message: string }>({
+      type: 'workspace:generate-commit-message',
+      apiBaseUrl: authStore.apiBaseUrl,
+      jwtToken: authStore.token || '',
+      userId: authStore.user?.id,
+      modelId: params.modelId,
+      byokConfig: params.byokConfig?.enabled
+        ? {
+            enabled: true,
+            baseUrl: params.byokConfig.baseUrl.trim(),
+            apiKey: params.byokConfig.apiKey.trim(),
+            modelId: params.byokConfig.modelId.trim(),
+          }
+        : undefined,
+    })
+    const clean = res.message.trim()
+    if (!clean) {
+      throw new Error('模型未返回有效的提交说明')
+    }
+    return clean
   }
 
   return {
@@ -1546,7 +1719,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     searchWorkspaceSymbols,
     stageFiles,
     commitChanges,
-    generateDraftCommitMessage,
+    createEntry,
+    renameEntry,
+    deleteEntry,
+    revealEntryInExplorer,
+    generateAiCommitMessage,
     hydratePreviewWorkspace,
     resetWorkspaceState,
   }

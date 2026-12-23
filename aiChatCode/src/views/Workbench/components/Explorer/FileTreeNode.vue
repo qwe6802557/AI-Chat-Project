@@ -6,8 +6,9 @@
       :class="{
         active: node.type === 'file' && activePath === node.relativePath,
       }"
-      :style="{ paddingLeft: `${8 + depth * 16}px` }"
+      :style="{ paddingLeft: `${6 + depth * 12}px` }"
       @click="handleClick"
+      @contextmenu.prevent.stop="(e) => emit('context-menu', { event: e, node })"
     >
       <span class="chevron-slot">
         <template v-if="node.type === 'directory' && hasExpandableChildren">
@@ -35,6 +36,7 @@
         :active-path="activePath"
         :git-statuses="gitStatuses"
         @select-file="(p) => emit('select-file', p)"
+        @context-menu="(payload) => emit('context-menu', payload)"
       />
     </div>
   </div>
@@ -57,6 +59,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'select-file': [relativePath: string]
+  'context-menu': [payload: { event: MouseEvent; node: WorkspaceTreeNode }]
 }>()
 
 const workspaceStore = useWorkspaceStore()
@@ -80,7 +83,7 @@ const ensureChildrenLoaded = () => {
     props.node.children === undefined &&
     props.node.hasChildren !== false
   ) {
-    void workspaceStore.expandDirectoryNode(props.node.relativePath)
+    void workspaceStore.expandDirectoryNode(props.node.relativePath).catch(() => undefined)
   }
 }
 

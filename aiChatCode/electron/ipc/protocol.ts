@@ -1197,6 +1197,23 @@ export type RuntimeRequest =
       relativePath: string
       content: string
     }
+  | {
+      id: string
+      type: 'workspace:create-entry'
+      entryType: 'file' | 'directory'
+      relativePath: string
+    }
+  | {
+      id: string
+      type: 'workspace:rename-entry'
+      oldRelativePath: string
+      newRelativePath: string
+    }
+  | {
+      id: string
+      type: 'workspace:delete-entry'
+      relativePath: string
+    }
   | { id: string; type: 'workspace:git-status' }
   | { id: string; type: 'workspace:git-branches' }
   | { id: string; type: 'workspace:git-checkout'; branch: string; create?: boolean }
@@ -1205,6 +1222,20 @@ export type RuntimeRequest =
   | { id: string; type: 'workspace:git-stage'; paths: string[]; stage: boolean }
   | { id: string; type: 'workspace:git-discard'; paths: string[] }
   | { id: string; type: 'workspace:git-commit'; message: string }
+  | {
+      id: string
+      type: 'workspace:generate-commit-message'
+      apiBaseUrl: string
+      jwtToken: string
+      userId?: string
+      modelId: string
+      byokConfig?: {
+        enabled: boolean
+        baseUrl: string
+        apiKey: string
+        modelId: string
+      }
+    }
   | {
       id: string
       type: 'workspace:git-file-diff'

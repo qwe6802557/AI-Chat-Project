@@ -37,6 +37,19 @@ interface OpenAiStreamChunk {
   }
 }
 
+const unsupportedStreamOptionsEndpoints = new Set<string>()
+
+export function clearByokCompatibilityCache(): void {
+  unsupportedStreamOptionsEndpoints.clear()
+}
+
+function isStreamOptionsRejectedError(status: number, errMsg: string): boolean {
+  if (status !== 400 && status !== 422) return false
+  return /stream_options|include_usage|unknown parameter|extra_forbidden|unrecognized request argument/i.test(
+    errMsg,
+  )
+}
+
 /**
  * 用户自有 OpenAI 兼容 API Key (BYOK) 直连推理提供器
  * 不经由云端积分扣费，直连用户配置的兼容端点进行流式补全与工具调用
@@ -66,38 +79,69 @@ export class OpenAiByokProvider implements ILlmProvider {
     }
 
     const endpoint = this.buildEndpoint()
-    const payload: Record<string, unknown> = {
-      model: request.model,
-      messages: request.messages,
-      stream: true,
-      stream_options: { include_usage: true },
-    }
-    if (request.tools && request.tools.length > 0) {
-      payload.tools = request.tools
-      payload.tool_choice = request.toolChoice ?? 'auto'
+    const buildPayload = (includeStreamOptions: boolean): Record<string, unknown> => {
+      const body: Record<string, unknown> = {
+        model: request.model,
+        messages: request.messages,
+        stream: true,
+      }
+      if (includeStreamOptions) {
+        body.stream_options = { include_usage: true }
+      }
+      if (
+        typeof request.maxTokens === 'number' &&
+        Number.isFinite(request.maxTokens) &&
+        request.maxTokens > 0
+      ) {
+        body.max_tokens = Math.floor(request.maxTokens)
+      }
+      if (request.tools && request.tools.length > 0) {
+        body.tools = request.tools
+        body.tool_choice = request.toolChoice ?? 'auto'
+      }
+      return body
     }
 
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'text/event-stream',
-        Authorization: `Bearer ${this.apiKey.trim()}`,
-      },
-      body: JSON.stringify(payload),
-      signal: abortSignal,
-    })
+    const sendRequest = async (includeStreamOptions: boolean): Promise<Response> =>
+      fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'text/event-stream',
+          Authorization: `Bearer ${this.apiKey.trim()}`,
+        },
+        body: JSON.stringify(buildPayload(includeStreamOptions)),
+        signal: abortSignal,
+      })
 
-    if (!response.ok) {
-      let errMsg = `BYOK 上游接口请求失败 (HTTP ${response.status})`
+    const parseErrorMessage = async (res: Response): Promise<string> => {
+      let errMsg = `BYOK 上游接口请求失败 (HTTP ${res.status})`
       try {
-        const text = await response.text()
+        const text = await res.text()
         const parsed = JSON.parse(text) as { message?: string; error?: { message?: string } }
         errMsg = parsed.error?.message || parsed.message || errMsg
       } catch {
         // 保留默认状态码错误信息
       }
-      throw new Error(errMsg)
+      return errMsg
+    }
+
+    let sentStreamOptions = !unsupportedStreamOptionsEndpoints.has(endpoint)
+    let response = await sendRequest(sentStreamOptions)
+
+    if (!response.ok) {
+      const firstErrMsg = await parseErrorMessage(response)
+      // 部分 OpenAI 兼容网关拒绝 stream_options，缓存不兼容端点后自动无参重试一次
+      if (sentStreamOptions && isStreamOptionsRejectedError(response.status, firstErrMsg)) {
+        unsupportedStreamOptionsEndpoints.add(endpoint)
+        sentStreamOptions = false
+        response = await sendRequest(false)
+        if (!response.ok) {
+          throw new Error(await parseErrorMessage(response))
+        }
+      } else {
+        throw new Error(firstErrMsg)
+      }
     }
 
     if (!response.body) {

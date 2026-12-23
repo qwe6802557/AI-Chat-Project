@@ -983,7 +983,9 @@ watch(
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-gutter: stable;
-  padding: 20px 28px 24px;
+  padding: 20px 0 24px;
+  container-type: inline-size;
+  container-name: msg-list;
 }
 
 .message-track {
@@ -993,6 +995,7 @@ watch(
   width: 100%;
   min-width: 0;
   min-height: 100%;
+  padding-inline: 28px;
 }
 
 .msg-row {
@@ -1613,5 +1616,16 @@ watch(
 .turn-age {
   font-size: 12px;
   color: var(--erj-ink-subtle);
+}
+
+@container msg-list (max-width: 360px) {
+  .message-track {
+    padding-inline: 12px;
+  }
+
+  .user-prompt-block {
+    max-width: 95%;
+    padding: 8px 12px;
+  }
 }
 </style>

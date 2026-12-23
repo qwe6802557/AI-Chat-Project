@@ -422,4 +422,71 @@ describe('Direction 2: Plan Extractor, Diagnostics Gate & Self-Healing Loop', ()
     expect(digest).toContain('workspace-guard.ts')
     expect(digest).toContain('静态校验通过')
   })
+
+  it('DiagnosticsGateService 在 Monorepo 同时改动多个子包时并发检查并捕获第 2 子包错误', async () => {
+    const pkgA = path.join(tmpWorkspace, 'packages', 'pkg-a')
+    const pkgB = path.join(tmpWorkspace, 'packages', 'pkg-b')
+    await fs.mkdir(pkgA, { recursive: true })
+    await fs.mkdir(pkgB, { recursive: true })
+    await fs.writeFile(path.join(pkgA, 'package.json'), JSON.stringify({ name: 'pkg-a' }), 'utf8')
+    await fs.writeFile(path.join(pkgB, 'package.json'), JSON.stringify({ name: 'pkg-b' }), 'utf8')
+    await fs.writeFile(path.join(pkgA, 'ok.js'), 'export const a = 1\n', 'utf8')
+    await fs.writeFile(path.join(pkgB, 'broken.js'), 'export const b = (\n', 'utf8')
+
+    const gate = new DiagnosticsGateService()
+    const res = await gate.runPostEditDiagnostics({
+      workspaceRoot: tmpWorkspace,
+      editedRelativePaths: ['packages/pkg-a/ok.js', 'packages/pkg-b/broken.js'],
+    })
+    expect(res.passed).toBe(false)
+    expect(res.summary).toContain('1/2')
+    expect(res.errorOutput).toContain('packages/pkg-b')
+    expect(res.errorOutput).toContain('broken.js')
+  })
+
+  it('extractProposedPlan 兼容无序列表与单步方案，过滤代码围栏 diff 并拒绝普通闲聊误判', () => {
+    const unorderedPlan = extractProposedPlan(
+      [
+        '## 改造方案',
+        '- 修改 `src/stores/workspace.ts` 同步标签重命名',
+        '- 补充 `electron/runtime/index.ts` 路径校验',
+        '- 验证命令：`npm run type-check`',
+      ].join('\n'),
+    )
+    expect(unorderedPlan.plan).not.toBeNull()
+    expect(unorderedPlan.plan?.summary).toBe('改造方案')
+    expect(unorderedPlan.plan?.steps).toHaveLength(3)
+    expect(unorderedPlan.plan?.steps[0]).toBe('修改 src/stores/workspace.ts 同步标签重命名')
+    expect(unorderedPlan.plan?.targetFiles).toEqual([
+      'src/stores/workspace.ts',
+      'electron/runtime/index.ts',
+    ])
+    expect(unorderedPlan.plan?.verificationCommand).toBe('npm run type-check')
+
+    const singleWithPath = extractProposedPlan(
+      '## 修复方案\n- 修改 `src/stores/workspace.ts` 同步重命名标签',
+    )
+    expect(singleWithPath.plan?.summary).toBe('修复方案')
+    expect(singleWithPath.plan?.steps).toHaveLength(1)
+    expect(singleWithPath.plan?.targetFiles).toEqual(['src/stores/workspace.ts'])
+
+    const singleOrdered = extractProposedPlan('1. 调整权限正则拦截换行符注入')
+    expect(singleOrdered.plan?.steps).toEqual(['调整权限正则拦截换行符注入'])
+
+    const withDiffFence = extractProposedPlan(
+      [
+        '## 修复计划',
+        '- 更新 `src/config.ts` 默认超时阈值',
+        '```diff',
+        '- const timeout = 1000',
+        '+ const timeout = 3000',
+        '```',
+      ].join('\n'),
+    )
+    expect(withDiffFence.plan?.summary).toBe('修复计划')
+    expect(withDiffFence.plan?.steps).toEqual(['更新 src/config.ts 默认超时阈值'])
+
+    expect(extractProposedPlan('好的，我已经了解了。').plan).toBeNull()
+    expect(extractProposedPlan('- 好的').plan).toBeNull()
+  })
 })

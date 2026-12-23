@@ -156,6 +156,8 @@ watch(
 let resizeStartX = 0
 let resizeInitialWidth = 0
 let unsubscribeRuntime: (() => void) | null = null
+let unsubscribeReconnected: (() => void) | null = null
+let unsubscribeRuntimeStatus: (() => void) | null = null
 let unsubscribeUpdateProgress: (() => void) | null = null
 let silentUpdateTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -361,9 +363,10 @@ watch(
   ],
   () => {
     if (!authStore.isUiPreviewMode && runtimeBridge.isElectronRuntimeAvailable()) {
-      void cloudSyncStore.syncAuth().then(() =>
-        cloudSyncStore.loadWorkspacePrefs().catch(() => undefined),
-      )
+      void cloudSyncStore
+        .syncAuth()
+        .then(() => cloudSyncStore.loadWorkspacePrefs())
+        .catch(() => undefined)
     }
   },
 )
@@ -389,6 +392,23 @@ onMounted(async () => {
     sshStore.handleRuntimeEvent(evt)
     cloudSyncStore.handleRuntimeEvent(evt)
     presentationStore.handleRuntimeEvent(evt)
+  })
+  unsubscribeRuntimeStatus = runtimeBridge.onStatus((status) => {
+    if (status.status === 'crashed' && status.fatal) {
+      message.error('本地 Runtime 进程异常退出次数过多，请重启应用')
+    }
+  })
+  unsubscribeReconnected = runtimeBridge.onReconnected(() => {
+    const activeRoot = workspaceStore.workspaceRoot
+    if (activeRoot) {
+      void runtimeBridge
+        .invoke({ type: 'workspace:set-root', rootPath: activeRoot })
+        .then(() => Promise.all([workspaceStore.refreshTree(), workspaceStore.refreshGitStatus()]))
+        .catch(() => undefined)
+    }
+    void cloudSyncStore.syncAuth().catch(() => undefined)
+    void ecosystemStore.syncAll().catch(() => undefined)
+    message.success('本地 Runtime 进程已自动恢复重连')
   })
 
   await agentStore.loadModels().catch(() => undefined)
@@ -429,6 +449,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('focus', handleWindowFocus)
   window.removeEventListener('resize', handleWindowResize)
   unsubscribeRuntime?.()
+  unsubscribeReconnected?.()
+  unsubscribeRuntimeStatus?.()
   unsubscribeUpdateProgress?.()
   if (silentUpdateTimer) {
     clearTimeout(silentUpdateTimer)

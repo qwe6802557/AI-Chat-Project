@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import fs, { type FSWatcher } from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
@@ -28,7 +29,7 @@ import {
 } from '../ipc/workspace-uri'
 import { AgentLoopEngine } from './agent/agent-loop.engine'
 import { compactSessionHistory } from './agent/context-compactor'
-import { buildTelemetryAccountScope } from './agent/llm-telemetry'
+import { buildTelemetryAccountScope, runTrackedStreamCompletion } from './agent/llm-telemetry'
 import { SubagentRunnerService } from './agent/subagent-runner.service'
 import { CheckpointService } from './checkpoint/checkpoint.service'
 import { CloudSyncClient } from './cloud/cloud-sync.client'
@@ -87,7 +88,11 @@ let mcpInitPromise: Promise<void> | null = null
 let rulesInitialized = false
 let hooksInitialized = false
 
-const checkpointService = new CheckpointService()
+const checkpointsDir = path.join(storageBaseDir, 'checkpoints')
+const remoteCheckpointIndexPath = path.join(checkpointsDir, '_remote-index.json')
+const MAX_REMOTE_CHECKPOINT_INDEX = 60
+
+const checkpointService = new CheckpointService(checkpointsDir)
 const terminalManager = new TerminalManagerService()
 const toolRegistry = new ToolRegistryService()
 const sessionStore = new SessionStoreService(storageBaseDir)
@@ -103,6 +108,49 @@ const pluginPrefsStore = new PluginPrefsStore(storageBaseDir)
 const workspaceCloudPrefsStore = new WorkspaceCloudPrefsStore(storageBaseDir)
 const documentParser = new DocumentParserService()
 const remoteTurnCheckpoints = new Map<string, string>()
+
+function loadRemoteCheckpointIndexSync(): void {
+  try {
+    const raw = fs.readFileSync(remoteCheckpointIndexPath, 'utf8')
+    const parsed = JSON.parse(raw) as Array<{ turnId?: string; hostId?: string }>
+    if (!Array.isArray(parsed)) return
+    for (const item of parsed.slice(-MAX_REMOTE_CHECKPOINT_INDEX)) {
+      if (typeof item?.turnId === 'string' && typeof item?.hostId === 'string') {
+        remoteTurnCheckpoints.set(item.turnId, item.hostId)
+      }
+    }
+  } catch {
+    // 首次启动无索引文件时保持空映射
+  }
+}
+
+function persistRemoteCheckpointIndex(): void {
+  const entries = Array.from(remoteTurnCheckpoints.entries())
+    .slice(-MAX_REMOTE_CHECKPOINT_INDEX)
+    .map(([turnId, hostId]) => ({ turnId, hostId }))
+  void fsp
+    .mkdir(checkpointsDir, { recursive: true })
+    .then(async () => {
+      const tmpPath = `${remoteCheckpointIndexPath}.${process.pid}.tmp`
+      await fsp.writeFile(tmpPath, JSON.stringify(entries), 'utf8')
+      await fsp.rename(tmpPath, remoteCheckpointIndexPath)
+    })
+    .catch(() => undefined)
+}
+
+function sanitizeCommitMessageOutput(raw: string): string {
+  const stripped = raw
+    .replace(/^```[\w-]*\s*/i, '')
+    .replace(/```$/i, '')
+    .trim()
+  const firstLine = stripped
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line.length > 0) || ''
+  return firstLine.replace(/^["'`]+|["'`]+$/g, '').trim()
+}
+
+loadRemoteCheckpointIndexSync()
 const remoteTerminalHosts = new Map<string, string>()
 const subagentRunner = new SubagentRunnerService(
   toolRegistry,
@@ -206,10 +254,15 @@ const sshManager = new SshConnectionManager(sshHostStore, {
   onHostDisconnected: (hostId) => {
     agentEngine.stopRunsForSshHost(hostId)
     const lower = hostId.toLowerCase()
+    let removedCheckpoint = false
     for (const [turnId, ownerHost] of remoteTurnCheckpoints.entries()) {
       if (ownerHost.toLowerCase() === lower) {
         remoteTurnCheckpoints.delete(turnId)
+        removedCheckpoint = true
       }
+    }
+    if (removedCheckpoint) {
+      persistRemoteCheckpointIndex()
     }
     for (const [terminalId, ownerHost] of remoteTerminalHosts.entries()) {
       if (ownerHost.toLowerCase() === lower) {
@@ -731,6 +784,101 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       )
       return { relativePath, saved: true }
     }
+    case 'workspace:create-entry': {
+      if (activeRemoteTarget) {
+        return sshManager.call(activeRemoteTarget.hostId, 'fs:create-entry', {
+          workspaceRoot: activeRemoteTarget.remotePath,
+          entryType: req.entryType,
+          relativePath: req.relativePath,
+        })
+      }
+      const guard = requireGuard()
+      const rawRel = req.relativePath.trim()
+      if (!rawRel || rawRel === '.') {
+        throw new Error('目标路径不能为空或工作区根目录')
+      }
+      const { absolutePath, relativePath } = guard.resolveSafePath(rawRel, {
+        allowSensitive: true,
+      })
+      const exists = await fsp
+        .access(absolutePath)
+        .then(() => true)
+        .catch(() => false)
+      if (exists) {
+        throw new Error(`目标已存在: ${relativePath}`)
+      }
+      if (req.entryType === 'directory') {
+        await fsp.mkdir(absolutePath, { recursive: true })
+      } else {
+        await fsp.mkdir(path.dirname(absolutePath), { recursive: true })
+        await fsp.writeFile(absolutePath, '', 'utf8')
+      }
+      return { relativePath, entryType: req.entryType, created: true }
+    }
+    case 'workspace:rename-entry': {
+      if (activeRemoteTarget) {
+        return sshManager.call(activeRemoteTarget.hostId, 'fs:rename-entry', {
+          workspaceRoot: activeRemoteTarget.remotePath,
+          oldRelativePath: req.oldRelativePath,
+          newRelativePath: req.newRelativePath,
+        })
+      }
+      const guard = requireGuard()
+      const oldRaw = req.oldRelativePath.trim()
+      const newRaw = req.newRelativePath.trim()
+      if (!oldRaw || oldRaw === '.' || !newRaw || newRaw === '.') {
+        throw new Error('重命名路径不能为空或工作区根目录')
+      }
+      const src = guard.resolveSafePath(oldRaw, { allowSensitive: true })
+      const dst = guard.resolveSafePath(newRaw, { allowSensitive: true })
+      if (src.absolutePath === dst.absolutePath) {
+        return {
+          oldRelativePath: src.relativePath,
+          newRelativePath: dst.relativePath,
+          renamed: false,
+        }
+      }
+      await fsp.stat(src.absolutePath)
+      const isCaseOnlyRename = src.absolutePath.toLowerCase() === dst.absolutePath.toLowerCase()
+      if (!isCaseOnlyRename) {
+        const dstExists = await fsp
+          .access(dst.absolutePath)
+          .then(() => true)
+          .catch(() => false)
+        if (dstExists) {
+          throw new Error(`目标名称已存在: ${dst.relativePath}`)
+        }
+      }
+      await fsp.mkdir(path.dirname(dst.absolutePath), { recursive: true })
+      await fsp.rename(src.absolutePath, dst.absolutePath)
+      return {
+        oldRelativePath: src.relativePath,
+        newRelativePath: dst.relativePath,
+        renamed: true,
+      }
+    }
+    case 'workspace:delete-entry': {
+      if (activeRemoteTarget) {
+        return sshManager.call(activeRemoteTarget.hostId, 'fs:delete-entry', {
+          workspaceRoot: activeRemoteTarget.remotePath,
+          relativePath: req.relativePath,
+        })
+      }
+      const guard = requireGuard()
+      const rawRel = req.relativePath.trim()
+      if (!rawRel || rawRel === '.') {
+        throw new Error('禁止删除工作区根目录')
+      }
+      const { absolutePath, relativePath } = guard.resolveSafePath(rawRel, {
+        allowSensitive: true,
+      })
+      if (path.resolve(absolutePath) === path.resolve(guard.getRoot())) {
+        throw new Error('禁止删除工作区根目录')
+      }
+      await fsp.stat(absolutePath)
+      await fsp.rm(absolutePath, { recursive: true, force: false })
+      return { relativePath, deleted: true }
+    }
     case 'workspace:git-status': {
       if (activeRemoteTarget) {
         const summary = await sshManager.call<WorkspaceGitSummary>(
@@ -849,6 +997,81 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       }
       const guard = requireGuard()
       return gitWorkspaceService.commit(guard.getRoot(), req.message)
+    }
+    case 'workspace:generate-commit-message': {
+      const useByok = Boolean(req.byokConfig?.enabled)
+      if (!useByok && !req.jwtToken?.trim()) {
+        throw new Error('请先登录账号或启用 BYOK 模型后再使用 AI 拟稿')
+      }
+      const effectiveModelId =
+        useByok && req.byokConfig?.modelId?.trim()
+          ? req.byokConfig.modelId.trim()
+          : req.modelId?.trim()
+      if (!effectiveModelId) {
+        throw new Error('请先选择用于 AI 拟稿的模型')
+      }
+      const draftCtx = activeRemoteTarget
+        ? await sshManager.call<{
+            scope: 'staged' | 'working-tree'
+            filePaths: string[]
+            statText: string
+            diffText: string
+          }>(activeRemoteTarget.hostId, 'git:commit-draft-context', {
+            workspaceRoot: activeRemoteTarget.remotePath,
+          })
+        : await gitWorkspaceService.getCommitDraftContext(requireGuard().getRoot())
+
+      const provider = useByok
+        ? new OpenAiByokProvider(
+            req.byokConfig?.baseUrl || '',
+            req.byokConfig?.apiKey || '',
+          )
+        : new ErjCloudGatewayProvider(req.apiBaseUrl, req.jwtToken)
+
+      const abortController = new AbortController()
+      const timeoutHandle = setTimeout(() => abortController.abort(), 30_000)
+      const draftReqId = `cg_cmt_${randomUUID().replace(/-/g, '').slice(0, 20)}`
+      const wsRoot = getActiveWorkspaceIdentifier()
+      try {
+        const res = await runTrackedStreamCompletion({
+          provider,
+          request: {
+            model: effectiveModelId,
+            clientRequestId: draftReqId,
+            maxTokens: 120,
+            messages: [
+              {
+                role: 'system',
+                content:
+                  '你是资深工程师。请根据提供的 Git 变更生成一条简洁准确的中文 Conventional Commit 提交信息（格式：<type>(<scope>): <中文摘要>）。仅输出单行文本，不要包含代码块、引号、前缀说明或句号。',
+              },
+              {
+                role: 'user',
+                content: `变更范围: ${draftCtx.scope === 'staged' ? '暂存区' : '工作区'}\n文件列表:\n${draftCtx.statText}\n\nDiff 摘要:\n${draftCtx.diffText || '(无文本 diff，仅文件状态变更)'}`,
+              },
+            ],
+          },
+          abortSignal: abortController.signal,
+          telemetry: {
+            id: `tel_${draftReqId.slice(3)}`,
+            accountScope: buildTelemetryAccountScope(req.apiBaseUrl, req.userId),
+            sessionId: 'git-commit-draft',
+            sessionTitle: 'Git 提交拟稿',
+            workspaceRoot: wsRoot,
+            projectName: wsRoot ? extractWorkspaceDisplayInfo(wsRoot).name || '未归属项目' : '未归属项目',
+            turnId: `turn_${draftReqId.slice(3)}`,
+            stepIndex: 1,
+            onTelemetryEvent: recordAndBroadcastTelemetry,
+          },
+        })
+        const messageText = sanitizeCommitMessageOutput(res.answer)
+        if (!messageText) {
+          throw new Error('模型未返回有效的提交说明，请重试或手动输入')
+        }
+        return { message: messageText }
+      } finally {
+        clearTimeout(timeoutHandle)
+      }
     }
     case 'workspace:git-file-diff': {
       if (activeRemoteTarget) {
@@ -1144,6 +1367,7 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
             remotePlatform: hostView?.remotePlatform,
             onTurnCheckpointRecorded: (turnId, hostId) => {
               remoteTurnCheckpoints.set(turnId, hostId)
+              persistRemoteCheckpointIndex()
             },
           })
           executionIdentifier = canonicalUri
@@ -1467,6 +1691,7 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
           turnId: req.turnId,
         })
         remoteTurnCheckpoints.delete(req.turnId)
+        persistRemoteCheckpointIndex()
         return { reverted }
       }
       const reverted = await checkpointService.revertTurn(req.turnId)

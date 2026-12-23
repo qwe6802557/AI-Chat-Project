@@ -1,3 +1,4 @@
+import fsSync from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createTwoFilesPatch, diffLines } from 'diff'
@@ -8,6 +9,9 @@ import {
   type WorkspaceTextEncoding,
 } from '../files/text-encoding.helper'
 
+const MAX_PERSISTED_TURNS = 30
+const MAX_PERSISTED_FILE_BYTES = 4 * 1024 * 1024
+
 interface FileBaselineSnapshot {
   filePath: string
   relativePath: string
@@ -17,9 +21,29 @@ interface FileBaselineSnapshot {
   encodingBefore: WorkspaceTextEncoding
 }
 
+interface PersistedBaselineEntry {
+  filePath: string
+  relativePath: string
+  existedBefore: boolean
+  contentBefore: string
+  encodingBefore: WorkspaceTextEncoding
+  rawBytesBeforeBase64: string | null
+}
+
+interface PersistedTurnFile {
+  turnId: string
+  updatedAt: number
+  baselines: PersistedBaselineEntry[]
+  diffs: FileDiffRecord[]
+}
+
+function sanitizeTurnFileKey(turnId: string): string {
+  return turnId.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120) || 'turn'
+}
+
 /**
  * 本地文件 Checkpoint 快照与一键回滚服务
- * 按 turnId 记录每个文件在首次被修改前的原始快照，支持单文件还原与整轮无损回滚
+ * 按 turnId 记录每个文件在首次被修改前的原始快照，支持磁盘轻量持久化与重启后无损回滚
  */
 export class CheckpointService {
   private readonly baselinesByTurn = new Map<
@@ -30,6 +54,149 @@ export class CheckpointService {
     string,
     Map<string, FileDiffRecord>
   >()
+  private readonly writeQueueByTurn = new Map<string, Promise<void>>()
+
+  constructor(private readonly persistenceDir?: string) {}
+
+  private getTurnFilePath(turnId: string): string | null {
+    if (!this.persistenceDir) return null
+    return path.join(this.persistenceDir, `${sanitizeTurnFileKey(turnId)}.json`)
+  }
+
+  private buildPersistedPayload(turnId: string): PersistedTurnFile {
+    const turnMap = this.baselinesByTurn.get(turnId)
+    const diffMap = this.latestDiffsByTurn.get(turnId)
+    const baselines: PersistedBaselineEntry[] = []
+    if (turnMap) {
+      for (const snap of turnMap.values()) {
+        const shouldPersistBytes =
+          snap.rawBytesBefore !== null && snap.rawBytesBefore.byteLength <= MAX_PERSISTED_FILE_BYTES
+        baselines.push({
+          filePath: snap.filePath,
+          relativePath: snap.relativePath,
+          existedBefore: snap.existedBefore,
+          contentBefore:
+            snap.contentBefore.length <= MAX_PERSISTED_FILE_BYTES ? snap.contentBefore : '',
+          encodingBefore: snap.encodingBefore,
+          rawBytesBeforeBase64: shouldPersistBytes ? snap.rawBytesBefore!.toString('base64') : null,
+        })
+      }
+    }
+    return {
+      turnId,
+      updatedAt: Date.now(),
+      baselines,
+      diffs: diffMap ? Array.from(diffMap.values()) : [],
+    }
+  }
+
+  private schedulePersistTurn(turnId: string): Promise<void> {
+    const filePath = this.getTurnFilePath(turnId)
+    if (!filePath || !this.persistenceDir) return Promise.resolve()
+
+    const prev = this.writeQueueByTurn.get(turnId) ?? Promise.resolve()
+    const next = prev
+      .catch(() => undefined)
+      .then(async () => {
+        const turnMap = this.baselinesByTurn.get(turnId)
+        const diffMap = this.latestDiffsByTurn.get(turnId)
+        if ((!turnMap || turnMap.size === 0) && (!diffMap || diffMap.size === 0)) {
+          await fs.rm(filePath, { force: true })
+          return
+        }
+        await fs.mkdir(this.persistenceDir!, { recursive: true })
+        const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`
+        const payload = this.buildPersistedPayload(turnId)
+        await fs.writeFile(tmpPath, JSON.stringify(payload), 'utf8')
+        await fs.rename(tmpPath, filePath)
+        await this.pruneOldTurnFiles()
+      })
+    this.writeQueueByTurn.set(turnId, next)
+    return next
+  }
+
+  private async pruneOldTurnFiles(): Promise<void> {
+    if (!this.persistenceDir) return
+    try {
+      const entries = await fs.readdir(this.persistenceDir, { withFileTypes: true })
+      const candidates: Array<{ fullPath: string; mtimeMs: number }> = []
+      for (const entry of entries) {
+        if (!entry.isFile() || !entry.name.endsWith('.json') || entry.name.startsWith('_')) {
+          continue
+        }
+        const fullPath = path.join(this.persistenceDir, entry.name)
+        const stat = await fs.stat(fullPath).catch(() => null)
+        if (stat) candidates.push({ fullPath, mtimeMs: stat.mtimeMs })
+      }
+      if (candidates.length <= MAX_PERSISTED_TURNS) return
+      candidates.sort((a, b) => b.mtimeMs - a.mtimeMs)
+      for (const stale of candidates.slice(MAX_PERSISTED_TURNS)) {
+        await fs.rm(stale.fullPath, { force: true }).catch(() => undefined)
+      }
+    } catch {
+      // 忽略清理异常，不影响主快照落盘
+    }
+  }
+
+  private applyHydratedPayload(parsed: PersistedTurnFile): void {
+    const turnMap = new Map<string, FileBaselineSnapshot>()
+    for (const item of parsed.baselines || []) {
+      turnMap.set(item.relativePath, {
+        filePath: item.filePath,
+        relativePath: item.relativePath,
+        existedBefore: item.existedBefore,
+        contentBefore: item.contentBefore,
+        encodingBefore: item.encodingBefore || 'utf-8',
+        rawBytesBefore: item.rawBytesBeforeBase64
+          ? Buffer.from(item.rawBytesBeforeBase64, 'base64')
+          : null,
+      })
+    }
+    this.baselinesByTurn.set(parsed.turnId, turnMap)
+
+    const diffMap = new Map<string, FileDiffRecord>()
+    for (const diff of parsed.diffs || []) {
+      diffMap.set(diff.relativePath, diff)
+    }
+    this.latestDiffsByTurn.set(parsed.turnId, diffMap)
+  }
+
+  private async hydrateTurnFromDisk(turnId: string): Promise<void> {
+    if (this.baselinesByTurn.has(turnId) || this.latestDiffsByTurn.has(turnId)) return
+    const filePath = this.getTurnFilePath(turnId)
+    if (!filePath) return
+    try {
+      const raw = await fs.readFile(filePath, 'utf8')
+      const parsed = JSON.parse(raw) as PersistedTurnFile
+      if (parsed && parsed.turnId === turnId) {
+        this.applyHydratedPayload(parsed)
+      }
+    } catch {
+      // 磁盘不存在该轮次快照时保持空态
+    }
+  }
+
+  private hydrateTurnFromDiskSync(turnId: string): void {
+    if (this.latestDiffsByTurn.has(turnId)) return
+    const filePath = this.getTurnFilePath(turnId)
+    if (!filePath) return
+    try {
+      const raw = fsSync.readFileSync(filePath, 'utf8')
+      const parsed = JSON.parse(raw) as PersistedTurnFile
+      if (parsed && parsed.turnId === turnId) {
+        this.applyHydratedPayload(parsed)
+      }
+    } catch {
+      // 磁盘无对应快照时返回空数组
+    }
+  }
+
+  /**
+   * 等待当前所有待写入磁盘的 Checkpoint 快照落盘完成
+   */
+  async flush(): Promise<void> {
+    await Promise.all(Array.from(this.writeQueueByTurn.values()).map((p) => p.catch(() => undefined)))
+  }
 
   /**
    * 在写入磁盘前记录文件原始基线（同一 turn 内同一文件只记录首次修改前状态）
@@ -39,6 +206,7 @@ export class CheckpointService {
     absolutePath: string,
     relativePath: string,
   ): Promise<FileBaselineSnapshot> {
+    await this.hydrateTurnFromDisk(turnId)
     let turnMap = this.baselinesByTurn.get(turnId)
     if (!turnMap) {
       turnMap = new Map()
@@ -78,6 +246,7 @@ export class CheckpointService {
       encodingBefore,
     }
     turnMap.set(relativePath, snapshot)
+    await this.schedulePersistTurn(turnId)
     return snapshot
   }
 
@@ -127,6 +296,7 @@ export class CheckpointService {
       this.latestDiffsByTurn.set(turnId, diffMap)
     }
     diffMap.set(baseline.relativePath, record)
+    void this.schedulePersistTurn(turnId)
     return record
   }
 
@@ -137,6 +307,7 @@ export class CheckpointService {
     turnId: string,
     relativePath: string,
   ): Promise<{ restored: boolean; relativePath: string; existedBefore: boolean }> {
+    await this.hydrateTurnFromDisk(turnId)
     const turnMap = this.baselinesByTurn.get(turnId)
     const baseline = turnMap?.get(relativePath)
     if (!baseline) {
@@ -156,6 +327,7 @@ export class CheckpointService {
 
     turnMap?.delete(relativePath)
     this.latestDiffsByTurn.get(turnId)?.delete(relativePath)
+    await this.schedulePersistTurn(turnId)
 
     return {
       restored: true,
@@ -168,6 +340,7 @@ export class CheckpointService {
    * 回滚整轮（turnId）涉及的全部修改文件
    */
   async revertTurn(turnId: string): Promise<string[]> {
+    await this.hydrateTurnFromDisk(turnId)
     const turnMap = this.baselinesByTurn.get(turnId)
     if (!turnMap || turnMap.size === 0) {
       return []
@@ -181,6 +354,7 @@ export class CheckpointService {
 
     this.baselinesByTurn.delete(turnId)
     this.latestDiffsByTurn.delete(turnId)
+    await this.schedulePersistTurn(turnId)
     return revertedPaths
   }
 
@@ -188,6 +362,7 @@ export class CheckpointService {
    * 获取指定轮次的变更文件列表
    */
   getTurnDiffs(turnId: string): FileDiffRecord[] {
+    this.hydrateTurnFromDiskSync(turnId)
     const diffMap = this.latestDiffsByTurn.get(turnId)
     return diffMap ? Array.from(diffMap.values()) : []
   }
