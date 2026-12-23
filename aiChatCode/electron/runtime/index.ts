@@ -3,6 +3,7 @@ import fs, { type FSWatcher } from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import type {
+  FileDiffRecord,
   GitWorktreeCreateResult,
   GitWorktreeInfo,
   GitWorktreeMergeResult,
@@ -1668,6 +1669,63 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       )
       return { updated }
     }
+    case 'checkpoint:get-turn-diffs': {
+      const seen = new Set<string>()
+      const orderedTurnIds: string[] = []
+      for (const raw of req.turnIds || []) {
+        const tid = typeof raw === 'string' ? raw.trim() : ''
+        if (!tid || seen.has(tid)) continue
+        seen.add(tid)
+        orderedTurnIds.push(tid)
+      }
+      if (orderedTurnIds.length === 0) {
+        return { diffs: [] }
+      }
+
+      const localTurnIds: string[] = []
+      const remoteByHost = new Map<string, string[]>()
+      for (const tid of orderedTurnIds) {
+        const hostId = remoteTurnCheckpoints.get(tid)
+        if (hostId) {
+          const list = remoteByHost.get(hostId) ?? []
+          list.push(tid)
+          remoteByHost.set(hostId, list)
+        } else {
+          localTurnIds.push(tid)
+        }
+      }
+
+      const diffsByTurn = new Map<string, FileDiffRecord[]>()
+      const collectDiffs = (items: FileDiffRecord[]) => {
+        for (const item of items) {
+          const list = diffsByTurn.get(item.turnId) ?? []
+          list.push(item)
+          diffsByTurn.set(item.turnId, list)
+        }
+      }
+
+      if (localTurnIds.length > 0) {
+        collectDiffs(await checkpointService.getDiffsForTurns(localTurnIds))
+      }
+      for (const [hostId, hostTurnIds] of remoteByHost.entries()) {
+        if (!sshManager.isConnected(hostId)) continue
+        const remoteDiffs = await sshManager
+          .call<FileDiffRecord[]>(hostId, 'checkpoint:get-turn-diffs', {
+            turnIds: hostTurnIds,
+          })
+          .catch(() => [])
+        if (Array.isArray(remoteDiffs)) {
+          collectDiffs(remoteDiffs)
+        }
+      }
+
+      const diffs: FileDiffRecord[] = []
+      for (const tid of orderedTurnIds) {
+        const items = diffsByTurn.get(tid)
+        if (items) diffs.push(...items)
+      }
+      return { diffs }
+    }
     case 'checkpoint:revert-file': {
       const remoteHostId = remoteTurnCheckpoints.get(req.turnId)
       if (remoteHostId) {
@@ -1679,7 +1737,11 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
           relativePath: req.relativePath,
         })
       }
-      return checkpointService.revertFile(req.turnId, req.relativePath)
+      const res = await checkpointService.revertFile(req.turnId, req.relativePath)
+      if (checkpointService.getTurnDiffs(req.turnId).length === 0) {
+        remoteTurnCheckpoints.delete(req.turnId)
+      }
+      return res
     }
     case 'checkpoint:revert-turn': {
       const remoteHostId = remoteTurnCheckpoints.get(req.turnId)

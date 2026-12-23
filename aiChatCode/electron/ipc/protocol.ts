@@ -1425,6 +1425,7 @@ export type RuntimeRequest =
       workspaceRoot: string
       worktreePath: string
     }
+  | { id: string; type: 'checkpoint:get-turn-diffs'; turnIds: string[] }
   | { id: string; type: 'checkpoint:revert-file'; turnId: string; relativePath: string }
   | { id: string; type: 'checkpoint:revert-turn'; turnId: string }
   | { id: string; type: 'terminal:create'; cols?: number; rows?: number }

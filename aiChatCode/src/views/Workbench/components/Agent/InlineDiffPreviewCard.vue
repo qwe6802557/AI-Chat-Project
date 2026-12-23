@@ -94,7 +94,7 @@ const previewLines = computed<PreviewLine[]>(() => {
 
 const handleRollback = async () => {
   try {
-    await diffStore.revertFile(props.diff.relativePath)
+    await diffStore.revertFile(props.diff.relativePath, props.diff.turnId)
     message.success(`已通过 Checkpoint 还原 ${props.diff.relativePath}`)
   } catch (err) {
     message.error(err instanceof Error ? err.message : '回滚失败')

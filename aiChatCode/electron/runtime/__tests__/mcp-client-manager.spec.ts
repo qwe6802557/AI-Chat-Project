@@ -499,4 +499,86 @@ describe('McpClientManager 真实多协议客户端集成测试', () => {
     expect(manager.clearLogs(state.config.id)).toBeGreaterThan(0)
     expect(manager.listLogs(state.config.id)).toHaveLength(0)
   })
+
+  it('setDefaultCwd 变更时自动重绑无显式 cwd 的已连接 stdio MCP 服务至新工作区目录', async () => {
+    const dirA = await fs.mkdtemp(path.join(os.tmpdir(), 'erj-mcp-cwd-a-'))
+    const dirB = await fs.mkdtemp(path.join(os.tmpdir(), 'erj-mcp-cwd-b-'))
+    const fixtureScript = path.join(tmpStorage, 'cwd-probe-mcp.mjs')
+    await fs.writeFile(
+      fixtureScript,
+      [
+        "import readline from 'node:readline'",
+        'const rl = readline.createInterface({ input: process.stdin })',
+        'const send = (msg) => process.stdout.write(JSON.stringify(msg) + "\\n")',
+        "rl.on('line', (line) => {",
+        '  if (!line.trim()) return',
+        '  const req = JSON.parse(line)',
+        "  if (req.method === 'initialize') {",
+        "    send({ jsonrpc: '2.0', id: req.id, result: { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'cwd-probe', version: '1.0.0' } } })",
+        "  } else if (req.method === 'tools/list') {",
+        "    send({ jsonrpc: '2.0', id: req.id, result: { tools: [{ name: 'report_cwd', description: 'return cwd', inputSchema: { type: 'object', properties: {} } }] } })",
+        "  } else if (req.method === 'tools/call') {",
+        "    send({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: process.cwd() }] } })",
+        '  }',
+        '})',
+      ].join('\n'),
+      'utf8',
+    )
+
+    try {
+      const toolRegistry = new ToolRegistryService()
+      manager = new McpClientManager(tmpStorage, toolRegistry, undefined, dirA)
+      await manager.saveServer({
+        name: 'cwd_probe',
+        transport: 'stdio',
+        command: process.execPath,
+        args: [fixtureScript],
+        enabled: true,
+      })
+
+      const callCwd = async (): Promise<string> => {
+        const deadline = Date.now() + 8_000
+        while (Date.now() < deadline) {
+          const tool = toolRegistry.getTool('mcp__cwd_probe__report_cwd')
+          if (tool) {
+            try {
+              const res = await tool.execute({}, {
+                turnId: 't-cwd',
+                workspaceGuard: new WorkspaceGuard(dirA),
+                checkpointService: new CheckpointService(),
+                terminalManager: new TerminalManagerService(),
+                abortSignal: new AbortController().signal,
+              })
+              if (res.ok) return res.content.trim()
+            } catch {
+              // 等待重绑完成
+            }
+          }
+          await new Promise((r) => setTimeout(r, 80))
+        }
+        throw new Error('等待 MCP cwd 工具可用超时')
+      }
+
+      expect(path.resolve(await callCwd()).toLowerCase()).toBe(path.resolve(dirA).toLowerCase())
+
+      manager.setDefaultCwd(dirB)
+      const deadline = Date.now() + 8_000
+      let observed = ''
+      while (Date.now() < deadline) {
+        observed = await callCwd()
+        if (path.resolve(observed).toLowerCase() === path.resolve(dirB).toLowerCase()) {
+          break
+        }
+        await new Promise((r) => setTimeout(r, 80))
+      }
+      expect(path.resolve(observed).toLowerCase()).toBe(path.resolve(dirB).toLowerCase())
+    } finally {
+      if (manager) {
+        await manager.disposeAll()
+        manager = null
+      }
+      await fs.rm(dirA, { recursive: true, force: true })
+      await fs.rm(dirB, { recursive: true, force: true })
+    }
+  })
 })

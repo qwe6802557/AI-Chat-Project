@@ -73,6 +73,7 @@ let term: Terminal | null = null
 let fitAddon: FitAddon | null = null
 let resizeObserver: ResizeObserver | null = null
 let unsubscribeRuntime: (() => void) | null = null
+let unsubscribeReconnected: (() => void) | null = null
 
 const resolveTheme = (mode: TerminalThemeMode): ITheme =>
   mode === 'slate-dark' ? SLATE_DARK_THEME : CERAMIC_LIGHT_THEME
@@ -216,6 +217,25 @@ onMounted(async () => {
     }
   })
 
+  unsubscribeReconnected = runtimeBridge.onReconnected(() => {
+    // 旧 UtilityProcess 消亡后其终端 ID 已失效，置空后等待工作区根目录恢复完成再重建 PTY
+    terminalStore.activeTerminalId = null
+    terminalStore.exited = false
+    if (workspaceStore.isPendingRemote) {
+      terminalStore.exited = true
+      term?.writeln('\r\n[本地 Runtime 已自动重连；远程 SSH 工作区待重新连接]')
+      return
+    }
+    term?.writeln('\r\n[本地 Runtime 已自动重连，正在恢复终端会话...]')
+    void workspaceStore
+      .resyncRuntimeWorkspaceRoot()
+      .then(() => createPtySession())
+      .catch((err) => {
+        terminalStore.exited = true
+        term?.writeln(`[终端重建失败] ${err instanceof Error ? err.message : String(err)}`)
+      })
+  })
+
   resizeObserver = new ResizeObserver(() => {
     fitAddon?.fit()
   })
@@ -238,6 +258,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   resizeObserver?.disconnect()
   unsubscribeRuntime?.()
+  unsubscribeReconnected?.()
   if (terminalStore.activeTerminalId) {
     void runtimeBridge
       .invoke({

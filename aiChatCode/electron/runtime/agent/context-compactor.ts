@@ -93,6 +93,36 @@ function buildCompactionAnchor(droppedMessages: CodeCompletionMessage[]): string
 }
 
 /**
+ * 计算从指定下标起始的不可拆分消息原子组长度
+ * 确保 assistant(tool_calls) 与其紧随的连续 role: 'tool' 消息始终成组剥离，避免触发上游网关 HTTP 400
+ */
+function getLeadingAtomicGroupLength(
+  list: CodeCompletionMessage[],
+  startIdx: number,
+): number {
+  const head = list[startIdx]
+  if (!head) return 0
+
+  if (head.role === 'assistant' && Array.isArray(head.tool_calls) && head.tool_calls.length > 0) {
+    let end = startIdx + 1
+    while (end < list.length && list[end]?.role === 'tool') {
+      end += 1
+    }
+    return end - startIdx
+  }
+
+  if (head.role === 'tool') {
+    let end = startIdx + 1
+    while (end < list.length && list[end]?.role === 'tool') {
+      end += 1
+    }
+    return end - startIdx
+  }
+
+  return 1
+}
+
+/**
  * 轻量上下文压缩器（结构化锚点增强版）
  * 防止多步工具输出无限膨胀导致超长上下文跳档计费或触发模型上下文上限
  */
@@ -142,11 +172,21 @@ export function compactConversationMessages(
 
   const result = systemMsg ? [systemMsg, ...compactedBody] : compactedBody
   const dropped: CodeCompletionMessage[] = []
+  const headIdx = systemMsg ? 1 : 0
 
-  // 若仍超限，则按时间顺序裁掉最早的非 system 消息并聚合为工作记忆锚点
-  while (measure(result) > maxTotalChars && result.length > recentProtectCount + 1) {
-    const removed = result.splice(systemMsg ? 1 : 0, 1)[0]
-    if (removed) dropped.push(removed)
+  // 超限时按完整原子组（assistant tool_calls + 紧随连续 tool）整组剥离，保留末尾安全窗口并生成记忆锚点
+  while (measure(result) > maxTotalChars && result.length - headIdx > recentProtectCount) {
+    const groupLen = getLeadingAtomicGroupLength(result, headIdx)
+    if (groupLen <= 0 || result.length - headIdx - groupLen < 1) {
+      break
+    }
+    const removedGroup = result.splice(headIdx, groupLen)
+    dropped.push(...removedGroup)
+  }
+
+  while (result[headIdx]?.role === 'tool' && result.length - headIdx > 1) {
+    const orphanTool = result.splice(headIdx, 1)[0]
+    if (orphanTool) dropped.push(orphanTool)
   }
 
   if (dropped.length > 0) {
@@ -154,7 +194,7 @@ export function compactConversationMessages(
       role: 'user',
       content: buildCompactionAnchor(dropped),
     }
-    result.splice(systemMsg ? 1 : 0, 0, anchorMsg)
+    result.splice(headIdx, 0, anchorMsg)
   }
 
   return result

@@ -696,7 +696,7 @@ const getInlineDiffsForMessage = (msg: LocalAgentMessage): FileDiffRecord[] => {
   for (const step of msg.toolSteps) {
     if (!step.changedFilePath || seen.has(step.changedFilePath)) continue
     seen.add(step.changedFilePath)
-    const rec = diffStore.getDiffByPath(step.changedFilePath)
+    const rec = diffStore.getTurnFileDiff(msg.turnId, step.changedFilePath)
     if (rec) result.push(rec)
   }
   return result

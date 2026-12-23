@@ -186,4 +186,83 @@ describe('Local Coding Tools & CheckpointService', () => {
     expect(listRes.ok).toBe(true)
     expect(listRes.content).not.toContain('sub-ignored.tmp')
   })
+
+  it('跨重启支持 getDiffsForTurns 批量水合、0 字节精确回滚与 >4MB 大文件原子拒写保护', async () => {
+    const persistDir = path.join(tmpRoot, '.checkpoints')
+    const hugePath = path.join(tmpRoot, 'src', 'huge.txt')
+    const emptyPath = path.join(tmpRoot, 'src', 'empty.txt')
+    const hugeOriginal = Buffer.alloc(4 * 1024 * 1024 + 1024, 'A')
+    await fs.writeFile(hugePath, hugeOriginal)
+    await fs.writeFile(emptyPath, Buffer.alloc(0))
+
+    const writer = new CheckpointService(persistDir)
+    const emptyBase = await writer.captureBaseline('turn_empty', emptyPath, 'src/empty.txt')
+    await fs.writeFile(emptyPath, 'filled-content\n', 'utf8')
+    writer.recordDiff('turn_empty', emptyBase, 'filled-content\n')
+
+    const hugeBase = await writer.captureBaseline('turn_huge', hugePath, 'src/huge.txt')
+    const hugeModified = Buffer.concat([hugeOriginal, Buffer.from('\nTAIL')])
+    await fs.writeFile(hugePath, hugeModified)
+    writer.recordDiff('turn_huge', hugeBase, 'updated-huge-preview')
+
+    // 同时记录同轮次另一小文件，验证 revertTurn 整轮原子预检不会产生半回滚
+    const companionPath = path.join(tmpRoot, 'src', 'math.ts')
+    const companionBase = await writer.captureBaseline('turn_huge', companionPath, 'src/math.ts')
+    await fs.writeFile(companionPath, 'export const changed = true\n', 'utf8')
+    writer.recordDiff('turn_huge', companionBase, 'export const changed = true\n')
+
+    await writer.flush()
+
+    const reader = new CheckpointService(persistDir)
+    const hydrated = await reader.getDiffsForTurns(['turn_huge', 'turn_empty', 'turn_missing', 'turn_huge'])
+    expect(hydrated.map((item) => `${item.turnId}:${item.relativePath}`)).toEqual([
+      'turn_huge:src/huge.txt',
+      'turn_huge:src/math.ts',
+      'turn_empty:src/empty.txt',
+    ])
+
+    await expect(reader.revertFile('turn_huge', 'src/huge.txt')).rejects.toThrow('超过 4MB')
+    const afterRejectHuge = await fs.readFile(hugePath)
+    expect(afterRejectHuge.byteLength).toBe(hugeModified.byteLength)
+
+    await expect(reader.revertTurn('turn_huge')).rejects.toThrow('超过 4MB')
+    const companionAfterReject = await fs.readFile(companionPath, 'utf8')
+    expect(companionAfterReject).toBe('export const changed = true\n')
+
+    await reader.revertFile('turn_empty', 'src/empty.txt')
+    const restoredEmpty = await fs.readFile(emptyPath)
+    expect(restoredEmpty.byteLength).toBe(0)
+  })
+
+  it('兼容识别 v0.3.1 历史落盘的超 4MB 省略条目并拒绝覆盖为 0 字节', async () => {
+    const persistDir = path.join(tmpRoot, '.checkpoints-legacy')
+    await fs.mkdir(persistDir, { recursive: true })
+    const legacyTarget = path.join(tmpRoot, 'src', 'legacy-big.bin')
+    const originalData = Buffer.from('KEEP_ME_INTACT')
+    await fs.writeFile(legacyTarget, originalData)
+
+    await fs.writeFile(
+      path.join(persistDir, 'turn_legacy.json'),
+      JSON.stringify({
+        turnId: 'turn_legacy',
+        updatedAt: Date.now(),
+        baselines: [
+          {
+            filePath: legacyTarget,
+            relativePath: 'src/legacy-big.bin',
+            existedBefore: true,
+            contentBefore: '',
+            encodingBefore: 'utf-8',
+            rawBytesBeforeBase64: null,
+          },
+        ],
+        diffs: [],
+      }),
+      'utf8',
+    )
+
+    const reader = new CheckpointService(persistDir)
+    await expect(reader.revertFile('turn_legacy', 'src/legacy-big.bin')).rejects.toThrow('超过 4MB')
+    expect((await fs.readFile(legacyTarget)).equals(originalData)).toBe(true)
+  })
 })

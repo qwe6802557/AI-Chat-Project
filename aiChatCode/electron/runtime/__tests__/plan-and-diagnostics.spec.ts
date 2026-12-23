@@ -489,4 +489,52 @@ describe('Direction 2: Plan Extractor, Diagnostics Gate & Self-Healing Loop', ()
     expect(extractProposedPlan('好的，我已经了解了。').plan).toBeNull()
     expect(extractProposedPlan('- 好的').plan).toBeNull()
   })
+
+  it('compactConversationMessages 按 assistant(tool_calls) + 连续 tool 原子组整组剥离，杜绝孤儿 tool 触发 HTTP 400', () => {
+    const history = [
+      { role: 'system' as const, content: 'SYS' },
+      {
+        role: 'assistant' as const,
+        content: '',
+        tool_calls: [
+          {
+            id: 'call_a1',
+            type: 'function' as const,
+            function: { name: 'read_file', arguments: JSON.stringify({ path: 'a.ts', pad: 'X'.repeat(1200) }) },
+          },
+          {
+            id: 'call_a2',
+            type: 'function' as const,
+            function: { name: 'read_file', arguments: JSON.stringify({ path: 'b.ts', pad: 'Y'.repeat(1200) }) },
+          },
+        ],
+      },
+      { role: 'tool' as const, tool_call_id: 'call_a1', name: 'read_file', content: 'A'.repeat(180) },
+      { role: 'tool' as const, tool_call_id: 'call_a2', name: 'read_file', content: 'B'.repeat(180) },
+      { role: 'user' as const, content: '尾声 1' },
+      { role: 'assistant' as const, content: '回复 1' },
+      { role: 'user' as const, content: '尾声 2' },
+      { role: 'assistant' as const, content: '回复 2' },
+      { role: 'user' as const, content: '尾声 3' },
+      { role: 'assistant' as const, content: '回复 3' },
+    ]
+
+    // 阈值精确设定为仅剥离第一条 assistant 消息即低于上限，验证整组（assistant + 2 tool）必须一并剥离
+    const compacted = compactConversationMessages(history, 1500)
+    const pendingToolIds = new Set<string>()
+    for (const msg of compacted) {
+      if (msg.role === 'assistant' && msg.tool_calls?.length) {
+        for (const tc of msg.tool_calls) pendingToolIds.add(tc.id)
+      } else if (msg.role === 'tool') {
+        expect(msg.tool_call_id).toBeDefined()
+        expect(pendingToolIds.has(msg.tool_call_id!)).toBe(true)
+        pendingToolIds.delete(msg.tool_call_id!)
+      }
+    }
+    expect(pendingToolIds.size).toBe(0)
+    expect(compacted.some((m) => m.role === 'tool')).toBe(false)
+    expect(
+      compacted.some((m) => typeof m.content === 'string' && m.content.includes('已执行工具轨迹')),
+    ).toBe(true)
+  })
 })

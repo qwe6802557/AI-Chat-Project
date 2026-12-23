@@ -395,27 +395,31 @@ onMounted(async () => {
   })
   unsubscribeRuntimeStatus = runtimeBridge.onStatus((status) => {
     if (status.status === 'crashed' && status.fatal) {
-      message.error('本地 Runtime 进程异常退出次数过多，请重启应用')
+      const fatalReason = '本地 Runtime 进程异常退出次数过多，请重启应用'
+      agentStore.handleRuntimeProcessCrashed(fatalReason)
+      message.error(fatalReason)
     }
   })
   unsubscribeReconnected = runtimeBridge.onReconnected(() => {
-    const activeRoot = workspaceStore.workspaceRoot
-    if (activeRoot) {
-      void runtimeBridge
-        .invoke({ type: 'workspace:set-root', rootPath: activeRoot })
-        .then(() => Promise.all([workspaceStore.refreshTree(), workspaceStore.refreshGitStatus()]))
-        .catch(() => undefined)
-    }
-    void cloudSyncStore.syncAuth().catch(() => undefined)
-    void ecosystemStore.syncAll().catch(() => undefined)
-    message.success('本地 Runtime 进程已自动恢复重连')
+    void (async () => {
+      // 必须先恢复新 Runtime 的 workspace:set-root 与 MCP defaultCwd，再对账运行态与同步生态
+      await workspaceStore.resyncRuntimeWorkspaceRoot()
+      await Promise.allSettled([
+        agentStore.syncActiveRunsFromRuntime({
+          interruptReason: '本地 Runtime 进程异常重启，当前执行已中断，请重试',
+        }),
+        agentStore.refreshSessions(),
+        cloudSyncStore.syncAuth().then(() => cloudSyncStore.loadWorkspacePrefs()),
+        ecosystemStore.syncAll(),
+      ])
+      message.success('本地 Runtime 进程已自动恢复重连')
+    })()
   })
 
   await agentStore.loadModels().catch(() => undefined)
 
   if (runtimeBridge.isElectronRuntimeAvailable()) {
     await runtimeBridge.ensureConnected().catch(() => undefined)
-    void ecosystemStore.syncAll().catch(() => undefined)
     void cloudSyncStore.syncAll().catch(() => undefined)
     void pluginsStore.syncPrefs().catch(() => undefined)
     void presentationStore.refreshAll().catch(() => undefined)
@@ -428,6 +432,8 @@ onMounted(async () => {
         await workspaceStore.openWorkspace(lastDir).catch(() => undefined)
       }
     }
+    // 严格在 workspace:set-root 之后再拉起 MCP 与生态同步，确保 stdio 服务继承工作区根目录
+    void ecosystemStore.syncAll().catch(() => undefined)
     // 无论是否打开本地项目，都加载历史会话（含「不关联项目」独立自由对话）与活跃运行快照
     await agentStore.refreshSessions().catch(() => undefined)
     await agentStore.syncActiveRunsFromRuntime().catch(() => undefined)

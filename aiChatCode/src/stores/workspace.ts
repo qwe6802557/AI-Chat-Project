@@ -391,6 +391,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     if (!sameRoot) {
       expandedLazyDirs.clear()
       allWorkspaceFiles.value = []
+      useDiffReviewStore().clearAll()
     }
     gitFileDiffs.value = {}
     activeCommitDiff.value = null
@@ -413,6 +414,34 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       refreshGitBranches(),
       refreshWorktrees(),
     ])
+  }
+
+  let activeRootSyncPromise: Promise<void> | null = null
+
+  /**
+   * Runtime 重连后幂等重建工作区根目录与 MCP defaultCwd（合并并发调用，避免与终端/生态初始化竞态）
+   */
+  const resyncRuntimeWorkspaceRoot = async (): Promise<void> => {
+    const activeRoot = workspaceRoot.value.trim()
+    if (!activeRoot || isPendingRemote.value || !runtimeBridge.isElectronRuntimeAvailable()) {
+      return
+    }
+    if (activeRootSyncPromise) {
+      return activeRootSyncPromise
+    }
+    activeRootSyncPromise = (async () => {
+      try {
+        await runtimeBridge.invoke({ type: 'workspace:set-root', rootPath: activeRoot })
+        await Promise.allSettled([refreshTree(), refreshGitStatus()])
+      } catch {
+        if (isSshWorkspaceUri(activeRoot)) {
+          setPendingRemoteWorkspace(activeRoot)
+        }
+      } finally {
+        activeRootSyncPromise = null
+      }
+    })()
+    return activeRootSyncPromise
   }
 
   /**
@@ -487,6 +516,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     if (!clean) return
     const authStore = useAuthStore()
     if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
+      const changedRoot =
+        !workspaceRoot.value || normalizePathKey(workspaceRoot.value) !== normalizePathKey(clean)
+      if (changedRoot) {
+        useDiffReviewStore().clearAll()
+      }
       unhideProject(clean)
       workspaceRoot.value = clean
       const nextRecent = [
@@ -1250,6 +1284,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     openTabs.value = []
     activeTabPath.value = ''
     pendingReveal.value = null
+    useDiffReviewStore().clearAll()
   }
 
   const closeTab = (relativePath: string) => {
@@ -1682,6 +1717,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     flattenedFiles,
     flattenedFolders,
     openWorkspace,
+    resyncRuntimeWorkspaceRoot,
     setPendingRemoteWorkspace,
     refreshRemoteWorkspaceOnFocus,
     pickAndOpenWorkspace,

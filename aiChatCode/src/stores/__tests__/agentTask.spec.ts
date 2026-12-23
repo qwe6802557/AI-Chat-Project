@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { runtimeBridge } from '@/services/runtime-bridge'
 import { useAgentTaskStore } from '../agentTask'
 import { useAuthStore } from '../auth'
+import { useDiffReviewStore } from '../diffReview'
 import { useWorkbenchLayoutStore } from '../workbenchLayout'
 import { useWorkspaceStore } from '../workspace'
 
@@ -708,6 +709,198 @@ describe('useAgentTaskStore', () => {
       }),
     )
 
+    invokeSpy.mockRestore()
+  })
+
+  it('selectSession 自动批量水合磁盘 Checkpoint，acceptFileDiff 后撤回首条消息按 LIFO 回滚两轮', async () => {
+    const prevApi = window.erjCodeAPI
+    Object.defineProperty(window, 'erjCodeAPI', {
+      configurable: true,
+      value: { requestRuntimePort: vi.fn() },
+    })
+    const availSpy = vi
+      .spyOn(runtimeBridge, 'isElectronRuntimeAvailable')
+      .mockReturnValue(true)
+
+    const revertOrder: string[] = []
+    const invokeSpy = vi.spyOn(runtimeBridge, 'invoke').mockImplementation(async (payload) => {
+      if (payload.type === 'agent:load-session') {
+        return {
+          id: 'sess-hydrate-1',
+          title: '多轮重构',
+          workspaceRoot: '/repo-h',
+          updatedAt: Date.now(),
+          messageCount: 4,
+          messages: [
+            { id: 'u-1', turnId: 'turn_1', role: 'user', content: '第一轮', timestamp: 1, status: 'done' },
+            { id: 'a-1', turnId: 'turn_1', role: 'assistant', content: '已改 v1', timestamp: 2, status: 'done' },
+            { id: 'u-2', turnId: 'turn_2', role: 'user', content: '第二轮', timestamp: 3, status: 'done' },
+            { id: 'a-2', turnId: 'turn_2', role: 'assistant', content: '已改 v2', timestamp: 4, status: 'done' },
+          ],
+        }
+      }
+      if (payload.type === 'workspace:set-root') return { workspaceRoot: payload.rootPath }
+      if (payload.type === 'workspace:list-tree') return []
+      if (payload.type === 'workspace:list-files') return []
+      if (payload.type === 'workspace:git-status') {
+        return { isGitRepo: false, branch: '', dirtyCount: 0, fileStatuses: {} }
+      }
+      if (payload.type === 'workspace:git-branches') {
+        return { isGitRepo: false, current: '', branches: [] }
+      }
+      if (payload.type === 'workspace:git-worktree-list') return []
+      if (payload.type === 'checkpoint:get-turn-diffs') {
+        return {
+          diffs: [
+            {
+              turnId: 'turn_1',
+              filePath: '/repo-h/src/a.ts',
+              relativePath: 'src/a.ts',
+              existedBefore: true,
+              beforeContent: 'v0',
+              afterContent: 'v1',
+              additions: 1,
+              deletions: 1,
+              patch: '',
+              updatedAt: 2,
+            },
+            {
+              turnId: 'turn_2',
+              filePath: '/repo-h/src/a.ts',
+              relativePath: 'src/a.ts',
+              existedBefore: true,
+              beforeContent: 'v1',
+              afterContent: 'v2',
+              additions: 1,
+              deletions: 1,
+              patch: '',
+              updatedAt: 4,
+            },
+          ],
+        }
+      }
+      if (payload.type === 'checkpoint:revert-turn') {
+        revertOrder.push(payload.turnId)
+        return { reverted: ['src/a.ts'] }
+      }
+      if (payload.type === 'agent:rewind-session') {
+        return { messages: [], removedCount: 4 }
+      }
+      return {}
+    })
+
+    const agentStore = useAgentTaskStore()
+    const diffStore = useDiffReviewStore()
+    await agentStore.selectSession('sess-hydrate-1', '/repo-h')
+
+    expect(invokeSpy).toHaveBeenCalledWith({
+      type: 'checkpoint:get-turn-diffs',
+      turnIds: ['turn_1', 'turn_2'],
+    })
+    expect(diffStore.checkpoints.map((c) => c.turnId)).toEqual(['turn_2', 'turn_1'])
+
+    diffStore.acceptFileDiff('src/a.ts')
+    expect(diffStore.changedFiles).toHaveLength(0)
+
+    const preview = agentStore.getRewindPreview('u-1')
+    expect(preview?.affectedTurnIds).toEqual(['turn_2', 'turn_1'])
+    expect(preview?.affectedFiles).toEqual(['src/a.ts'])
+
+    await agentStore.rewindToMessage('u-1', { revertFiles: true })
+    expect(revertOrder).toEqual(['turn_2', 'turn_1'])
+    expect(diffStore.checkpoints).toHaveLength(0)
+
+    availSpy.mockRestore()
+    invokeSpy.mockRestore()
+    Object.defineProperty(window, 'erjCodeAPI', {
+      configurable: true,
+      value: prevApi,
+    })
+  })
+
+  it('UtilityProcess 重连对账时自动收敛已消亡的 running/awaiting_approval 会话与流式气泡', async () => {
+    const availSpy = vi
+      .spyOn(runtimeBridge, 'isElectronRuntimeAvailable')
+      .mockReturnValue(true)
+    const invokeSpy = vi.spyOn(runtimeBridge, 'invoke').mockImplementation(async (payload) => {
+      if (payload.type === 'agent:list-active-runs') return []
+      if (payload.type === 'checkpoint:get-turn-diffs') return { diffs: [] }
+      return {}
+    })
+
+    const agentStore = useAgentTaskStore()
+    const sid = agentStore.activeSessionId
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:run-started',
+      sessionId: sid,
+      turnId: 'turn_crash_1',
+      userMessage: {
+        id: 'u-crash',
+        turnId: 'turn_crash_1',
+        role: 'user',
+        content: '执行长任务',
+        timestamp: 1,
+        status: 'done',
+      },
+      assistantMessageId: 'a-crash',
+    })
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:reasoning-delta',
+      sessionId: sid,
+      messageId: 'a-crash',
+      delta: '分析中',
+    })
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:answer-delta',
+      sessionId: sid,
+      messageId: 'a-crash',
+      delta: '已完成一半',
+    })
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:tool-step',
+      sessionId: sid,
+      messageId: 'a-crash',
+      step: {
+        id: 'step-hang',
+        name: 'run_command',
+        title: '运行命令',
+        status: 'executing',
+        args: { command: 'npm test' },
+      },
+    })
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:approval-required',
+      sessionId: sid,
+      messageId: 'a-crash',
+      step: {
+        id: 'step-hang',
+        name: 'run_command',
+        title: '运行命令',
+        status: 'pending_approval',
+        args: { command: 'npm test' },
+        approvalId: 'appr-1',
+      },
+    })
+
+    await agentStore.syncActiveRunsFromRuntime({
+      interruptReason: '本地 Runtime 进程异常重启，当前执行已中断，请重试',
+    })
+
+    expect(agentStore.runStatus).toBe('idle')
+    expect(agentStore.pendingApproval).toBeNull()
+    expect(agentStore.lastError).toContain('异常重启')
+    const assistantMsg = agentStore.messages.find((m) => m.id === 'a-crash')
+    expect(assistantMsg?.status).toBe('error')
+    expect(assistantMsg?.content).toBe('已完成一半')
+    expect(assistantMsg?.reasoningStatus).toBe('stopped')
+    expect(assistantMsg?.toolSteps?.[0]?.status).toBe('error')
+
+    availSpy.mockRestore()
     invokeSpy.mockRestore()
   })
 })

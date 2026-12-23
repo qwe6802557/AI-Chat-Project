@@ -133,9 +133,15 @@ interface ManagedServerEntry {
   prompts: McpPromptDescriptor[]
   stderrTail: string[]
   connectedAt?: number
+  spawnedCwd?: string
   client: Client | null
   transport: Transport | null
   epoch: number
+}
+
+function normalizeCwdForCompare(raw: string): string {
+  const trimmed = raw.trim().replace(/[\\/]+$/, '')
+  return process.platform === 'win32' ? trimmed.toLowerCase() : trimmed
 }
 
 function mapProtocolLogLevel(raw?: string): McpLogLevel {
@@ -336,8 +342,26 @@ export class McpClientManager {
   }
 
   setDefaultCwd(cwd: string): void {
-    if (cwd.trim()) {
-      this.defaultCwd = cwd.trim()
+    const trimmed = cwd.trim()
+    if (!trimmed) return
+    const prevNormalized = normalizeCwdForCompare(this.defaultCwd)
+    const nextNormalized = normalizeCwdForCompare(trimmed)
+    this.defaultCwd = trimmed
+    if (prevNormalized === nextNormalized) return
+
+    // 工作区切换后，自动重绑无显式 cwd 且已在旧目录启动的 stdio MCP 服务
+    for (const entry of this.entries.values()) {
+      if (
+        !entry.config.enabled ||
+        entry.config.transport !== 'stdio' ||
+        entry.config.cwd?.trim() ||
+        (entry.status !== 'connected' && entry.status !== 'connecting') ||
+        !entry.spawnedCwd ||
+        normalizeCwdForCompare(entry.spawnedCwd) === nextNormalized
+      ) {
+        continue
+      }
+      void this.connectServer(entry.config.id).catch(() => undefined)
     }
   }
 
@@ -908,6 +932,7 @@ export class McpClientManager {
         this.toolRegistry.removeMcpServerTools(entry.config.id)
         entry.client = null
         entry.transport = null
+        entry.spawnedCwd = undefined
         entry.tools = []
         entry.resources = []
         entry.resourceTemplates = []
@@ -1048,11 +1073,13 @@ export class McpClientManager {
 
     if (config.transport === 'stdio') {
       const mergedEnv = buildStdioProcessEnv(config.env)
+      const effectiveCwd = config.cwd?.trim() || this.defaultCwd
+      entry.spawnedCwd = effectiveCwd
       const stdioTransport = new StdioClientTransport({
         command: config.command!,
         args: config.args || [],
         env: mergedEnv,
-        cwd: config.cwd || this.defaultCwd,
+        cwd: effectiveCwd,
         stderr: 'pipe',
       })
 
@@ -1270,6 +1297,7 @@ export class McpClientManager {
     const transport = entry.transport
     entry.client = null
     entry.transport = null
+    entry.spawnedCwd = undefined
     entry.tools = []
     entry.resources = []
     entry.resourceTemplates = []

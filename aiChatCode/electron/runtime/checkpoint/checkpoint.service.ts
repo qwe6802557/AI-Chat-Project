@@ -19,6 +19,8 @@ interface FileBaselineSnapshot {
   contentBefore: string
   rawBytesBefore: Buffer | null
   encodingBefore: WorkspaceTextEncoding
+  baselineOmitted?: boolean
+  originalByteLength?: number
 }
 
 interface PersistedBaselineEntry {
@@ -28,6 +30,8 @@ interface PersistedBaselineEntry {
   contentBefore: string
   encodingBefore: WorkspaceTextEncoding
   rawBytesBeforeBase64: string | null
+  baselineOmitted?: boolean
+  originalByteLength?: number
 }
 
 interface PersistedTurnFile {
@@ -69,16 +73,47 @@ export class CheckpointService {
     const baselines: PersistedBaselineEntry[] = []
     if (turnMap) {
       for (const snap of turnMap.values()) {
+        const byteLength = snap.rawBytesBefore?.byteLength ?? snap.originalByteLength ?? 0
+        const baselineOmitted =
+          Boolean(snap.baselineOmitted) ||
+          (snap.existedBefore &&
+            (snap.rawBytesBefore === null || byteLength > MAX_PERSISTED_FILE_BYTES))
         const shouldPersistBytes =
-          snap.rawBytesBefore !== null && snap.rawBytesBefore.byteLength <= MAX_PERSISTED_FILE_BYTES
+          !baselineOmitted && snap.existedBefore && snap.rawBytesBefore !== null
         baselines.push({
           filePath: snap.filePath,
           relativePath: snap.relativePath,
           existedBefore: snap.existedBefore,
           contentBefore:
-            snap.contentBefore.length <= MAX_PERSISTED_FILE_BYTES ? snap.contentBefore : '',
+            !baselineOmitted && snap.contentBefore.length <= MAX_PERSISTED_FILE_BYTES
+              ? snap.contentBefore
+              : '',
           encodingBefore: snap.encodingBefore,
-          rawBytesBeforeBase64: shouldPersistBytes ? snap.rawBytesBefore!.toString('base64') : null,
+          rawBytesBeforeBase64: shouldPersistBytes
+            ? snap.rawBytesBefore!.toString('base64')
+            : null,
+          ...(baselineOmitted ? { baselineOmitted: true } : {}),
+          ...(byteLength > 0 ? { originalByteLength: byteLength } : {}),
+        })
+      }
+    }
+    const diffs: FileDiffRecord[] = []
+    if (diffMap) {
+      for (const item of diffMap.values()) {
+        diffs.push({
+          ...item,
+          beforeContent:
+            item.beforeContent.length <= MAX_PERSISTED_FILE_BYTES
+              ? item.beforeContent
+              : '[内容超过 4MB，已省略持久化预览]',
+          afterContent:
+            item.afterContent.length <= MAX_PERSISTED_FILE_BYTES
+              ? item.afterContent
+              : '[内容超过 4MB，已省略持久化预览]',
+          patch:
+            item.patch.length <= MAX_PERSISTED_FILE_BYTES
+              ? item.patch
+              : '[补丁超过 4MB，已省略持久化预览]',
         })
       }
     }
@@ -86,7 +121,7 @@ export class CheckpointService {
       turnId,
       updatedAt: Date.now(),
       baselines,
-      diffs: diffMap ? Array.from(diffMap.values()) : [],
+      diffs,
     }
   }
 
@@ -141,15 +176,27 @@ export class CheckpointService {
   private applyHydratedPayload(parsed: PersistedTurnFile): void {
     const turnMap = new Map<string, FileBaselineSnapshot>()
     for (const item of parsed.baselines || []) {
+      const hasRawBase64 = typeof item.rawBytesBeforeBase64 === 'string'
+      // 兼容识别 v0.3.1 历史落盘的超 4MB 省略条目，并与真实 0 字节文件（""）严格区分
+      const isLegacyOmitted =
+        item.baselineOmitted === undefined &&
+        item.existedBefore &&
+        item.rawBytesBeforeBase64 === null &&
+        item.contentBefore === ''
+      const baselineOmitted = Boolean(item.baselineOmitted) || isLegacyOmitted
       turnMap.set(item.relativePath, {
         filePath: item.filePath,
         relativePath: item.relativePath,
         existedBefore: item.existedBefore,
         contentBefore: item.contentBefore,
         encodingBefore: item.encodingBefore || 'utf-8',
-        rawBytesBefore: item.rawBytesBeforeBase64
-          ? Buffer.from(item.rawBytesBeforeBase64, 'base64')
+        rawBytesBefore: hasRawBase64
+          ? Buffer.from(item.rawBytesBeforeBase64!, 'base64')
           : null,
+        ...(baselineOmitted ? { baselineOmitted: true } : {}),
+        ...(typeof item.originalByteLength === 'number'
+          ? { originalByteLength: item.originalByteLength }
+          : {}),
       })
     }
     this.baselinesByTurn.set(parsed.turnId, turnMap)
@@ -244,6 +291,11 @@ export class CheckpointService {
       contentBefore,
       rawBytesBefore,
       encodingBefore,
+      ...(rawBytesBefore && rawBytesBefore.byteLength > MAX_PERSISTED_FILE_BYTES
+        ? { baselineOmitted: true, originalByteLength: rawBytesBefore.byteLength }
+        : rawBytesBefore
+          ? { originalByteLength: rawBytesBefore.byteLength }
+          : {}),
     }
     turnMap.set(relativePath, snapshot)
     await this.schedulePersistTurn(turnId)
@@ -301,6 +353,17 @@ export class CheckpointService {
   }
 
   /**
+   * 写盘前校验快照是否可安全无损恢复，防止超 4MB 省略条目跨重启误写 0 字节文件
+   */
+  private assertBaselineRecoverable(baseline: FileBaselineSnapshot): void {
+    if (baseline.existedBefore && baseline.baselineOmitted && baseline.rawBytesBefore === null) {
+      throw new Error(
+        `无法回滚 ${baseline.relativePath}：原始文件超过 4MB 未持久化完整字节快照，已拒绝覆盖磁盘以防数据丢失（请通过 Git 还原）`,
+      )
+    }
+  }
+
+  /**
    * 还原指定轮次下的单个文件
    */
   async revertFile(
@@ -313,6 +376,8 @@ export class CheckpointService {
     if (!baseline) {
       throw new Error(`未找到该文件的 Checkpoint 快照: ${relativePath}`)
     }
+
+    this.assertBaselineRecoverable(baseline)
 
     if (baseline.existedBefore) {
       await fs.mkdir(path.dirname(baseline.filePath), { recursive: true })
@@ -346,6 +411,11 @@ export class CheckpointService {
       return []
     }
 
+    // 在修改磁盘前统一预检整轮基线，确保含超大省略文件时原子拒绝而不产生半回滚
+    for (const baseline of turnMap.values()) {
+      this.assertBaselineRecoverable(baseline)
+    }
+
     const revertedPaths: string[] = []
     for (const relPath of Array.from(turnMap.keys())) {
       await this.revertFile(turnId, relPath)
@@ -356,6 +426,25 @@ export class CheckpointService {
     this.latestDiffsByTurn.delete(turnId)
     await this.schedulePersistTurn(turnId)
     return revertedPaths
+  }
+
+  /**
+   * 异步按传入顺序批量水合并返回多个轮次的存活变更快照
+   */
+  async getDiffsForTurns(turnIds: string[]): Promise<FileDiffRecord[]> {
+    const seen = new Set<string>()
+    const result: FileDiffRecord[] = []
+    for (const rawId of turnIds) {
+      const turnId = rawId.trim()
+      if (!turnId || seen.has(turnId)) continue
+      seen.add(turnId)
+      await this.hydrateTurnFromDisk(turnId)
+      const diffMap = this.latestDiffsByTurn.get(turnId)
+      if (diffMap) {
+        result.push(...diffMap.values())
+      }
+    }
+    return result
   }
 
   /**

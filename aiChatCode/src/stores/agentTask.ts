@@ -19,6 +19,7 @@ import type {
   ContextMentionPayload,
   DraftFileInspectionResult,
   ExecutionPermissionMode,
+  FileDiffRecord,
   LocalAgentMessage,
   LocalFileAttachmentInput,
   LocalFileAttachmentMeta,
@@ -998,6 +999,39 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
   }
 
   /**
+   * 按当前会话消息中的轮次列表异步水合底层 Checkpoint 快照，切仓或切会话后防竞态更新
+   */
+  const hydrateSessionDiffReview = async (sessionId: string): Promise<void> => {
+    const diffStore = useDiffReviewStore()
+    const bucket = sessionStates.value[sessionId]
+    if (!bucket || bucket.standalone || !runtimeBridge.isElectronRuntimeAvailable()) {
+      diffStore.replaceSessionDiffs([])
+      return
+    }
+    const seen = new Set<string>()
+    const turnIds: string[] = []
+    for (const msg of bucket.messages) {
+      const tid = msg.turnId?.trim()
+      if (tid && !seen.has(tid)) {
+        seen.add(tid)
+        turnIds.push(tid)
+      }
+    }
+    if (turnIds.length === 0) {
+      diffStore.replaceSessionDiffs([])
+      return
+    }
+    const res = await runtimeBridge
+      .invoke<{ diffs?: FileDiffRecord[] }>({
+        type: 'checkpoint:get-turn-diffs',
+        turnIds,
+      })
+      .catch(() => ({ diffs: [] }))
+    if (activeSessionId.value !== sessionId) return
+    diffStore.replaceSessionDiffs(Array.isArray(res?.diffs) ? res.diffs : [])
+  }
+
+  /**
    * 新建对话会话（传 standalone=true 显式创建「不关联项目」自由会话；未传时延续当前关联状态）
    */
   const createNewSession = (options?: { standalone?: boolean }) => {
@@ -1011,6 +1045,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     sessionStates.value[nextId] = createEmptyBucket(nextId, {
       standalone: shouldBeStandalone,
     })
+    useDiffReviewStore().replaceSessionDiffs([])
   }
 
   /**
@@ -1036,6 +1071,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     bucket.workspaceRoot = created.parentRepoRoot
     sessionStates.value[nextId] = bucket
     activeSessionId.value = nextId
+    useDiffReviewStore().replaceSessionDiffs([])
     return binding
   }
 
@@ -1082,6 +1118,10 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
         }
       }
       bucket.lastError = ''
+      const diffStore = useDiffReviewStore()
+      diffStore.replaceSessionDiffs(
+        sessionId === 'preview-session-01' ? [{ ...PREVIEW_DIFF_RECORD }] : [],
+      )
       return
     }
 
@@ -1198,6 +1238,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     if (matchedSummary?.unread) {
       void setSessionUnread(matchedSummary, false).catch(() => undefined)
     }
+    await hydrateSessionDiffReview(sessionId)
   }
 
   const deleteSession = async (sessionId: string, workspaceRoot?: string) => {
@@ -1252,22 +1293,100 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
   }
 
   /**
-   * 与 Runtime 同步当前后台活跃运行的会话快照
+   * 将已在 Runtime 中断或失活的会话运行桶与未收尾流式气泡收敛至可重试终态
    */
-  const syncActiveRunsFromRuntime = async (): Promise<ActiveAgentRunSnapshot[]> => {
+  const reconcileInterruptedBucket = (
+    bucket: SessionRuntimeBucket,
+    reason: string,
+  ): boolean => {
+    let changed = false
+    if (bucket.runStatus === 'running' || bucket.runStatus === 'awaiting_approval') {
+      bucket.runStatus = 'idle'
+      bucket.pendingApproval = null
+      bucket.lastError = reason
+      changed = true
+    } else if (bucket.pendingApproval) {
+      bucket.pendingApproval = null
+      changed = true
+    }
+
+    for (const msg of bucket.messages) {
+      if (msg.status === 'streaming') {
+        msg.status = 'error'
+        msg.error = msg.error || reason
+        changed = true
+      }
+      if (msg.reasoningStatus === 'thinking') {
+        msg.reasoningStatus = 'stopped'
+        changed = true
+      }
+      if (msg.segments?.length) {
+        const nextSegs = finishActiveReasoningSegments(msg.segments, 'stopped')
+        if (nextSegs !== msg.segments) {
+          msg.segments = nextSegs
+          changed = true
+        }
+      }
+      if (msg.toolSteps?.some((s) => s.status === 'calling' || s.status === 'executing' || s.status === 'pending_approval')) {
+        msg.toolSteps = msg.toolSteps.map((s) =>
+          s.status === 'calling' || s.status === 'executing' || s.status === 'pending_approval'
+            ? { ...s, status: 'error', error: s.error || reason }
+            : s,
+        )
+        changed = true
+      }
+    }
+    return changed
+  }
+
+  /**
+   * 致命崩溃不再自动重启时立即解锁全部本地运行中会话桶，防止界面永久假死
+   */
+  const handleRuntimeProcessCrashed = (
+    reason = '本地 Runtime 进程异常退出，当前执行已中止',
+  ): void => {
+    for (const bucket of Object.values(sessionStates.value)) {
+      reconcileInterruptedBucket(bucket, reason)
+    }
+  }
+
+  /**
+   * 与 Runtime 同步当前后台活跃运行的会话快照，并收敛已在后端消亡的本地残留运行态
+   */
+  const syncActiveRunsFromRuntime = async (options?: {
+    interruptReason?: string
+  }): Promise<ActiveAgentRunSnapshot[]> => {
     if (!runtimeBridge.isElectronRuntimeAvailable()) return []
-    const activeList = await runtimeBridge
-      .invoke<ActiveAgentRunSnapshot[]>({
+    let activeList: ActiveAgentRunSnapshot[]
+    try {
+      activeList = await runtimeBridge.invoke<ActiveAgentRunSnapshot[]>({
         type: 'agent:list-active-runs',
       })
-      .catch(() => [])
+    } catch {
+      // RPC 失败时不误清本地状态，等待下次恢复对账
+      return []
+    }
+    const activeIds = new Set<string>()
     for (const item of activeList) {
+      activeIds.add(item.sessionId)
       const bucket = ensureBucket(item.sessionId)
       bucket.workspaceRoot = item.workspaceRoot
       bucket.standalone = !item.workspaceRoot?.trim()
       bucket.runStatus = item.status
       bucket.currentStepIndex = item.currentStep
       bucket.startedAt = item.startedAt
+    }
+
+    const reason =
+      options?.interruptReason || '本地 Runtime 进程已重启，未完成的任务已中断，请重试'
+    for (const [sid, bucket] of Object.entries(sessionStates.value)) {
+      if (!activeIds.has(sid)) {
+        reconcileInterruptedBucket(bucket, reason)
+      }
+    }
+
+    if (activeSessionId.value) {
+      await hydrateSessionDiffReview(activeSessionId.value).catch(() => undefined)
     }
     return activeList
   }
@@ -1340,21 +1459,8 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
       }
     }
 
-    const activeDiffs = Object.values(diffStore.diffsByPath)
-    const affectedTurnIds: string[] = []
-    const affectedFiles: string[] = []
-    const seenFiles = new Set<string>()
-    for (const tid of turnIdsDesc) {
-      const matches = activeDiffs.filter((d) => d.turnId === tid)
-      if (matches.length === 0) continue
-      affectedTurnIds.push(tid)
-      for (const item of matches) {
-        if (!seenFiles.has(item.relativePath)) {
-          seenFiles.add(item.relativePath)
-          affectedFiles.push(item.relativePath)
-        }
-      }
-    }
+    const { affectedTurnIds, affectedFiles } =
+      diffStore.getRewindTargetsForTurns(turnIdsDesc)
 
     return {
       targetMessage,
@@ -2020,9 +2126,13 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
         !workspaceStore.workspaceRoot ||
         normalizeWorkspacePathKey(event.workspaceRoot) ===
           normalizeWorkspacePathKey(workspaceStore.workspaceRoot)
+      const isActiveSessionEvent =
+        !event.sessionId || event.sessionId === activeSessionId.value
       if (sameWorkspace) {
-        diffReviewStore.recordAgentDiff(event.diff)
-        workspaceStore.handleAgentDiskChange(event.diff)
+        if (isActiveSessionEvent) {
+          diffReviewStore.recordAgentDiff(event.diff)
+          workspaceStore.handleAgentDiskChange(event.diff)
+        }
         void workspaceStore.refreshGitStatus().catch(() => undefined)
       }
       return
@@ -2250,6 +2360,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     loadModels,
     refreshSessions,
     syncActiveRunsFromRuntime,
+    handleRuntimeProcessCrashed,
     togglePinSession,
     renameSession,
     setSessionUnread,

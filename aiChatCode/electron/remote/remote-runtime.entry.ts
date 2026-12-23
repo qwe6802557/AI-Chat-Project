@@ -440,6 +440,13 @@ export function createRemoteRuntimeDispatcher(options: {
         })
       }
 
+      case 'checkpoint:get-turn-diffs': {
+        const turnIds = Array.isArray(params.turnIds)
+          ? params.turnIds.filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+          : []
+        return checkpointService.getDiffsForTurns(turnIds)
+      }
+
       case 'checkpoint:revert-file':
         return checkpointService.revertFile(
           getString(params, 'turnId'),
