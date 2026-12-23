@@ -1,7 +1,5 @@
-import fs from 'node:fs/promises'
-import path from 'node:path'
 import fg from 'fast-glob'
-import ignore from 'ignore'
+import { createNestedGitignoreMatcher } from '../workspace-fs.helpers'
 import { requireWorkspaceGuard, type ILocalTool } from './tool.interface'
 
 const MAX_LIST_ENTRIES = 200
@@ -53,16 +51,11 @@ export const listDirTool: ILocalTool = {
         : '**/*'
     const maxDepth = Math.min(6, Math.max(1, Number(args.maxDepth ?? 3)))
 
-    const ig = ignore()
-    try {
-      const gitignoreContent = await fs.readFile(
-        path.join(guard.getRoot(), '.gitignore'),
-        'utf8',
-      )
-      ig.add(gitignoreContent)
-    } catch {
-      // 无 .gitignore 时跳过
-    }
+    const gitignore = await createNestedGitignoreMatcher(
+      guard.getRoot(),
+      absolutePath,
+      maxDepth,
+    )
 
     const entries = await fg(pattern, {
       cwd: absolutePath,
@@ -75,8 +68,15 @@ export const listDirTool: ILocalTool = {
 
     const filtered = entries
       .filter((entry) => {
-        const clean = entry.endsWith('/') ? entry.slice(0, -1) : entry
-        return clean ? !ig.ignores(clean) : true
+        const isDir = entry.endsWith('/')
+        const clean = isDir ? entry.slice(0, -1) : entry
+        if (!clean) return true
+        const workspaceRel =
+          relativePath === '.' ? clean : `${relativePath}/${clean}`
+        return (
+          !guard.isBlockedPath(workspaceRel) &&
+          !gitignore.isIgnored(workspaceRel, isDir)
+        )
       })
       .sort((a, b) => a.localeCompare(b))
 

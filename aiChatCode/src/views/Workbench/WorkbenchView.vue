@@ -44,7 +44,7 @@
               title="拖拽调节右侧概览面板宽度"
               @pointerdown="(e) => startHorizontalResize('bento', e)"
             />
-            <BentoMissionDeck :width="bentoDeckWidth" />
+            <BentoMissionDeck :width="effectiveBentoWidth" />
           </template>
         </main>
 
@@ -53,7 +53,7 @@
           <AgentTaskPanel
             ref="agentPanelRef"
             variant="split"
-            :width="splitAgentWidth"
+            :width="effectiveSplitAgentWidth"
           />
 
           <div
@@ -134,6 +134,7 @@ const agentPanelRef = ref<InstanceType<typeof AgentTaskPanel> | null>(null)
 const leftHubWidth = ref(236)
 const bentoDeckWidth = ref(252)
 const splitAgentWidth = ref(360)
+const viewportWidth = ref(typeof window !== 'undefined' ? window.innerWidth : 1200)
 const terminalMounted = ref(terminalStore.dockVisible)
 const resizingSide = ref<ResizeTarget | null>(null)
 
@@ -158,23 +159,49 @@ let unsubscribeRuntime: (() => void) | null = null
 let unsubscribeUpdateProgress: (() => void) | null = null
 let silentUpdateTimer: ReturnType<typeof setTimeout> | null = null
 
-const effectiveLeftWidth = computed(() =>
-  layoutStore.viewMode === 'split'
-    ? Math.min(leftHubWidth.value, 188)
-    : leftHubWidth.value,
+const isNarrowViewport = computed(() => viewportWidth.value < 1040)
+
+// 1080×700 物理窗在 1.2x 缩放下仅 900px 逻辑宽，窄窗收敛侧栏与对话区以保护分屏 Diff 可读宽度
+const effectiveLeftWidth = computed(() => {
+  if (layoutStore.viewMode === 'split') {
+    return isNarrowViewport.value
+      ? Math.min(leftHubWidth.value, 172)
+      : Math.min(leftHubWidth.value, 188)
+  }
+  return isNarrowViewport.value
+    ? Math.min(leftHubWidth.value, 204)
+    : leftHubWidth.value
+})
+
+const effectiveBentoWidth = computed(() =>
+  isNarrowViewport.value ? Math.min(bentoDeckWidth.value, 224) : bentoDeckWidth.value,
+)
+
+const effectiveSplitAgentWidth = computed(() =>
+  isNarrowViewport.value
+    ? Math.min(splitAgentWidth.value, Math.max(264, Math.round(viewportWidth.value * 0.305)))
+    : splitAgentWidth.value,
 )
 
 const clamp = (val: number, min: number, max: number) => Math.min(max, Math.max(min, val))
+
+const handleWindowResize = () => {
+  viewportWidth.value = window.innerWidth
+}
 
 const onPointerMove = (e: PointerEvent) => {
   if (!resizingSide.value) return
   const delta = e.clientX - resizeStartX
   if (resizingSide.value === 'left') {
-    leftHubWidth.value = clamp(resizeInitialWidth + delta, 200, 320)
+    leftHubWidth.value = clamp(resizeInitialWidth + delta, isNarrowViewport.value ? 172 : 200, 320)
   } else if (resizingSide.value === 'bento') {
     bentoDeckWidth.value = clamp(resizeInitialWidth - delta, 220, 340)
   } else {
-    splitAgentWidth.value = clamp(resizeInitialWidth + delta, 320, 560)
+    splitAgentWidth.value = clamp(
+      resizeInitialWidth + delta,
+      isNarrowViewport.value ? 264 : 320,
+      560,
+    )
   }
 }
 
@@ -192,8 +219,8 @@ const startHorizontalResize = (side: ResizeTarget, e: PointerEvent) => {
     side === 'left'
       ? effectiveLeftWidth.value
       : side === 'bento'
-        ? bentoDeckWidth.value
-        : splitAgentWidth.value
+        ? effectiveBentoWidth.value
+        : effectiveSplitAgentWidth.value
   window.addEventListener('pointermove', onPointerMove)
   window.addEventListener('pointerup', stopResize)
 }
@@ -344,6 +371,7 @@ watch(
 onMounted(async () => {
   window.addEventListener('keydown', handleGlobalKeydown)
   window.addEventListener('focus', handleWindowFocus)
+  window.addEventListener('resize', handleWindowResize)
 
   if (authStore.isUiPreviewMode) {
     workspaceStore.hydratePreviewWorkspace()
@@ -399,6 +427,7 @@ onBeforeUnmount(() => {
   stopResize()
   window.removeEventListener('keydown', handleGlobalKeydown)
   window.removeEventListener('focus', handleWindowFocus)
+  window.removeEventListener('resize', handleWindowResize)
   unsubscribeRuntime?.()
   unsubscribeUpdateProgress?.()
   if (silentUpdateTimer) {
@@ -461,7 +490,7 @@ onBeforeUnmount(() => {
 
 .overview-center-col {
   flex: 1;
-  min-width: 380px;
+  min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;

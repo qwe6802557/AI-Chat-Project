@@ -109,30 +109,55 @@ export class WorkspaceGuard {
     return remainder ? path.join(realExisting, remainder) : realExisting
   }
 
+  /**
+   * 判定工作区相对路径是否命中受保护系统/仓库元数据段
+   */
+  isBlockedPath(relativePosix: string): boolean {
+    const normalized = this.normalizeRelativePath(relativePosix)
+    return BLOCKED_SEGMENTS.some(
+      (seg) =>
+        normalized === seg ||
+        normalized.startsWith(`${seg}/`) ||
+        normalized.includes(`/${seg}/`) ||
+        normalized.endsWith(`/${seg}`),
+    )
+  }
+
+  /**
+   * 判定工作区相对路径是否为禁止默认检索或直读的敏感凭据文件
+   */
+  isSensitiveFilePath(relativePosix: string): boolean {
+    const normalized = this.normalizeRelativePath(relativePosix)
+    const base = path.posix.basename(normalized)
+    return (
+      SENSITIVE_BASENAMES.has(base) ||
+      (base.startsWith('.env.') &&
+        !base.endsWith('.example') &&
+        !base.endsWith('.development'))
+    )
+  }
+
+  /**
+   * 统一判定路径是否命中受保护段或敏感凭据规则
+   */
+  isBlockedOrSensitivePath(relativePosix: string): boolean {
+    return this.isBlockedPath(relativePosix) || this.isSensitiveFilePath(relativePosix)
+  }
+
+  private normalizeRelativePath(relativePosix: string): string {
+    return relativePosix.replace(/\\/g, '/').replace(/^(\.\/)+/, '').toLowerCase()
+  }
+
   private assertNotBlockedPath(
     relativePosix: string,
     allowSensitive: boolean,
   ): void {
-    const normalized = relativePosix.toLowerCase()
-    for (const seg of BLOCKED_SEGMENTS) {
-      if (
-        normalized === seg ||
-        normalized.startsWith(`${seg}/`) ||
-        normalized.includes(`/${seg}/`) ||
-        normalized.endsWith(`/${seg}`)
-      ) {
-        throw new Error(`安全策略拦截: 禁止访问受保护路径 (${relativePosix})`)
-      }
+    if (this.isBlockedPath(relativePosix)) {
+      throw new Error(`安全策略拦截: 禁止访问受保护路径 (${relativePosix})`)
     }
 
-    if (!allowSensitive) {
-      const base = path.posix.basename(normalized)
-      if (
-        SENSITIVE_BASENAMES.has(base) ||
-        (base.startsWith('.env.') && !base.endsWith('.example') && !base.endsWith('.development'))
-      ) {
-        throw new Error(`安全策略拦截: 禁止直接读取敏感凭据文件 (${relativePosix})`)
-      }
+    if (!allowSensitive && this.isSensitiveFilePath(relativePosix)) {
+      throw new Error(`安全策略拦截: 禁止直接读取敏感凭据文件 (${relativePosix})`)
     }
   }
 }

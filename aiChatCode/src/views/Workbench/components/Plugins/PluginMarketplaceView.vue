@@ -117,10 +117,9 @@
     <!-- 分类双列扁平货架 -->
     <div v-if="visibleShelves.length > 0" class="shelves-stack">
       <section
-        v-for="(shelf, idx) in visibleShelves"
+        v-for="shelf in visibleShelves"
         :key="shelf.category"
         class="shelf-section"
-        :style="{ animationDelay: `${idx * 40}ms` }"
       >
         <header class="shelf-head">
           <h3 class="shelf-title">{{ shelf.title }}</h3>
@@ -592,17 +591,6 @@ const handleInstall = async (item: PluginCatalogEntry) => {
   color: var(--erj-ink-primary);
 }
 
-@keyframes shelf-enter {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
 .shelves-stack {
   display: flex;
   flex-direction: column;
@@ -613,7 +601,6 @@ const handleInstall = async (item: PluginCatalogEntry) => {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  animation: shelf-enter 0.22s var(--erj-ease-spring) both;
 }
 
 .shelf-head {
@@ -781,12 +768,6 @@ const handleInstall = async (item: PluginCatalogEntry) => {
 
   .shelf-grid {
     grid-template-columns: 1fr;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .shelf-section {
-    animation: none;
   }
 }
 </style>

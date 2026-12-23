@@ -1,8 +1,19 @@
 <template>
-  <section class="split-review-island">
+  <section ref="stageRootRef" class="split-review-island">
     <!-- 行 1：极简多文件标签栏（去除冗余 Diff 胶囊） -->
     <header class="split-top-bar">
-      <div class="split-tabs-scroll">
+      <div
+        ref="tabsScrollRef"
+        :class="[
+          'split-tabs-scroll',
+          {
+            'has-left-fade': tabsHasLeftOverflow,
+            'has-right-fade': tabsHasRightOverflow,
+          },
+        ]"
+        @scroll="syncTabsOverflow"
+        @wheel="handleTabsWheel"
+      >
         <div
           v-for="tab in workspaceStore.openTabs"
           :key="tab.relativePath"
@@ -46,7 +57,7 @@
     <div class="git-delivery-bar">
       <div class="git-bar-left">
         <span class="git-summary-text mono-num">
-          <span class="summary-label">未提交更改</span>
+          <span v-if="!isCompactDeliveryBar" class="summary-label">未提交更改</span>
           <span class="add">+{{ displayTotalAdditions }}</span>
           <span class="del">-{{ displayTotalDeletions }}</span>
         </span>
@@ -65,6 +76,7 @@
           :git-summary="workspaceStore.gitSummary"
           :sync-action="workspaceStore.gitSyncAction"
           :workspace-root="workspaceStore.workspaceRoot"
+          :compact="isCompactDeliveryBar"
           @fetch="handleGitFetch"
           @pull="handleGitPull"
           @push="handleGitPush"
@@ -80,18 +92,18 @@
         >
           {{ activeTab.viewMode === 'diff' ? '源码' : 'Diff' }}
         </button>
+      </div>
 
+      <div class="git-bar-right">
         <button
           v-if="activeTab?.isDirty && !activeCommitDiff && layoutStore.splitCenterMode === 'editor'"
           type="button"
-          class="bar-text-btn"
+          class="bar-text-btn save-action-btn"
           @click="handleSave"
         >
           保存
         </button>
-      </div>
 
-      <div class="git-bar-right">
         <button
           type="button"
           class="commit-primary-btn"
@@ -115,7 +127,7 @@
           type="button"
           class="bar-icon-btn"
           :title="rightColumnOpen ? '折叠右侧文件栏' : '展开右侧文件栏'"
-          @click="rightColumnOpen = !rightColumnOpen"
+          @click="toggleRightColumn"
         >
           <PanelRightClose v-if="rightColumnOpen" :size="13.5" :stroke-width="1.55" />
           <PanelRightOpen v-else :size="13.5" :stroke-width="1.55" />
@@ -291,7 +303,7 @@
       </div>
 
       <!-- 最右侧紧凑 Git 变更 / 提交历史 / 目录树栏 -->
-      <aside v-if="rightColumnOpen" class="git-side-column">
+      <aside v-if="rightColumnOpen" :class="['git-side-column', { 'is-overlay': isNarrowStage }]">
         <div class="side-mode-tabs">
           <button
             type="button"
@@ -366,7 +378,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import {
   Code2,
@@ -409,7 +421,110 @@ const terminalStore = useTerminalStore()
 const layoutStore = useWorkbenchLayoutStore()
 const cloudSyncStore = useCloudSyncStore()
 
+const stageRootRef = ref<HTMLElement | null>(null)
+const tabsScrollRef = ref<HTMLElement | null>(null)
+const tabsHasLeftOverflow = ref(false)
+const tabsHasRightOverflow = ref(false)
+const stageWidth = ref(680)
+const manualRightCol = ref<boolean | null>(null)
 const rightColumnOpen = ref(true)
+const isNarrowStage = computed(() => stageWidth.value < 560)
+const isCompactDeliveryBar = computed(() => stageWidth.value < 520)
+let stageResizeObserver: ResizeObserver | null = null
+
+const syncTabsOverflow = () => {
+  const el = tabsScrollRef.value
+  if (!el) return
+  tabsHasLeftOverflow.value = el.scrollLeft > 2
+  tabsHasRightOverflow.value = el.scrollLeft + el.clientWidth < el.scrollWidth - 2
+}
+
+const scrollActiveTabIntoView = () => {
+  const container = tabsScrollRef.value
+  const activeEl = container?.querySelector<HTMLElement>('.stage-tab.active')
+  if (!container || !activeEl) {
+    syncTabsOverflow()
+    return
+  }
+  const cRect = container.getBoundingClientRect()
+  const aRect = activeEl.getBoundingClientRect()
+  if (aRect.left < cRect.left + 14) {
+    container.scrollLeft -= cRect.left + 14 - aRect.left
+  } else if (aRect.right > cRect.right - 14) {
+    container.scrollLeft += aRect.right - (cRect.right - 14)
+  }
+  syncTabsOverflow()
+}
+
+watch(
+  isNarrowStage,
+  (narrow) => {
+    if (manualRightCol.value === null) {
+      rightColumnOpen.value = !narrow
+    }
+  },
+  { immediate: true },
+)
+
+watch(
+  () => [
+    workspaceStore.activeTabPath,
+    layoutStore.splitCenterMode,
+    workspaceStore.openTabs.length,
+  ],
+  () => {
+    scrollActiveTabIntoView()
+  },
+  { flush: 'post' },
+)
+
+const handleTabsWheel = (e: WheelEvent) => {
+  const el = tabsScrollRef.value
+  if (!el || el.scrollWidth <= el.clientWidth || e.deltaY === 0) return
+  el.scrollLeft += e.deltaY
+  syncTabsOverflow()
+  e.preventDefault()
+}
+
+const toggleRightColumn = () => {
+  const next = !rightColumnOpen.value
+  rightColumnOpen.value = next
+  manualRightCol.value = next
+}
+
+onMounted(() => {
+  const rootEl = stageRootRef.value
+  if (!rootEl) return
+  stageWidth.value = Math.round(rootEl.getBoundingClientRect().width) || 680
+  scrollActiveTabIntoView()
+  requestAnimationFrame(() => scrollActiveTabIntoView())
+  if (typeof ResizeObserver !== 'undefined') {
+    stageResizeObserver = new ResizeObserver((entries) => {
+      let rootResized = false
+      for (const entry of entries) {
+        if (entry.target === rootEl && entry.contentRect.width > 0) {
+          const nextWidth = Math.round(entry.contentRect.width)
+          if (nextWidth !== stageWidth.value) {
+            stageWidth.value = nextWidth
+            rootResized = true
+          }
+        }
+      }
+      if (rootResized) {
+        scrollActiveTabIntoView()
+      } else {
+        syncTabsOverflow()
+      }
+    })
+    stageResizeObserver.observe(rootEl)
+    if (tabsScrollRef.value) stageResizeObserver.observe(tabsScrollRef.value)
+  }
+})
+
+onBeforeUnmount(() => {
+  stageResizeObserver?.disconnect()
+  stageResizeObserver = null
+})
 const filterOpen = ref(false)
 const fileFilter = ref('')
 const commitDrawerOpen = ref(false)
@@ -544,6 +659,7 @@ watch(
 const toggleFilterBox = () => {
   if (!rightColumnOpen.value || layoutStore.splitRightTab !== 'changes') {
     rightColumnOpen.value = true
+    manualRightCol.value = true
     layoutStore.splitRightTab = 'changes'
     filterOpen.value = true
     return
@@ -820,7 +936,7 @@ const handleCommitSubmit = async () => {
 <style scoped>
 .split-review-island {
   flex: 1;
-  min-width: 380px;
+  min-width: 0;
   min-height: 0;
   height: 100%;
   background: var(--erj-stage-bg);
@@ -842,16 +958,45 @@ const handleCommitSubmit = async () => {
 
 .split-tabs-scroll {
   flex: 1;
+  height: 100%;
   display: flex;
   align-items: center;
   gap: 2px;
   overflow-x: auto;
+  overflow-y: hidden;
   scrollbar-width: none;
   min-width: 0;
 }
 
 .split-tabs-scroll::-webkit-scrollbar {
   display: none;
+}
+
+.split-tabs-scroll.has-right-fade {
+  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 38px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 38px), transparent 100%);
+}
+
+.split-tabs-scroll.has-left-fade {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 28px, #000 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 28px, #000 100%);
+}
+
+.split-tabs-scroll.has-left-fade.has-right-fade {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 28px,
+    #000 calc(100% - 38px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 28px,
+    #000 calc(100% - 38px),
+    transparent 100%
+  );
 }
 
 .stage-tab {
@@ -862,6 +1007,7 @@ const handleCommitSubmit = async () => {
   background: transparent;
   color: var(--erj-ink-muted);
   font-size: 11.5px;
+  line-height: 1.25;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -959,13 +1105,31 @@ const handleCommitSubmit = async () => {
   justify-content: space-between;
   gap: 8px;
   flex-shrink: 0;
+  overflow: hidden;
 }
 
-.git-bar-left,
+.git-bar-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  white-space: nowrap;
+}
+
+.git-bar-left::-webkit-scrollbar {
+  display: none;
+}
+
 .git-bar-right {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .git-summary-text {
@@ -974,6 +1138,8 @@ const handleCommitSubmit = async () => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .summary-label {
@@ -1003,6 +1169,7 @@ const handleCommitSubmit = async () => {
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .bar-icon-btn:hover,
@@ -1022,10 +1189,15 @@ const handleCommitSubmit = async () => {
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .bar-text-btn:hover {
   background: var(--erj-surface-subtle);
+  color: var(--erj-ink-primary);
+}
+
+.save-action-btn {
   color: var(--erj-ink-primary);
 }
 
@@ -1040,6 +1212,7 @@ const handleCommitSubmit = async () => {
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
+  flex-shrink: 0;
   transition: background-color 0.12s var(--erj-ease-fast);
 }
 
@@ -1081,6 +1254,7 @@ const handleCommitSubmit = async () => {
 }
 
 .split-main-body {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -1117,12 +1291,21 @@ const handleCommitSubmit = async () => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+.conflict-banner > span {
+  flex: 1 1 220px;
+  min-width: 0;
+  line-height: 1.45;
 }
 
 .conflict-btns {
   display: flex;
   gap: 6px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
 }
 
 .conflict-btn {
@@ -1133,6 +1316,10 @@ const handleCommitSubmit = async () => {
   background: var(--erj-surface);
   color: var(--erj-amber-ink);
   font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
 }
 
@@ -1256,6 +1443,16 @@ const handleCommitSubmit = async () => {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+.git-side-column.is-overlay {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 16;
+  width: min(226px, calc(100% - 36px));
+  box-shadow: var(--erj-shadow-popover);
 }
 
 .side-mode-tabs {

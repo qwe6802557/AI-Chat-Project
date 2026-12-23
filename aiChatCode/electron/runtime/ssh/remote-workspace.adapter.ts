@@ -44,6 +44,12 @@ export interface RemoteWorkspaceDelegate {
     baseBranch?: string
     copyEnvFiles?: boolean
   }) => Promise<GitWorktreeCreateResult>
+  finalizeWorkerWorktree: (params: {
+    worktreePath: string
+    baseBranch?: string
+    role: string
+    discard?: boolean
+  }) => Promise<{ outcome: 'cleaned' | 'committed' | 'kept'; commitHash?: string }>
   forRemotePath: (nextRemotePath: string) => RemoteWorkspaceDelegate
 }
 
@@ -227,6 +233,24 @@ export function createRemoteWorkspaceDelegate(params: {
         worktreePath: formatSshWorkspaceUri(hostId, res.worktreePath),
         parentRepoRoot: formatSshWorkspaceUri(hostId, res.parentRepoRoot),
       }
+    },
+
+    async finalizeWorkerWorktree(finParams) {
+      return sshManager.call<{
+        outcome: 'cleaned' | 'committed' | 'kept'
+        commitHash?: string
+      }>(
+        hostId,
+        'git:worktree-finalize-worker',
+        {
+          workspaceRoot: remotePath,
+          worktreePath: finParams.worktreePath,
+          baseBranch: finParams.baseBranch,
+          role: finParams.role,
+          discard: finParams.discard,
+        },
+        { timeoutMs: 60_000 },
+      )
     },
 
     forRemotePath(nextRemotePath: string) {

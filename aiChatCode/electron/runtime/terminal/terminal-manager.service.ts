@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import crypto from 'node:crypto'
 import { createRequire } from 'node:module'
 import path from 'node:path'
+import { StringDecoder } from 'node:string_decoder'
 import { pathToFileURL } from 'node:url'
 import type {
   CommandExecResult,
@@ -333,28 +334,56 @@ export class TerminalManagerService {
 
     return new Promise<CommandExecResult>((resolve) => {
       const shell = process.platform === 'win32' ? 'powershell.exe' : '/bin/bash'
+      // Windows PowerShell 非交互命令默认走系统 OEM 代码页，注入 UTF-8 输出编码避免中文乱码
       const shellArgs =
         process.platform === 'win32'
-          ? ['-NoLogo', '-NoProfile', '-Command', params.command]
+          ? [
+              '-NoLogo',
+              '-NoProfile',
+              '-NonInteractive',
+              '-OutputFormat',
+              'Text',
+              '-EncodedCommand',
+              Buffer.from(
+                `$ProgressPreference = 'SilentlyContinue'; [Console]::InputEncoding = [Console]::OutputEncoding = $OutputEncoding = [System.Text.UTF8Encoding]::new($false); ${params.command}`,
+                'utf16le',
+              ).toString('base64'),
+            ]
           : ['-lc', params.command]
 
       const child = spawn(shell, shellArgs, {
         cwd: params.cwd,
-        env: process.env,
+        env: {
+          ...process.env,
+          PYTHONIOENCODING: process.env.PYTHONIOENCODING || 'utf-8',
+        },
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
         detached: process.platform !== 'win32',
       })
 
+      const stdoutDecoder = new StringDecoder('utf8')
+      const stderrDecoder = new StringDecoder('utf8')
       let rawOutput = ''
       let timedOut = false
       let finished = false
+
+      const appendText = (str: string) => {
+        if (!str) return
+        // 内存中保护硬上限 256 KB，避免极端输出 OOM
+        if (rawOutput.length < 256 * 1024) {
+          rawOutput += str
+        }
+        params.onOutput?.(str)
+      }
 
       const finish = (exitCode: number) => {
         if (finished) return
         finished = true
         clearTimeout(timer)
         params.abortSignal?.removeEventListener('abort', onAbort)
+        appendText(stdoutDecoder.end())
+        appendText(stderrDecoder.end())
         const { text, truncated } = truncateCommandOutput(rawOutput)
         resolve({
           exitCode,
@@ -386,19 +415,14 @@ export class TerminalManagerService {
         finish(124)
       }, timeoutMs)
 
-      const appendChunk = (chunk: Buffer | string) => {
-        const str = typeof chunk === 'string' ? chunk : chunk.toString('utf8')
-        // 内存中保护硬上限 256 KB，避免极端输出 OOM
-        if (rawOutput.length < 256 * 1024) {
-          rawOutput += str
-        }
-        params.onOutput?.(str)
-      }
-
-      child.stdout?.on('data', appendChunk)
-      child.stderr?.on('data', appendChunk)
+      child.stdout?.on('data', (chunk: Buffer | string) => {
+        appendText(typeof chunk === 'string' ? chunk : stdoutDecoder.write(chunk))
+      })
+      child.stderr?.on('data', (chunk: Buffer | string) => {
+        appendText(typeof chunk === 'string' ? chunk : stderrDecoder.write(chunk))
+      })
       child.on('error', (err) => {
-        appendChunk(`\n[进程启动异常]: ${err.message}`)
+        appendText(`\n[进程启动异常]: ${err.message}`)
         finish(1)
       })
       child.on('close', (code) => {

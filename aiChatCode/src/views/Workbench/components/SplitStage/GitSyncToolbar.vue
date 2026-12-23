@@ -1,5 +1,5 @@
 <template>
-  <div v-if="gitSummary.isGitRepo" class="git-sync-toolbar">
+  <div v-if="gitSummary.isGitRepo" :class="['git-sync-toolbar', { 'is-compact': compact }]">
     <span
       :class="['branch-chip', 'mono-num', { 'is-worktree': gitSummary.isWorktree }]"
       :title="branchTooltip"
@@ -19,7 +19,7 @@
       <span v-if="behindCount > 0" class="behind">↓{{ behindCount }}</span>
     </span>
 
-    <div class="sync-btn-group">
+    <div v-if="!(compact && !gitSummary.hasRemote)" class="sync-btn-group">
       <button
         type="button"
         class="sync-icon-btn"
@@ -111,6 +111,7 @@ const props = defineProps<{
   gitSummary: WorkspaceGitSummary
   syncAction: '' | 'fetch' | 'pull' | 'push'
   workspaceRoot: string
+  compact?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -140,12 +141,12 @@ const branchTooltip = computed(() => {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  min-width: 0;
+  flex-shrink: 0;
 }
 
 .branch-chip {
   height: 22px;
-  max-width: 156px;
+  max-width: 132px;
   padding: 0 7px;
   border-radius: var(--erj-radius-sm);
   border: 1px solid var(--erj-border-subtle);
@@ -156,6 +157,10 @@ const branchTooltip = computed(() => {
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
+}
+
+.git-sync-toolbar.is-compact .branch-chip {
+  max-width: 96px;
 }
 
 .branch-chip.is-worktree {
@@ -230,7 +235,7 @@ const branchTooltip = computed(() => {
 }
 
 .sync-icon-btn:disabled {
-  opacity: 0.38;
+  opacity: 0.72;
   cursor: not-allowed;
 }
 

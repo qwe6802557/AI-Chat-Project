@@ -283,15 +283,19 @@ const confirmDiscard = (relPath: string) => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   font-size: 11px;
   font-weight: 600;
   color: var(--erj-ink-subtle);
+  white-space: nowrap;
 }
 
 .group-title {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  min-width: 0;
+  white-space: nowrap;
 }
 
 .group-count {
@@ -307,6 +311,8 @@ const confirmDiscard = (relPath: string) => {
   padding: 1px 5px;
   border-radius: 4px;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .group-act-btn:hover {

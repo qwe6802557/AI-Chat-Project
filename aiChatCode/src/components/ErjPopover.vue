@@ -1,5 +1,9 @@
 <template>
-  <span ref="triggerWrapRef" class="erj-popover-trigger-wrap" @click="handleTriggerClick">
+  <span
+    ref="triggerWrapRef"
+    :class="['erj-popover-trigger-wrap', { 'is-shrinkable': shrinkable }]"
+    @click="handleTriggerClick"
+  >
     <slot name="trigger" :open="isOpen" />
   </span>
 
@@ -41,6 +45,7 @@ const props = withDefaults(
     closeOnSelect?: boolean
     disabled?: boolean
     plain?: boolean
+    shrinkable?: boolean
   }>(),
   {
     open: undefined,
@@ -51,6 +56,7 @@ const props = withDefaults(
     closeOnSelect: true,
     disabled: false,
     plain: false,
+    shrinkable: false,
   },
 )
 
@@ -192,7 +198,14 @@ defineExpose({ close, toggle })
 .erj-popover-trigger-wrap {
   display: inline-flex;
   align-items: center;
-  min-width: 0;
+  flex-shrink: 0;
+  max-width: 100%;
+}
+
+.erj-popover-trigger-wrap.is-shrinkable {
+  flex: 0 1 auto;
+  min-width: 58px;
+  overflow: hidden;
 }
 </style>
 

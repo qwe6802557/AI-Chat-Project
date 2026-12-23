@@ -62,6 +62,7 @@ export interface WorkspaceTreeNode {
   path: string
   relativePath: string
   type: 'file' | 'directory'
+  hasChildren?: boolean
   children?: WorkspaceTreeNode[]
 }
 
@@ -1180,7 +1181,8 @@ export interface SshLogEntry {
  */
 export type RuntimeRequest =
   | { id: string; type: 'workspace:set-root'; rootPath: string }
-  | { id: string; type: 'workspace:list-tree'; maxDepth?: number }
+  | { id: string; type: 'workspace:list-tree'; relativePath?: string; maxDepth?: number }
+  | { id: string; type: 'workspace:list-files'; query?: string; maxResults?: number }
   | {
       id: string
       type: 'workspace:resolve-file'

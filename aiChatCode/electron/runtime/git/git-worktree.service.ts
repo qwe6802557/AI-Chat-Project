@@ -35,6 +35,20 @@ export interface RemoveWorktreeParams {
   releaseHandles?: (dirPath: string) => Promise<void>
 }
 
+export interface FinalizeWorkerWorktreeParams {
+  repoRoot: string
+  worktreePath: string
+  baseBranch?: string
+  role: string
+  discard?: boolean
+  releaseHandles?: (dirPath: string) => Promise<void>
+}
+
+export interface FinalizeWorkerWorktreeResult {
+  outcome: 'cleaned' | 'committed' | 'kept'
+  commitHash?: string
+}
+
 function slugifyBranchName(branch: string): string {
   const cleaned = branch
     .trim()
@@ -458,5 +472,81 @@ export class GitWorktreeService {
       deletedBranch,
       parentRepoRoot: mainItem.path,
     }
+  }
+
+  /**
+   * 收尾 worker 子代理的隔离 Worktree：失败/无净改动自动卸载清理，有改动自动提交快照以衔接回流合并
+   */
+  async finalizeWorkerWorktree(
+    params: FinalizeWorkerWorktreeParams,
+  ): Promise<FinalizeWorkerWorktreeResult> {
+    if (params.discard) {
+      await this.removeWorktree({
+        repoRoot: params.repoRoot,
+        worktreePath: params.worktreePath,
+        deleteBranch: true,
+        forceDeleteBranch: true,
+        forceRemove: true,
+        releaseHandles: params.releaseHandles,
+      })
+      return { outcome: 'cleaned' }
+    }
+
+    const statusOut = (
+      await execGit(params.worktreePath, ['status', '--porcelain=v1'])
+    ).trim()
+    if (statusOut.length > 0) {
+      await execGit(params.worktreePath, ['add', '-A'])
+      const staged = (
+        await execGit(params.worktreePath, ['diff', '--cached', '--name-only'])
+      ).trim()
+      if (staged.length > 0) {
+        const userName = (
+          await execGit(params.worktreePath, ['config', '--get', 'user.name']).catch(() => '')
+        ).trim()
+        const userEmail = (
+          await execGit(params.worktreePath, ['config', '--get', 'user.email']).catch(() => '')
+        ).trim()
+        const identityArgs =
+          userName && userEmail
+            ? []
+            : ['-c', 'user.name=ERJ Worker', '-c', 'user.email=worker@erjcode.local']
+        await execGit(params.worktreePath, [
+          ...identityArgs,
+          'commit',
+          '-m',
+          `chore(subagent): ${params.role} 隔离变更快照`,
+        ])
+        const commitHash = (
+          await execGit(params.worktreePath, ['rev-parse', '--short', 'HEAD'])
+        ).trim()
+        return { outcome: 'committed', commitHash }
+      }
+    }
+
+    const baseRef = params.baseBranch?.trim()
+    let aheadCount = 0
+    if (baseRef && baseRef !== 'HEAD') {
+      const aheadRaw = (
+        await execGit(params.worktreePath, ['rev-list', '--count', `${baseRef}..HEAD`]).catch(
+          () => '0',
+        )
+      ).trim()
+      aheadCount = Number(aheadRaw) || 0
+    }
+
+    if (aheadCount === 0) {
+      await this.removeWorktree({
+        repoRoot: params.repoRoot,
+        worktreePath: params.worktreePath,
+        deleteBranch: true,
+        forceDeleteBranch: true,
+        forceRemove: true,
+        releaseHandles: params.releaseHandles,
+      })
+      return { outcome: 'cleaned' }
+    }
+
+    return { outcome: 'kept' }
   }
 }

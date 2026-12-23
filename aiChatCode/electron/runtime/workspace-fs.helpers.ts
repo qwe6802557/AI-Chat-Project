@@ -1,6 +1,8 @@
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
+import fg from 'fast-glob'
+import ignore from 'ignore'
 import type {
   LocalImageMimeType,
   WorkspaceImageFilePayload,
@@ -8,7 +10,12 @@ import type {
   WorkspaceSymbolMatch,
   WorkspaceTreeNode,
 } from '../ipc/protocol'
+import {
+  decodeWorkspaceTextBuffer,
+  looksLikeBinaryBuffer,
+} from './files/text-encoding.helper'
 import type { WorkspaceGuard } from './security/workspace-guard'
+import { resolveRipgrepBinary, runRipgrep } from './tools/ripgrep.helper'
 
 export const IGNORED_TREE_DIRS = new Set([
   '.git',
@@ -21,8 +28,164 @@ export const IGNORED_TREE_DIRS = new Set([
   'build',
 ])
 
+const IGNORED_FAST_GLOB_PATTERNS = [
+  '**/.git/**',
+  '**/.ssh/**',
+  '**/node_modules/**',
+  '**/dist/**',
+  '**/dist-electron/**',
+  '**/release/**',
+  '**/coverage/**',
+  '**/.dart_tool/**',
+  '**/build/**',
+]
+
+const RIPGREP_EXCLUDES = [
+  '--glob=!.git/**',
+  '--glob=!.ssh/**',
+  '--glob=!node_modules/**',
+  '--glob=!dist/**',
+  '--glob=!dist-electron/**',
+  '--glob=!release/**',
+  '--glob=!coverage/**',
+  '--glob=!.dart_tool/**',
+  '--glob=!build/**',
+]
+
+const MAX_DIR_ENTRIES = 500
+
+const SYMBOL_RG_PATTERN =
+  '^\\s*(export\\s+)?(default\\s+)?(async\\s+)?(function|class|interface|type|const)\\s+[A-Za-z_$][A-Za-z0-9_$]*'
+
 const SYMBOL_DECL_RE =
   /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(function|class|interface|type|const)\s+([A-Za-z_$][A-Za-z0-9_$]*)/
+
+interface ScopedGitignoreRule {
+  baseRelPosix: string
+  matcher: ReturnType<typeof ignore>
+}
+
+export interface NestedGitignoreMatcher {
+  isIgnored: (workspaceRelPosix: string, isDir?: boolean) => boolean
+}
+
+function normalizePosixRel(raw: string): string {
+  return raw.replace(/\\/g, '/').replace(/^(\.\/)+/, '').replace(/\/+$/, '')
+}
+
+function parseRipgrepLine(
+  line: string,
+): { relativePath: string; line: number; preview: string } | null {
+  const match = /^(.+?):(\d+):(.*)$/.exec(line)
+  if (!match?.[1] || !match[2]) return null
+  const relativePath = normalizePosixRel(match[1])
+  if (!relativePath) return null
+  return {
+    relativePath,
+    line: Number(match[2]),
+    preview: match[3] || '',
+  }
+}
+
+function rankFilePath(relPath: string, needle: string): number {
+  const lower = relPath.toLowerCase()
+  const base = path.posix.basename(lower)
+  if (base.startsWith(needle)) return 0
+  if (base.includes(needle)) return 1
+  if (lower.includes(needle)) return 2
+  return 3
+}
+
+/**
+ * 收集工作区根至目标目录及子目录层级内的 .gitignore，按由浅到深顺序叠加判定
+ */
+export async function createNestedGitignoreMatcher(
+  workspaceRoot: string,
+  targetDirAbs: string,
+  maxDepth = 6,
+): Promise<NestedGitignoreMatcher> {
+  const rootAbs = path.resolve(workspaceRoot)
+  const targetAbs = path.resolve(targetDirAbs)
+  const ruleMap = new Map<string, ReturnType<typeof ignore>>()
+
+  const loadIgnoreFile = async (dirAbs: string): Promise<void> => {
+    const baseRel = normalizePosixRel(path.relative(rootAbs, dirAbs)) || '.'
+    if (ruleMap.has(baseRel)) return
+    try {
+      const content = await fsp.readFile(path.join(dirAbs, '.gitignore'), 'utf8')
+      const matcher = ignore()
+      matcher.add(content)
+      ruleMap.set(baseRel, matcher)
+    } catch {
+      // 目录无 .gitignore 时跳过
+    }
+  }
+
+  await loadIgnoreFile(rootAbs)
+  const targetRel = normalizePosixRel(path.relative(rootAbs, targetAbs))
+  if (targetRel && targetRel !== '.' && !targetRel.startsWith('..')) {
+    let cursor = rootAbs
+    for (const seg of targetRel.split('/')) {
+      cursor = path.join(cursor, seg)
+      await loadIgnoreFile(cursor)
+    }
+  }
+
+  try {
+    const nestedFiles = await fg('**/.gitignore', {
+      cwd: targetAbs,
+      deep: maxDepth,
+      onlyFiles: true,
+      dot: true,
+      ignore: IGNORED_FAST_GLOB_PATTERNS,
+    })
+    for (const relFile of nestedFiles) {
+      await loadIgnoreFile(path.dirname(path.join(targetAbs, relFile)))
+    }
+  } catch {
+    // 嵌套扫描受权限限制时保留已加载的祖先规则
+  }
+
+  const orderedRules: ScopedGitignoreRule[] = Array.from(ruleMap.entries())
+    .map(([baseRelPosix, matcher]) => ({ baseRelPosix, matcher }))
+    .sort((a, b) => {
+      const depthA = a.baseRelPosix === '.' ? 0 : a.baseRelPosix.split('/').length
+      const depthB = b.baseRelPosix === '.' ? 0 : b.baseRelPosix.split('/').length
+      return depthA - depthB
+    })
+
+  return {
+    isIgnored(workspaceRelPosix: string, isDir = false): boolean {
+      const clean = normalizePosixRel(workspaceRelPosix)
+      if (!clean) return false
+      let ignored = false
+      for (const rule of orderedRules) {
+        let relToBase = ''
+        if (rule.baseRelPosix === '.') {
+          relToBase = clean
+        } else if (clean.startsWith(`${rule.baseRelPosix}/`)) {
+          relToBase = clean.slice(rule.baseRelPosix.length + 1)
+        } else {
+          continue
+        }
+        const testPath = isDir ? `${relToBase}/` : relToBase
+        const result = rule.matcher.test(testPath)
+        if (result.ignored) ignored = true
+        if (result.unignored) ignored = false
+      }
+      return ignored
+    },
+  }
+}
+
+async function directoryHasVisibleEntries(dirPath: string): Promise<boolean> {
+  try {
+    const entries = await fsp.readdir(dirPath, { withFileTypes: true })
+    return entries.some((e) => !IGNORED_TREE_DIRS.has(e.name))
+  } catch {
+    return false
+  }
+}
 
 const IMAGE_MIME_MAP: Record<string, LocalImageMimeType> = {
   '.png': 'image/png',
@@ -152,7 +315,7 @@ export async function resolveWorkspaceFileReference(
 }
 
 /**
- * 构建工作区受控目录树
+ * 构建工作区受控目录树，超深目录标记 hasChildren 供前端点击懒加载
  */
 export async function buildDirectoryTree(
   dirPath: string,
@@ -172,21 +335,30 @@ export async function buildDirectoryTree(
     })
 
   const nodes: WorkspaceTreeNode[] = []
-  for (const entry of sorted.slice(0, 150)) {
+  for (const entry of sorted.slice(0, MAX_DIR_ENTRIES)) {
     const fullPath = path.join(dirPath, entry.name)
     const relativePath = path.relative(rootPath, fullPath).split(path.sep).join('/')
     if (entry.isDirectory()) {
-      const children =
-        depth < maxDepth
-          ? await buildDirectoryTree(fullPath, rootPath, depth + 1, maxDepth)
-          : []
-      nodes.push({
-        name: entry.name,
-        path: fullPath,
-        relativePath,
-        type: 'directory',
-        children,
-      })
+      if (depth < maxDepth) {
+        const children = await buildDirectoryTree(fullPath, rootPath, depth + 1, maxDepth)
+        nodes.push({
+          name: entry.name,
+          path: fullPath,
+          relativePath,
+          type: 'directory',
+          hasChildren: children.length > 0,
+          children,
+        })
+      } else {
+        const hasChildren = await directoryHasVisibleEntries(fullPath)
+        nodes.push({
+          name: entry.name,
+          path: fullPath,
+          relativePath,
+          type: 'directory',
+          hasChildren,
+        })
+      }
     } else {
       nodes.push({
         name: entry.name,
@@ -200,34 +372,139 @@ export async function buildDirectoryTree(
 }
 
 /**
- * 工作区轻量全文检索
+ * 枚举工作区全部可见文件（优先 rg --files 遵循多级 .gitignore 且不限目录深度）
+ */
+export async function listWorkspaceFiles(
+  guard: WorkspaceGuard,
+  options: { query?: string; maxResults?: number } = {},
+): Promise<string[]> {
+  const rootPath = guard.getRoot()
+  const maxResults = Math.min(20_000, Math.max(10, options.maxResults ?? 12_000))
+  const needle = options.query?.trim().toLowerCase() || ''
+  let files: string[] = []
+
+  const rgBinary = await resolveRipgrepBinary()
+  if (rgBinary) {
+    try {
+      const { stdout } = await runRipgrep(
+        rgBinary,
+        ['--files', '--no-require-git', '--color=never', ...RIPGREP_EXCLUDES],
+        rootPath,
+      )
+      files = stdout
+        .split(/\r?\n/)
+        .map((line) => normalizePosixRel(line))
+        .filter((rel) => Boolean(rel) && !guard.isBlockedPath(rel))
+    } catch {
+      files = []
+    }
+  }
+
+  if (files.length === 0) {
+    const gitignore = await createNestedGitignoreMatcher(rootPath, rootPath, 20)
+    const walk = async (dirPath: string, depth: number): Promise<void> => {
+      if (depth > 20 || files.length >= 20_000) return
+      const entries = await fsp.readdir(dirPath, { withFileTypes: true }).catch(() => [])
+      for (const entry of entries) {
+        if (files.length >= 20_000) return
+        if (IGNORED_TREE_DIRS.has(entry.name)) continue
+        const fullPath = path.join(dirPath, entry.name)
+        const rel = normalizePosixRel(path.relative(rootPath, fullPath))
+        if (!rel || guard.isBlockedPath(rel)) continue
+        if (entry.isDirectory()) {
+          if (gitignore.isIgnored(rel, true)) continue
+          await walk(fullPath, depth + 1)
+        } else if (entry.isFile() && !gitignore.isIgnored(rel, false)) {
+          files.push(rel)
+        }
+      }
+    }
+    await walk(rootPath, 1)
+  }
+
+  if (needle) {
+    files = files
+      .filter((rel) => rel.toLowerCase().includes(needle))
+      .sort((a, b) => rankFilePath(a, needle) - rankFilePath(b, needle) || a.localeCompare(b))
+  } else {
+    files.sort((a, b) => a.localeCompare(b))
+  }
+
+  return files.slice(0, maxResults)
+}
+
+/**
+ * 工作区全文检索（优先 ripgrep 无深度上限，自动过滤受保护与敏感凭据文件）
  */
 export async function searchWorkspaceText(
-  rootPath: string,
+  guard: WorkspaceGuard,
   query: string,
   maxResults = 40,
 ): Promise<WorkspaceSearchMatch[]> {
-  const needle = query.trim().toLowerCase()
+  const trimmed = query.trim()
+  const needle = trimmed.toLowerCase()
   if (!needle) return []
+  const rootPath = guard.getRoot()
   const matches: WorkspaceSearchMatch[] = []
 
+  const rgBinary = await resolveRipgrepBinary()
+  if (rgBinary) {
+    try {
+      const { stdout } = await runRipgrep(
+        rgBinary,
+        [
+          '--line-number',
+          '--no-heading',
+          '--no-require-git',
+          '--color=never',
+          '--fixed-strings',
+          '--ignore-case',
+          '--max-count=20',
+          '--max-filesize=512K',
+          ...RIPGREP_EXCLUDES,
+          '--',
+          trimmed,
+          '.',
+        ],
+        rootPath,
+      )
+      for (const rawLine of stdout.split(/\r?\n/)) {
+        if (!rawLine) continue
+        const parsed = parseRipgrepLine(rawLine)
+        if (!parsed || guard.isBlockedOrSensitivePath(parsed.relativePath)) continue
+        matches.push({
+          relativePath: parsed.relativePath,
+          line: parsed.line,
+          preview: parsed.preview.trim().slice(0, 140),
+        })
+        if (matches.length >= maxResults) break
+      }
+      return matches
+    } catch {
+      // 无可用 rg 进程时回退到 Node 遍历
+    }
+  }
+
   const walk = async (dirPath: string, depth: number): Promise<void> => {
-    if (depth > 6 || matches.length >= maxResults) return
+    if (depth > 16 || matches.length >= maxResults) return
     const entries = await fsp.readdir(dirPath, { withFileTypes: true }).catch(() => [])
     for (const entry of entries) {
       if (matches.length >= maxResults) return
       if (IGNORED_TREE_DIRS.has(entry.name)) continue
       const fullPath = path.join(dirPath, entry.name)
+      const relativePath = normalizePosixRel(path.relative(rootPath, fullPath))
+      if (!relativePath || guard.isBlockedPath(relativePath)) continue
       if (entry.isDirectory()) {
         await walk(fullPath, depth + 1)
         continue
       }
+      if (guard.isSensitiveFilePath(relativePath)) continue
       const stat = await fsp.stat(fullPath).catch(() => null)
       if (!stat || stat.size > 512 * 1024) continue
-      const content = await fsp.readFile(fullPath, 'utf8').catch(() => '')
-      if (!content || content.includes('\u0000')) continue
-      const lines = content.split(/\r?\n/)
-      const relativePath = path.relative(rootPath, fullPath).split(path.sep).join('/')
+      const rawBuf = await fsp.readFile(fullPath).catch(() => null)
+      if (!rawBuf || looksLikeBinaryBuffer(rawBuf)) continue
+      const { text } = decodeWorkspaceTextBuffer(rawBuf)
+      const lines = text.split(/\r?\n/)
       for (let i = 0; i < lines.length; i += 1) {
         const lineText = lines[i] || ''
         if (lineText.toLowerCase().includes(needle)) {
@@ -247,35 +524,88 @@ export async function searchWorkspaceText(
 }
 
 /**
- * 扫描工作区代码符号定义，供 @symbol 检索使用
+ * 扫描工作区代码符号定义（优先 ripgrep 无深度上限，供 @symbol 检索使用）
  */
 export async function searchWorkspaceSymbols(
-  rootPath: string,
+  guard: WorkspaceGuard,
   query: string,
   maxResults = 30,
 ): Promise<WorkspaceSymbolMatch[]> {
   const needle = query.trim().toLowerCase()
+  const rootPath = guard.getRoot()
   const results: WorkspaceSymbolMatch[] = []
-  const allowedExt = new Set(['.ts', '.tsx', '.js', '.jsx', '.vue', '.mts', '.cts'])
 
+  const rgBinary = await resolveRipgrepBinary()
+  if (rgBinary) {
+    try {
+      const { stdout } = await runRipgrep(
+        rgBinary,
+        [
+          '--line-number',
+          '--no-heading',
+          '--no-require-git',
+          '--color=never',
+          '--max-filesize=384K',
+          '--glob=*.ts',
+          '--glob=*.tsx',
+          '--glob=*.js',
+          '--glob=*.jsx',
+          '--glob=*.vue',
+          '--glob=*.mts',
+          '--glob=*.cts',
+          ...RIPGREP_EXCLUDES,
+          '--',
+          SYMBOL_RG_PATTERN,
+          '.',
+        ],
+        rootPath,
+      )
+      for (const rawLine of stdout.split(/\r?\n/)) {
+        if (!rawLine) continue
+        const parsed = parseRipgrepLine(rawLine)
+        if (!parsed || guard.isBlockedOrSensitivePath(parsed.relativePath)) continue
+        const m = parsed.preview.match(SYMBOL_DECL_RE)
+        if (!m) continue
+        const kind = m[1] as WorkspaceSymbolMatch['kind']
+        const name = m[2]
+        if (needle && !name.toLowerCase().includes(needle)) continue
+        results.push({
+          name,
+          kind,
+          relativePath: parsed.relativePath,
+          line: parsed.line,
+          preview: parsed.preview.trim().slice(0, 120),
+        })
+        if (results.length >= maxResults) break
+      }
+      return results
+    } catch {
+      // 无可用 rg 进程时回退到 Node 遍历
+    }
+  }
+
+  const allowedExt = new Set(['.ts', '.tsx', '.js', '.jsx', '.vue', '.mts', '.cts'])
   const walk = async (dirPath: string, depth: number): Promise<void> => {
-    if (depth > 6 || results.length >= maxResults) return
+    if (depth > 16 || results.length >= maxResults) return
     const entries = await fsp.readdir(dirPath, { withFileTypes: true }).catch(() => [])
     for (const entry of entries) {
       if (results.length >= maxResults) return
       if (IGNORED_TREE_DIRS.has(entry.name)) continue
       const fullPath = path.join(dirPath, entry.name)
+      const relativePath = normalizePosixRel(path.relative(rootPath, fullPath))
+      if (!relativePath || guard.isBlockedPath(relativePath)) continue
       if (entry.isDirectory()) {
         await walk(fullPath, depth + 1)
         continue
       }
+      if (guard.isSensitiveFilePath(relativePath)) continue
       if (!allowedExt.has(path.extname(entry.name).toLowerCase())) continue
       const stat = await fsp.stat(fullPath).catch(() => null)
       if (!stat || stat.size > 384 * 1024) continue
-      const content = await fsp.readFile(fullPath, 'utf8').catch(() => '')
-      if (!content) continue
-      const lines = content.split(/\r?\n/)
-      const relativePath = path.relative(rootPath, fullPath).split(path.sep).join('/')
+      const rawBuf = await fsp.readFile(fullPath).catch(() => null)
+      if (!rawBuf || looksLikeBinaryBuffer(rawBuf)) continue
+      const { text } = decodeWorkspaceTextBuffer(rawBuf)
+      const lines = text.split(/\r?\n/)
       for (let i = 0; i < lines.length; i += 1) {
         const lineText = lines[i] || ''
         const m = lineText.match(SYMBOL_DECL_RE)

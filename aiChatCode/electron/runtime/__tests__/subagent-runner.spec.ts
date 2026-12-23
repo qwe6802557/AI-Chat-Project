@@ -332,6 +332,7 @@ describe('SubagentRunnerService 与 delegate_subagent 编排', () => {
         baseBranch: 'main',
         copiedEnvFiles: [],
       }),
+      finalizeWorkerWorktree: async () => ({ outcome: 'committed', commitHash: 'abc1234' }),
       forRemotePath: (nextPath) => makeDelegate(nextPath),
     })
 
@@ -390,4 +391,115 @@ describe('SubagentRunnerService 与 delegate_subagent 编排', () => {
       },
     ])
   })
+
+  it('worker 子代理在零改动与异常失败时自动清理 Worktree，在有改动时自动提交以衔接回流合并', async () => {
+    const repo = await makeTempDir('erj-sub-wt-clean-')
+    const userData = await makeTempDir('erj-sub-wt-clean-data-')
+    await initGitRepo(repo)
+
+    const wtService = new GitWorktreeService(userData)
+    const runner = new SubagentRunnerService(
+      new ToolRegistryService(),
+      new CheckpointService(),
+      new TerminalManagerService(),
+      wtService,
+    )
+
+    const zeroChangeRes = await runner.runSubagent({
+      input: { role: '无改动探索', task: '检查即可', mode: 'worker', worktreeBranch: 'wt/sub-empty' },
+      parentGuard: new WorkspaceGuard(repo),
+      provider: {
+        name: 'mock-empty',
+        async streamCompletion() {
+          return {
+            answer: '无需改动',
+            reasoning: '',
+            toolCalls: [],
+            finishReason: 'stop',
+            usage: null,
+            charge: null,
+            creditsSnapshot: null,
+          }
+        },
+      },
+      modelId: 'mock',
+      abortSignal: new AbortController().signal,
+    })
+    expect(zeroChangeRes.ok).toBe(true)
+    expect(zeroChangeRes.snapshot.worktreePath).toBeUndefined()
+    expect(zeroChangeRes.summary).toContain('无净改动已清理 Worktree')
+
+    const failRes = await runner.runSubagent({
+      input: { role: '失败任务', task: '触发异常', mode: 'worker', worktreeBranch: 'wt/sub-fail' },
+      parentGuard: new WorkspaceGuard(repo),
+      provider: {
+        name: 'mock-fail',
+        async streamCompletion() {
+          throw new Error('simulated worker failure')
+        },
+      },
+      modelId: 'mock',
+      abortSignal: new AbortController().signal,
+    })
+    expect(failRes.ok).toBe(false)
+    expect(failRes.snapshot.worktreePath).toBeUndefined()
+    expect(await wtService.listWorktrees(repo)).toHaveLength(1)
+
+    let commitTurn = 0
+    const dirtyRes = await runner.runSubagent({
+      input: { role: '提交闭环', task: '新增 feature.ts', mode: 'worker', worktreeBranch: 'wt/sub-commit' },
+      parentGuard: new WorkspaceGuard(repo),
+      provider: {
+        name: 'mock-commit',
+        async streamCompletion() {
+          commitTurn += 1
+          if (commitTurn === 1) {
+            return {
+              answer: '',
+              reasoning: '',
+              toolCalls: [
+                {
+                  id: 'wc1',
+                  name: 'write_file',
+                  arguments: JSON.stringify({
+                    path: 'feature.ts',
+                    content: 'export const committed = true\n',
+                  }),
+                },
+              ],
+              finishReason: 'tool_calls',
+              usage: null,
+              charge: null,
+              creditsSnapshot: null,
+            }
+          }
+          return {
+            answer: '已创建 feature.ts',
+            reasoning: '',
+            toolCalls: [],
+            finishReason: 'stop',
+            usage: null,
+            charge: null,
+            creditsSnapshot: null,
+          }
+        },
+      },
+      modelId: 'mock',
+      abortSignal: new AbortController().signal,
+    })
+    expect(dirtyRes.ok).toBe(true)
+    expect(dirtyRes.snapshot.worktreePath).toBeTruthy()
+    expect(dirtyRes.summary).toContain('已提交')
+
+    const mergeRes = await wtService.mergeWorktreeBack({
+      worktreePath: dirtyRes.snapshot.worktreePath!,
+      targetBranch: 'main',
+      strategy: 'squash',
+      cleanupAfterMerge: true,
+    })
+    expect(mergeRes.merged).toBe(true)
+    expect(mergeRes.cleanedUp).toBe(true)
+    expect(await fsp.readFile(path.join(repo, 'feature.ts'), 'utf8')).toContain('committed = true')
+    expect(await wtService.listWorktrees(repo)).toHaveLength(1)
+  }, 45_000)
 })

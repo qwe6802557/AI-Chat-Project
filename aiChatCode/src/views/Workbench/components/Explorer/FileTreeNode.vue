@@ -10,7 +10,7 @@
       @click="handleClick"
     >
       <span class="chevron-slot">
-        <template v-if="node.type === 'directory'">
+        <template v-if="node.type === 'directory' && hasExpandableChildren">
           <ChevronDown v-if="expanded" :size="13" :stroke-width="1.6" />
           <ChevronRight v-else :size="13" :stroke-width="1.6" />
         </template>
@@ -44,6 +44,7 @@
 import { computed, ref, watch } from 'vue'
 import { ChevronDown, ChevronRight, FileCode2, Folder } from 'lucide-vue-next'
 import type { WorkspaceTreeNode } from '../../../../../electron/ipc/protocol'
+import { useWorkspaceStore } from '@/stores/workspace'
 
 defineOptions({ name: 'FileTreeNode' })
 
@@ -58,6 +59,14 @@ const emit = defineEmits<{
   'select-file': [relativePath: string]
 }>()
 
+const workspaceStore = useWorkspaceStore()
+
+const hasExpandableChildren = computed(
+  () =>
+    props.node.type === 'directory' &&
+    (Boolean(props.node.children?.length) || props.node.hasChildren !== false),
+)
+
 const containsActivePath = (active: string): boolean => {
   if (props.node.type !== 'directory' || !active) return false
   return active === props.node.relativePath || active.startsWith(`${props.node.relativePath}/`)
@@ -65,13 +74,25 @@ const containsActivePath = (active: string): boolean => {
 
 const expanded = ref(props.depth === 0 || containsActivePath(props.activePath))
 
+const ensureChildrenLoaded = () => {
+  if (
+    props.node.type === 'directory' &&
+    props.node.children === undefined &&
+    props.node.hasChildren !== false
+  ) {
+    void workspaceStore.expandDirectoryNode(props.node.relativePath)
+  }
+}
+
 watch(
   () => props.activePath,
   (nextPath) => {
     if (containsActivePath(nextPath)) {
       expanded.value = true
+      ensureChildrenLoaded()
     }
   },
+  { immediate: true },
 )
 
 const gitBadge = computed(() => props.gitStatuses[props.node.relativePath] || '')
@@ -79,6 +100,9 @@ const gitBadge = computed(() => props.gitStatuses[props.node.relativePath] || ''
 const handleClick = () => {
   if (props.node.type === 'directory') {
     expanded.value = !expanded.value
+    if (expanded.value) {
+      ensureChildrenLoaded()
+    }
   } else {
     emit('select-file', props.node.relativePath)
   }

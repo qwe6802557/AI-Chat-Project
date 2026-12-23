@@ -47,7 +47,16 @@
       </button>
     </div>
 
-    <AgentComposerBar ref="composerRef" :compact="variant === 'split'" />
+    <AgentComposerBar
+      ref="composerRef"
+      :compact="
+        variant === 'split' ||
+        Boolean(
+          layoutStore.secondarySessionPane &&
+            layoutStore.secondarySessionPane.direction === 'horizontal',
+        )
+      "
+    />
 
     <RewindConfirmDialog
       :open="rewindDialog.open"
@@ -304,12 +313,12 @@ const confirmRewindDialog = async (payload: { revertFiles: boolean }) => {
 
 .agent-stage-pane.variant-overview {
   flex: 1;
-  min-width: 380px;
+  min-width: 0;
 }
 
 .agent-stage-pane.variant-split {
   width: 352px;
-  min-width: 290px;
+  min-width: 260px;
   flex-shrink: 0;
   border-right: 1px solid var(--erj-border-hairline);
 }

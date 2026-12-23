@@ -21,7 +21,7 @@
                 ? '输入命令关键字，例如 新建会话、主题、终端、缩放'
                 : '输入文件名或代码关键字，键入 > 打开命令面板'
             "
-            @keydown.enter.prevent="openFirstResult"
+            @keydown="handleInputKeydown"
           />
           <span v-if="searching" class="searching-tag">检索中...</span>
           <button
@@ -34,7 +34,7 @@
           </button>
         </div>
 
-        <div class="results-scroll">
+        <div ref="resultsScrollRef" class="results-scroll">
           <section v-if="isCommandMode" class="result-group">
             <div class="group-title">
               <span>工作台命令 ({{ filteredCommands.length }})</span>
@@ -45,7 +45,8 @@
               v-for="(cmd, idx) in filteredCommands"
               :key="cmd.id"
               type="button"
-              :class="['result-row', { 'is-active': idx === 0 }]"
+              :class="['result-row', { 'is-active': activeIndex === idx }]"
+              @mouseenter="activeIndex = idx"
               @click="runCommand(cmd)"
             >
               <Command :size="13.5" :stroke-width="1.6" class="row-icon" />
@@ -69,7 +70,8 @@
                 v-for="(file, idx) in matchedFiles"
                 :key="file"
                 type="button"
-                :class="['result-row', { 'is-active': idx === 0 }]"
+                :class="['result-row', { 'is-active': activeIndex === idx }]"
+                @mouseenter="activeIndex = idx"
                 @click="openFileResult(file)"
               >
                 <FileCode2 :size="13.5" :stroke-width="1.6" class="row-icon" />
@@ -84,14 +86,19 @@
 
             <section v-if="query.trim().length >= 2" class="result-group">
               <div class="group-title">
-                <span>代码全文命中 ({{ textMatches.length }})</span>
+                <span>代码全文命中 ({{ visibleTextMatches.length }})</span>
               </div>
 
               <button
-                v-for="(item, idx) in textMatches"
+                v-for="(item, idx) in visibleTextMatches"
                 :key="`${item.relativePath}:${item.line}:${idx}`"
                 type="button"
-                class="result-row multiline"
+                :class="[
+                  'result-row',
+                  'multiline',
+                  { 'is-active': activeIndex === matchedFiles.length + idx },
+                ]"
+                @mouseenter="activeIndex = matchedFiles.length + idx"
                 @click="openFileResult(item.relativePath, item.line)"
               >
                 <div class="hit-head mono-num">
@@ -101,7 +108,7 @@
                 <div class="hit-preview mono-num">{{ item.preview }}</div>
               </button>
 
-              <div v-if="!searching && textMatches.length === 0" class="empty-hint">
+              <div v-if="!searching && visibleTextMatches.length === 0" class="empty-hint">
                 未找到匹配的代码行
               </div>
             </section>
@@ -109,7 +116,8 @@
         </div>
 
         <footer class="search-foot mono-num">
-          <span><kbd>Enter</kbd> 打开首项</span>
+          <span><kbd>↑↓</kbd> 选择</span>
+          <span><kbd>Enter</kbd> 打开</span>
           <span><kbd>&gt;</kbd> 命令模式</span>
           <span><kbd>Esc</kbd> 关闭</span>
         </footer>
@@ -148,9 +156,11 @@ const authStore = useAuthStore()
 const terminalStore = useTerminalStore()
 
 const inputRef = ref<HTMLInputElement | null>(null)
+const resultsScrollRef = ref<HTMLElement | null>(null)
 const query = ref('')
 const textMatches = ref<WorkspaceSearchMatch[]>([])
 const searching = ref(false)
+const activeIndex = ref(0)
 let debounceTimer: ReturnType<typeof setTimeout> | null = null
 
 const isCommandMode = computed(() => query.value.trimStart().startsWith('>'))
@@ -276,12 +286,41 @@ const filteredCommands = computed(() => {
   )
 })
 
+const rankFileMatch = (relPath: string, needle: string): number => {
+  const lower = relPath.toLowerCase()
+  const slashIdx = lower.lastIndexOf('/')
+  const base = slashIdx === -1 ? lower : lower.slice(slashIdx + 1)
+  if (base.startsWith(needle)) return 0
+  if (base.includes(needle)) return 1
+  return 2
+}
+
 const matchedFiles = computed(() => {
   const q = query.value.trim().toLowerCase()
   const list = workspaceStore.flattenedFiles
   if (!q) return list.slice(0, 14)
-  return list.filter((p) => p.toLowerCase().includes(q)).slice(0, 18)
+  return list
+    .filter((p) => p.toLowerCase().includes(q))
+    .sort((a, b) => rankFileMatch(a, q) - rankFileMatch(b, q) || a.localeCompare(b))
+    .slice(0, 18)
 })
+
+const visibleTextMatches = computed(() =>
+  !isCommandMode.value && query.value.trim().length >= 2 ? textMatches.value : [],
+)
+
+const totalNavigableCount = computed(() =>
+  isCommandMode.value
+    ? filteredCommands.value.length
+    : matchedFiles.value.length + visibleTextMatches.value.length,
+)
+
+const scrollActiveRowIntoView = async () => {
+  await nextTick()
+  resultsScrollRef.value
+    ?.querySelector<HTMLElement>('.result-row.is-active')
+    ?.scrollIntoView({ block: 'nearest' })
+}
 
 const clearDebounce = () => {
   if (debounceTimer) {
@@ -314,6 +353,7 @@ watch(
       query.value = layoutStore.searchModalInitialQuery || ''
       textMatches.value = []
       searching.value = false
+      activeIndex.value = 0
       await nextTick()
       inputRef.value?.focus()
       if (query.value === '>') {
@@ -325,9 +365,22 @@ watch(
       query.value = ''
       textMatches.value = []
       searching.value = false
+      activeIndex.value = 0
     }
   },
 )
+
+watch([query, isCommandMode], () => {
+  activeIndex.value = 0
+})
+
+watch(totalNavigableCount, (count) => {
+  if (count <= 0) {
+    activeIndex.value = 0
+  } else if (activeIndex.value >= count) {
+    activeIndex.value = count - 1
+  }
+})
 
 watch(query, (val) => {
   clearDebounce()
@@ -378,19 +431,45 @@ const openFileResult = async (relativePath: string, line?: number) => {
   }
 }
 
-const openFirstResult = () => {
+const openActiveResult = () => {
   if (isCommandMode.value) {
-    const firstCmd = filteredCommands.value[0]
-    if (firstCmd) void runCommand(firstCmd)
+    const picked = filteredCommands.value[activeIndex.value]
+    if (picked) void runCommand(picked)
     return
   }
-  if (matchedFiles.value[0]) {
-    void openFileResult(matchedFiles.value[0])
+  if (activeIndex.value < matchedFiles.value.length) {
+    const file = matchedFiles.value[activeIndex.value]
+    if (file) void openFileResult(file)
     return
   }
-  const firstHit = textMatches.value[0]
-  if (firstHit) {
-    void openFileResult(firstHit.relativePath, firstHit.line)
+  const textIdx = activeIndex.value - matchedFiles.value.length
+  const hit = visibleTextMatches.value[textIdx]
+  if (hit) {
+    void openFileResult(hit.relativePath, hit.line)
+  }
+}
+
+const handleInputKeydown = (e: KeyboardEvent) => {
+  const count = totalNavigableCount.value
+  if (e.key === 'ArrowDown' || (e.key === 'Tab' && !e.shiftKey)) {
+    if (count > 0) {
+      e.preventDefault()
+      activeIndex.value = (activeIndex.value + 1) % count
+      void scrollActiveRowIntoView()
+    }
+    return
+  }
+  if (e.key === 'ArrowUp' || (e.key === 'Tab' && e.shiftKey)) {
+    if (count > 0) {
+      e.preventDefault()
+      activeIndex.value = (activeIndex.value - 1 + count) % count
+      void scrollActiveRowIntoView()
+    }
+    return
+  }
+  if (e.key === 'Enter') {
+    e.preventDefault()
+    openActiveResult()
   }
 }
 </script>

@@ -19,9 +19,6 @@ import type {
   TelemetryEventRecord,
   WorkspaceGitSummary,
   WorkspaceImageFilePayload,
-  WorkspaceSearchMatch,
-  WorkspaceSymbolMatch,
-  WorkspaceTreeNode,
 } from '../ipc/protocol'
 import {
   extractWorkspaceDisplayInfo,
@@ -40,6 +37,12 @@ import { PluginPrefsStore } from './cloud/plugin-prefs.store'
 import { WorkspaceCloudPrefsStore } from './cloud/workspace-cloud-prefs.store'
 import { resolveAnonymousWorkspaceKey } from './cloud/workspace-scope.util'
 import { DocumentParserService } from './files/document-parser.service'
+import {
+  decodeWorkspaceTextBuffer,
+  detectExistingFileEncoding,
+  encodeWorkspaceTextBuffer,
+  looksLikeBinaryBuffer,
+} from './files/text-encoding.helper'
 import { normalizePathKey } from './git/git-exec'
 import { GitWorkspaceService } from './git/git-workspace.service'
 import { GitWorktreeService } from './git/git-worktree.service'
@@ -60,17 +63,13 @@ import { SshHostStore } from './ssh/ssh-host.store'
 import { shellQuotePosix } from './ssh/ssh-utils'
 import { TerminalManagerService } from './terminal/terminal-manager.service'
 import { ToolRegistryService } from './tools/tool-registry.service'
-
-const IGNORED_TREE_DIRS = new Set([
-  '.git',
-  'node_modules',
-  'dist',
-  'dist-electron',
-  'release',
-  'coverage',
-  '.dart_tool',
-  'build',
-])
+import {
+  IGNORED_TREE_DIRS,
+  buildDirectoryTree,
+  listWorkspaceFiles,
+  searchWorkspaceSymbols,
+  searchWorkspaceText,
+} from './workspace-fs.helpers'
 
 const storageBaseDir =
   process.env.ERJ_CODE_USER_DATA || path.join(process.cwd(), '.erj-code-data')
@@ -438,154 +437,6 @@ async function resolveWorkspaceFileReference(
   throw new Error(`工作区未找到文件: ${rawPath}`)
 }
 
-async function buildDirectoryTree(
-  dirPath: string,
-  rootPath: string,
-  depth: number,
-  maxDepth: number,
-): Promise<WorkspaceTreeNode[]> {
-  if (depth > maxDepth) return []
-  const entries = await fsp.readdir(dirPath, { withFileTypes: true })
-  const sorted = entries
-    .filter((e) => !IGNORED_TREE_DIRS.has(e.name))
-    .sort((a, b) => {
-      if (a.isDirectory() !== b.isDirectory()) {
-        return a.isDirectory() ? -1 : 1
-      }
-      return a.name.localeCompare(b.name)
-    })
-
-  const nodes: WorkspaceTreeNode[] = []
-  for (const entry of sorted.slice(0, 150)) {
-    const fullPath = path.join(dirPath, entry.name)
-    const relativePath = path
-      .relative(rootPath, fullPath)
-      .split(path.sep)
-      .join('/')
-    if (entry.isDirectory()) {
-      const children =
-        depth < maxDepth
-          ? await buildDirectoryTree(fullPath, rootPath, depth + 1, maxDepth)
-          : []
-      nodes.push({
-        name: entry.name,
-        path: fullPath,
-        relativePath,
-        type: 'directory',
-        children,
-      })
-    } else {
-      nodes.push({
-        name: entry.name,
-        path: fullPath,
-        relativePath,
-        type: 'file',
-      })
-    }
-  }
-  return nodes
-}
-
-async function searchWorkspaceText(
-  rootPath: string,
-  query: string,
-  maxResults = 40,
-): Promise<WorkspaceSearchMatch[]> {
-  const needle = query.trim().toLowerCase()
-  if (!needle) return []
-  const matches: WorkspaceSearchMatch[] = []
-
-  const walk = async (dirPath: string, depth: number): Promise<void> => {
-    if (depth > 6 || matches.length >= maxResults) return
-    const entries = await fsp.readdir(dirPath, { withFileTypes: true }).catch(() => [])
-    for (const entry of entries) {
-      if (matches.length >= maxResults) return
-      if (IGNORED_TREE_DIRS.has(entry.name)) continue
-      const fullPath = path.join(dirPath, entry.name)
-      if (entry.isDirectory()) {
-        await walk(fullPath, depth + 1)
-        continue
-      }
-      const stat = await fsp.stat(fullPath).catch(() => null)
-      if (!stat || stat.size > 512 * 1024) continue
-      const content = await fsp.readFile(fullPath, 'utf8').catch(() => '')
-      if (!content || content.includes('\u0000')) continue
-      const lines = content.split(/\r?\n/)
-      const relativePath = path.relative(rootPath, fullPath).split(path.sep).join('/')
-      for (let i = 0; i < lines.length; i += 1) {
-        const lineText = lines[i] || ''
-        if (lineText.toLowerCase().includes(needle)) {
-          matches.push({
-            relativePath,
-            line: i + 1,
-            preview: lineText.trim().slice(0, 140),
-          })
-          if (matches.length >= maxResults) return
-        }
-      }
-    }
-  }
-
-  await walk(rootPath, 1)
-  return matches
-}
-
-const SYMBOL_DECL_RE =
-  /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(function|class|interface|type|const)\s+([A-Za-z_$][A-Za-z0-9_$]*)/
-
-/**
- * 扫描工作区代码符号定义（function / class / interface / type / const），供 @symbol 检索使用
- */
-async function searchWorkspaceSymbols(
-  rootPath: string,
-  query: string,
-  maxResults = 30,
-): Promise<WorkspaceSymbolMatch[]> {
-  const needle = query.trim().toLowerCase()
-  const results: WorkspaceSymbolMatch[] = []
-  const allowedExt = new Set(['.ts', '.tsx', '.js', '.jsx', '.vue', '.mts', '.cts'])
-
-  const walk = async (dirPath: string, depth: number): Promise<void> => {
-    if (depth > 6 || results.length >= maxResults) return
-    const entries = await fsp.readdir(dirPath, { withFileTypes: true }).catch(() => [])
-    for (const entry of entries) {
-      if (results.length >= maxResults) return
-      if (IGNORED_TREE_DIRS.has(entry.name)) continue
-      const fullPath = path.join(dirPath, entry.name)
-      if (entry.isDirectory()) {
-        await walk(fullPath, depth + 1)
-        continue
-      }
-      if (!allowedExt.has(path.extname(entry.name).toLowerCase())) continue
-      const stat = await fsp.stat(fullPath).catch(() => null)
-      if (!stat || stat.size > 384 * 1024) continue
-      const content = await fsp.readFile(fullPath, 'utf8').catch(() => '')
-      if (!content) continue
-      const lines = content.split(/\r?\n/)
-      const relativePath = path.relative(rootPath, fullPath).split(path.sep).join('/')
-      for (let i = 0; i < lines.length; i += 1) {
-        const lineText = lines[i] || ''
-        const m = lineText.match(SYMBOL_DECL_RE)
-        if (!m) continue
-        const kind = m[1] as WorkspaceSymbolMatch['kind']
-        const name = m[2]
-        if (needle && !name.toLowerCase().includes(needle)) continue
-        results.push({
-          name,
-          kind,
-          relativePath,
-          line: i + 1,
-          preview: lineText.trim().slice(0, 120),
-        })
-        if (results.length >= maxResults) return
-      }
-    }
-  }
-
-  await walk(rootPath, 1)
-  return results
-}
-
 function stopWorkspaceWatcher(): void {
   activeWatcher?.close()
   activeWatcher = null
@@ -762,16 +613,32 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       if (activeRemoteTarget) {
         return sshManager.call(activeRemoteTarget.hostId, 'fs:list-tree', {
           workspaceRoot: activeRemoteTarget.remotePath,
+          relativePath: req.relativePath,
           maxDepth: req.maxDepth,
         })
       }
       const guard = requireGuard()
+      const target = guard.resolveSafeDir(req.relativePath || '.')
       return buildDirectoryTree(
-        guard.getRoot(),
+        target.absolutePath,
         guard.getRoot(),
         1,
         Math.min(5, Math.max(1, req.maxDepth ?? 3)),
       )
+    }
+    case 'workspace:list-files': {
+      if (activeRemoteTarget) {
+        return sshManager.call(activeRemoteTarget.hostId, 'fs:list-files', {
+          workspaceRoot: activeRemoteTarget.remotePath,
+          query: req.query,
+          maxResults: req.maxResults,
+        })
+      }
+      const guard = requireGuard()
+      return listWorkspaceFiles(guard, {
+        query: req.query,
+        maxResults: req.maxResults,
+      })
     }
     case 'workspace:resolve-file': {
       if (activeRemoteTarget) {
@@ -796,8 +663,11 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
         req.relativePath,
         { allowSensitive: true },
       )
-      const content = await fsp.readFile(absolutePath, 'utf8')
-      return { relativePath, content }
+      const rawBuf = await fsp.readFile(absolutePath)
+      if (looksLikeBinaryBuffer(rawBuf)) {
+        throw new Error(`该文件为二进制文件（${rawBuf.length} bytes），暂不支持在文本编辑器中打开`)
+      }
+      return { relativePath, content: decodeWorkspaceTextBuffer(rawBuf).text }
     }
     case 'workspace:read-image-file': {
       if (activeRemoteTarget) {
@@ -853,8 +723,12 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
         req.relativePath,
         { allowSensitive: true },
       )
+      const encoding = await detectExistingFileEncoding(absolutePath)
       await fsp.mkdir(path.dirname(absolutePath), { recursive: true })
-      await fsp.writeFile(absolutePath, req.content, 'utf8')
+      await fsp.writeFile(
+        absolutePath,
+        encodeWorkspaceTextBuffer(req.content, encoding),
+      )
       return { relativePath, saved: true }
     }
     case 'workspace:git-status': {
@@ -904,7 +778,7 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       }
       const guard = requireGuard()
       return searchWorkspaceText(
-        guard.getRoot(),
+        guard,
         req.query,
         Math.min(80, Math.max(5, req.maxResults ?? 40)),
       )
@@ -919,7 +793,7 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       }
       const guard = requireGuard()
       return searchWorkspaceSymbols(
-        guard.getRoot(),
+        guard,
         req.query,
         Math.min(50, Math.max(5, req.maxResults ?? 25)),
       )

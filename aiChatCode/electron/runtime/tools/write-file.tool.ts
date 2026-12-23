@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { encodeWorkspaceTextBuffer } from '../files/text-encoding.helper'
 import { requireWorkspaceGuard, type ILocalTool } from './tool.interface'
 
 export const writeFileTool: ILocalTool = {
@@ -39,8 +40,12 @@ export const writeFileTool: ILocalTool = {
       relativePath,
     )
 
+    const targetEncoding = baseline.existedBefore ? baseline.encodingBefore : 'utf-8'
     await fs.mkdir(path.dirname(absolutePath), { recursive: true })
-    await fs.writeFile(absolutePath, content, 'utf8')
+    await fs.writeFile(
+      absolutePath,
+      encodeWorkspaceTextBuffer(content, targetEncoding),
+    )
 
     const diffRecord = ctx.checkpointService.recordDiff(
       ctx.turnId,

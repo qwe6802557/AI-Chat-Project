@@ -1,17 +1,13 @@
 import fs from 'node:fs/promises'
+import {
+  decodeWorkspaceTextBuffer,
+  looksLikeBinaryBuffer,
+} from '../files/text-encoding.helper'
 import { requireWorkspaceGuard, type ILocalTool } from './tool.interface'
 
 const MAX_READ_LINES = 400
 const DEFAULT_READ_LINES = 250
 const MAX_READ_BYTES = 32 * 1024
-
-function looksLikeBinary(buf: Buffer): boolean {
-  const sampleLen = Math.min(buf.length, 4096)
-  for (let i = 0; i < sampleLen; i += 1) {
-    if (buf[i] === 0) return true
-  }
-  return false
-}
 
 export const readFileTool: ILocalTool = {
   name: 'read_file',
@@ -62,7 +58,7 @@ export const readFileTool: ILocalTool = {
         content: parsed.content,
       }
     }
-    if (looksLikeBinary(buf)) {
+    if (looksLikeBinaryBuffer(buf)) {
       return {
         ok: false,
         summary: `跳过二进制文件 ${relativePath}`,
@@ -70,7 +66,7 @@ export const readFileTool: ILocalTool = {
       }
     }
 
-    const text = buf.toString('utf8')
+    const { text, encoding } = decodeWorkspaceTextBuffer(buf)
     const allLines = text.split(/\r?\n/)
     const totalLines = allLines.length
 
@@ -101,7 +97,8 @@ export const readFileTool: ILocalTool = {
       actualEnd = lineNo
     }
 
-    const meta = `文件: ${relativePath}（显示第 ${startLine}-${actualEnd} 行 / 共 ${totalLines} 行${byteTruncated ? '，已触发 32KB 字节截断' : ''}）`
+    const encodingTag = encoding !== 'utf-8' ? `，编码 ${encoding.toUpperCase()}` : ''
+    const meta = `文件: ${relativePath}（显示第 ${startLine}-${actualEnd} 行 / 共 ${totalLines} 行${encodingTag}${byteTruncated ? '，已触发 32KB 字节截断' : ''}）`
     return {
       ok: true,
       summary: `${relativePath} L${startLine}-${actualEnd}`,

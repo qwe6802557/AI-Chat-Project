@@ -1,5 +1,30 @@
 <template>
-  <div class="session-ctx-bar" role="toolbar" aria-label="新建会话环境、工作区与分支配置">
+  <div class="session-ctx-bar-wrap">
+    <button
+      v-if="ctxHasLeftOverflow"
+      type="button"
+      class="ctx-scroll-cue is-left"
+      title="向左滚动上下文配置"
+      aria-label="向左滚动上下文配置"
+      @click="scrollCtxBar(-160)"
+    >
+      <ChevronLeft :size="12" :stroke-width="1.75" />
+    </button>
+
+    <div
+      ref="ctxBarRef"
+      :class="[
+        'session-ctx-bar',
+        {
+          'has-left-fade': ctxHasLeftOverflow,
+          'has-right-fade': ctxHasRightOverflow,
+        },
+      ]"
+      role="toolbar"
+      aria-label="新建会话环境、工作区与分支配置"
+      @scroll="syncCtxBarOverflow"
+      @wheel="handleCtxBarWheel"
+    >
     <!-- 1. 运行环境与主机选择器（对齐 Antigravity 本机 / 远程 / SSH / 新增工作区浮层） -->
     <a-dropdown
       v-model:open="envMenuOpen"
@@ -612,17 +637,31 @@
         </div>
       </template>
     </a-dropdown>
+    </div>
+
+    <button
+      v-if="ctxHasRightOverflow"
+      type="button"
+      class="ctx-scroll-cue is-right"
+      title="向右查看更多上下文配置"
+      aria-label="向右查看更多上下文配置"
+      @click="scrollCtxBar(160)"
+    >
+      <ChevronRight :size="12" :stroke-width="1.75" />
+    </button>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import {
   Bookmark,
   Brain,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Cloud,
   Database,
   Folder,
@@ -658,7 +697,57 @@ const envMenuOpen = ref(false)
 const projectMenuOpen = ref(false)
 const branchMenuOpen = ref(false)
 const worktreeMenuOpen = ref(false)
+const ctxBarRef = ref<HTMLElement | null>(null)
+const ctxHasLeftOverflow = ref(false)
+const ctxHasRightOverflow = ref(false)
 const kbMenuOpen = ref(false)
+let ctxBarResizeObserver: ResizeObserver | null = null
+
+const syncCtxBarOverflow = () => {
+  const el = ctxBarRef.value
+  if (!el) return
+  ctxHasLeftOverflow.value = el.scrollLeft > 2
+  ctxHasRightOverflow.value = el.scrollLeft + el.clientWidth < el.scrollWidth - 2
+}
+
+const scrollCtxBar = (delta: number) => {
+  ctxBarRef.value?.scrollBy({ left: delta, behavior: 'smooth' })
+}
+
+const handleCtxBarWheel = (e: WheelEvent) => {
+  const el = ctxBarRef.value
+  if (!el || el.scrollWidth <= el.clientWidth || e.deltaY === 0) return
+  el.scrollLeft += e.deltaY
+  syncCtxBarOverflow()
+  e.preventDefault()
+}
+
+watch(
+  () => [
+    workspaceStore.workspaceRoot,
+    workspaceStore.gitSummary.isGitRepo,
+    workspaceStore.gitSummary.branch,
+    agentStore.isActiveSessionStandalone,
+  ],
+  () => {
+    syncCtxBarOverflow()
+  },
+  { flush: 'post' },
+)
+
+onMounted(() => {
+  syncCtxBarOverflow()
+  requestAnimationFrame(syncCtxBarOverflow)
+  if (ctxBarRef.value && typeof ResizeObserver !== 'undefined') {
+    ctxBarResizeObserver = new ResizeObserver(syncCtxBarOverflow)
+    ctxBarResizeObserver.observe(ctxBarRef.value)
+  }
+})
+
+onBeforeUnmount(() => {
+  ctxBarResizeObserver?.disconnect()
+  ctxBarResizeObserver = null
+})
 const memoryMenuOpen = ref(false)
 
 const wtBranchInput = ref('')
@@ -1047,15 +1136,92 @@ watch(
 </script>
 
 <style scoped>
-.session-ctx-bar {
+.session-ctx-bar-wrap {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 2px 3px;
-  padding: 5px 8px;
   min-height: 32px;
   border-bottom: 1px solid var(--erj-border-subtle);
   background: var(--erj-bg-well);
-  flex-wrap: wrap;
+}
+
+.session-ctx-bar {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 8px;
+  min-height: 32px;
+  border-bottom: none;
+  background: transparent;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.ctx-scroll-cue {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 4;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--erj-border-default);
+  border-radius: 999px;
+  background: var(--erj-bg-elevated);
+  color: var(--erj-ink-secondary);
+  box-shadow: var(--erj-shadow-subtle);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.11s var(--erj-ease-fast), color 0.11s var(--erj-ease-fast);
+}
+
+.ctx-scroll-cue:hover {
+  background: var(--erj-bg-hover);
+  color: var(--erj-ink-primary);
+}
+
+.ctx-scroll-cue.is-left {
+  left: 4px;
+}
+
+.ctx-scroll-cue.is-right {
+  right: 4px;
+}
+
+.session-ctx-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.session-ctx-bar.has-right-fade {
+  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 44px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 44px), transparent 100%);
+}
+
+.session-ctx-bar.has-left-fade {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 28px, #000 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 28px, #000 100%);
+}
+
+.session-ctx-bar.has-left-fade.has-right-fade {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 28px,
+    #000 calc(100% - 44px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 28px,
+    #000 calc(100% - 44px),
+    transparent 100%
+  );
 }
 
 .ctx-pill {

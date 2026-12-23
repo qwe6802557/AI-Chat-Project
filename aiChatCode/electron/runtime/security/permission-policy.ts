@@ -291,8 +291,8 @@ export class PermissionPolicyEngine {
         }
       }
 
-      // 含有管道链、重定向、分号或命令拼接时一律强制审批
-      const hasShellChaining = /[;&|`$<>]/.test(command)
+      // 含有管道链、重定向、分号、换行或命令拼接时一律强制审批
+      const hasShellChaining = /[;&|`$<>\r\n\u2028\u2029]/.test(command)
       const isSafeReadonlyCheck =
         !hasShellChaining &&
         SAFE_READONLY_COMMAND_PREFIXES.some((re) => re.test(command))

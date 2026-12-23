@@ -2,12 +2,19 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createTwoFilesPatch, diffLines } from 'diff'
 import type { FileDiffRecord } from '../../ipc/protocol'
+import {
+  decodeWorkspaceTextBuffer,
+  looksLikeBinaryBuffer,
+  type WorkspaceTextEncoding,
+} from '../files/text-encoding.helper'
 
 interface FileBaselineSnapshot {
   filePath: string
   relativePath: string
   existedBefore: boolean
   contentBefore: string
+  rawBytesBefore: Buffer | null
+  encodingBefore: WorkspaceTextEncoding
 }
 
 /**
@@ -45,12 +52,21 @@ export class CheckpointService {
 
     let existedBefore = false
     let contentBefore = ''
+    let rawBytesBefore: Buffer | null = null
+    let encodingBefore: WorkspaceTextEncoding = 'utf-8'
     try {
-      contentBefore = await fs.readFile(absolutePath, 'utf8')
+      rawBytesBefore = await fs.readFile(absolutePath)
+      const decoded = looksLikeBinaryBuffer(rawBytesBefore)
+        ? { text: '', encoding: 'utf-8' as const }
+        : decodeWorkspaceTextBuffer(rawBytesBefore)
+      contentBefore = decoded.text
+      encodingBefore = decoded.encoding
       existedBefore = true
     } catch {
       existedBefore = false
       contentBefore = ''
+      rawBytesBefore = null
+      encodingBefore = 'utf-8'
     }
 
     const snapshot: FileBaselineSnapshot = {
@@ -58,6 +74,8 @@ export class CheckpointService {
       relativePath,
       existedBefore,
       contentBefore,
+      rawBytesBefore,
+      encodingBefore,
     }
     turnMap.set(relativePath, snapshot)
     return snapshot
@@ -127,7 +145,11 @@ export class CheckpointService {
 
     if (baseline.existedBefore) {
       await fs.mkdir(path.dirname(baseline.filePath), { recursive: true })
-      await fs.writeFile(baseline.filePath, baseline.contentBefore, 'utf8')
+      // 优先写回原始字节流，避免回滚时破坏 GB18030/BOM/CRLF 字节特征
+      await fs.writeFile(
+        baseline.filePath,
+        baseline.rawBytesBefore ?? Buffer.from(baseline.contentBefore, 'utf8'),
+      )
     } else {
       await fs.rm(baseline.filePath, { force: true })
     }

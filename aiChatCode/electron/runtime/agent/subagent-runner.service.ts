@@ -105,6 +105,8 @@ export class SubagentRunnerService {
       throw new Error('委派子代理的任务说明不能为空')
     }
 
+    const parentRootPath = params.parentGuard?.getRoot()
+    const parentRemote = params.remoteWorkspace
     let executionGuard = params.parentGuard
     let activeRemote = params.remoteWorkspace
     if (!executionGuard && !activeRemote) {
@@ -112,6 +114,7 @@ export class SubagentRunnerService {
     }
     let worktreeBranch: string | undefined
     let worktreePath: string | undefined
+    let createdBaseBranch: string | undefined
 
     if (mode === 'worker') {
       const requestedBranch = params.input.worktreeBranch?.trim()
@@ -125,6 +128,7 @@ export class SubagentRunnerService {
         }
         worktreeBranch = created.branch
         worktreePath = created.worktreePath
+        createdBaseBranch = created.baseBranch
         activeRemote = activeRemote.forRemotePath(parsed.remotePath)
       } else {
         if (!this.gitWorktreeService || !executionGuard) {
@@ -136,7 +140,48 @@ export class SubagentRunnerService {
         })
         worktreeBranch = created.branch
         worktreePath = created.worktreePath
+        createdBaseBranch = created.baseBranch
         executionGuard = new WorkspaceGuard(created.worktreePath)
+      }
+    }
+
+    const cleanupOrFinalizeWorktree = async (
+      discard: boolean,
+    ): Promise<{
+      outcome: 'cleaned' | 'committed' | 'kept'
+      commitHash?: string
+      error?: string
+    } | null> => {
+      if (mode !== 'worker' || !worktreePath) return null
+      try {
+        const result = parentRemote
+          ? await parentRemote.finalizeWorkerWorktree({
+              worktreePath,
+              baseBranch: createdBaseBranch,
+              role,
+              discard,
+            })
+          : this.gitWorktreeService && parentRootPath
+            ? await this.gitWorktreeService.finalizeWorkerWorktree({
+                repoRoot: parentRootPath,
+                worktreePath,
+                baseBranch: createdBaseBranch,
+                role,
+                discard,
+              })
+            : null
+        if (result?.outcome === 'cleaned') {
+          worktreeBranch = undefined
+          worktreePath = undefined
+          snapshot.worktreeBranch = undefined
+          snapshot.worktreePath = undefined
+        }
+        return result
+      } catch (cleanupErr) {
+        return {
+          outcome: 'kept',
+          error: cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr),
+        }
       }
     }
 
@@ -205,6 +250,7 @@ export class SubagentRunnerService {
     try {
       for (let step = 1; step <= maxSteps; step += 1) {
         if (params.abortSignal.aborted) {
+          await cleanupOrFinalizeWorktree(true)
           snapshot.status = 'stopped'
           emitSnapshot()
           return {
@@ -359,10 +405,15 @@ export class SubagentRunnerService {
         }
       }
 
+      const wtFinal =
+        snapshot.status === 'stopped'
+          ? await cleanupOrFinalizeWorktree(true)
+          : await cleanupOrFinalizeWorktree(false)
+
       if (snapshot.status === 'running') {
         snapshot.status = 'done'
-        emitSnapshot()
       }
+      emitSnapshot()
 
       const changedList = Array.from(changedFilesSet)
       const summaryParts = [
@@ -371,13 +422,34 @@ export class SubagentRunnerService {
       if (worktreeBranch) {
         summaryParts.push(`分支 ${worktreeBranch}`)
       }
+      if (wtFinal?.outcome === 'committed' && wtFinal.commitHash) {
+        summaryParts.push(`已提交 ${wtFinal.commitHash}`)
+      } else if (wtFinal?.outcome === 'cleaned') {
+        summaryParts.push('无净改动已清理 Worktree')
+      }
       if (changedList.length > 0) {
         summaryParts.push(`改动 ${changedList.length} 文件`)
       }
 
+      const worktreeNote =
+        wtFinal?.outcome === 'cleaned'
+          ? '隔离 Worktree 无净改动，已自动卸载清理。'
+          : worktreeBranch
+            ? [
+                `隔离分支：${worktreeBranch}`,
+                `隔离目录：${worktreePath}`,
+                wtFinal?.outcome === 'committed' && wtFinal.commitHash
+                  ? `自动快照提交：${wtFinal.commitHash}（可直接回流合并）`
+                  : '',
+                wtFinal?.error ? `Worktree 收尾异常：${wtFinal.error}` : '',
+              ]
+                .filter(Boolean)
+                .join('\n')
+            : ''
+
       const contentSections = [
         `[子代理「${role}」(${mode === 'worker' ? '隔离写' : '只读探索'}) 返回结果]`,
-        worktreeBranch ? `隔离分支：${worktreeBranch}\n隔离目录：${worktreePath}` : '',
+        worktreeNote,
         changedList.length > 0 ? `改动文件：${changedList.join(', ')}` : '',
         finalAnswer || '子代理已完成工具探索，未输出额外总结文本。',
       ].filter(Boolean)
@@ -390,13 +462,15 @@ export class SubagentRunnerService {
       }
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err)
+      const wtCleanup = await cleanupOrFinalizeWorktree(true)
+      const cleanupNote = wtCleanup?.error ? `（Worktree 清理异常: ${wtCleanup.error}）` : ''
       snapshot.status = params.abortSignal.aborted ? 'stopped' : 'error'
-      snapshot.error = errMsg
+      snapshot.error = `${errMsg}${cleanupNote}`
       emitSnapshot()
       return {
         ok: false,
         summary: `子代理「${role}」执行失败：${errMsg}`,
-        content: `子代理执行失败: ${errMsg}`,
+        content: `子代理执行失败: ${errMsg}${cleanupNote}`,
         snapshot: { ...snapshot },
       }
     }

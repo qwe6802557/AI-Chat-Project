@@ -487,4 +487,93 @@ describe('AgentLoopEngine', () => {
     )
     expect(finishedEvt?.segments).toEqual(saved?.messages[1]?.segments)
   })
+
+  it('第二轮对话向历史 assistant 消息注入轻量化工具调用轨迹，防止多轮失忆', async () => {
+    const toolRegistry = new ToolRegistryService()
+    const checkpoint = new CheckpointService()
+    const terminal = new TerminalManagerService()
+    const store = new SessionStoreService(tmpStorage)
+    const engine = new AgentLoopEngine(toolRegistry, checkpoint, terminal, store, () => undefined)
+
+    let callNo = 0
+    let turn2HistoryText = ''
+    const provider: ILlmProvider = {
+      name: 'mock-multiturn',
+      async streamCompletion(req): Promise<LlmStreamResult> {
+        callNo += 1
+        if (callNo === 1) {
+          return {
+            answer: '',
+            reasoning: '',
+            toolCalls: [
+              {
+                id: 'mt_read',
+                name: 'read_file',
+                arguments: JSON.stringify({ path: 'hello.txt' }),
+              },
+              {
+                id: 'mt_edit',
+                name: 'edit_file',
+                arguments: JSON.stringify({
+                  path: 'hello.txt',
+                  target: 'hello world',
+                  replacement: 'hello continuity',
+                }),
+              },
+            ],
+            finishReason: 'tool_calls',
+            usage: null,
+            charge: null,
+            creditsSnapshot: null,
+          }
+        }
+        if (callNo === 2) {
+          return {
+            answer: '已更新 hello.txt。',
+            reasoning: '',
+            toolCalls: [],
+            finishReason: 'stop',
+            usage: null,
+            charge: null,
+            creditsSnapshot: null,
+          }
+        }
+        turn2HistoryText = req.messages
+          .filter((m) => m.role === 'assistant')
+          .map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content)))
+          .join('\n')
+        return {
+          answer: '延续确认完毕。',
+          reasoning: '',
+          toolCalls: [],
+          finishReason: 'stop',
+          usage: null,
+          charge: null,
+          creditsSnapshot: null,
+        }
+      },
+    }
+
+    const sessionId = '66666666-6666-4666-8666-666666666666'
+    await engine.executeRun({
+      sessionId,
+      prompt: '读取并更新 hello.txt',
+      modelId: 'test-model',
+      mode: 'agent',
+      provider,
+      workspaceGuard: new WorkspaceGuard(tmpWorkspace),
+    })
+    await engine.executeRun({
+      sessionId,
+      prompt: '上一轮改了哪些文件？',
+      modelId: 'test-model',
+      mode: 'agent',
+      provider,
+      workspaceGuard: new WorkspaceGuard(tmpWorkspace),
+    })
+
+    expect(turn2HistoryText).toContain('[历史已执行工具轨迹]')
+    expect(turn2HistoryText).toContain('read_file(hello.txt)')
+    expect(turn2HistoryText).toContain('edit_file(hello.txt)')
+  })
 })

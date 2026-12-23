@@ -171,9 +171,16 @@
       />
 
       <div
+        ref="composerShellRef"
         :class="[
           'composer-shell',
-          { 'is-new-session': isNewSession, 'is-drag-over': isDragOver, 'is-compact': compact },
+          {
+            'is-new-session': isNewSession,
+            'is-drag-over': isDragOver,
+            'is-compact': compact,
+            'is-tight': isTightBar,
+            'is-ultra-tight': isUltraTightBar,
+          },
         ]"
         @dragenter="handleDragEnter"
         @dragover="handleDragOver"
@@ -233,15 +240,7 @@
             ref="textareaRef"
             v-model="draft"
             class="composer-textarea"
-            :placeholder="
-              agentStore.isRunning
-                ? '输入即时干预指令，将在下一步骤生效...'
-                : compact
-                  ? '输入消息、@ 引用文件或 / 技能'
-                  : agentStore.isActiveSessionStandalone
-                    ? '输入消息，/ 选择技能，拖拽或粘贴图片/文件'
-                    : '输入消息，@ 引用文件，/ 选择技能，拖拽或粘贴图片/文件'
-            "
+            :placeholder="composerPlaceholder"
             :rows="1"
             @input="syncCaretPosition"
             @click="syncCaretPosition"
@@ -289,7 +288,7 @@
                     :stroke-width="1.5"
                     class="mode-icon"
                   />
-                  <span class="mode-word">{{ activeModeOption.label }}</span>
+                  <span v-if="!isUltraTightBar" class="mode-word">{{ activeModeOption.label }}</span>
                   <ChevronDown :size="11" :stroke-width="1.5" class="caret" />
                 </button>
               </template>
@@ -335,6 +334,7 @@
               :max-width="288"
               :max-height="300"
               :disabled="agentStore.isRunning"
+              shrinkable
             >
               <template #trigger>
                 <button
@@ -426,7 +426,7 @@
             />
 
             <button
-              v-if="telemetryText && !compact"
+              v-if="telemetryText && !isTightBar"
               type="button"
               class="telemetry-inline mono-num"
               title="点击查看工具观测请求明细"
@@ -447,7 +447,7 @@
               <template #trigger>
                 <button
                   type="button"
-                  :class="['ghost-policy-btn', { 'is-open': policyMenuOpen, 'is-icon-only': compact }]"
+                  :class="['ghost-policy-btn', { 'is-open': policyMenuOpen, 'is-icon-only': isPolicyCompact }]"
                   :title="`执行权限：${sandboxLabel}（点击切换严格确认 / 受控审批 / 完全访问）`"
                 >
                   <component
@@ -456,8 +456,8 @@
                     :stroke-width="1.5"
                     class="policy-icon"
                   />
-                  <span v-if="!compact">{{ sandboxLabel }}</span>
-                  <ChevronDown v-if="!compact" :size="11" :stroke-width="1.5" class="caret" />
+                  <span v-if="!isPolicyCompact">{{ sandboxLabel }}</span>
+                  <ChevronDown :size="isPolicyCompact ? 10 : 11" :stroke-width="1.5" class="caret" />
                 </button>
               </template>
               <div class="erj-stacked-menu is-policy-menu" role="menu" aria-label="本地权限">
@@ -685,6 +685,8 @@ const telemetryStore = useTelemetryStore()
 const terminalStore = useTerminalStore()
 const layoutStore = useWorkbenchLayoutStore()
 
+const composerShellRef = ref<HTMLElement | null>(null)
+const shellWidth = ref(560)
 const textareaRef = ref<HTMLTextAreaElement | null>(null)
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const popoverRef = ref<HTMLElement | null>(null)
@@ -714,6 +716,20 @@ const symbolMatches = ref<WorkspaceSymbolMatch[]>([])
 let symbolSearchTimer: ReturnType<typeof setTimeout> | null = null
 
 const isNewSession = computed(() => agentStore.messages.length === 0)
+const isTightBar = computed(() => props.compact || shellWidth.value < 460)
+const isPolicyCompact = computed(() => props.compact || shellWidth.value < 380)
+const isUltraTightBar = computed(() => shellWidth.value < 296)
+const composerPlaceholder = computed(() => {
+  if (agentStore.isRunning) {
+    return '输入即时干预指令，将在下一步骤生效...'
+  }
+  if (isTightBar.value) {
+    return '输入消息、@ 引用文件或 / 技能'
+  }
+  return agentStore.isActiveSessionStandalone
+    ? '输入消息，/ 选择技能，拖拽或粘贴图片/文件'
+    : '输入消息，@ 引用文件，/ 选择技能，拖拽或粘贴图片/文件'
+})
 
 /** 是否被非视觉模型硬门控拦截（仅在含图且走云端非视觉模型时生效） */
 const isVisionBlocked = computed(
@@ -783,6 +799,7 @@ const TEXTAREA_MAX_HEIGHT = 280
 const TEXTAREA_COMPACT_MAX_HEIGHT = 200
 let lastTextareaWidth = 0
 let textareaResizeObserver: ResizeObserver | null = null
+let shellResizeObserver: ResizeObserver | null = null
 
 const resolveTextareaMaxHeight = (): number => {
   const baseCap = props.compact ? TEXTAREA_COMPACT_MAX_HEIGHT : TEXTAREA_MAX_HEIGHT
@@ -810,6 +827,18 @@ const syncTextareaHeight = () => {
 
 onMounted(() => {
   syncTextareaHeight()
+  if (composerShellRef.value) {
+    shellWidth.value = Math.round(composerShellRef.value.getBoundingClientRect().width) || 560
+    if (typeof ResizeObserver !== 'undefined') {
+      shellResizeObserver = new ResizeObserver((entries) => {
+        const width = entries[0]?.contentRect.width
+        if (typeof width === 'number' && width > 0) {
+          shellWidth.value = Math.round(width)
+        }
+      })
+      shellResizeObserver.observe(composerShellRef.value)
+    }
+  }
   if (textareaRef.value && typeof ResizeObserver !== 'undefined') {
     lastTextareaWidth = textareaRef.value.clientWidth
     textareaResizeObserver = new ResizeObserver((entries) => {
@@ -828,6 +857,8 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   if (symbolSearchTimer) clearTimeout(symbolSearchTimer)
+  shellResizeObserver?.disconnect()
+  shellResizeObserver = null
   textareaResizeObserver?.disconnect()
   textareaResizeObserver = null
   if (typeof window !== 'undefined') {
@@ -2170,31 +2201,80 @@ const handleKeydown = (e: KeyboardEvent) => {
   box-shadow: var(--erj-shadow-card);
 }
 
-.composer-shell.is-compact .composer-box {
+.composer-shell.is-compact .composer-box,
+.composer-shell.is-tight .composer-box {
   padding: 9px 11px 7px;
 }
 
-.composer-shell.is-compact .composer-bar {
-  gap: 5px;
+.composer-shell.is-compact .composer-bar,
+.composer-shell.is-tight .composer-bar {
+  gap: 4px;
 }
 
 .composer-shell.is-compact .bar-left,
-.composer-shell.is-compact .bar-right {
-  gap: 5px;
+.composer-shell.is-compact .bar-right,
+.composer-shell.is-tight .bar-left,
+.composer-shell.is-tight .bar-right {
+  gap: 4px;
 }
 
-.composer-shell.is-compact .bar-sep {
+.composer-shell.is-compact .bar-sep,
+.composer-shell.is-tight .bar-sep {
   display: none;
 }
 
-.composer-shell.is-compact .ghost-mode-btn {
+.composer-shell.is-compact .ghost-mode-btn,
+.composer-shell.is-tight .ghost-mode-btn {
   padding: 2px 6px;
   gap: 4px;
 }
 
-.composer-shell.is-compact .ghost-model-btn {
+.composer-shell.is-compact .ghost-model-btn,
+.composer-shell.is-tight .ghost-model-btn {
   padding: 2px 5px;
-  max-width: 156px;
+  max-width: min(156px, 100%);
+}
+
+.composer-shell.is-tight .ghost-policy-btn.is-icon-only {
+  padding: 2px 5px;
+  gap: 2px;
+}
+
+.composer-shell.is-ultra-tight .composer-bar,
+.composer-shell.is-ultra-tight .bar-left,
+.composer-shell.is-ultra-tight .bar-right {
+  gap: 2px;
+}
+
+.composer-shell.is-ultra-tight .ghost-plus-btn {
+  width: 22px;
+  height: 22px;
+}
+
+.composer-shell.is-ultra-tight .ghost-mode-btn {
+  padding: 2px 4px;
+  gap: 2px;
+}
+
+.composer-shell.is-ultra-tight .ghost-model-btn {
+  padding: 2px 3px;
+  gap: 2px;
+  font-size: 11.5px;
+}
+
+.composer-shell.is-ultra-tight .ghost-policy-btn.is-icon-only {
+  padding: 2px 3px;
+  gap: 1px;
+}
+
+.composer-shell.is-ultra-tight :deep(.erj-popover-trigger-wrap.is-shrinkable) {
+  min-width: 44px;
+}
+
+.composer-shell.is-ultra-tight :deep(.context-ring-inline) {
+  padding: 2px 3px;
+  gap: 2px;
+  font-size: 11px;
 }
 
 .composer-box {
@@ -2243,6 +2323,11 @@ const handleKeydown = (e: KeyboardEvent) => {
   align-items: center;
   gap: 10px;
   min-width: 0;
+}
+
+.bar-left {
+  flex: 1 1 0;
+  overflow: hidden;
 }
 
 .bar-right {
@@ -2294,7 +2379,8 @@ const handleKeydown = (e: KeyboardEvent) => {
 }
 
 .ghost-model-btn {
-  max-width: 196px;
+  width: auto;
+  max-width: min(196px, 100%);
 }
 
 .ghost-mode-btn:hover:not(:disabled),
@@ -2342,6 +2428,7 @@ const handleKeydown = (e: KeyboardEvent) => {
 .model-word {
   color: var(--erj-ink-secondary);
   font-weight: 500;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

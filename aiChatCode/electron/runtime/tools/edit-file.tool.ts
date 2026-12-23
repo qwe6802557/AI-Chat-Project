@@ -1,4 +1,9 @@
 import fs from 'node:fs/promises'
+import {
+  decodeWorkspaceTextBuffer,
+  encodeWorkspaceTextBuffer,
+  looksLikeBinaryBuffer,
+} from '../files/text-encoding.helper'
 import { requireWorkspaceGuard, type ILocalTool } from './tool.interface'
 
 export const editFileTool: ILocalTool = {
@@ -50,9 +55,9 @@ export const editFileTool: ILocalTool = {
     }
 
     const { absolutePath, relativePath } = requireWorkspaceGuard(ctx).resolveSafePath(rawPath)
-    let currentContent: string
+    let rawBuf: Buffer
     try {
-      currentContent = await fs.readFile(absolutePath, 'utf8')
+      rawBuf = await fs.readFile(absolutePath)
     } catch {
       return {
         ok: false,
@@ -60,6 +65,16 @@ export const editFileTool: ILocalTool = {
         content: `目标文件 ${relativePath} 不存在，请先确认路径或改用 write_file 创建。`,
       }
     }
+
+    if (looksLikeBinaryBuffer(rawBuf)) {
+      return {
+        ok: false,
+        summary: `跳过二进制文件 ${relativePath}`,
+        content: `目标文件 ${relativePath} 为二进制文件，禁止执行文本块替换。`,
+      }
+    }
+
+    const { text: currentContent, encoding } = decodeWorkspaceTextBuffer(rawBuf)
 
     // 兼容 Windows CRLF 与 LF 换行符差异
     const usesCrlf = currentContent.includes('\r\n')
@@ -109,7 +124,10 @@ export const editFileTool: ILocalTool = {
       ? updatedNormalized.replace(/\n/g, '\r\n')
       : updatedNormalized
 
-    await fs.writeFile(absolutePath, finalContent, 'utf8')
+    await fs.writeFile(
+      absolutePath,
+      encodeWorkspaceTextBuffer(finalContent, encoding),
+    )
     const diffRecord = ctx.checkpointService.recordDiff(
       ctx.turnId,
       baseline,

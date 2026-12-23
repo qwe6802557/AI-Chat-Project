@@ -13,7 +13,7 @@
           class="head-icon"
         />
         <Rows2 v-else :size="13.5" :stroke-width="1.6" class="head-icon" />
-        <span class="head-title" :title="pane.title">{{ pane.title }}</span>
+        <span class="head-title" :title="resolvedTitle">{{ resolvedTitle }}</span>
         <span class="head-meta mono-num">{{ displayedMessages.length }} 条消息</span>
       </div>
 
@@ -57,6 +57,9 @@
       :centered="false"
       :show-inline-diff="false"
       :allow-user-mutations="false"
+      :is-running="liveBucket?.runStatus === 'running' || liveBucket?.runStatus === 'awaiting_approval'"
+      :is-awaiting-approval="liveBucket?.runStatus === 'awaiting_approval'"
+      :current-step-index="liveBucket?.currentStepIndex ?? 0"
       @open-diff="handleOpenDiff"
       @open-file="handleOpenFile"
     />
@@ -87,15 +90,24 @@ const workspaceStore = useWorkspaceStore()
 const loading = ref(false)
 const loadedMessages = ref<LocalAgentMessage[]>([])
 
-const isLivePrimary = computed(() => props.pane.sessionId === agentStore.activeSessionId)
+const liveBucket = computed(() => agentStore.sessionStates[props.pane.sessionId])
 
-const displayedMessages = computed<LocalAgentMessage[]>(() =>
-  isLivePrimary.value ? agentStore.messages : loadedMessages.value,
+const resolvedTitle = computed(
+  () => agentStore.sessions.find((s) => s.id === props.pane.sessionId)?.title || props.pane.title,
 )
 
+const displayedMessages = computed<LocalAgentMessage[]>(() => {
+  const bucket = liveBucket.value
+  if (bucket && (bucket.messages.length > 0 || bucket.runStatus !== 'idle')) {
+    return bucket.messages
+  }
+  return loadedMessages.value
+})
+
 const hydratePaneMessages = async () => {
-  if (isLivePrimary.value) {
-    loadedMessages.value = agentStore.messages
+  const bucket = liveBucket.value
+  if (bucket && (bucket.messages.length > 0 || bucket.runStatus !== 'idle')) {
+    loadedMessages.value = bucket.messages
     return
   }
   const summary = agentStore.sessions.find((s) => s.id === props.pane.sessionId) || {
@@ -154,7 +166,7 @@ const handleOpenFile = async (relativePath: string, options?: MessageFileOpenOpt
 <style scoped>
 .secondary-session-pane {
   flex: 1;
-  min-width: 300px;
+  min-width: 240px;
   min-height: 220px;
   display: flex;
   flex-direction: column;

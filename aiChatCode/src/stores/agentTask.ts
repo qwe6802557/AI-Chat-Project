@@ -894,11 +894,22 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     item: LocalSessionSummary,
   ): Promise<LocalSessionDetail | null> => {
     const authStore = useAuthStore()
-    const bucket = sessionStates.value[item.id]
+    const existing = sessionStates.value[item.id]
+    if (
+      existing &&
+      (existing.runStatus === 'running' ||
+        existing.runStatus === 'awaiting_approval' ||
+        existing.messages.length > 0)
+    ) {
+      return {
+        ...item,
+        messages: existing.messages,
+      }
+    }
     if (authStore.isUiPreviewMode) {
       return {
         ...item,
-        messages: bucket ? [...bucket.messages] : [],
+        messages: existing ? existing.messages : [],
       }
     }
     const detail = await runtimeBridge.invoke<LocalSessionDetail | null>({
@@ -906,11 +917,17 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
       sessionId: item.id,
       workspaceRoot: item.workspaceRoot,
     })
-    if (detail) return detail
-    if (bucket && bucket.messages.length > 0) {
+    if (detail) {
+      // 预热会话响应式桶，确保拆分视图持续接收后续后台流式增量
+      const targetBucket = ensureBucket(item.id)
+      if (targetBucket.messages.length === 0 && targetBucket.runStatus === 'idle') {
+        targetBucket.messages = detail.messages || []
+        targetBucket.workspaceRoot = detail.workspaceRoot || item.workspaceRoot
+        targetBucket.standalone = !targetBucket.workspaceRoot.trim()
+      }
       return {
-        ...item,
-        messages: [...bucket.messages],
+        ...detail,
+        messages: targetBucket.messages,
       }
     }
     return null

@@ -39,6 +39,33 @@ describe('grepSearchTool', () => {
       'utf8',
     )
     await fs.writeFile(path.join(tmpRoot, '.env'), 'API_SECRET=top-secret-value\n', 'utf8')
+    await fs.mkdir(path.join(tmpRoot, '.ssh'), { recursive: true })
+    await fs.writeFile(path.join(tmpRoot, 'id_rsa'), 'CANARY_SECRET_9527_ROOT_RSA\n', 'utf8')
+    await fs.writeFile(
+      path.join(tmpRoot, 'src', 'id_ed25519'),
+      'CANARY_SECRET_9527_NESTED_ED25519\n',
+      'utf8',
+    )
+    await fs.writeFile(
+      path.join(tmpRoot, '.ssh', 'id_rsa'),
+      'CANARY_SECRET_9527_SSH_RSA\n',
+      'utf8',
+    )
+    await fs.writeFile(
+      path.join(tmpRoot, '.env.production'),
+      'CANARY_SECRET_9527_PROD\n',
+      'utf8',
+    )
+    await fs.writeFile(
+      path.join(tmpRoot, '.env.staging'),
+      'CANARY_SECRET_9527_STAGING\n',
+      'utf8',
+    )
+    await fs.writeFile(
+      path.join(tmpRoot, '.env.example'),
+      'CANARY_SECRET_9527_EXAMPLE\n',
+      'utf8',
+    )
   })
 
   afterEach(async () => {
@@ -125,5 +152,77 @@ describe('grepSearchTool', () => {
         ctx,
       ),
     ).rejects.toThrow()
+  })
+
+  it('在 ripgrep 目录与显式 glob 检索下拦截私钥与敏感 env 文件，并保留 .env.example', async () => {
+    const ctx = buildToolContext(tmpRoot)
+
+    const dirRes = await grepSearchTool.execute(
+      { path: '.', pattern: 'CANARY_SECRET_9527' },
+      ctx,
+    )
+    expect(dirRes.ok).toBe(true)
+    expect(dirRes.content).not.toContain('ROOT_RSA')
+    expect(dirRes.content).not.toContain('NESTED_ED25519')
+    expect(dirRes.content).not.toContain('SSH_RSA')
+    expect(dirRes.content).not.toContain('PROD')
+    expect(dirRes.content).not.toContain('STAGING')
+
+    const rsaGlobRes = await grepSearchTool.execute(
+      { path: '.', pattern: 'CANARY_SECRET_9527', glob: 'id_rsa' },
+      ctx,
+    )
+    expect(rsaGlobRes.ok).toBe(true)
+    expect(rsaGlobRes.content).not.toContain('ROOT_RSA')
+    expect(rsaGlobRes.content).not.toContain('SSH_RSA')
+
+    const envGlobRes = await grepSearchTool.execute(
+      { path: '.', pattern: 'CANARY_SECRET_9527', glob: '.env*' },
+      ctx,
+    )
+    expect(envGlobRes.ok).toBe(true)
+    expect(envGlobRes.content).not.toContain('PROD')
+    expect(envGlobRes.content).not.toContain('STAGING')
+    expect(envGlobRes.content).toContain('.env.example:1:CANARY_SECRET_9527_EXAMPLE')
+  })
+
+  it('在无 rg 的纯 Node 检索分支下同样拦截私钥与敏感 env 文件，并保留 .env.example', async () => {
+    const prevRemote = process.env.ERJ_REMOTE_RUNTIME
+    const prevPath = process.env.PATH
+    process.env.ERJ_REMOTE_RUNTIME = '1'
+    process.env.PATH = ''
+    try {
+      const ctx = buildToolContext(tmpRoot)
+
+      const dirRes = await grepSearchTool.execute(
+        { path: '.', pattern: 'CANARY_SECRET_9527' },
+        ctx,
+      )
+      expect(dirRes.ok).toBe(true)
+      expect(dirRes.content).not.toContain('ROOT_RSA')
+      expect(dirRes.content).not.toContain('NESTED_ED25519')
+      expect(dirRes.content).not.toContain('SSH_RSA')
+
+      const rsaGlobRes = await grepSearchTool.execute(
+        { path: '.', pattern: 'CANARY_SECRET_9527', glob: 'id_rsa' },
+        ctx,
+      )
+      expect(rsaGlobRes.ok).toBe(true)
+      expect(rsaGlobRes.content).not.toContain('ROOT_RSA')
+
+      const envGlobRes = await grepSearchTool.execute(
+        { path: '.', pattern: 'CANARY_SECRET_9527', glob: '.env*' },
+        ctx,
+      )
+      expect(envGlobRes.ok).toBe(true)
+      expect(envGlobRes.content).not.toContain('PROD')
+      expect(envGlobRes.content).not.toContain('STAGING')
+      expect(envGlobRes.content).toContain('.env.example:1:CANARY_SECRET_9527_EXAMPLE')
+    } finally {
+      if (prevRemote === undefined) delete process.env.ERJ_REMOTE_RUNTIME
+      else process.env.ERJ_REMOTE_RUNTIME = prevRemote
+      if (prevPath === undefined) delete process.env.PATH
+      else process.env.PATH = prevPath
+    }
   })
 })

@@ -1,65 +1,31 @@
-import { execFile } from 'node:child_process'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import fg from 'fast-glob'
+import type { WorkspaceGuard } from '../security/workspace-guard'
+import { resolveRipgrepBinary, runRipgrep } from './ripgrep.helper'
 import { requireWorkspaceGuard, type ILocalTool } from './tool.interface'
 
 const MAX_GREP_MATCHES = 80
 const MAX_GREP_BYTES = 24 * 1024
 
-async function probeSystemBinary(binary: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    execFile(binary, ['--version'], { timeout: 2500, windowsHide: true }, (err) => {
-      resolve(!err)
-    })
-  })
-}
-
-async function resolveRipgrepBinary(): Promise<string | null> {
-  if (process.env.ERJ_REMOTE_RUNTIME === '1') {
-    return (await probeSystemBinary('rg')) ? 'rg' : null
+function resolveRipgrepLineWorkspacePath(
+  line: string,
+  baseRelativeDir: string,
+): string | null {
+  const match = /^(.+?):\d+:/.exec(line)
+  if (!match?.[1]) return null
+  const rel = match[1].replace(/\\/g, '/').replace(/^(\.\/)+/, '')
+  if (!rel) return null
+  if (baseRelativeDir && baseRelativeDir !== '.') {
+    const base = baseRelativeDir.replace(/\\/g, '/').replace(/\/+$/, '')
+    return `${base}/${rel}`
   }
-  try {
-    const mod = await import('@vscode/ripgrep')
-    const raw = (mod as { rgPath?: string }).rgPath
-    if (!raw) return null
-    // 兼容 Electron ASAR 打包解包路径，防止线上 ENOENT
-    return raw.replace('app.asar', 'app.asar.unpacked')
-  } catch {
-    return (await probeSystemBinary('rg')) ? 'rg' : null
-  }
-}
-
-function runRipgrep(
-  rgBinary: string,
-  args: string[],
-  cwd: string,
-): Promise<{ stdout: string; exitCode: number }> {
-  return new Promise((resolve, reject) => {
-    execFile(
-      rgBinary,
-      args,
-      { cwd, maxBuffer: 4 * 1024 * 1024, windowsHide: true },
-      (err, stdout) => {
-        if (!err) {
-          resolve({ stdout: String(stdout || ''), exitCode: 0 })
-          return
-        }
-        const code = (err as { code?: number | string }).code
-        // ripgrep 无命中时退出码为 1，并非错误
-        if (code === 1) {
-          resolve({ stdout: '', exitCode: 1 })
-          return
-        }
-        reject(err)
-      },
-    )
-  })
+  return rel
 }
 
 async function fallbackNodeGrep(
   searchTarget: string,
-  workspaceRoot: string,
+  guard: WorkspaceGuard,
   pattern: string,
   isRegex: boolean,
   caseSensitive: boolean,
@@ -72,7 +38,13 @@ async function fallbackNodeGrep(
         await fg(fileGlob || '**/*', {
           cwd: searchTarget,
           onlyFiles: true,
-          ignore: ['**/.git/**', '**/node_modules/**', '**/dist/**', '**/dist-electron/**'],
+          ignore: [
+            '**/.git/**',
+            '**/.ssh/**',
+            '**/node_modules/**',
+            '**/dist/**',
+            '**/dist-electron/**',
+          ],
         })
       ).map((rel) => path.join(searchTarget, rel))
 
@@ -84,14 +56,18 @@ async function fallbackNodeGrep(
   const hits: string[] = []
   for (const abs of filePaths) {
     if (hits.length >= MAX_GREP_MATCHES) break
+    const displayRel = path
+      .relative(guard.getRoot(), abs)
+      .split(path.sep)
+      .join('/')
+    // 目录扫描在读取磁盘前跳过受保护与敏感文件，防止通配符泄露凭据
+    if (!isSingleFile && guard.isBlockedOrSensitivePath(displayRel)) {
+      continue
+    }
     try {
       const content = await fs.readFile(abs, 'utf8')
       if (content.includes('\0')) continue
       const lines = content.split(/\r?\n/)
-      const displayRel = path
-        .relative(workspaceRoot, abs)
-        .split(path.sep)
-        .join('/')
       for (let i = 0; i < lines.length; i += 1) {
         regex.lastIndex = 0
         if (regex.test(lines[i] ?? '')) {
@@ -188,19 +164,29 @@ export const grepSearchTool: ILocalTool = {
 
     if (rgBinary) {
       const rgArgs = ['--line-number', '--no-heading', '--color=never', '--max-count=20']
-      if (isSingleFile) {
-        rgArgs.push('--with-filename')
-      } else {
-        rgArgs.push(
-          '--glob=!.git/**',
-          '--glob=!node_modules/**',
-          '--glob=!dist/**',
-          '--glob=!dist-electron/**',
-        )
-      }
       if (!isRegex) rgArgs.push('--fixed-strings')
       if (!caseSensitive) rgArgs.push('--ignore-case')
       if (fileGlob) rgArgs.push('--glob', fileGlob)
+      if (isSingleFile) {
+        rgArgs.push('--with-filename')
+      } else {
+        // 否定规则须排在用户 glob 之后，防止显式传入 id_rsa 或 .env* 覆盖拦截规则
+        rgArgs.push(
+          '--glob=!.git/**',
+          '--glob=!.ssh/**',
+          '--glob=!node_modules/**',
+          '--glob=!dist/**',
+          '--glob=!dist-electron/**',
+          '--glob=!.env',
+          '--glob=!.env.local',
+          '--glob=!.env.production',
+          '--glob=!.env.production.local',
+          '--glob=!id_rsa',
+          '--glob=!**/id_rsa',
+          '--glob=!id_ed25519',
+          '--glob=!**/id_ed25519',
+        )
+      }
       // 单文件以工作区根目录为 cwd 并传入相对路径，避免 execFile/fast-glob 对文件执行 cwd/scandir 报 ENOTDIR
       const rgCwd = isSingleFile ? guard.getRoot() : resolved.absolutePath
       const rgTarget = isSingleFile ? resolved.relativePath : '.'
@@ -210,12 +196,17 @@ export const grepSearchTool: ILocalTool = {
         const { stdout } = await runRipgrep(rgBinary, rgArgs, rgCwd)
         lines = stdout
           .split(/\r?\n/)
-          .filter(Boolean)
+          .filter((line) => {
+            if (!line) return false
+            if (isSingleFile) return true
+            const relPath = resolveRipgrepLineWorkspacePath(line, resolved.relativePath)
+            return relPath !== null && !guard.isBlockedOrSensitivePath(relPath)
+          })
           .slice(0, MAX_GREP_MATCHES)
       } catch {
         lines = await fallbackNodeGrep(
           resolved.absolutePath,
-          guard.getRoot(),
+          guard,
           pattern,
           isRegex,
           caseSensitive,
@@ -226,7 +217,7 @@ export const grepSearchTool: ILocalTool = {
     } else {
       lines = await fallbackNodeGrep(
         resolved.absolutePath,
-        guard.getRoot(),
+        guard,
         pattern,
         isRegex,
         caseSensitive,

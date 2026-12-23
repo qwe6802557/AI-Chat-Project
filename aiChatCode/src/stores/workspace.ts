@@ -240,6 +240,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const gitCommitsLoading = ref(false)
   const gitSyncAction = ref<'' | 'fetch' | 'pull' | 'push'>('')
   const gitWorktrees = ref<GitWorktreeInfo[]>([])
+  const allWorkspaceFiles = ref<string[]>([])
+  const expandedLazyDirs = new Set<string>()
   const activeCommitDiff = ref<GitFileDiffResult | null>(null)
 
   const openTabs = ref<OpenEditorTab[]>([])
@@ -303,6 +305,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   })
 
   const flattenedFiles = computed<string[]>(() => {
+    if (allWorkspaceFiles.value.length > 0) {
+      return allWorkspaceFiles.value
+    }
     const out: string[] = []
     const walk = (nodes: WorkspaceTreeNode[]) => {
       for (const node of nodes) {
@@ -382,6 +387,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     if (!shouldKeepTabs) {
       openTabs.value = []
       activeTabPath.value = ''
+    }
+    if (!sameRoot) {
+      expandedLazyDirs.clear()
+      allWorkspaceFiles.value = []
     }
     gitFileDiffs.value = {}
     activeCommitDiff.value = null
@@ -539,14 +548,75 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     return true
   }
 
+  const findTreeNode = (
+    nodes: WorkspaceTreeNode[],
+    relativePath: string,
+  ): WorkspaceTreeNode | null => {
+    for (const node of nodes) {
+      if (node.relativePath === relativePath) return node
+      if (node.children?.length) {
+        const hit = findTreeNode(node.children, relativePath)
+        if (hit) return hit
+      }
+    }
+    return null
+  }
+
+  const expandDirectoryNode = async (relativePath: string): Promise<void> => {
+    if (!workspaceRoot.value || !relativePath) return
+    const target = findTreeNode(fileTree.value, relativePath)
+    if (!target || target.type !== 'directory') return
+    if (Array.isArray(target.children)) {
+      expandedLazyDirs.add(relativePath)
+      return
+    }
+    expandedLazyDirs.add(relativePath)
+    const authStore = useAuthStore()
+    if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
+      target.children = []
+      target.hasChildren = false
+      return
+    }
+    const children = await runtimeBridge.invoke<WorkspaceTreeNode[]>({
+      type: 'workspace:list-tree',
+      relativePath,
+      maxDepth: 2,
+    })
+    target.children = children
+    target.hasChildren = children.length > 0
+  }
+
   const refreshTree = async () => {
     if (!workspaceRoot.value) return
     treeLoading.value = true
     try {
-      fileTree.value = await runtimeBridge.invoke<WorkspaceTreeNode[]>({
-        type: 'workspace:list-tree',
-        maxDepth: 4,
-      })
+      const [tree, files] = await Promise.all([
+        runtimeBridge.invoke<WorkspaceTreeNode[]>({
+          type: 'workspace:list-tree',
+          maxDepth: 3,
+        }),
+        runtimeBridge.invoke<string[]>({
+          type: 'workspace:list-files',
+          maxResults: 12000,
+        }),
+      ])
+      fileTree.value = tree
+      allWorkspaceFiles.value = files
+      const pendingPaths = Array.from(expandedLazyDirs).sort(
+        (a, b) => a.split('/').length - b.split('/').length,
+      )
+      for (const relPath of pendingPaths) {
+        const node = findTreeNode(fileTree.value, relPath)
+        if (node && node.type === 'directory' && node.children === undefined) {
+          const children = await runtimeBridge.invoke<WorkspaceTreeNode[]>({
+            type: 'workspace:list-tree',
+            relativePath: relPath,
+            maxDepth: 2,
+          })
+          node.children = children
+          node.hasChildren = children.length > 0
+        }
+      }
     } finally {
       treeLoading.value = false
     }
@@ -1153,6 +1223,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     activeWorktreeParentRoot.value = ''
     isPendingRemote.value = false
     fileTree.value = []
+    allWorkspaceFiles.value = []
+    expandedLazyDirs.clear()
     gitSummary.value = {
       isGitRepo: false,
       branch: '',
@@ -1442,6 +1514,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     pickAndOpenWorkspace,
     switchWorkspaceProject,
     refreshTree,
+    expandDirectoryNode,
     refreshGitStatus,
     refreshGitBranches,
     checkoutGitBranch,

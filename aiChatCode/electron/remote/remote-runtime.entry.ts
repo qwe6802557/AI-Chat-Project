@@ -27,7 +27,14 @@ import { encodeRpcFrame } from '../runtime/ssh/ssh-utils'
 import { TerminalManagerService } from '../runtime/terminal/terminal-manager.service'
 import { ToolRegistryService } from '../runtime/tools/tool-registry.service'
 import {
+  decodeWorkspaceTextBuffer,
+  detectExistingFileEncoding,
+  encodeWorkspaceTextBuffer,
+  looksLikeBinaryBuffer,
+} from '../runtime/files/text-encoding.helper'
+import {
   buildDirectoryTree,
+  listWorkspaceFiles,
   readWorkspaceImageFile,
   resolveWorkspaceFileReference,
   searchWorkspaceSymbols,
@@ -217,8 +224,17 @@ export function createRemoteRuntimeDispatcher(options: {
 
       case 'fs:list-tree': {
         const guard = getGuard(getString(params, 'workspaceRoot'))
+        const target = guard.resolveSafeDir(getOptionalString(params, 'relativePath') || '.')
         const maxDepth = Math.min(5, Math.max(1, getOptionalNumber(params, 'maxDepth') ?? 3))
-        return buildDirectoryTree(guard.getRoot(), guard.getRoot(), 1, maxDepth)
+        return buildDirectoryTree(target.absolutePath, guard.getRoot(), 1, maxDepth)
+      }
+
+      case 'fs:list-files': {
+        const guard = getGuard(getString(params, 'workspaceRoot'))
+        return listWorkspaceFiles(guard, {
+          query: getOptionalString(params, 'query'),
+          maxResults: getOptionalNumber(params, 'maxResults'),
+        })
       }
 
       case 'fs:resolve-file': {
@@ -236,8 +252,11 @@ export function createRemoteRuntimeDispatcher(options: {
           getString(params, 'relativePath'),
           { allowSensitive: true },
         )
-        const content = await fsp.readFile(absolutePath, 'utf8')
-        return { relativePath, content }
+        const rawBuf = await fsp.readFile(absolutePath)
+        if (looksLikeBinaryBuffer(rawBuf)) {
+          throw new Error(`该文件为二进制文件（${rawBuf.length} bytes），暂不支持在文本编辑器中打开`)
+        }
+        return { relativePath, content: decodeWorkspaceTextBuffer(rawBuf).text }
       }
 
       case 'fs:read-image': {
@@ -252,21 +271,25 @@ export function createRemoteRuntimeDispatcher(options: {
           getString(params, 'relativePath'),
           { allowSensitive: true },
         )
+        const encoding = await detectExistingFileEncoding(absolutePath)
         await fsp.mkdir(path.dirname(absolutePath), { recursive: true })
-        await fsp.writeFile(absolutePath, content, 'utf8')
+        await fsp.writeFile(
+          absolutePath,
+          encodeWorkspaceTextBuffer(content, encoding),
+        )
         return { relativePath, saved: true }
       }
 
       case 'fs:search-text': {
         const guard = getGuard(getString(params, 'workspaceRoot'))
         const maxResults = Math.min(80, Math.max(5, getOptionalNumber(params, 'maxResults') ?? 40))
-        return searchWorkspaceText(guard.getRoot(), getOptionalString(params, 'query') || '', maxResults)
+        return searchWorkspaceText(guard, getOptionalString(params, 'query') || '', maxResults)
       }
 
       case 'fs:search-symbols': {
         const guard = getGuard(getString(params, 'workspaceRoot'))
         const maxResults = Math.min(50, Math.max(5, getOptionalNumber(params, 'maxResults') ?? 25))
-        return searchWorkspaceSymbols(guard.getRoot(), getOptionalString(params, 'query') || '', maxResults)
+        return searchWorkspaceSymbols(guard, getOptionalString(params, 'query') || '', maxResults)
       }
 
       case 'tool:execute': {
@@ -453,6 +476,21 @@ export function createRemoteRuntimeDispatcher(options: {
           forceRemove: Boolean(params.forceRemove),
         })
         evictRootCaches(worktreePath)
+        return result
+      }
+
+      case 'git:worktree-finalize-worker': {
+        const worktreePath = getString(params, 'worktreePath')
+        const result = await gitWorktreeService.finalizeWorkerWorktree({
+          repoRoot: getGuard(getString(params, 'workspaceRoot')).getRoot(),
+          worktreePath,
+          baseBranch: getOptionalString(params, 'baseBranch'),
+          role: getOptionalString(params, 'role') || '实现子代理',
+          discard: Boolean(params.discard),
+        })
+        if (result.outcome === 'cleaned') {
+          evictRootCaches(worktreePath)
+        }
         return result
       }
 

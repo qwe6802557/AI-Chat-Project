@@ -144,6 +144,53 @@ export interface AgentRunParams {
  * 本地多步编码 ReAct 引擎
  * - 负责多轮 LLM 推理、本地工具调度、三级权限审批挂起、写后静态诊断自愈与防死循环熔断
  */
+const MAX_HISTORY_TRAJECTORY_STEPS = 16
+
+function compactSingleLine(raw: string, maxLen: number): string {
+  const collapsed = raw.replace(/\s+/g, ' ').trim()
+  return collapsed.length > maxLen ? `${collapsed.slice(0, maxLen)}...` : collapsed
+}
+
+function pickStepArgHint(args: Record<string, unknown> | undefined): string {
+  if (!args) return ''
+  for (const key of ['path', 'pattern', 'command', 'query', 'action', 'role', 'skill', 'name']) {
+    const val = args[key]
+    if (typeof val === 'string' && val.trim()) {
+      return compactSingleLine(val, 72)
+    }
+  }
+  return ''
+}
+
+/**
+ * 将历史轮次工具调用压缩为轻量轨迹摘要，保持多轮连续性与 Prefix 缓存效率
+ */
+export function formatHistoricalToolTrajectory(steps: LocalToolStep[] | undefined): string {
+  if (!steps || steps.length === 0) return ''
+  const meaningful = steps.filter(
+    (s) => s.name !== 'lifecycle_hook' || s.status === 'rejected' || s.status === 'error',
+  )
+  if (meaningful.length === 0) return ''
+
+  const omittedCount = Math.max(0, meaningful.length - MAX_HISTORY_TRAJECTORY_STEPS)
+  const retained = omittedCount > 0 ? meaningful.slice(-MAX_HISTORY_TRAJECTORY_STEPS) : meaningful
+
+  const lines = retained.map((step) => {
+    const argHint = pickStepArgHint(step.args)
+    const callExpr = argHint ? `${step.name}(${argHint})` : `${step.name}()`
+    const statusLabel = step.status === 'success' ? 'ok' : step.status
+    const detail = step.changedFilePath
+      ? `${step.changedFilePath} (+${step.additions ?? 0}/-${step.deletions ?? 0})`
+      : compactSingleLine(step.error || step.summary || step.outputPreview || '', 96)
+    return detail ? `- ${callExpr} -> ${statusLabel}: ${detail}` : `- ${callExpr} -> ${statusLabel}`
+  })
+
+  if (omittedCount > 0) {
+    lines.unshift(`- ... 省略前 ${omittedCount} 步工具调用`)
+  }
+  return `[历史已执行工具轨迹]\n${lines.join('\n')}`
+}
+
 export class AgentLoopEngine {
   private readonly activeRuns = new Map<string, ActiveRunState>()
   private readonly activeWriteRoots = new Map<string, string>()
@@ -1665,7 +1712,7 @@ export class AgentLoopEngine {
   }
 
   /**
-   * 构造发送给 LLM 的多轮历史消息并执行多轮视觉衰减策略：
+   * 构造发送给 LLM 的多轮历史消息并执行多轮视觉衰减与工具轨迹延续策略：
    * 仅当前轮及最近 1 个含图历史轮附带真实图像块，更早轮次自动降级为轻量文本占位
    */
   private async buildLlmConversationMessages(params: {
@@ -1776,6 +1823,13 @@ export class AgentLoopEngine {
           )
           .join('\n')
         textContent = [textContent, fileRefs].filter(Boolean).join('\n\n')
+      }
+
+      if (!isLast && m.role === 'assistant' && m.toolSteps && m.toolSteps.length > 0) {
+        const trajectory = formatHistoricalToolTrajectory(m.toolSteps)
+        if (trajectory) {
+          textContent = [textContent.trim(), trajectory].filter(Boolean).join('\n\n')
+        }
       }
 
       const notices = downgradedNoticesByIndex.get(idx)

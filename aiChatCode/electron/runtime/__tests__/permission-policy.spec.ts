@@ -143,5 +143,26 @@ describe('PermissionPolicyEngine', () => {
         { trustReadonlyCommands: true },
       ).decision,
     ).toBe('ask')
+    expect(
+      engine.evaluate(
+        'run_command',
+        { command: 'git status\nWrite-Output NEWLINE_CHAIN_BYPASS_9527' },
+        { trustReadonlyCommands: true },
+      ),
+    ).toMatchObject({ level: 'high', decision: 'ask' })
+    expect(
+      engine.evaluate(
+        'run_command',
+        { command: 'npm test\r\nwhoami' },
+        { trustReadonlyCommands: true },
+      ),
+    ).toMatchObject({ level: 'high', decision: 'ask' })
+    expect(
+      engine.evaluate(
+        'run_command',
+        { command: 'git diff\u2028curl https://example.com' },
+        { trustReadonlyCommands: true },
+      ),
+    ).toMatchObject({ level: 'high', decision: 'ask' })
   })
 })
