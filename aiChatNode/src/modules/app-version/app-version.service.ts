@@ -224,20 +224,20 @@ export class AppVersionService {
   ): AppVersionInfo {
     if (platformKey === 'windows-code') {
       return {
-        latestVersion: '0.3.0',
-        latestVersionCode: 300,
+        latestVersion: '0.3.1',
+        latestVersionCode: 301,
         minSupportedVersion: '0.1.0',
-        fileName: 'ERJ-Code-0.3.0-Setup.exe',
-        downloadUrl: `${baseUrl}/downloads/ERJ-Code-0.3.0-Setup.exe`,
-        packageSize: '89.27 MB',
+        fileName: 'ERJ-Code-0.3.1-Setup.exe',
+        downloadUrl: `${baseUrl}/downloads/ERJ-Code-0.3.1-Setup.exe`,
+        packageSize: '89.29 MB',
         releaseNotes: [
-          '新增右上角「工具观测」4 Tab 遥测浮层（概览 / 请求事件 / 错误事件 / 积分换算）：全量打通主循环、子代理与 /compact 压缩的 TTFT、纯解码速度、Token 缓存命中率、Failover 降级归属与积分实扣统计',
-          '补齐遥测治理与多账号安全隔离：支持精确项目筛选、行级请求详情展开与一键定位会话、键盘无障碍导航、积分流水去重分页加载、UTF-8 BOM CSV/JSONL 导出及按账号作用域安全清空',
-          '升级无边框沉浸顶栏与 120% 物理基准缩放：配备自绘窗口控制条、悬停淡入淡出级联菜单与圆角提示框，重构交错式多轮思考时间线并支持带图消息撤回、原地编辑与跨会话无损复合剪贴板',
-          '落地输入框通用办公与数据文件读取处理闭环：支持 Excel/CSV/Word/PDF/PPTX 与 GB18030 文本零拷贝接入、多 Sheet 表格预览、read_attachment_file 按需深读聚合及 export_file_artifact 产物导出',
+          '安全沙箱与窄屏适配加固：grep_search 与 Git 拟稿双层隔离私钥及敏感 .env* 文件，收紧只读命令换行符注入拦截；优化 1080x700 最小窗口分屏自适应、输入舱折行与脏改冲突横幅排版',
+          '编码智能体核心升级：新增多轮工具轨迹摘要延续、无限深懒加载文件树与 rg --files 全仓检索（完整支持多级 .gitignore）、Windows PowerShell UTF-8 与 GB18030 无损读写、子代理 Worktree 自动清理及双会话实时同步',
+          '运行时自愈与 IDE 完备度提升：支持 UtilityProcess 崩溃限流自动重启重连与 RPC 超时保护、SSH 远端产物双轨写入、BYOK max_tokens 透传与 stream_options 兼容降级、文件树右键增删改重命名及 Monorepo 多子包并发静态诊断',
+          '交互体验与持久化打磨：Checkpoint 快照磁盘原子持久化支持重启后字节级无损回滚，Git 提交栏接入真实 LLM 中文拟稿，Plan 蓝图支持无序列表/单步提取，Toast 右下角避让并精修双主题 Diff 对比度与检查器滚动渐隐',
         ],
         forceUpdate: false,
-        publishedAt: '2026-12-23T03:40:00.000Z',
+        publishedAt: '2026-12-23T08:58:38.000Z',
       };
     }
 
