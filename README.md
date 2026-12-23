@@ -26,18 +26,23 @@
 | :---: | :---: |
 | ![可视化 DAG 工作流编排](assets/screenshots/workflow.png) | ![全链路观测](assets/screenshots/trace.png) |
 
-| ERJ Code 全景编码工作台（深色） | ERJ Code 分屏 Diff 审查（浅色） |
+| ERJ Code 全景编码工作台（深色 · v0.3.1） | ERJ Code 分屏 Diff 审查与 AI 拟稿（浅色） |
 | :---: | :---: |
-| ![ERJ Code 全景编码工作台](assets/screenshots/erj-code-workbench.png) | ![ERJ Code 分屏 Diff 审查](assets/screenshots/erj-code-diff.png) |
+| ![ERJ Code 全景编码工作台](assets/screenshots/erj-code-workbench.png) | ![ERJ Code 分屏 Diff 审查与 AI 拟稿](assets/screenshots/erj-code-diff.png) |
+
+| ERJ Code 工具观测与计费遥测（深色） | ERJ Code 插件中心与云端协同（浅色） |
+| :---: | :---: |
+| ![ERJ Code 工具观测与计费遥测](assets/screenshots/erj-code-telemetry.png) | ![ERJ Code 插件中心与云端协同](assets/screenshots/erj-code-plugins.png) |
 
 ## ERJ Code 桌面编码智能体
 
-`aiChatCode`（**ERJ Code**）是面向本地仓库开发与重构场景打造的独立桌面编码工作台，与主站账号、模型目录和积分体系无缝互通，同时支持自有 Key（BYOK）：
+`aiChatCode`（**ERJ Code v0.3.1**）是面向本地与远程 SSH 仓库开发、重构及交付场景打造的独立桌面编码工作台，与主站账号、模型目录和积分体系无缝互通，同时支持 OpenAI 兼容自有 Key（BYOK）：
 
-- **本地代理运行时与多模式编排**：基于 Electron 独立 `UtilityProcess` 运行本地 Agent 循环，提供 **Agent（自主编码）/ Plan（只读规划）/ Ask（代码问答）** 三种模式及双模型编排（规划与执行模型分离），支持流式执行中的实时干预（Steer）。
-- **可控改写、快照与分屏 Diff 审查**：内置 `ripgrep` 检索、精准源码编辑、集成终端（`node-pty` + `xterm.js`）及写后静态诊断自愈门禁；每次写盘自动创建文件快照（Checkpoint）支持一键回滚，并配备 CodeMirror 6 分屏 Diff 审查与 **严格确认 / 受控审批 / 完全访问** 三档持久化权限策略。
-- **开放工具生态（MCP + 渐进式技能）**：内置真实 MCP 客户端管理器（支持 `stdio` / `Streamable HTTP` / `SSE` 动态发现并注册外部工具）以及 `.agents/skills/*/SKILL.md` 两阶段按需加载技能引擎。
-- **极简原生桌面体验**：支持深浅双主题与可拖拽多栏布局，提供实时上下文窗口分项监控、多项目会话置顶分组及自动更新检测。
+- **自愈本地运行时与多模式/子代理编排**：基于 Electron 独立 `UtilityProcess` 运行本地 Agent 循环（支持崩溃限流自动重启、端口重连同步与 RPC 超时保护），提供 **Agent（自主编码）/ Plan（结构化与无序列表蓝图规划）/ Ask（代码问答）** 三种模式、双模型编排、流式实时干预（Steer）、多轮工具轨迹摘要延续以及带自动 Worktree 清理的并发子代理。
+- **大型 Monorepo 导航、多编码读写与持久化快照**：集成 `@vscode/ripgrep` 全仓检索（`rg --files` 原生支持多级 `.gitignore`）与懒加载文件树右键增删改重命名，支持 `UTF-8` / `GB18030` 文本无损读写与 Windows PowerShell UTF-8 输出；每次写盘自动落盘持久化 Checkpoint 快照（重启仍可字节级无损回滚），搭配 Monorepo 多子包并发静态诊断门禁。
+- **安全沙箱、分屏 Diff 审查与真实 AI 提交拟稿**：内置 `WorkspaceGuard` 敏感凭据双层拦截（覆盖 `.env*` / 私钥 / `.ssh`）与防换行注入只读命令策略；配备 CodeMirror 6 分屏 Diff 审查（深浅双主题高对比与脏改冲突保护）以及基于真实 Git Diff（敏感路径自动过滤）的大模型中文 Conventional Commit 一键拟稿。
+- **开放生态、SSH 远程与全链路工具观测**：支持 SSH 远程工作区开发与产物双轨写入、MCP（`stdio` / `Streamable HTTP` / `SSE`）、渐进式技能（`SKILL.md`）、动态 Rules 与 Hooks 信任防线；内置通用办公文档按需深读导出及右上角 **工具观测 4 Tab 遥测浮层**（概览 / 请求 / 错误 / 积分换算，覆盖 TTFT、解码速度、缓存命中率、多账号隔离与导出清空）。
+- **精致原生桌面体验**：采用无边框沉浸顶栏与 120% 物理基准缩放，支持深浅双主题（Swiss Ceramic / Obsidian Graphite）、`1080×700` 最小窗口响应式自适应、右下角避让 Toast、检查器滚动渐隐提示及应用内自动更新检测。
 
 ## 主站主要功能
 
