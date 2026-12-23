@@ -1257,6 +1257,7 @@ export type RuntimeRequest =
       mode: AgentExecutionMode
       apiBaseUrl: string
       jwtToken: string
+      userId?: string
       byokConfig?: ByokProviderConfig
       mentionedFiles?: string[]
       contextMentions?: ContextMentionPayload[]
@@ -1280,6 +1281,7 @@ export type RuntimeRequest =
       sessionWorkspaceRoot?: string
       apiBaseUrl: string
       jwtToken: string
+      userId?: string
       modelId: string
       byokConfig?: ByokProviderConfig
     }
@@ -1617,9 +1619,29 @@ export type RuntimeRequest =
     }
   | { id: string; type: 'ppt:delete-brand-logo' }
   | { id: string; type: 'telemetry:query'; filter: TelemetryQueryFilter }
+  | {
+      id: string
+      type: 'telemetry:export'
+      filter: TelemetryQueryFilter
+      format: TelemetryExportFormat
+    }
+  | { id: string; type: 'telemetry:clear'; accountScope?: string }
 
 export type TelemetrySource = 'cloud' | 'byok'
 export type TelemetryStatus = 'success' | 'error' | 'stopped'
+export type TelemetryExportFormat = 'csv' | 'jsonl'
+
+export interface TelemetryExportResult {
+  fileName: string
+  mimeType: string
+  content: string
+  count: number
+}
+
+export interface TelemetryClearResult {
+  removedCount: number
+  remainingCount: number
+}
 export type TelemetryTimeRange =
   | 'session'
   | 'today'
@@ -1637,6 +1659,8 @@ export type TelemetryTimeRange =
 export interface TelemetryEventRecord {
   id: string
   timestamp: number
+  /** 账号与节点隔离键（normalizedApiBaseUrl::userId，兼容无此字段的历史记录） */
+  accountScope?: string
   sessionId: string
   sessionTitle: string
   /** 会话所属工作区根目录（独立会话为空字符串） */
@@ -1665,7 +1689,9 @@ export interface TelemetryEventRecord {
 export interface TelemetryQueryFilter {
   range: TelemetryTimeRange
   activeSessionId?: string
+  accountScope?: string
   source?: 'all' | TelemetrySource
+  projectKey?: string
   modelId?: string
   sessionId?: string
   status?: 'all' | TelemetryStatus
@@ -1770,8 +1796,11 @@ export interface TelemetrySnapshot {
   projectStats: TelemetryProjectStatRow[]
   modelStats: TelemetryModelStatRow[]
   events: TelemetryEventRecord[]
+  filteredEventsTotal: number
   errorEvents: TelemetryEventRecord[]
+  filteredErrorEventsTotal: number
   facets: {
+    projects: Array<{ key: string; name: string }>
     models: string[]
     sessions: Array<{ id: string; title: string }>
   }

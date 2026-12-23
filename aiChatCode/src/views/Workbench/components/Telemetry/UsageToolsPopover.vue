@@ -22,13 +22,18 @@
 
             <nav class="tools-tab-strip" role="tablist" aria-label="工具观测视图">
               <button
-                v-for="tab in TABS"
+                v-for="(tab, idx) in TABS"
+                :id="tabDomId(tab.key)"
                 :key="tab.key"
+                :ref="(el) => setTabBtnRef(idx, el)"
                 type="button"
                 role="tab"
                 :aria-selected="telemetryStore.activeTab === tab.key"
+                :aria-controls="panelDomId"
+                :tabindex="telemetryStore.activeTab === tab.key ? 0 : -1"
                 :class="['tools-tab-btn', { active: telemetryStore.activeTab === tab.key }]"
                 @click="telemetryStore.setTab(tab.key)"
+                @keydown="handleTabKeydown($event, idx)"
               >
                 <span>{{ tab.label }}</span>
                 <span
@@ -41,6 +46,40 @@
             </nav>
 
             <div class="tools-actions">
+              <div ref="exportMenuRef" class="tools-export-wrap">
+                <button
+                  type="button"
+                  class="tools-icon-btn"
+                  title="导出遥测数据 (CSV / JSONL)"
+                  aria-label="导出遥测数据"
+                  aria-haspopup="menu"
+                  :aria-expanded="exportMenuOpen"
+                  :disabled="telemetryStore.exporting"
+                  @click="toggleExportMenu"
+                >
+                  <Download :size="13.5" :stroke-width="1.6" />
+                </button>
+                <div v-if="exportMenuOpen" class="tools-export-menu" role="menu">
+                  <button type="button" role="menuitem" @click="handleExport('csv')">
+                    导出 CSV
+                  </button>
+                  <button type="button" role="menuitem" @click="handleExport('jsonl')">
+                    导出 JSONL
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                class="tools-icon-btn"
+                title="清空本机遥测记录"
+                aria-label="清空本机遥测记录"
+                :disabled="telemetryStore.clearing"
+                @click="toggleClearConfirm"
+              >
+                <Trash2 :size="13.5" :stroke-width="1.6" />
+              </button>
+
               <button
                 type="button"
                 class="tools-icon-btn"
@@ -79,7 +118,29 @@
             </div>
           </header>
 
-          <div class="tools-body">
+          <div
+            :id="panelDomId"
+            class="tools-body"
+            role="tabpanel"
+            :aria-labelledby="tabDomId(telemetryStore.activeTab)"
+          >
+            <div v-if="clearConfirmOpen" class="tools-confirm-banner" role="alertdialog" aria-label="确认清空本机遥测">
+              <span>确定清空当前账号在本机采集的遥测统计记录？（不影响云端积分余额与账本流水）</span>
+              <div class="tools-confirm-actions">
+                <button type="button" class="tools-confirm-btn" @click="clearConfirmOpen = false">
+                  取消
+                </button>
+                <button
+                  type="button"
+                  class="tools-confirm-btn is-danger"
+                  :disabled="telemetryStore.clearing"
+                  @click="handleConfirmClear"
+                >
+                  确认清空
+                </button>
+              </div>
+            </div>
+
             <div v-if="telemetryStore.error" class="tools-error-banner" role="alert">
               <span>{{ telemetryStore.error }}</span>
               <button type="button" class="tools-retry-link" @click="telemetryStore.refreshSnapshot()">
@@ -99,8 +160,18 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { Maximize2, Minimize2, RefreshCw, SlidersHorizontal, X } from 'lucide-vue-next'
+import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { message } from 'ant-design-vue'
+import {
+  Download,
+  Maximize2,
+  Minimize2,
+  RefreshCw,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from 'lucide-vue-next'
+import type { TelemetryExportFormat } from '../../../../../electron/ipc/protocol'
 import { useTelemetryStore, type UsageToolsTabKey } from '@/stores/telemetry'
 import TelemetryCreditsTab from './TelemetryCreditsTab.vue'
 import TelemetryErrorsTab from './TelemetryErrorsTab.vue'
@@ -122,6 +193,17 @@ const VIEWPORT_PADDING = 10
 const POPOVER_GAP = 6
 
 const telemetryStore = useTelemetryStore()
+const instanceUid = useId()
+const panelDomId = `erj-tools-panel-${instanceUid}`
+const tabDomId = (key: UsageToolsTabKey) => `erj-tools-tab-${instanceUid}-${key}`
+const tabBtnRefs: Array<HTMLButtonElement | null> = []
+const setTabBtnRef = (idx: number, el: unknown) => {
+  tabBtnRefs[idx] = el instanceof HTMLButtonElement ? el : null
+}
+
+const exportMenuRef = ref<HTMLElement | null>(null)
+const exportMenuOpen = ref(false)
+const clearConfirmOpen = ref(false)
 const cardRef = ref<HTMLElement | null>(null)
 const anchorCoords = ref({ top: 44, right: 12 })
 
@@ -150,9 +232,54 @@ const handleRefresh = () => {
   void telemetryStore.refreshAll()
 }
 
+const toggleExportMenu = () => {
+  exportMenuOpen.value = !exportMenuOpen.value
+  if (exportMenuOpen.value) clearConfirmOpen.value = false
+}
+
+const toggleClearConfirm = () => {
+  clearConfirmOpen.value = !clearConfirmOpen.value
+  if (clearConfirmOpen.value) exportMenuOpen.value = false
+}
+
+const handleExport = async (format: TelemetryExportFormat) => {
+  exportMenuOpen.value = false
+  try {
+    const count = await telemetryStore.exportTelemetryData(format)
+    message.success(count > 0 ? `已导出 ${count} 条 ${format.toUpperCase()} 记录` : '当前筛选无记录，已导出空文件')
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '导出遥测记录失败')
+  }
+}
+
+const handleConfirmClear = async () => {
+  try {
+    const removed = await telemetryStore.clearLocalTelemetry()
+    clearConfirmOpen.value = false
+    message.success(`已清空 ${removed} 条本机遥测记录`)
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '清空本机遥测记录失败')
+  }
+}
+
+const handleTabKeydown = (e: KeyboardEvent, idx: number) => {
+  let nextIdx = -1
+  if (e.key === 'ArrowRight') nextIdx = (idx + 1) % TABS.length
+  else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + TABS.length) % TABS.length
+  else if (e.key === 'Home') nextIdx = 0
+  else if (e.key === 'End') nextIdx = TABS.length - 1
+  if (nextIdx < 0) return
+  e.preventDefault()
+  telemetryStore.setTab(TABS[nextIdx].key)
+  void nextTick(() => tabBtnRefs[nextIdx]?.focus())
+}
+
 const handlePointerDown = (e: PointerEvent) => {
-  if (!telemetryStore.open || telemetryStore.expanded) return
   const target = e.target as Node | null
+  if (exportMenuOpen.value && target && !exportMenuRef.value?.contains(target)) {
+    exportMenuOpen.value = false
+  }
+  if (!telemetryStore.open || telemetryStore.expanded) return
   if (!target) return
   if (cardRef.value?.contains(target)) return
   if (props.anchorEl?.contains(target)) return
@@ -164,6 +291,16 @@ const handlePointerDown = (e: PointerEvent) => {
 const handleKeydown = (e: KeyboardEvent) => {
   if (!telemetryStore.open || e.key !== 'Escape') return
   if (e.defaultPrevented || document.querySelector('[data-telemetry-select-panel]')) return
+  if (exportMenuOpen.value) {
+    e.preventDefault()
+    exportMenuOpen.value = false
+    return
+  }
+  if (clearConfirmOpen.value) {
+    e.preventDefault()
+    clearConfirmOpen.value = false
+    return
+  }
   e.preventDefault()
   telemetryStore.closePanel()
 }
@@ -183,6 +320,8 @@ watch(
       window.addEventListener('keydown', handleKeydown)
       window.addEventListener('resize', handleResize)
     } else {
+      exportMenuOpen.value = false
+      clearConfirmOpen.value = false
       window.removeEventListener('pointerdown', handlePointerDown, true)
       window.removeEventListener('keydown', handleKeydown)
       window.removeEventListener('resize', handleResize)
@@ -220,12 +359,15 @@ onBeforeUnmount(() => {
 }
 
 .usage-tools-card {
-  /* 统一图表低饱和 5 阶语义色阶（对齐参考图双主题平衡） */
+  /* 统一图表低饱和 7 阶语义色阶与聚合色（对齐双主题平衡） */
   --erj-chart-1: #2563eb;
   --erj-chart-2: #ca8a04;
   --erj-chart-3: #059669;
   --erj-chart-4: #0284c7;
-  --erj-chart-5: #64748b;
+  --erj-chart-5: #4f46e5;
+  --erj-chart-6: #c2410c;
+  --erj-chart-7: #0f766e;
+  --erj-chart-other: #94a3b8;
   position: fixed;
   pointer-events: auto;
   width: min(856px, calc(100vw - 20px));
@@ -249,7 +391,10 @@ onBeforeUnmount(() => {
   --erj-chart-2: #c89c32;
   --erj-chart-3: #3da674;
   --erj-chart-4: #38a8d8;
-  --erj-chart-5: #8b8a94;
+  --erj-chart-5: #8a83e2;
+  --erj-chart-6: #cf7d4e;
+  --erj-chart-7: #42a69c;
+  --erj-chart-other: #6d6d78;
   border-color: rgba(255, 255, 255, 0.11);
   background: #100f14;
   box-shadow: var(--erj-shadow-modal);
@@ -371,6 +516,79 @@ onBeforeUnmount(() => {
   gap: 2px;
 }
 
+.tools-export-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.tools-export-menu {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  z-index: 20;
+  min-width: 112px;
+  padding: 4px;
+  border-radius: 8px;
+  border: 1px solid var(--erj-border-strong);
+  background: var(--erj-bg-elevated);
+  box-shadow: var(--erj-shadow-popover);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tools-export-menu button {
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--erj-ink-primary);
+  font-size: 12px;
+  text-align: left;
+  padding: 6px 9px;
+  cursor: pointer;
+}
+
+.tools-export-menu button:hover {
+  background: var(--erj-bg-hover);
+}
+
+.tools-confirm-banner {
+  padding: 8px 11px;
+  border-radius: var(--erj-radius-sm);
+  border: 1px solid var(--erj-border-default);
+  background: var(--erj-bg-well);
+  color: var(--erj-ink-secondary);
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tools-confirm-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tools-confirm-btn {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: var(--erj-radius-full);
+  border: 1px solid var(--erj-border-default);
+  background: var(--erj-bg-elevated);
+  color: var(--erj-ink-primary);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.tools-confirm-btn.is-danger {
+  border-color: var(--erj-coral-border);
+  background: var(--erj-coral-soft);
+  color: var(--erj-coral);
+}
+
 .tools-icon-btn {
   width: 26px;
   height: 26px;
@@ -410,7 +628,6 @@ onBeforeUnmount(() => {
   min-height: 0;
   overflow-y: auto;
   scrollbar-gutter: stable;
-  scrollbar-width: thin;
   padding: 14px 16px 16px;
   display: flex;
   flex-direction: column;

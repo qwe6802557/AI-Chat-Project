@@ -614,6 +614,14 @@
           </button>
           <div class="erj-pop-divider" />
           <button
+            type="button"
+            class="erj-pop-item"
+            role="menuitem"
+            @click="telemetryStore.openPanel('credits')"
+          >
+            <span>积分换算与最近流水</span>
+          </button>
+          <button
             v-if="!authStore.isUiPreviewMode"
             type="button"
             class="erj-pop-item"
@@ -695,6 +703,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useEcosystemStore } from '@/stores/ecosystem'
 import { usePluginsStore } from '@/stores/plugins'
 import { useSshStore } from '@/stores/ssh'
+import { useTelemetryStore } from '@/stores/telemetry'
 import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
 
@@ -708,6 +717,7 @@ const agentStore = useAgentTaskStore()
 const ecosystemStore = useEcosystemStore()
 const pluginsStore = usePluginsStore()
 const sshStore = useSshStore()
+const telemetryStore = useTelemetryStore()
 const workspaceStore = useWorkspaceStore()
 const layoutStore = useWorkbenchLayoutStore()
 

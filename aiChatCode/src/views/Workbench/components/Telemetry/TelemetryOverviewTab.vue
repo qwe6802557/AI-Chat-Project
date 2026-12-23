@@ -5,7 +5,7 @@
       <div class="ov-filter-group">
         <TelemetrySelect
           v-model="telemetryStore.range"
-          :options="TIME_RANGE_OPTIONS"
+          :options="TELEMETRY_TIME_RANGE_OPTIONS"
           aria-label="时间范围"
           :min-menu-width="164"
           @change="telemetryStore.refreshSnapshot()"
@@ -13,7 +13,7 @@
 
         <TelemetrySelect
           v-model="telemetryStore.sourceFilter"
-          :options="SOURCE_OPTIONS"
+          :options="TELEMETRY_SOURCE_OPTIONS"
           aria-label="调用来源"
           :min-menu-width="156"
           @change="telemetryStore.refreshSnapshot()"
@@ -53,7 +53,7 @@
               </span>
             </div>
             <span v-if="summary.retryCount > 0" class="ov-muted-note">
-              {{ summary.retryCount }} 重试错误
+              {{ summary.retryCount }} 次降级/重试
             </span>
             <span v-else-if="summary.stoppedRequests > 0" class="ov-muted-note">
               {{ summary.stoppedRequests }} 已中止
@@ -67,12 +67,12 @@
             aria-hidden="true"
           >
             <defs>
-              <linearGradient id="erj-sp-req" x1="0" y1="0" x2="0" y2="1">
+              <linearGradient :id="reqSparkGradId" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stop-color="var(--erj-accent)" stop-opacity="0.2" />
                 <stop offset="100%" stop-color="var(--erj-accent)" stop-opacity="0" />
               </linearGradient>
             </defs>
-            <polygon :points="requestAreaPoints" fill="url(#erj-sp-req)" />
+            <polygon :points="requestAreaPoints" :fill="`url(#${reqSparkGradId})`" />
             <polyline :points="requestLinePoints" class="spark-line" vector-effect="non-scaling-stroke" />
           </svg>
         </article>
@@ -102,12 +102,12 @@
             aria-hidden="true"
           >
             <defs>
-              <linearGradient id="erj-sp-tok" x1="0" y1="0" x2="0" y2="1">
+              <linearGradient :id="tokSparkGradId" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stop-color="var(--erj-accent)" stop-opacity="0.2" />
                 <stop offset="100%" stop-color="var(--erj-accent)" stop-opacity="0" />
               </linearGradient>
             </defs>
-            <polygon :points="tokenAreaPoints" fill="url(#erj-sp-tok)" />
+            <polygon :points="tokenAreaPoints" :fill="`url(#${tokSparkGradId})`" />
             <polyline :points="tokenLinePoints" class="spark-line" vector-effect="non-scaling-stroke" />
           </svg>
         </article>
@@ -136,12 +136,12 @@
             aria-hidden="true"
           >
             <defs>
-              <linearGradient id="erj-sp-crd" x1="0" y1="0" x2="0" y2="1">
+              <linearGradient :id="crdSparkGradId" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stop-color="var(--erj-accent)" stop-opacity="0.2" />
                 <stop offset="100%" stop-color="var(--erj-accent)" stop-opacity="0" />
               </linearGradient>
             </defs>
-            <polygon :points="creditAreaPoints" fill="url(#erj-sp-crd)" />
+            <polygon :points="creditAreaPoints" :fill="`url(#${crdSparkGradId})`" />
             <polyline :points="creditLinePoints" class="spark-line" vector-effect="non-scaling-stroke" />
           </svg>
         </article>
@@ -262,7 +262,7 @@
 
             <div v-if="tokenDonutSegments.length > 0" class="ov-legend-list">
               <div
-                v-for="seg in tokenDonutSegments.slice(0, 5)"
+                v-for="seg in tokenDonutSegments"
                 :key="seg.modelId"
                 :class="[
                   'ov-legend-row',
@@ -275,8 +275,8 @@
                 @mouseleave="hoveredTokenModel = null"
               >
                 <span class="ov-legend-dot" :style="{ background: seg.color }" />
-                <span class="ov-legend-name" :title="seg.modelId">
-                  {{ formatShortModelId(seg.modelId) }}
+                <span class="ov-legend-name" :title="seg.tooltip || seg.modelId">
+                  {{ seg.label }}
                 </span>
                 <span class="ov-legend-val mono-num">{{ formatTokensCompact(seg.value) }}</span>
                 <span class="ov-legend-share mono-num">{{ seg.share.toFixed(1) }}%</span>
@@ -319,7 +319,7 @@
 
             <div v-if="creditDonutSegments.length > 0" class="ov-legend-list">
               <div
-                v-for="seg in creditDonutSegments.slice(0, 5)"
+                v-for="seg in creditDonutSegments"
                 :key="seg.modelId"
                 :class="[
                   'ov-legend-row',
@@ -332,8 +332,8 @@
                 @mouseleave="hoveredCreditModel = null"
               >
                 <span class="ov-legend-dot" :style="{ background: seg.color }" />
-                <span class="ov-legend-name" :title="seg.modelId">
-                  {{ formatShortModelId(seg.modelId) }}
+                <span class="ov-legend-name" :title="seg.tooltip || seg.modelId">
+                  {{ seg.label }}
                 </span>
                 <span class="ov-legend-val mono-num">{{ formatCreditNumber(seg.value) }}</span>
                 <span class="ov-legend-share mono-num">{{ seg.share.toFixed(1) }}%</span>
@@ -415,11 +415,12 @@
                   <span class="ov-project-val">{{ formatProjectMetricValue(proj.value) }}</span>
                   <span class="ov-project-reqs">{{ proj.requests }} 次</span>
                   <button
+                    v-if="!proj.isOther"
                     type="button"
                     class="ov-project-jump"
                     :title="`在请求事件中筛选 ${proj.name}`"
                     :aria-label="`查看 ${proj.name} 的请求事件`"
-                    @click="telemetryStore.jumpToProjectRequests(proj.name)"
+                    @click="telemetryStore.jumpToProjectRequests(proj.key)"
                   >
                     <ExternalLink :size="11.5" :stroke-width="1.65" />
                   </button>
@@ -476,8 +477,8 @@
                     <span class="ov-model-label" :title="row.modelId">
                       {{ formatShortModelId(row.modelId) }}
                     </span>
-                    <span v-if="row.retryCount > 0" class="ov-retry-chip mono-num" title="重试次数">
-                      &gt; {{ row.retryCount }}
+                    <span v-if="row.retryCount > 0" class="ov-retry-chip mono-num" title="故障转移或重试次数">
+                      重试 {{ row.retryCount }}
                     </span>
                   </div>
                 </td>
@@ -512,7 +513,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, useId } from 'vue'
 import { Activity, ArrowLeftRight, Coins, ExternalLink, Layers } from 'lucide-vue-next'
 import type {
   TelemetryDistributionItem,
@@ -520,31 +521,19 @@ import type {
   TelemetryProjectSlot,
   TelemetryStatus,
 } from '../../../../../electron/ipc/protocol'
-import { useTelemetryStore, type HeatmapMetricKey } from '@/stores/telemetry'
+import {
+  TELEMETRY_SOURCE_OPTIONS,
+  TELEMETRY_TIME_RANGE_OPTIONS,
+  useTelemetryStore,
+  type HeatmapMetricKey,
+} from '@/stores/telemetry'
 import {
   formatCreditNumber,
   formatDurationCompact,
   formatEventTime,
   formatTokensCompact,
 } from '@/utils/credit-pricing'
-import TelemetrySelect, { type TelemetrySelectOption } from './TelemetrySelect.vue'
-
-const TIME_RANGE_OPTIONS: TelemetrySelectOption[] = [
-  { value: 'session', label: '本轮会话' },
-  { value: 'today', label: '今天' },
-  { value: '24h', label: '最近 24 小时' },
-  { value: 'yesterday', label: '昨天' },
-  { value: 'week', label: '本周' },
-  { value: 'month', label: '本月' },
-  { value: '30d', label: '最近 30 天' },
-  { value: 'all', label: '全部时间' },
-]
-
-const SOURCE_OPTIONS: TelemetrySelectOption[] = [
-  { value: 'all', label: '全部来源' },
-  { value: 'cloud', label: '云端代理' },
-  { value: 'byok', label: 'BYOK 自有 Key' },
-]
+import TelemetrySelect from './TelemetrySelect.vue'
 
 const METRIC_OPTIONS: Array<{ key: HeatmapMetricKey; label: string }> = [
   { key: 'tokens', label: 'Token' },
@@ -556,18 +545,28 @@ const METRIC_OPTIONS: Array<{ key: HeatmapMetricKey; label: string }> = [
 const MATRIX_ROWS = [5, 4, 3, 2, 1] as const
 const HEALTH_TIMELINE_SLOTS = 28
 
-/** 与参考图一致的低饱和 5 阶语义图表色阶（由 UsageToolsPopover 按浅/深主题注入） */
+/** 低饱和 7 阶语义图表色阶与长尾聚合色（由 UsageToolsPopover 按浅/深主题注入） */
 const CHART_COLORS = [
   'var(--erj-chart-1)',
   'var(--erj-chart-2)',
   'var(--erj-chart-3)',
   'var(--erj-chart-4)',
   'var(--erj-chart-5)',
+  'var(--erj-chart-6)',
+  'var(--erj-chart-7)',
 ]
+const CHART_OTHER_COLOR = 'var(--erj-chart-other)'
+const MAX_VISIBLE_DONUT_ITEMS = 5
+const OTHER_BUCKET_ID = '__other__'
 
 const DONUT_CIRCUMFERENCE = 2 * Math.PI * 47
 const PROJECT_DONUT_CIRCUMFERENCE = 2 * Math.PI * 54
 const DONUT_SEGMENT_GAP = 2.4
+
+const instanceUid = useId()
+const reqSparkGradId = `erj-sp-req-${instanceUid}`
+const tokSparkGradId = `erj-sp-tok-${instanceUid}`
+const crdSparkGradId = `erj-sp-crd-${instanceUid}`
 
 const telemetryStore = useTelemetryStore()
 const hoveredTokenModel = ref<string | null>(null)
@@ -645,16 +644,36 @@ const heatmapGridStyle = computed(() => ({
   gridTemplateColumns: `repeat(${Math.max(1, heatmapBuckets.value.length)}, minmax(0, 1fr))`,
 }))
 
+const dedupeAdjacentLabels = (labels: string[]): string[] => {
+  const result: string[] = []
+  for (const label of labels) {
+    if (result[result.length - 1] !== label) {
+      result.push(label)
+    }
+  }
+  return result
+}
+
 const heatmapAxisLabels = computed(() => {
   const list = heatmapBuckets.value
   if (list.length === 0) return []
   if (list.length < 16) {
-    return [list[0].label, list[Math.floor(list.length / 2)].label, list[list.length - 1].label]
+    return dedupeAdjacentLabels([
+      list[0].label,
+      list[Math.floor(list.length / 2)].label,
+      list[list.length - 1].label,
+    ])
   }
   const q1 = Math.floor((list.length - 1) * 0.25)
   const mid = Math.floor((list.length - 1) * 0.5)
   const q3 = Math.floor((list.length - 1) * 0.75)
-  return [list[0].label, list[q1].label, list[mid].label, list[q3].label, list[list.length - 1].label]
+  return dedupeAdjacentLabels([
+    list[0].label,
+    list[q1].label,
+    list[mid].label,
+    list[q3].label,
+    list[list.length - 1].label,
+  ])
 })
 
 const maxHeatmapValue = computed(() => {
@@ -682,15 +701,71 @@ const slotLabel = (status: TelemetryStatus) => {
   return '已中止'
 }
 
+/** 全局统一模型色板，确保 Token 环图、积分环图与模型数据表同模型同色 */
+const modelColorMap = computed(() => {
+  const orderedIds: string[] = []
+  const seen = new Set<string>()
+  const push = (id: string) => {
+    if (!id || seen.has(id)) return
+    seen.add(id)
+    orderedIds.push(id)
+  }
+  modelStats.value.forEach((row) => push(row.modelId))
+  telemetryStore.snapshot.tokenDistribution.forEach((item) => push(item.modelId))
+  telemetryStore.snapshot.creditDistribution.forEach((item) => push(item.modelId))
+  const map = new Map<string, string>()
+  orderedIds.forEach((id, idx) => map.set(id, CHART_COLORS[idx % CHART_COLORS.length]))
+  return map
+})
+
+const getModelColor = (modelId: string, fallbackIdx = 0) =>
+  modelColorMap.value.get(modelId) || CHART_COLORS[fallbackIdx % CHART_COLORS.length]
+
 const buildDonutSegments = (items: TelemetryDistributionItem[], circumference: number) => {
+  const positiveItems = items.filter((item) => item.value > 0)
+  if (positiveItems.length === 0) return []
+
+  const totalValue = positiveItems.reduce((sum, item) => sum + item.value, 0)
+  const grouped =
+    positiveItems.length > MAX_VISIBLE_DONUT_ITEMS
+      ? [
+          ...positiveItems.slice(0, MAX_VISIBLE_DONUT_ITEMS - 1).map((item, idx) => ({
+            modelId: item.modelId,
+            label: formatShortModelId(item.modelId),
+            tooltip: item.modelId,
+            value: item.value,
+            color: getModelColor(item.modelId, idx),
+          })),
+          (() => {
+            const rest = positiveItems.slice(MAX_VISIBLE_DONUT_ITEMS - 1)
+            const restVal = rest.reduce((sum, item) => sum + item.value, 0)
+            return {
+              modelId: OTHER_BUCKET_ID,
+              label: `其他 (+${rest.length})`,
+              tooltip: rest.map((item) => item.modelId).join('、'),
+              value: restVal,
+              color: CHART_OTHER_COLOR,
+            }
+          })(),
+        ]
+      : positiveItems.map((item, idx) => ({
+          modelId: item.modelId,
+          label: formatShortModelId(item.modelId),
+          tooltip: item.modelId,
+          value: item.value,
+          color: getModelColor(item.modelId, idx),
+        }))
+
+  // 基于精确 value/total 计算弧长并钳制 segLen <= rawLen，消除微切片首尾重叠
   let offset = 0
-  const gap = items.length > 1 ? DONUT_SEGMENT_GAP : 0
-  return items.map((item, idx) => {
-    const rawLen = (item.share / 100) * circumference
-    const segLen = Math.max(1.8, rawLen - gap)
+  const gap = grouped.length > 1 ? DONUT_SEGMENT_GAP : 0
+  return grouped.map((item) => {
+    const ratio = totalValue > 0 ? item.value / totalValue : 0
+    const rawLen = ratio * circumference
+    const segLen = Math.min(rawLen, Math.max(0.6, rawLen - gap))
     const seg = {
       ...item,
-      color: CHART_COLORS[idx % CHART_COLORS.length],
+      share: Number((ratio * 100).toFixed(1)),
       dashArray: `${segLen} ${circumference}`,
       dashOffset: -offset,
     }
@@ -705,15 +780,6 @@ const tokenDonutSegments = computed(() =>
 const creditDonutSegments = computed(() =>
   buildDonutSegments(telemetryStore.snapshot.creditDistribution, DONUT_CIRCUMFERENCE),
 )
-
-const modelColorMap = computed(() => {
-  const map = new Map<string, string>()
-  tokenDonutSegments.value.forEach((seg) => map.set(seg.modelId, seg.color))
-  return map
-})
-
-const getModelColor = (modelId: string, fallbackIdx: number) =>
-  modelColorMap.value.get(modelId) || CHART_COLORS[fallbackIdx % CHART_COLORS.length]
 
 const projectMetricLabel = computed(() => {
   if (telemetryStore.projectMetric === 'requests') return '请求'
@@ -735,26 +801,64 @@ const projectTotalDisplay = computed(() => {
 
 const sortedProjectItems = computed(() => {
   const metric = telemetryStore.projectMetric
-  const items = projectStats.value.map((proj) => ({
-    key: proj.key,
-    name: proj.name,
-    workspaceRoot: proj.workspaceRoot,
-    requests: proj.requests,
-    slots: proj.slots,
-    value: metric === 'requests' ? proj.requests : metric === 'credits' ? proj.credits : proj.tokens,
-    share:
-      metric === 'requests'
-        ? proj.requestShare
-        : metric === 'credits'
-          ? proj.creditShare
-          : proj.tokenShare,
-  }))
-  return items
-    .sort((a, b) => b.value - a.value || b.requests - a.requests)
-    .map((item, idx) => ({
-      ...item,
-      color: CHART_COLORS[idx % CHART_COLORS.length],
+  const rawItems = projectStats.value
+    .map((proj) => ({
+      key: proj.key,
+      name: proj.name,
+      workspaceRoot: proj.workspaceRoot,
+      requests: proj.requests,
+      slots: proj.slots,
+      value: metric === 'requests' ? proj.requests : metric === 'credits' ? proj.credits : proj.tokens,
+      isOther: false,
     }))
+    .sort((a, b) => b.value - a.value || b.requests - a.requests)
+
+  const totalValue = rawItems.reduce((sum, item) => sum + item.value, 0)
+  const merged =
+    rawItems.length > MAX_VISIBLE_DONUT_ITEMS
+      ? [
+          ...rawItems.slice(0, MAX_VISIBLE_DONUT_ITEMS - 1).map((item, idx) => ({
+            ...item,
+            color: CHART_COLORS[idx % CHART_COLORS.length],
+          })),
+          (() => {
+            const rest = rawItems.slice(MAX_VISIBLE_DONUT_ITEMS - 1)
+            const slotCount = rest[0]?.slots.length || 24
+            const mergedSlots: TelemetryProjectSlot[] = Array.from({ length: slotCount }, (_, idx) => {
+              let requests = 0
+              let tokens = 0
+              let credits = 0
+              for (const proj of rest) {
+                const s = proj.slots[idx]
+                if (!s) continue
+                requests += s.requests
+                tokens += s.tokens
+                credits += s.credits
+              }
+              return { label: rest[0]?.slots[idx]?.label || '', requests, tokens, credits }
+            })
+            return {
+              key: OTHER_BUCKET_ID,
+              name: `其他 (+${rest.length})`,
+              workspaceRoot: rest.map((item) => item.name).join('、'),
+              requests: rest.reduce((sum, item) => sum + item.requests, 0),
+              slots: mergedSlots,
+              value: rest.reduce((sum, item) => sum + item.value, 0),
+              isOther: true,
+              color: CHART_OTHER_COLOR,
+            }
+          })(),
+        ]
+      : rawItems.map((item, idx) => ({
+          ...item,
+          color: CHART_COLORS[idx % CHART_COLORS.length],
+        }))
+
+  return merged.map((item) => ({
+    ...item,
+    ratio: totalValue > 0 ? item.value / totalValue : 0,
+    share: totalValue > 0 ? Number(((item.value / totalValue) * 100).toFixed(1)) : 0,
+  }))
 })
 
 const projectDonutSegments = computed(() => {
@@ -762,8 +866,8 @@ const projectDonutSegments = computed(() => {
   const nonZero = sortedProjectItems.value.filter((item) => item.value > 0)
   const gap = nonZero.length > 1 ? DONUT_SEGMENT_GAP : 0
   return nonZero.map((item) => {
-    const rawLen = (item.share / 100) * PROJECT_DONUT_CIRCUMFERENCE
-    const segLen = Math.max(2, rawLen - gap)
+    const rawLen = item.ratio * PROJECT_DONUT_CIRCUMFERENCE
+    const segLen = Math.min(rawLen, Math.max(0.6, rawLen - gap))
     const seg = {
       key: item.key,
       color: item.color,
@@ -796,7 +900,11 @@ const projectSlotLevelClass = (slot: TelemetryProjectSlot) => {
 const projectAxisLabels = computed(() => {
   const slots = projectStats.value[0]?.slots || []
   if (slots.length === 0) return []
-  return [slots[0].label, slots[Math.floor(slots.length / 2)].label, slots[slots.length - 1].label]
+  return dedupeAdjacentLabels([
+    slots[0].label,
+    slots[Math.floor(slots.length / 2)].label,
+    slots[slots.length - 1].label,
+  ])
 })
 </script>
 

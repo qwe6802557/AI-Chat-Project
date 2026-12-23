@@ -161,6 +161,9 @@ export class OpenAiByokProvider implements ILlmProvider {
       }
 
       if (Array.isArray(delta.tool_calls)) {
+        if (delta.tool_calls.length > 0) {
+          callbacks.onToolCallDelta?.()
+        }
         if (reasoning && !reasoningEnded) {
           reasoningEnded = true
           callbacks.onReasoningDone?.()

@@ -34,6 +34,7 @@ export interface LlmStreamCallbacks {
   onReasoningDelta?: (delta: string) => void
   onReasoningDone?: () => void
   onAnswerDelta?: (delta: string) => void
+  onToolCallDelta?: () => void
   onCreditsUpdated?: (
     snapshot: UserCreditsSnapshot,
     charge?: ChatCreditChargeSummary | null,

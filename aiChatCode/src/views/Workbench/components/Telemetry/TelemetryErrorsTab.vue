@@ -8,7 +8,9 @@
           v-model="telemetryStore.searchQuery"
           type="text"
           placeholder="搜索错误信息、模型或会话"
-          @input="handleFilterChange"
+          @compositionstart="isComposing = true"
+          @compositionend="handleCompositionEnd"
+          @input="handleSearchInput"
         />
         <button
           v-if="telemetryStore.searchQuery"
@@ -23,10 +25,28 @@
 
       <div class="err-select-group">
         <TelemetrySelect
+          v-model="telemetryStore.range"
+          :options="TELEMETRY_TIME_RANGE_OPTIONS"
+          aria-label="时间范围"
+          :min-menu-width="156"
+          max-width="112px"
+          @change="handleFilterChange"
+        />
+
+        <TelemetrySelect
           v-model="telemetryStore.sourceFilter"
           :options="SOURCE_OPTIONS"
           aria-label="调用来源筛选"
           :min-menu-width="136"
+          max-width="104px"
+          @change="handleFilterChange"
+        />
+
+        <TelemetrySelect
+          v-model="telemetryStore.projectFilter"
+          :options="projectOptions"
+          aria-label="项目筛选"
+          :min-menu-width="180"
           max-width="124px"
           @change="handleFilterChange"
         />
@@ -36,7 +56,7 @@
           :options="modelOptions"
           aria-label="模型筛选"
           :min-menu-width="196"
-          max-width="148px"
+          max-width="132px"
           @change="handleFilterChange"
         />
 
@@ -45,7 +65,7 @@
           :options="sessionOptions"
           aria-label="会话筛选"
           :min-menu-width="196"
-          max-width="148px"
+          max-width="128px"
           @change="handleFilterChange"
         />
       </div>
@@ -54,6 +74,14 @@
     <div v-if="errorEvents.length === 0" class="err-empty">
       <CheckCircle2 :size="18" :stroke-width="1.5" class="err-empty-icon" />
       <span>当前筛选条件下无错误事件</span>
+      <button
+        v-if="hasActiveFilter"
+        type="button"
+        class="err-reset-btn"
+        @click="telemetryStore.resetDetailFilters()"
+      >
+        重置筛选
+      </button>
     </div>
 
     <div v-else class="err-table-wrap">
@@ -69,7 +97,15 @@
         <tbody>
           <tr v-for="evt in errorEvents" :key="evt.id">
             <td class="mono-num col-time">{{ formatEventTime(evt.timestamp) }}</td>
-            <td class="mono-num col-model" :title="evt.sessionTitle">{{ evt.modelId }}</td>
+            <td
+              class="mono-num col-model"
+              :title="`${evt.modelId}${evt.failoverFromModelId ? `（降级自 ${evt.failoverFromModelId}）` : ''} · ${evt.sessionTitle}`"
+            >
+              <div>{{ evt.modelId }}</div>
+              <span v-if="evt.failoverFromModelId" class="err-failover-chip">
+                降级自 {{ formatShortModelId(evt.failoverFromModelId) }}
+              </span>
+            </td>
             <td class="col-msg">
               <button
                 type="button"
@@ -100,7 +136,16 @@
     </div>
 
     <footer class="err-footer mono-num">
-      {{ errorEvents.length }} / {{ telemetryStore.snapshot.summary.errorRequests }}
+      <template v-if="filteredErrorEventsTotal > errorEvents.length">
+        <span>显示最近 {{ errorEvents.length }} 条 / 匹配 {{ filteredErrorEventsTotal }} 条</span>
+        <span v-if="telemetryStore.snapshot.summary.errorRequests > filteredErrorEventsTotal">
+          （当前时间窗共 {{ telemetryStore.snapshot.summary.errorRequests }} 条）
+        </span>
+      </template>
+      <template v-else-if="telemetryStore.snapshot.summary.errorRequests > filteredErrorEventsTotal">
+        <span>匹配 {{ filteredErrorEventsTotal }} 条（当前时间窗共 {{ telemetryStore.snapshot.summary.errorRequests }} 条）</span>
+      </template>
+      <span v-else>共 {{ errorEvents.length }} 条</span>
     </footer>
   </div>
 </template>
@@ -110,7 +155,7 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { message } from 'ant-design-vue'
 import { Check, CheckCircle2, Copy, Search, X } from 'lucide-vue-next'
 import type { TelemetryEventRecord } from '../../../../../electron/ipc/protocol'
-import { useTelemetryStore } from '@/stores/telemetry'
+import { TELEMETRY_TIME_RANGE_OPTIONS, useTelemetryStore } from '@/stores/telemetry'
 import { formatEventTime } from '@/utils/credit-pricing'
 import TelemetrySelect, { type TelemetrySelectOption } from './TelemetrySelect.vue'
 
@@ -122,9 +167,20 @@ const SOURCE_OPTIONS: TelemetrySelectOption[] = [
 
 const telemetryStore = useTelemetryStore()
 const errorEvents = computed(() => telemetryStore.snapshot.errorEvents)
+const filteredErrorEventsTotal = computed(() => telemetryStore.snapshot.filteredErrorEventsTotal)
 const expandedId = ref<string | null>(null)
 const copiedId = ref<string | null>(null)
+const isComposing = ref(false)
 let copiedTimer: ReturnType<typeof setTimeout> | null = null
+
+const projectOptions = computed<TelemetrySelectOption[]>(() => [
+  { value: 'all', label: '全部项目' },
+  ...telemetryStore.snapshot.facets.projects.map((p) => ({
+    value: p.key,
+    label: p.name,
+    title: p.name,
+  })),
+])
 
 const modelOptions = computed<TelemetrySelectOption[]>(() => [
   { value: 'all', label: '全部模型' },
@@ -140,8 +196,33 @@ const sessionOptions = computed<TelemetrySelectOption[]>(() => [
   })),
 ])
 
+const hasActiveFilter = computed(
+  () =>
+    telemetryStore.sourceFilter !== 'all' ||
+    telemetryStore.projectFilter !== 'all' ||
+    telemetryStore.modelFilter !== 'all' ||
+    telemetryStore.sessionFilter !== 'all' ||
+    Boolean(telemetryStore.searchQuery.trim()),
+)
+
 const handleFilterChange = () => {
-  void telemetryStore.refreshSnapshot()
+  telemetryStore.cancelFilterRefresh()
+  void telemetryStore.refreshSnapshot({ silent: true })
+}
+
+const handleSearchInput = () => {
+  if (isComposing.value) return
+  telemetryStore.scheduleFilterRefresh(200)
+}
+
+const handleCompositionEnd = () => {
+  isComposing.value = false
+  telemetryStore.scheduleFilterRefresh(200)
+}
+
+const formatShortModelId = (modelId: string) => {
+  const slashIdx = modelId.indexOf('/')
+  return slashIdx > 0 ? modelId.slice(slashIdx + 1) : modelId
 }
 
 const clearSearch = () => {
@@ -189,7 +270,7 @@ onBeforeUnmount(() => {
 
 .err-search {
   flex: 1;
-  min-width: 170px;
+  min-width: 140px;
   height: 30px;
   padding: 0 10px 0 12px;
   border-radius: var(--erj-radius-full);
@@ -247,8 +328,20 @@ onBeforeUnmount(() => {
 .err-select-group {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex-wrap: wrap;
+}
+
+.err-reset-btn {
+  height: 25px;
+  margin-top: 2px;
+  padding: 0 12px;
+  border-radius: var(--erj-radius-full);
+  border: 1px solid var(--erj-border-default);
+  background: var(--erj-bg-elevated);
+  color: var(--erj-ink-primary);
+  font-size: 11.5px;
+  cursor: pointer;
 }
 
 .err-empty {
@@ -316,6 +409,10 @@ onBeforeUnmount(() => {
   vertical-align: top;
 }
 
+:root[data-theme='dark'] .err-table td {
+  border-bottom-color: rgba(255, 255, 255, 0.055);
+}
+
 .err-table tbody tr:last-child td {
   border-bottom: none;
 }
@@ -356,9 +453,24 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
+.err-failover-chip {
+  display: inline-block;
+  margin-top: 3px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--erj-border-default);
+  background: var(--erj-bg-hover);
+  color: var(--erj-ink-muted);
+  font-family: var(--erj-font-body);
+  font-size: 10px;
+  font-weight: 500;
+}
+
 .err-msg-toggle.is-expanded {
-  padding-left: 9px;
-  border-left: 2px solid var(--erj-coral);
+  padding: 6px 8px;
+  border-radius: var(--erj-radius-xs);
+  border: 1px solid var(--erj-border-default);
+  background: var(--erj-bg-hover);
 }
 
 .err-msg-text {

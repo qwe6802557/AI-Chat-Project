@@ -16,6 +16,7 @@ import type {
   RuntimeRequest,
   SkillCatalogSnapshot,
   SkillDetailResult,
+  TelemetryEventRecord,
   WorkspaceGitSummary,
   WorkspaceImageFilePayload,
   WorkspaceSearchMatch,
@@ -23,12 +24,14 @@ import type {
   WorkspaceTreeNode,
 } from '../ipc/protocol'
 import {
+  extractWorkspaceDisplayInfo,
   formatSshWorkspaceUri,
   isSshWorkspaceUri,
   parseSshWorkspaceUri,
 } from '../ipc/workspace-uri'
 import { AgentLoopEngine } from './agent/agent-loop.engine'
 import { compactSessionHistory } from './agent/context-compactor'
+import { buildTelemetryAccountScope } from './agent/llm-telemetry'
 import { SubagentRunnerService } from './agent/subagent-runner.service'
 import { CheckpointService } from './checkpoint/checkpoint.service'
 import { CloudSyncClient } from './cloud/cloud-sync.client'
@@ -153,6 +156,16 @@ function ensureMcpInitialized(): Promise<void> {
       .catch(() => undefined)
   }
   return mcpInitPromise
+}
+
+function recordAndBroadcastTelemetry(record: TelemetryEventRecord): void {
+  void telemetryStore.recordEvent(record).then((saved) => {
+    emitEvent({
+      kind: 'event',
+      type: 'telemetry:recorded',
+      record: saved,
+    })
+  })
 }
 
 const agentEngine = new AgentLoopEngine(
@@ -1291,6 +1304,7 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
         useByok && req.byokConfig?.modelId?.trim()
           ? req.byokConfig.modelId.trim()
           : req.modelId
+      const accountScope = buildTelemetryAccountScope(req.apiBaseUrl, req.userId)
       void agentEngine.executeRun({
         sessionId: req.sessionId,
         sessionWorkspaceRoot: isStandalone ? '' : req.sessionWorkspaceRoot,
@@ -1313,15 +1327,8 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
         permissionMode: req.permissionMode,
         requireEditApproval: req.requireEditApproval,
         trustReadonlyCommands: req.trustReadonlyCommands,
-        onTelemetryEvent: (record) => {
-          void telemetryStore.recordEvent(record).then((saved) => {
-            emitEvent({
-              kind: 'event',
-              type: 'telemetry:recorded',
-              record: saved,
-            })
-          })
-        },
+        accountScope,
+        onTelemetryEvent: recordAndBroadcastTelemetry,
       })
       return { started: true, sessionId: req.sessionId }
     }
@@ -1347,11 +1354,29 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
         useByok && req.byokConfig?.modelId?.trim()
           ? req.byokConfig.modelId.trim()
           : req.modelId
+      const compactWorkspaceRoot = req.sessionWorkspaceRoot || ''
+      const compactProjectName = compactWorkspaceRoot
+        ? extractWorkspaceDisplayInfo(compactWorkspaceRoot).name || '未归属项目'
+        : '未归属项目'
+      const compactAccountScope = buildTelemetryAccountScope(req.apiBaseUrl, req.userId)
       const nextMessages = await compactSessionHistory({
         sessionId: req.sessionId,
         messages: existing.messages,
         provider,
         modelId: effectiveModelId,
+        accountScope: compactAccountScope,
+        sessionTitle: existing.title,
+        workspaceRoot: compactWorkspaceRoot,
+        projectName: compactProjectName,
+        onCreditsUpdated: (creditsSnapshot, charge) => {
+          emitEvent({
+            kind: 'event',
+            type: 'agent:credits-updated',
+            creditsSnapshot,
+            charge,
+          })
+        },
+        onTelemetryEvent: recordAndBroadcastTelemetry,
       })
       await sessionStore.saveSession({
         ...existing,
@@ -2190,6 +2215,12 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
     }
     case 'telemetry:query': {
       return telemetryStore.queryTelemetry(req.filter)
+    }
+    case 'telemetry:export': {
+      return telemetryStore.exportTelemetry(req.filter, req.format)
+    }
+    case 'telemetry:clear': {
+      return telemetryStore.clearTelemetry(req.accountScope)
     }
     default:
       throw new Error('不支持的 Runtime 请求类型')

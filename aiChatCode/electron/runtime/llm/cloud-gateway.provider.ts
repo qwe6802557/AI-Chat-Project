@@ -97,6 +97,9 @@ export class ErjCloudGatewayProvider implements ILlmProvider {
       }
 
       if (evt.type === 'tool_call_delta' && Array.isArray(evt.toolCalls)) {
+        if (evt.toolCalls.length > 0) {
+          callbacks.onToolCallDelta?.()
+        }
         for (const fragment of evt.toolCalls) {
           const index = fragment.index ?? 0
           const existing = toolCallMap.get(index)

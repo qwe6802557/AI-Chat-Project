@@ -1,7 +1,8 @@
 import crypto from 'node:crypto'
 import type { CodeCompletionMessage } from '@erj/shared'
-import type { LocalAgentMessage } from '../../ipc/protocol'
-import type { ILlmProvider } from '../llm/provider.interface'
+import type { LocalAgentMessage, TelemetryEventRecord } from '../../ipc/protocol'
+import type { ILlmProvider, LlmStreamCallbacks } from '../llm/provider.interface'
+import { runTrackedStreamCompletion } from './llm-telemetry'
 
 const DEFAULT_MAX_HISTORY_CHARS = 120_000
 const MAX_SINGLE_TOOL_MESSAGE_CHARS = 16_000
@@ -220,6 +221,12 @@ export async function compactSessionHistory(params: {
   messages: LocalAgentMessage[]
   provider?: ILlmProvider
   modelId?: string
+  accountScope?: string
+  sessionTitle?: string
+  workspaceRoot?: string
+  projectName?: string
+  onCreditsUpdated?: LlmStreamCallbacks['onCreditsUpdated']
+  onTelemetryEvent?: (record: TelemetryEventRecord) => void
 }): Promise<LocalAgentMessage[]> {
   const { sessionId, messages, provider, modelId } = params
   if (messages.length <= 2) return messages
@@ -247,8 +254,10 @@ export async function compactSessionHistory(params: {
         .slice(0, 18_000)
 
       const compactReqId = `cg_cmp_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`
-      const res = await provider.streamCompletion(
-        {
+      const compactIdSuffix = compactReqId.slice(3)
+      const res = await runTrackedStreamCompletion({
+        provider,
+        request: {
           model: modelId,
           clientRequestId: compactReqId,
           sessionId:
@@ -267,14 +276,22 @@ export async function compactSessionHistory(params: {
             { role: 'user', content: transcript },
           ],
         },
-        {
-          onReasoningDelta: () => undefined,
-          onReasoningDone: () => undefined,
-          onAnswerDelta: () => undefined,
-          onCreditsUpdated: () => undefined,
+        callbacks: {
+          onCreditsUpdated: params.onCreditsUpdated,
         },
-        new AbortController().signal,
-      )
+        abortSignal: new AbortController().signal,
+        telemetry: {
+          id: `tel_${compactIdSuffix}`,
+          accountScope: params.accountScope,
+          sessionId,
+          sessionTitle: params.sessionTitle || '会话压缩',
+          workspaceRoot: params.workspaceRoot || '',
+          projectName: params.projectName || '未归属项目',
+          turnId: `turn_${compactIdSuffix}`,
+          stepIndex: 1,
+          onTelemetryEvent: params.onTelemetryEvent,
+        },
+      })
       if (res.answer.trim().length >= 30) {
         digestText = `### 会话上下文压缩摘要\n\n${res.answer.trim()}`
       }

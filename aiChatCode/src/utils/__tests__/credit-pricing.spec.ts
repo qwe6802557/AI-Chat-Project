@@ -4,6 +4,7 @@ import {
   buildModelBillingSummary,
   estimateRequestCredits,
   formatCreditNumber,
+  formatCreditRate,
   formatTokensCompact,
 } from '../credit-pricing'
 
@@ -62,6 +63,15 @@ describe('credit-pricing', () => {
     const tiered1m = buildModelBillingSummary(tieredModel, '1m')
     expect(tiered1m.inputRateText).toBe('200')
     expect(tiered1m.outputRateText).toBe('800')
+    expect(tiered1m.longContextRateText).toBe('入 400 / 出 1,600')
+    expect(tiered1k.longContextRateText).toBe('入 0.4 / 出 1.6')
+
+    const decimalModel: SharedAiModel = {
+      ...tieredModel,
+      inputPrice: 0.1255,
+      outputPrice: 0.8,
+    }
+    expect(buildModelBillingSummary(decimalModel, '1m').inputRateText).toBe('125.5')
   })
 
   it('积分速算器与后端常规/缓存折扣/长上下文跳档公式一致', () => {
@@ -91,7 +101,7 @@ describe('credit-pricing', () => {
     expect(normalEst.estimatedActualCredits).toBe(3)
     expect(normalEst.estimatedReserveCredits).toBe(10)
 
-    // 长上下文跳档区：120k 输入（0% 缓存 -> 120*0.4 = 48）+ 2k 输出（2*1.6 = 3.2）=> ceil(51.2) = 52
+    // 长上下文跳档区：实扣 120*0.4 + 2*1.6 = 51.2 -> 52；预占按网关上限 4096 输出估算 120*0.4 + 4.096*1.6 = 54.55 -> 55
     const longEst = estimateRequestCredits({
       model: tieredModel,
       promptTokens: 120_000,
@@ -100,13 +110,25 @@ describe('credit-pricing', () => {
     })
     expect(longEst.isLongContext).toBe(true)
     expect(longEst.estimatedActualCredits).toBe(52)
-    expect(longEst.estimatedReserveCredits).toBe(52)
+    expect(longEst.estimatedReserveCredits).toBe(55)
+
+    // 短输出仍按真实网关 4096 输出封顶预占（10*0.2 + 4.096*0.8 = 5.27 -> ceil 6，不低于 model.creditCost=10）
+    const shortEst = estimateRequestCredits({
+      model: { ...tieredModel, creditCost: 1, maxOutput: 8192 },
+      promptTokens: 10_000,
+      completionTokens: 500,
+      cachedHitPercent: 0,
+    })
+    expect(shortEst.estimatedActualCredits).toBe(3)
+    expect(shortEst.estimatedReserveCredits).toBe(6)
   })
 
   it('紧凑数字与 Token 格式化稳定', () => {
     expect(formatCreditNumber(0)).toBe('0')
     expect(formatCreditNumber(0.075)).toBe('0.075')
     expect(formatCreditNumber(1234)).toBe('1,234')
+    expect(formatCreditNumber(125.5)).toBe('125.5')
+    expect(formatCreditRate(125.5)).toBe('125.5')
     expect(formatTokensCompact(645_540)).toBe('645.5K')
     expect(formatTokensCompact(1_250_000)).toBe('1.25M')
   })

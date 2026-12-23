@@ -4,16 +4,18 @@ import type {
   SubagentChildStep,
   SubagentExecutionSnapshot,
   SubagentMode,
+  TelemetryEventRecord,
 } from '../../ipc/protocol'
 import { parseSshWorkspaceUri } from '../../ipc/workspace-uri'
 import type { CheckpointService } from '../checkpoint/checkpoint.service'
 import type { GitWorktreeService } from '../git/git-worktree.service'
-import type { ILlmProvider } from '../llm/provider.interface'
+import type { ILlmProvider, LlmStreamCallbacks } from '../llm/provider.interface'
 import { WorkspaceGuard } from '../security/workspace-guard'
 import type { RemoteWorkspaceDelegate } from '../ssh/remote-workspace.adapter'
 import type { TerminalManagerService } from '../terminal/terminal-manager.service'
 import type { SubagentDelegateInput, SubagentDelegateResult } from '../tools/tool.interface'
 import type { ToolRegistryService } from '../tools/tool-registry.service'
+import { runTrackedStreamCompletion } from './llm-telemetry'
 
 const DEFAULT_SUBAGENT_STEPS = 8
 const MAX_SUBAGENT_STEPS = 12
@@ -39,6 +41,14 @@ export interface RunSubagentParams {
   provider: ILlmProvider
   modelId: string
   abortSignal: AbortSignal
+  accountScope?: string
+  sessionId?: string
+  sessionTitle?: string
+  workspaceRoot?: string
+  projectName?: string
+  parentTurnId?: string
+  onCreditsUpdated?: LlmStreamCallbacks['onCreditsUpdated']
+  onTelemetryEvent?: (record: TelemetryEventRecord) => void
   onSnapshot?: (snapshot: SubagentExecutionSnapshot) => void
 }
 
@@ -208,17 +218,33 @@ export class SubagentRunnerService {
         snapshot.currentStep = step
         emitSnapshot()
 
-        const stepResult = await params.provider.streamCompletion(
-          {
+        const stepResult = await runTrackedStreamCompletion({
+          provider: params.provider,
+          request: {
             model: params.modelId,
             messages: llmMessages,
             tools: toolDefs,
             toolChoice: toolDefs.length > 0 ? 'auto' : undefined,
             clientRequestId: `cg_sub_${subagentId.slice(-8)}_s${step}`,
           },
-          {},
-          params.abortSignal,
-        )
+          callbacks: {
+            onCreditsUpdated: params.onCreditsUpdated,
+          },
+          abortSignal: params.abortSignal,
+          telemetry: {
+            id: `tel_${subagentId}_s${step}`,
+            accountScope: params.accountScope,
+            sessionId: params.sessionId || '',
+            sessionTitle: params.sessionTitle || `子代理 · ${role}`,
+            workspaceRoot:
+              params.workspaceRoot ??
+              (activeRemote?.workspaceUri || executionGuard?.getRoot() || ''),
+            projectName: params.projectName || '未归属项目',
+            turnId: params.parentTurnId ? `${params.parentTurnId}:${subagentId}` : subagentId,
+            stepIndex: step,
+            onTelemetryEvent: params.onTelemetryEvent,
+          },
+        })
 
         const stepAnswer = stepResult.answer || ''
         const stepToolCalls = stepResult.toolCalls || []

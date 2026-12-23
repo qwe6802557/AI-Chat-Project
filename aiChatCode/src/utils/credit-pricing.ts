@@ -3,9 +3,11 @@ import type { SharedAiModel } from '@erj/shared'
 export type CreditRateUnit = '1k' | '1m'
 export type BillingCategory = 'free' | 'flat' | 'tiered'
 
-/** 与 aiChatNode 后端 credits.types.ts 保持一致的默认兜底值 */
+/** 与 aiChatNode 后端 credits.types.ts 及 code-gateway.service.ts 保持一致的默认兜底值 */
 export const DEFAULT_CHAT_FLAT_CREDITS = 10
 export const RESERVE_OUTPUT_TOKEN_CAP = 4096
+export const MAX_GATEWAY_DEFAULT_OUTPUT_TOKENS = 16384
+export const FALLBACK_GATEWAY_OUTPUT_TOKENS = 8192
 
 export interface ModelBillingSummary {
   category: BillingCategory
@@ -16,6 +18,8 @@ export interface ModelBillingSummary {
   outputRateText: string
   cachedRatioText: string
   longContextText: string
+  longContextRateText: string
+  longContextTooltip: string
   minCredits: number
 }
 
@@ -32,14 +36,28 @@ export interface EstimatedCreditsBreakdown {
 }
 
 /**
- * 格式化积分单价，避免末尾无意义零与浮点噪音
+ * 格式化积分数量，保留两位以内有效小数（整数不补零）
  */
 export function formatCreditNumber(value: number): string {
   if (!Number.isFinite(value) || value <= 0) return '0'
-  if (value >= 100) return Math.round(value).toLocaleString('en-US')
-  if (value >= 10) return Number(value.toFixed(1)).toString()
+  if (value >= 100) {
+    return Number(value.toFixed(2)).toLocaleString('en-US', { maximumFractionDigits: 2 })
+  }
+  if (value >= 10) return Number(value.toFixed(2)).toString()
   if (value >= 1) return Number(value.toFixed(2)).toString()
   return Number(value.toFixed(4)).toString()
+}
+
+/**
+ * 格式化费率单价（1K / 1M），避免 >= 100 时四舍五入抹除小数造成换算偏差
+ */
+export function formatCreditRate(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return '0'
+  const rounded = Number(value.toFixed(4))
+  if (rounded >= 1000) {
+    return rounded.toLocaleString('en-US', { maximumFractionDigits: 2 })
+  }
+  return rounded.toString()
 }
 
 /**
@@ -119,9 +137,9 @@ export function buildModelBillingSummary(
   const inputRate = inputBase * multiplier
   const outputRate = outputBase * multiplier
   const inputRateText =
-    category === 'tiered' && inputBase > 0 ? `${formatCreditNumber(inputRate)}` : '-'
+    category === 'tiered' && inputBase > 0 ? `${formatCreditRate(inputRate)}` : '-'
   const outputRateText =
-    category === 'tiered' && outputBase > 0 ? `${formatCreditNumber(outputRate)}` : '-'
+    category === 'tiered' && outputBase > 0 ? `${formatCreditRate(outputRate)}` : '-'
 
   const rawCachedRatio = rule?.cachedInputRatio
   const cachedRatioText =
@@ -133,12 +151,34 @@ export function buildModelBillingSummary(
       : '-'
 
   const threshold = Number(rule?.longContextThreshold ?? 0)
+  const hasLongRates =
+    category === 'tiered' &&
+    threshold > 0 &&
+    (rule?.longContextInputPrice !== undefined || rule?.longContextOutputPrice !== undefined)
+  const longIn =
+    rule?.longContextInputPrice !== undefined
+      ? Math.max(0, Number(rule.longContextInputPrice)) * multiplier
+      : inputRate
+  const longOut =
+    rule?.longContextOutputPrice !== undefined
+      ? Math.max(0, Number(rule.longContextOutputPrice)) * multiplier
+      : outputRate
   const longContextText =
     category === 'tiered' && threshold > 0
       ? `>${formatTokensCompact(threshold)}${
           rule?.longContextMinCredits ? ` (保底 ${rule.longContextMinCredits})` : ''
         }`
       : '-'
+  const longContextRateText = hasLongRates
+    ? `入 ${formatCreditRate(longIn)} / 出 ${formatCreditRate(longOut)}`
+    : ''
+  const unitSuffix = unit === '1m' ? '积分 / 1M Tokens' : '积分 / 1K Tokens'
+  const longContextTooltip =
+    category === 'tiered' && threshold > 0
+      ? `输入超过 ${formatTokensCompact(threshold)} Tokens 切换长上下文阶梯${
+          longContextRateText ? `：${longContextRateText} ${unitSuffix}` : ''
+        }${rule?.longContextMinCredits ? `，保底 ${rule.longContextMinCredits} 积分` : ''}`
+      : ''
 
   return {
     category,
@@ -149,6 +189,8 @@ export function buildModelBillingSummary(
     outputRateText,
     cachedRatioText,
     longContextText,
+    longContextRateText,
+    longContextTooltip,
     minCredits,
   }
 }
@@ -234,7 +276,13 @@ export function estimateRequestCredits(params: {
   const outputCost = (completionTokens / 1000) * outputPrice
   const totalCost = inputCost + outputCost
 
-  const reserveOutputBudget = Math.min(completionTokens, RESERVE_OUTPUT_TOKEN_CAP)
+  // 与后端 code-gateway.service.ts 预占口径一致，按模型默认输出预算上限封顶 4096 冻结
+  const rawMaxOutput = Number(params.model.maxOutput ?? 0)
+  const outputTokenBudget =
+    rawMaxOutput > 0
+      ? Math.min(rawMaxOutput, MAX_GATEWAY_DEFAULT_OUTPUT_TOKENS)
+      : FALLBACK_GATEWAY_OUTPUT_TOKENS
+  const reserveOutputBudget = Math.min(outputTokenBudget, RESERVE_OUTPUT_TOKEN_CAP)
   const reserveRaw =
     (promptTokens / 1000) * inputPrice + (reserveOutputBudget / 1000) * outputPrice
   const floorCredits = Math.max(Number(params.model.creditCost ?? 0), minCredits)

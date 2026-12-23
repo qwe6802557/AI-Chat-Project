@@ -2,8 +2,11 @@ import crypto from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import type {
+  TelemetryClearResult,
   TelemetryDistributionItem,
   TelemetryEventRecord,
+  TelemetryExportFormat,
+  TelemetryExportResult,
   TelemetryHeatmapBucket,
   TelemetryModelHealthRow,
   TelemetryModelStatRow,
@@ -104,14 +107,12 @@ function resolveProjectIdentity(item: TelemetryEventRecord): {
   const workspaceRoot = (item.workspaceRoot || '').trim()
   const rawName = (item.projectName || '').trim()
   if (workspaceRoot) {
-    const fallbackName = workspaceRoot
-      .replace(/[/\\]+$/, '')
-      .split(/[/\\]/)
-      .pop()
+    const normalizedRoot = workspaceRoot.replace(/\\/g, '/').replace(/\/+$/, '') || workspaceRoot
+    const fallbackName = normalizedRoot.split('/').pop()
     return {
-      key: workspaceRoot.toLowerCase(),
+      key: normalizedRoot.toLowerCase(),
       name: rawName || fallbackName || UNASSIGNED_PROJECT_NAME,
-      workspaceRoot,
+      workspaceRoot: normalizedRoot,
     }
   }
   if (rawName && rawName !== UNASSIGNED_PROJECT_NAME) {
@@ -124,15 +125,89 @@ function pad2(n: number): string {
   return String(n).padStart(2, '0')
 }
 
-function formatBucketLabel(timestampMs: number, spanMs: number): string {
+const DAY_MS = 24 * 60 * 60 * 1000
+const HOUR_MS = 60 * 60 * 1000
+
+function formatBucketLabel(timestampMs: number, spanMs: number, stepMs = HOUR_MS): string {
   const d = new Date(timestampMs)
-  if (spanMs <= 2 * 60 * 60 * 1000) {
+  if (spanMs <= 2 * HOUR_MS) {
     return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
   }
-  if (spanMs <= 2 * 24 * 60 * 60 * 1000) {
+  if (stepMs < DAY_MS && spanMs <= 4 * DAY_MS) {
     return `${pad2(d.getMonth() + 1)}/${pad2(d.getDate())} ${pad2(d.getHours())}:00`
   }
   return `${pad2(d.getMonth() + 1)}/${pad2(d.getDate())}`
+}
+
+/**
+ * 计算热力图与项目活动条的日历对齐窗口，避免 week/month 首日被挤压成重复日期刻度
+ */
+function resolveCalendarBucketPlan(params: {
+  range: TelemetryTimeRange
+  windowStartMs: number
+  windowEndMs: number
+  target: 'heatmap' | 'project'
+}): { start: number; stepMs: number; bucketCount: number; useHourOnly: boolean } {
+  const { range, windowStartMs, windowEndMs, target } = params
+  if (range === 'today' || range === 'yesterday') {
+    const base = new Date(windowStartMs)
+    base.setHours(0, 0, 0, 0)
+    return {
+      start: base.getTime(),
+      stepMs: HOUR_MS,
+      bucketCount: 24,
+      useHourOnly: true,
+    }
+  }
+  if (range === '24h') {
+    return {
+      start: windowEndMs - 24 * HOUR_MS,
+      stepMs: HOUR_MS,
+      bucketCount: 24,
+      useHourOnly: true,
+    }
+  }
+  if (range === 'week') {
+    const base = new Date(windowStartMs)
+    base.setHours(0, 0, 0, 0)
+    const bucketCount = target === 'project' ? PROJECT_STRIP_SLOTS : 28
+    const stepMs = (7 * DAY_MS) / bucketCount
+    return { start: base.getTime(), stepMs, bucketCount, useHourOnly: false }
+  }
+  if (range === 'month') {
+    const base = new Date(windowStartMs)
+    base.setHours(0, 0, 0, 0)
+    base.setDate(1)
+    const daysInMonth = new Date(base.getFullYear(), base.getMonth() + 1, 0).getDate()
+    if (target === 'project') {
+      return {
+        start: base.getTime(),
+        stepMs: (daysInMonth * DAY_MS) / PROJECT_STRIP_SLOTS,
+        bucketCount: PROJECT_STRIP_SLOTS,
+        useHourOnly: false,
+      }
+    }
+    return {
+      start: base.getTime(),
+      stepMs: DAY_MS,
+      bucketCount: daysInMonth,
+      useHourOnly: false,
+    }
+  }
+  if (range === '7d') {
+    const bucketCount = target === 'project' ? PROJECT_STRIP_SLOTS : 28
+    const stepMs = (7 * DAY_MS) / bucketCount
+    return { start: windowEndMs - 7 * DAY_MS, stepMs, bucketCount, useHourOnly: false }
+  }
+  if (range === '30d') {
+    const bucketCount = target === 'project' ? PROJECT_STRIP_SLOTS : 30
+    const stepMs = (30 * DAY_MS) / bucketCount
+    return { start: windowEndMs - 30 * DAY_MS, stepMs, bucketCount, useHourOnly: false }
+  }
+  const bucketCount = 24
+  const rawSpan = Math.max(60 * 1000, windowEndMs - windowStartMs)
+  const stepMs = Math.max(60 * 1000, Math.ceil(rawSpan / bucketCount))
+  return { start: windowEndMs - stepMs * bucketCount, stepMs, bucketCount, useHourOnly: false }
 }
 
 function buildHeatmapBuckets(
@@ -141,29 +216,21 @@ function buildHeatmapBuckets(
   windowStartMs: number,
   windowEndMs: number,
 ): TelemetryHeatmapBucket[] {
-  const bucketCount = range === '7d' || range === 'week' ? 28 : range === '30d' || range === 'month' ? 30 : 24
-  let start: number
-  let stepMs: number
-  if (range === 'today' || range === 'yesterday') {
-    const base = new Date(windowStartMs)
-    base.setHours(0, 0, 0, 0)
-    start = base.getTime()
-    stepMs = 60 * 60 * 1000
-  } else {
-    const rawSpan = Math.max(60 * 1000, windowEndMs - windowStartMs)
-    stepMs = Math.max(60 * 1000, Math.ceil(rawSpan / bucketCount))
-    start = windowEndMs - stepMs * bucketCount
-  }
+  const { start, stepMs, bucketCount, useHourOnly } = resolveCalendarBucketPlan({
+    range,
+    windowStartMs,
+    windowEndMs,
+    target: 'heatmap',
+  })
 
   const buckets: TelemetryHeatmapBucket[] = Array.from({ length: bucketCount }, (_, idx) => {
     const bucketStart = start + idx * stepMs
     const bucketEnd = bucketStart + stepMs
     return {
       key: `b_${idx}_${bucketStart}`,
-      label:
-        range === 'today' || range === 'yesterday'
-          ? `${pad2(new Date(bucketStart).getHours())}:00`
-          : formatBucketLabel(bucketStart, stepMs * bucketCount),
+      label: useHourOnly
+        ? `${pad2(new Date(bucketStart).getHours())}:00`
+        : formatBucketLabel(bucketStart, stepMs * bucketCount, stepMs),
       startMs: bucketStart,
       endMs: bucketEnd,
       requests: 0,
@@ -244,24 +311,18 @@ function buildProjectStats(
   totalCredits: number,
 ): TelemetryProjectStatRow[] {
   if (records.length === 0) return []
-  let start: number
-  let stepMs: number
-  if (range === 'today' || range === 'yesterday') {
-    const base = new Date(windowStartMs)
-    base.setHours(0, 0, 0, 0)
-    start = base.getTime()
-    stepMs = 60 * 60 * 1000
-  } else {
-    const rawSpan = Math.max(60 * 1000, windowEndMs - windowStartMs)
-    stepMs = Math.max(60 * 1000, Math.ceil(rawSpan / PROJECT_STRIP_SLOTS))
-    start = windowEndMs - stepMs * PROJECT_STRIP_SLOTS
-  }
+  const { start, stepMs, useHourOnly } = resolveCalendarBucketPlan({
+    range,
+    windowStartMs,
+    windowEndMs,
+    target: 'project',
+  })
 
   const slotLabels = Array.from({ length: PROJECT_STRIP_SLOTS }, (_, idx) => {
     const slotStart = start + idx * stepMs
-    return range === 'today' || range === 'yesterday'
+    return useHourOnly
       ? `${pad2(new Date(slotStart).getHours())}:00`
-      : formatBucketLabel(slotStart, stepMs * PROJECT_STRIP_SLOTS)
+      : formatBucketLabel(slotStart, stepMs * PROJECT_STRIP_SLOTS, stepMs)
   })
 
   const grouped = new Map<
@@ -395,28 +456,123 @@ function buildModelStats(records: TelemetryEventRecord[]): TelemetryModelStatRow
     .sort((a, b) => b.tokens - a.tokens || b.requests - a.requests)
 }
 
-/**
- * 纯函数聚合遥测事件为仪表盘快照，便于单测直接验证分桶、命中率与筛选逻辑
- */
-export function buildTelemetrySnapshot(
-  allRecords: TelemetryEventRecord[],
-  filter: TelemetryQueryFilter,
-  nowMs = Date.now(),
-): TelemetrySnapshot {
-  const range: TelemetryTimeRange = filter.range || 'today'
-  const sortedDesc = [...allRecords].sort((a, b) => b.timestamp - a.timestamp)
+function formatExportTimestamp(ms: number): string {
+  const d = new Date(ms)
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`
+}
 
-  // 汇总筛选下拉候选项（始终基于全量本地记录，避免选中某一项后其他选项消失）
-  const modelSet = new Set<string>()
-  const sessionMap = new Map<string, string>()
-  for (const item of sortedDesc) {
-    if (item.modelId) modelSet.add(item.modelId)
-    if (item.sessionId && !sessionMap.has(item.sessionId)) {
-      sessionMap.set(item.sessionId, item.sessionTitle || '未命名会话')
+function escapeCsvCell(value: unknown): string {
+  if (value === null || value === undefined) return ''
+  const str = String(value)
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`
+  }
+  return str
+}
+
+/**
+ * 序列化遥测记录为带 UTF-8 BOM 的 Excel 兼容 CSV 或原始 JSONL
+ */
+export function serializeTelemetryExport(
+  records: TelemetryEventRecord[],
+  format: TelemetryExportFormat,
+  nowMs = Date.now(),
+): TelemetryExportResult {
+  const d = new Date(nowMs)
+  const stamp = `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}-${pad2(d.getHours())}${pad2(d.getMinutes())}${pad2(d.getSeconds())}`
+  const fileName = `erj-telemetry-${stamp}.${format}`
+  if (format === 'jsonl') {
+    return {
+      fileName,
+      mimeType: 'application/x-ndjson;charset=utf-8',
+      content: records.map((r) => JSON.stringify(r)).join('\n'),
+      count: records.length,
     }
   }
+  const headers = [
+    'id',
+    'timestamp',
+    'time',
+    'sessionId',
+    'sessionTitle',
+    'projectName',
+    'workspaceRoot',
+    'turnId',
+    'stepIndex',
+    'modelId',
+    'failoverFromModelId',
+    'source',
+    'status',
+    'durationMs',
+    'ttftMs',
+    'outputTokensPerSec',
+    'promptTokens',
+    'cachedPromptTokens',
+    'completionTokens',
+    'totalTokens',
+    'creditsCharged',
+    'retried',
+    'finishReason',
+    'errorMessage',
+  ]
+  const rows = records.map((item) => {
+    const project = resolveProjectIdentity(item)
+    return [
+      item.id,
+      item.timestamp,
+      formatExportTimestamp(item.timestamp),
+      item.sessionId,
+      item.sessionTitle,
+      project.name,
+      project.workspaceRoot,
+      item.turnId,
+      item.stepIndex,
+      item.modelId,
+      item.failoverFromModelId,
+      item.source,
+      item.status,
+      item.durationMs,
+      item.ttftMs,
+      item.outputTokensPerSec,
+      item.promptTokens,
+      item.cachedPromptTokens,
+      item.completionTokens,
+      item.totalTokens,
+      item.creditsCharged,
+      item.retried,
+      item.finishReason,
+      item.errorMessage,
+    ]
+      .map(escapeCsvCell)
+      .join(',')
+  })
+  return {
+    fileName,
+    mimeType: 'text/csv;charset=utf-8',
+    content: `\uFEFF${[headers.join(','), ...rows].join('\n')}`,
+    count: records.length,
+  }
+}
 
-  // 第一阶段：按时间窗过滤，供 KPI / 热力图 / 模型健康 / 双环图 / 项目用量 / 模型数据使用
+function filterTelemetryRecords(
+  allRecords: TelemetryEventRecord[],
+  filter: TelemetryQueryFilter,
+  nowMs: number,
+): {
+  sortedDesc: TelemetryEventRecord[]
+  sourceFiltered: TelemetryEventRecord[]
+  matchedEvents: TelemetryEventRecord[]
+  matchedErrorEvents: TelemetryEventRecord[]
+  timeEndBound: number | null
+} {
+  const range: TelemetryTimeRange = filter.range || 'today'
+  // 隔离带 accountScope 的记录，同时兼容无此字段的历史旧 JSONL
+  const scopedRecords = filter.accountScope
+    ? allRecords.filter(
+        (item) => !item.accountScope || item.accountScope === filter.accountScope,
+      )
+    : allRecords
+  const sortedDesc = [...scopedRecords].sort((a, b) => b.timestamp - a.timestamp)
   const { startMs: timeStartBound, endMs: timeEndBound } = getRangeBounds(range, nowMs)
 
   const rangedRecords = sortedDesc.filter((item) => {
@@ -429,13 +585,83 @@ export function buildTelemetrySnapshot(
     return true
   })
 
-  // 第二阶段：按来源过滤（概览 KPI 与明细共享）
   const sourceFiltered = rangedRecords.filter((item) => {
     if (filter.source && filter.source !== 'all' && item.source !== filter.source) {
       return false
     }
     return true
   })
+
+  const keyword = (filter.search || '').trim().toLowerCase()
+  const matchesDetailFilter = (item: TelemetryEventRecord, includeStatus: boolean) => {
+    if (
+      filter.projectKey &&
+      filter.projectKey !== 'all' &&
+      resolveProjectIdentity(item).key !== filter.projectKey
+    ) {
+      return false
+    }
+    if (filter.modelId && filter.modelId !== 'all' && item.modelId !== filter.modelId) {
+      return false
+    }
+    if (filter.sessionId && filter.sessionId !== 'all' && item.sessionId !== filter.sessionId) {
+      return false
+    }
+    if (
+      includeStatus &&
+      filter.status &&
+      filter.status !== 'all' &&
+      item.status !== filter.status
+    ) {
+      return false
+    }
+    if (keyword) {
+      const projectName = resolveProjectIdentity(item).name
+      const hay =
+        `${item.modelId} ${item.sessionTitle} ${projectName} ${item.workspaceRoot || ''} ${item.errorMessage || ''} ${item.source}`
+          .toLowerCase()
+      if (!hay.includes(keyword)) return false
+    }
+    return true
+  }
+
+  return {
+    sortedDesc,
+    sourceFiltered,
+    matchedEvents: sourceFiltered.filter((item) => matchesDetailFilter(item, true)),
+    matchedErrorEvents: sourceFiltered.filter(
+      (item) => item.status === 'error' && matchesDetailFilter(item, false),
+    ),
+    timeEndBound,
+  }
+}
+
+/**
+ * 纯函数聚合遥测事件为仪表盘快照，便于单测直接验证分桶、命中率与筛选逻辑
+ */
+export function buildTelemetrySnapshot(
+  allRecords: TelemetryEventRecord[],
+  filter: TelemetryQueryFilter,
+  nowMs = Date.now(),
+): TelemetrySnapshot {
+  const range: TelemetryTimeRange = filter.range || 'today'
+  const { sortedDesc, sourceFiltered, matchedEvents, matchedErrorEvents, timeEndBound } =
+    filterTelemetryRecords(allRecords, filter, nowMs)
+
+  // 汇总筛选下拉候选项（始终基于当前作用域全量本地记录，避免选中某一项后其他选项消失）
+  const projectMap = new Map<string, string>()
+  const modelSet = new Set<string>()
+  const sessionMap = new Map<string, string>()
+  for (const item of sortedDesc) {
+    const proj = resolveProjectIdentity(item)
+    if (!projectMap.has(proj.key)) {
+      projectMap.set(proj.key, proj.name)
+    }
+    if (item.modelId) modelSet.add(item.modelId)
+    if (item.sessionId && !sessionMap.has(item.sessionId)) {
+      sessionMap.set(item.sessionId, item.sessionTitle || '未命名会话')
+    }
+  }
 
   let successRequests = 0
   let errorRequests = 0
@@ -493,39 +719,16 @@ export function buildTelemetrySnapshot(
     credits: b.credits,
   }))
 
-  // 第三阶段：明细表筛选（叠加模型、会话、结果、关键字）
-  const keyword = (filter.search || '').trim().toLowerCase()
   const limit = Math.min(1000, Math.max(10, filter.limit ?? DEFAULT_EVENTS_LIMIT))
-
-  const matchesDetailFilter = (item: TelemetryEventRecord, includeStatus: boolean) => {
-    if (filter.modelId && filter.modelId !== 'all' && item.modelId !== filter.modelId) {
-      return false
-    }
-    if (filter.sessionId && filter.sessionId !== 'all' && item.sessionId !== filter.sessionId) {
-      return false
-    }
-    if (
-      includeStatus &&
-      filter.status &&
-      filter.status !== 'all' &&
-      item.status !== filter.status
-    ) {
-      return false
-    }
-    if (keyword) {
-      const projectName = resolveProjectIdentity(item).name
-      const hay =
-        `${item.modelId} ${item.sessionTitle} ${projectName} ${item.workspaceRoot || ''} ${item.errorMessage || ''} ${item.source}`
-          .toLowerCase()
-      if (!hay.includes(keyword)) return false
-    }
-    return true
-  }
-
-  const events = sourceFiltered.filter((item) => matchesDetailFilter(item, true)).slice(0, limit)
-  const errorEvents = sourceFiltered
-    .filter((item) => item.status === 'error' && matchesDetailFilter(item, false))
-    .slice(0, limit)
+  const events = matchedEvents.slice(0, limit)
+  const errorEvents = matchedErrorEvents.slice(0, limit)
+  const sortedProjects = Array.from(projectMap.entries())
+    .map(([key, name]) => ({ key, name }))
+    .sort((a, b) => {
+      if (a.key === UNASSIGNED_PROJECT_KEY) return 1
+      if (b.key === UNASSIGNED_PROJECT_KEY) return -1
+      return a.name.localeCompare(b.name)
+    })
 
   return {
     summary: {
@@ -562,8 +765,11 @@ export function buildTelemetrySnapshot(
     ),
     modelStats: buildModelStats(sourceFiltered),
     events,
+    filteredEventsTotal: matchedEvents.length,
     errorEvents,
+    filteredErrorEventsTotal: matchedErrorEvents.length,
     facets: {
+      projects: sortedProjects,
       models: Array.from(modelSet).sort((a, b) => a.localeCompare(b)),
       sessions: Array.from(sessionMap.entries()).map(([id, title]) => ({ id, title })),
     },
@@ -599,6 +805,9 @@ export class TelemetryStoreService {
           if (obj && typeof obj.timestamp === 'number' && typeof obj.modelId === 'string') {
             parsed.push({
               id: obj.id || `tel_${crypto.randomUUID().slice(0, 12)}`,
+              ...(typeof obj.accountScope === 'string' && obj.accountScope
+                ? { accountScope: obj.accountScope }
+                : {}),
               timestamp: obj.timestamp,
               sessionId: obj.sessionId || '',
               sessionTitle: obj.sessionTitle || '未命名会话',
@@ -683,5 +892,57 @@ export class TelemetryStoreService {
   async queryTelemetry(filter: TelemetryQueryFilter, nowMs = Date.now()): Promise<TelemetrySnapshot> {
     await this.ensureLoaded()
     return buildTelemetrySnapshot(this.records, filter, nowMs)
+  }
+
+  /**
+   * 导出当前筛选命中的全量遥测记录（不受 UI 300 条展示截断限制）
+   */
+  async exportTelemetry(
+    filter: TelemetryQueryFilter,
+    format: TelemetryExportFormat,
+    nowMs = Date.now(),
+  ): Promise<TelemetryExportResult> {
+    await this.ensureLoaded()
+    const { matchedEvents } = filterTelemetryRecords(this.records, filter, nowMs)
+    return serializeTelemetryExport(matchedEvents, format, nowMs)
+  }
+
+  /**
+   * 清空本机遥测记录；传入 accountScope 时仅删除当前账号及无作用域历史记录，保留其他账号数据
+   */
+  async clearTelemetry(accountScope?: string): Promise<TelemetryClearResult> {
+    await this.ensureLoaded()
+    const beforeCount = this.records.length
+    this.records = accountScope
+      ? this.records.filter(
+          (item) => Boolean(item.accountScope) && item.accountScope !== accountScope,
+        )
+      : []
+    const removedCount = beforeCount - this.records.length
+    const snapshotRecords = [...this.records]
+
+    this.writeChain = this.writeChain
+      .then(async () => {
+        await fs.mkdir(path.dirname(this.filePath), { recursive: true })
+        const payload = snapshotRecords.map((r) => JSON.stringify(r)).join('\n')
+        const content = payload ? `${payload}\n` : ''
+        const tmpPath = `${this.filePath}.${process.pid}.clear.tmp`
+        await fs.writeFile(tmpPath, content, 'utf8')
+        try {
+          await fs.rename(tmpPath, this.filePath)
+        } catch {
+          // Windows 文件句柄短暂占用时直接覆写并清理临时文件
+          await fs.writeFile(this.filePath, content, 'utf8')
+          await fs.unlink(tmpPath).catch(() => undefined)
+        }
+      })
+      .catch(() => {
+        // 忽略落盘异常，保证内存状态已重置
+      })
+    await this.writeChain
+    return {
+      removedCount,
+      remainingCount: snapshotRecords.length,
+    }
   }
 }

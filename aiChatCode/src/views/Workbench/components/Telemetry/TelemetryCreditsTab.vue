@@ -41,10 +41,10 @@
       </div>
 
       <div class="cr-local-meta mono-num">
-        <span>本机统计：云端 {{ formatCreditNumber(summary.cloudCredits) }} 积分</span>
+        <span>本机统计（{{ activeScopeLabel }}）：云端 {{ formatCreditNumber(summary.cloudCredits) }} 积分</span>
         <span>BYOK {{ formatTokensCompact(summary.byokTokens) }} Token</span>
         <span v-if="authStore.isUiPreviewMode" class="cr-preview-tag">离线预览快照</span>
-        <span v-else class="cr-muted">失败或中止自动全额退还预占</span>
+        <span v-else class="cr-muted">含主循环/子代理/压缩 · 失败自动退还</span>
       </div>
 
       <div v-if="showLedger" class="cr-ledger-box">
@@ -76,13 +76,36 @@
             </div>
           </li>
         </ul>
+
+        <div v-if="ledgerItems.length > 0" class="cr-ledger-foot mono-num">
+          <span>已加载 {{ ledgerItems.length }} / 共 {{ ledgerTotal }} 条</span>
+          <button
+            v-if="telemetryStore.recentLedger?.hasMore"
+            type="button"
+            class="cr-load-more-btn"
+            :disabled="telemetryStore.ledgerLoadingMore"
+            @click="telemetryStore.loadMoreLedger()"
+          >
+            {{ telemetryStore.ledgerLoadingMore ? '加载中...' : '加载更多' }}
+          </button>
+        </div>
       </div>
     </section>
 
-    <!-- 区块二：内联积分速算器（与后端 chat-pricing.util.ts 公式一致） -->
+    <!-- 区块二：内联积分速算器（与后端 chat-pricing.util.ts / code-gateway.service.ts 公式一致） -->
     <section v-if="calcModel" class="cr-panel cr-calc-panel">
       <div class="cr-panel-head">
-        <span class="cr-panel-title">积分速算</span>
+        <div class="cr-head-left">
+          <span class="cr-panel-title">积分速算</span>
+          <button
+            v-if="latestRecordedEvent"
+            type="button"
+            class="cr-fill-btn"
+            @click="fillFromLatestEvent"
+          >
+            带入最近请求
+          </button>
+        </div>
         <span class="cr-calc-badge mono-num">
           <template v-if="estimate.category === 'free'">免费模型 · 0 积分</template>
           <template v-else-if="estimate.category === 'flat'">
@@ -105,6 +128,7 @@
             :options="calcModelOptions"
             aria-label="积分速算模型"
             :min-menu-width="220"
+            @change="calcModelManuallyPicked = true"
           />
         </div>
 
@@ -144,6 +168,12 @@
             :disabled="estimate.category !== 'tiered'"
           />
         </label>
+      </div>
+
+      <div v-if="estimate.category === 'tiered'" class="cr-calc-breakdown mono-num">
+        <span>输入成本 {{ formatCreditRate(estimate.inputCost) }}</span>
+        <span>输出成本 {{ formatCreditRate(estimate.outputCost) }}</span>
+        <span>保底 {{ estimate.minCredits > 0 ? estimate.minCredits : 1 }} 积分</span>
       </div>
     </section>
 
@@ -247,7 +277,12 @@
               <td class="mono-num is-num">{{ row.summary.inputRateText }}</td>
               <td class="mono-num is-num">{{ row.summary.outputRateText }}</td>
               <td class="mono-num is-num col-muted">{{ row.summary.cachedRatioText }}</td>
-              <td class="mono-num is-num col-muted">{{ row.summary.longContextText }}</td>
+              <td class="mono-num is-num col-muted" :title="row.summary.longContextTooltip || undefined">
+                <div>{{ row.summary.longContextText }}</div>
+                <div v-if="row.summary.longContextRateText" class="col-long-rate">
+                  {{ row.summary.longContextRateText }}
+                </div>
+              </td>
             </tr>
           </tbody>
         </table>
@@ -261,12 +296,13 @@ import { computed, ref, watch } from 'vue'
 import { ChevronDown, ChevronUp, Search, X } from 'lucide-vue-next'
 import { useAgentTaskStore } from '@/stores/agentTask'
 import { useAuthStore } from '@/stores/auth'
-import { useTelemetryStore } from '@/stores/telemetry'
+import { getTelemetryRangeLabel, useTelemetryStore } from '@/stores/telemetry'
 import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import {
   buildModelBillingSummary,
   estimateRequestCredits,
   formatCreditNumber,
+  formatCreditRate,
   formatEventTime,
   formatTokensCompact,
   type BillingCategory,
@@ -290,12 +326,21 @@ const rateSearch = ref('')
 const billingFilter = ref<'all' | BillingCategory>('all')
 
 const calcModelId = ref('')
+const calcModelManuallyPicked = ref(false)
 const calcPromptTokens = ref(10000)
 const calcCompletionTokens = ref(2000)
 const calcCacheHitPct = ref(0)
 
+const latestRecordedEvent = computed(() => telemetryStore.snapshot.events[0] || null)
+
 const credits = computed(() => authStore.credits)
 const summary = computed(() => telemetryStore.snapshot.summary)
+const activeScopeLabel = computed(() => {
+  const rangeLabel = getTelemetryRangeLabel(telemetryStore.range)
+  if (telemetryStore.sourceFilter === 'cloud') return `${rangeLabel} · 云端代理`
+  if (telemetryStore.sourceFilter === 'byok') return `${rangeLabel} · BYOK`
+  return rangeLabel
+})
 const models = computed(() => agentStore.models)
 const calcModelOptions = computed<TelemetrySelectOption[]>(() =>
   models.value.map((m) => ({
@@ -305,6 +350,7 @@ const calcModelOptions = computed<TelemetrySelectOption[]>(() =>
   })),
 )
 const ledgerItems = computed(() => telemetryStore.recentLedger?.items || [])
+const ledgerTotal = computed(() => telemetryStore.recentLedger?.total ?? ledgerItems.value.length)
 
 const remainingPercent = computed(() => {
   if (credits.value.total <= 0) return 0
@@ -312,18 +358,35 @@ const remainingPercent = computed(() => {
 })
 
 watch(
-  models,
-  (list) => {
-    if (!calcModelId.value && list.length > 0) {
-      const preferred =
-        list.find((m) => m.modelId === agentStore.selectedModelId) ||
-        list.find((m) => m.isDefault) ||
-        list[0]
-      calcModelId.value = preferred.modelId
+  [models, () => agentStore.selectedModelId] as const,
+  ([list, selectedId]) => {
+    if (list.length === 0) return
+    if (calcModelManuallyPicked.value && list.some((m) => m.modelId === calcModelId.value)) {
+      return
     }
+    const preferred =
+      list.find((m) => m.modelId === selectedId) ||
+      list.find((m) => m.isDefault) ||
+      list[0]
+    calcModelId.value = preferred.modelId
   },
   { immediate: true },
 )
+
+const fillFromLatestEvent = () => {
+  const latest = latestRecordedEvent.value
+  if (!latest) return
+  if (models.value.some((m) => m.modelId === latest.modelId)) {
+    calcModelId.value = latest.modelId
+    calcModelManuallyPicked.value = true
+  }
+  calcPromptTokens.value = latest.promptTokens
+  calcCompletionTokens.value = latest.completionTokens
+  calcCacheHitPct.value =
+    latest.promptTokens > 0
+      ? Math.round((latest.cachedPromptTokens / latest.promptTokens) * 100)
+      : 0
+}
 
 const calcModel = computed(
   () => models.value.find((m) => m.modelId === calcModelId.value) || models.value[0] || null,
@@ -550,7 +613,7 @@ const formatLedgerTime = (raw: string) => {
 
 .cr-ledger-list {
   margin: 0;
-  padding: 0;
+  padding: 0 8px 0 0;
   list-style: none;
   display: flex;
   flex-direction: column;
@@ -619,6 +682,64 @@ const formatLedgerTime = (raw: string) => {
 .cr-ledger-after {
   font-size: 10.5px;
   color: var(--erj-ink-subtle);
+}
+
+.cr-ledger-foot {
+  margin-top: 6px;
+  padding-top: 7px;
+  border-top: 1px solid var(--erj-border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--erj-ink-subtle);
+}
+
+.cr-load-more-btn {
+  height: 22px;
+  padding: 0 10px;
+  border-radius: var(--erj-radius-full);
+  border: 1px solid var(--erj-border-default);
+  background: var(--erj-bg-elevated);
+  color: var(--erj-ink-primary);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.cr-load-more-btn:hover:not(:disabled) {
+  background: var(--erj-bg-hover);
+}
+
+.cr-load-more-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.cr-fill-btn {
+  height: 21px;
+  padding: 0 8px;
+  border-radius: var(--erj-radius-full);
+  border: 1px solid var(--erj-border-default);
+  background: var(--erj-bg-elevated);
+  color: var(--erj-ink-secondary);
+  font-size: 10.5px;
+  cursor: pointer;
+  transition: background-color 0.11s var(--erj-ease-fast), color 0.11s var(--erj-ease-fast);
+}
+
+.cr-fill-btn:hover {
+  background: var(--erj-bg-hover);
+  color: var(--erj-ink-primary);
+}
+
+.cr-calc-breakdown {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--erj-ink-muted);
 }
 
 .cr-calc-badge {
@@ -843,6 +964,7 @@ const formatLedgerTime = (raw: string) => {
 
 :root[data-theme='dark'] .cr-table th {
   color: var(--erj-ink-muted);
+  border-bottom-color: rgba(255, 255, 255, 0.07);
 }
 
 .cr-table td {
@@ -850,6 +972,16 @@ const formatLedgerTime = (raw: string) => {
   color: var(--erj-ink-primary);
   border-bottom: 1px solid var(--erj-border-subtle);
   vertical-align: middle;
+}
+
+:root[data-theme='dark'] .cr-table td {
+  border-bottom-color: rgba(255, 255, 255, 0.055);
+}
+
+.col-long-rate {
+  margin-top: 2px;
+  font-size: 10px;
+  color: var(--erj-ink-subtle);
 }
 
 .cr-table tbody tr:last-child td {
@@ -860,6 +992,8 @@ const formatLedgerTime = (raw: string) => {
   background: var(--erj-bg-hover);
 }
 
+.cr-table th.is-num,
+.cr-table td.is-num,
 .is-num {
   text-align: right;
   white-space: nowrap;

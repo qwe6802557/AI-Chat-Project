@@ -12,6 +12,7 @@ import {
 function makeEvent(overrides: Partial<TelemetryEventRecord> = {}): TelemetryEventRecord {
   return {
     id: overrides.id || 'evt_1',
+    ...(overrides.accountScope ? { accountScope: overrides.accountScope } : {}),
     timestamp: overrides.timestamp ?? Date.now(),
     sessionId: overrides.sessionId ?? 'sess_1',
     sessionTitle: overrides.sessionTitle ?? '测试会话',
@@ -231,5 +232,119 @@ describe('TelemetryStoreService', () => {
     )
     expect(searchByProject.events).toHaveLength(1)
     expect(searchByProject.events[0].id).toBe('p1')
+
+    // 精确 projectKey 筛选避免短项目名全文误串，同时验证 Windows 斜杠归一与匹配分母
+    const exactProject = buildTelemetrySnapshot(
+      [
+        makeEvent({
+          id: 'ai_1',
+          timestamp: now - 1000,
+          workspaceRoot: 'D:\\work\\ai\\',
+          projectName: 'ai',
+          modelId: 'z-ai/glm-5.4',
+          status: 'error',
+        }),
+        makeEvent({
+          id: 'other_1',
+          timestamp: now - 2000,
+          workspaceRoot: 'D:/work/ai/',
+          projectName: 'ai',
+          modelId: 'z-ai/glm-5.4',
+          status: 'success',
+        }),
+        makeEvent({
+          id: 'noise_1',
+          timestamp: now - 3000,
+          workspaceRoot: 'D:/work/backend',
+          projectName: 'backend',
+          modelId: 'openai/gpt-6-luna',
+          sessionTitle: 'ai 调试',
+          status: 'error',
+        }),
+      ],
+      { range: 'today', projectKey: 'd:/work/ai' },
+      now,
+    )
+    expect(exactProject.facets.projects).toEqual([
+      { key: 'd:/work/ai', name: 'ai' },
+      { key: 'd:/work/backend', name: 'backend' },
+    ])
+    expect(exactProject.filteredEventsTotal).toBe(2)
+    expect(exactProject.filteredErrorEventsTotal).toBe(1)
+    expect(exactProject.events.map((e) => e.id)).toEqual(['ai_1', 'other_1'])
+    expect(exactProject.errorEvents.map((e) => e.id)).toEqual(['ai_1'])
+    expect(exactProject.summary.errorRequests).toBe(2)
+
+    // accountScope 隔离多账号/多节点，同时兼容无此字段的历史旧记录
+    const scopedSnap = buildTelemetrySnapshot(
+      [
+        makeEvent({ id: 'u1', timestamp: now - 1000, accountScope: 'https://cloud::u1' }),
+        makeEvent({ id: 'u2', timestamp: now - 2000, accountScope: 'https://cloud::u2' }),
+        makeEvent({ id: 'legacy', timestamp: now - 3000 }),
+      ],
+      { range: 'today', accountScope: 'https://cloud::u1' },
+      now,
+    )
+    expect(scopedSnap.events.map((e) => e.id)).toEqual(['u1', 'legacy'])
+
+    // 验证 week / month 日历对齐分桶（12 月 31 天）
+    const midMonth = new Date('2026-12-09T10:00:00').getTime()
+    const weekSnap = buildTelemetrySnapshot([makeEvent({ id: 'w1', timestamp: midMonth })], { range: 'week' }, midMonth)
+    expect(weekSnap.heatmap).toHaveLength(28)
+    const monthSnap = buildTelemetrySnapshot([makeEvent({ id: 'm1', timestamp: midMonth })], { range: 'month' }, midMonth)
+    expect(monthSnap.heatmap).toHaveLength(31)
+    expect(monthSnap.heatmap[0].label).toBe('12/01')
+    expect(monthSnap.heatmap[30].label).toBe('12/31')
+  })
+
+  it('支持导出带 BOM CSV / JSONL，并按 accountScope 安全清空仅当前账号记录', async () => {
+    const now = new Date('2026-12-23T09:00:00.000Z').getTime()
+    const store = new TelemetryStoreService(tempDir)
+    await store.recordEvent(
+      makeEvent({
+        id: 'exp_u1',
+        accountScope: 'https://cloud::u1',
+        timestamp: now - 1000,
+        sessionTitle: '包含"引号",逗号',
+        errorMessage: null,
+      }),
+    )
+    await store.recordEvent(
+      makeEvent({
+        id: 'exp_u2',
+        accountScope: 'https://cloud::u2',
+        timestamp: now - 2000,
+      }),
+    )
+    await store.recordEvent(
+      makeEvent({
+        id: 'exp_legacy',
+        timestamp: now - 3000,
+      }),
+    )
+
+    const csv = await store.exportTelemetry(
+      { range: 'today', accountScope: 'https://cloud::u1' },
+      'csv',
+      now,
+    )
+    expect(csv.count).toBe(2)
+    expect(csv.content.startsWith('\uFEFFid,timestamp,time')).toBe(true)
+    expect(csv.content).toContain('"包含""引号"",逗号"')
+    expect(csv.content).not.toContain('exp_u2')
+
+    const jsonl = await store.exportTelemetry(
+      { range: 'today', accountScope: 'https://cloud::u1' },
+      'jsonl',
+      now,
+    )
+    expect(jsonl.content.trim().split('\n')).toHaveLength(2)
+
+    const clearRes = await store.clearTelemetry('https://cloud::u1')
+    expect(clearRes).toEqual({ removedCount: 2, remainingCount: 1 })
+
+    const reloaded = new TelemetryStoreService(tempDir)
+    const remaining = await reloaded.queryTelemetry({ range: 'today' }, now)
+    expect(remaining.events.map((e) => e.id)).toEqual(['exp_u2'])
   })
 })

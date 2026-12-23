@@ -425,13 +425,15 @@
               @compact="handleCompactSession"
             />
 
-            <span
+            <button
               v-if="telemetryText && !compact"
+              type="button"
               class="telemetry-inline mono-num"
-              title="最近一轮 Token 与积分消耗"
+              title="点击查看工具观测请求明细"
+              @click="telemetryStore.openPanel('requests')"
             >
               {{ telemetryText }}
-            </span>
+            </button>
           </div>
 
           <div class="bar-right">
@@ -618,6 +620,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useCloudSyncStore } from '@/stores/cloudSync'
 import { useDiffReviewStore } from '@/stores/diffReview'
 import { useEcosystemStore } from '@/stores/ecosystem'
+import { useTelemetryStore } from '@/stores/telemetry'
 import { useTerminalStore } from '@/stores/terminal'
 import {
   BUILTIN_SLASH_SKILLS,
@@ -678,6 +681,7 @@ const cloudSyncStore = useCloudSyncStore()
 const workspaceStore = useWorkspaceStore()
 const diffStore = useDiffReviewStore()
 const ecosystemStore = useEcosystemStore()
+const telemetryStore = useTelemetryStore()
 const terminalStore = useTerminalStore()
 const layoutStore = useWorkbenchLayoutStore()
 
@@ -2353,9 +2357,20 @@ const handleKeydown = (e: KeyboardEvent) => {
 }
 
 .telemetry-inline {
+  padding: 2px 5px;
+  border: none;
+  border-radius: var(--erj-radius-xs);
+  background: transparent;
   font-size: 11px;
   color: var(--erj-ink-muted);
   white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.11s var(--erj-ease-fast), color 0.11s var(--erj-ease-fast);
+}
+
+.telemetry-inline:hover {
+  background: var(--erj-bg-hover);
+  color: var(--erj-ink-primary);
 }
 
 .ghost-policy-btn {

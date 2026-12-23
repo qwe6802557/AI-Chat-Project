@@ -29,11 +29,13 @@
         data-telemetry-select-panel="true"
         role="listbox"
         :aria-label="ariaLabel"
+        :aria-activedescendant="activeOptionId"
         :class="['tsel-panel', { 'is-top': coords.flipTop }]"
         :style="panelStyle"
       >
         <button
           v-for="(opt, idx) in options"
+          :id="optionDomId(idx)"
           :key="opt.value"
           type="button"
           role="option"
@@ -63,7 +65,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { Check, ChevronDown } from 'lucide-vue-next'
 
 export interface TelemetrySelectOption {
@@ -105,8 +107,13 @@ const emit = defineEmits<{
   change: [value: string]
 }>()
 
+const instanceUid = useId()
 const isOpen = ref(false)
 const activeIndex = ref(-1)
+const optionDomId = (idx: number) => `tsel-opt-${instanceUid}-${idx}`
+const activeOptionId = computed(() =>
+  isOpen.value && activeIndex.value >= 0 ? optionDomId(activeIndex.value) : undefined,
+)
 const triggerRef = ref<HTMLButtonElement | null>(null)
 const panelRef = ref<HTMLElement | null>(null)
 const coords = ref<{ left: number; top?: number; bottom?: number; width: number; flipTop: boolean }>({
@@ -178,16 +185,27 @@ const close = () => {
   isOpen.value = false
 }
 
+const scrollActiveOptionIntoView = async () => {
+  await nextTick()
+  const activeEl = panelRef.value?.querySelector<HTMLElement>('.tsel-option.is-active')
+  if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+    activeEl.scrollIntoView({ block: 'nearest' })
+  }
+}
+
 const openMenu = async () => {
   if (props.disabled || props.options.length === 0) return
-  activeIndex.value = -1
+  const selectedIdx = props.options.findIndex((item) => item.value === props.modelValue)
+  activeIndex.value = selectedIdx >= 0 ? selectedIdx : 0
   isOpen.value = true
   syncPosition()
   await nextTick()
   syncPosition()
-  const activeEl = panelRef.value?.querySelector<HTMLElement>('.tsel-option.is-selected')
-  if (activeEl && typeof activeEl.scrollIntoView === 'function') {
-    activeEl.scrollIntoView({ block: 'nearest' })
+  const targetEl =
+    panelRef.value?.querySelector<HTMLElement>('.tsel-option.is-selected') ||
+    panelRef.value?.querySelector<HTMLElement>('.tsel-option.is-active')
+  if (targetEl && typeof targetEl.scrollIntoView === 'function') {
+    targetEl.scrollIntoView({ block: 'nearest' })
   }
 }
 
@@ -198,6 +216,7 @@ const toggle = () => {
 
 const selectOption = (value: string) => {
   close()
+  triggerRef.value?.focus()
   if (value !== props.modelValue) {
     emit('update:modelValue', value)
     emit('change', value)
@@ -212,12 +231,26 @@ const handleTriggerKeydown = (e: KeyboardEvent) => {
     return
   }
   if (!isOpen.value) return
+  if (e.key === 'Tab') {
+    close()
+    return
+  }
   if (e.key === 'ArrowDown') {
     e.preventDefault()
     activeIndex.value = (activeIndex.value + 1) % props.options.length
+    void scrollActiveOptionIntoView()
   } else if (e.key === 'ArrowUp') {
     e.preventDefault()
     activeIndex.value = (activeIndex.value - 1 + props.options.length) % props.options.length
+    void scrollActiveOptionIntoView()
+  } else if (e.key === 'Home') {
+    e.preventDefault()
+    activeIndex.value = 0
+    void scrollActiveOptionIntoView()
+  } else if (e.key === 'End') {
+    e.preventDefault()
+    activeIndex.value = props.options.length - 1
+    void scrollActiveOptionIntoView()
   } else if (e.key === 'Enter' || e.key === ' ') {
     e.preventDefault()
     const target = props.options[activeIndex.value]
@@ -376,7 +409,6 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 2px;
   transform-origin: top left;
-  scrollbar-width: thin;
 }
 
 :root[data-theme='dark'] .tsel-panel {

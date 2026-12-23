@@ -1694,6 +1694,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
         mode: mode.value,
         apiBaseUrl: authStore.apiBaseUrl,
         jwtToken: authStore.token || '',
+        userId: authStore.user?.id,
         byokConfig: useByok
           ? {
               enabled: true,
@@ -1893,6 +1894,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
       sessionWorkspaceRoot: storageRoot,
       apiBaseUrl: authStore.apiBaseUrl,
       jwtToken: authStore.token || '',
+      userId: authStore.user?.id,
       modelId: effectiveModelId.value,
       byokConfig: layoutStore.byokConfig.enabled
         ? {
