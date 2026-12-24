@@ -19,7 +19,7 @@ vi.mock('@/api/knowledge', () => ({
   getKnowledgeBases: vi.fn(async () => ({ data: [] })),
 }))
 
-import AgentRoleManager from '../AgentRoleManager.vue'
+import AgentRoleManager from '../AgentRoleManager'
 
 function makeRole(overrides: Partial<AgentRole>): AgentRole {
   return {

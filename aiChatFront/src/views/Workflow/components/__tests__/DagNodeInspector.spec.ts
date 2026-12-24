@@ -2,7 +2,7 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import type { AgentRole } from '@/api/channel'
 import type { DagWorkflowNode } from '@/api/workflow'
-import DagNodeInspector from '../DagNodeInspector.vue'
+import DagNodeInspector from '../DagNodeInspector'
 
 function makeRole(overrides: Partial<AgentRole>): AgentRole {
   return {

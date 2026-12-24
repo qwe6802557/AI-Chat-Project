@@ -2,7 +2,7 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import { CodeOutlined } from '@ant-design/icons-vue'
 import type { ToolCallItem } from '@/interface/chat'
-import ToolApprovalCard from '../ToolApprovalCard.vue'
+import ToolApprovalCard from '../ToolApprovalCard'
 
 function makeApprovalTool(overrides: Partial<ToolCallItem> = {}): ToolCallItem {
   return {

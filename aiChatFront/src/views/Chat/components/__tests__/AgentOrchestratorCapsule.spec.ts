@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as channelApi from '@/api/channel'
 import * as workflowApi from '@/api/workflow'
 import { useToolsStore } from '@/stores/tools'
-import AgentOrchestratorCapsule from '../AgentOrchestratorCapsule.vue'
+import AgentOrchestratorCapsule from '../AgentOrchestratorCapsule'
 
 describe('AgentOrchestratorCapsule', () => {
   beforeEach(() => {

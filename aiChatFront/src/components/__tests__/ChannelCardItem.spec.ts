@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
-import ChannelCardItem from '../ChannelCardItem.vue'
+import ChannelCardItem from '../ChannelCardItem'
 import type { ChannelInfo } from '@/api/channel'
 
 const { updateInstanceSettingsMock, toggleInstanceMock, messageMock } = vi.hoisted(() => ({

@@ -1,0 +1,207 @@
+@mixin styles {
+  .popover-groups-body {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 2px 8px 10px;
+    max-height: calc(100vh - 220px);
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #e2e8f0 transparent;
+  }
+
+  .tool-group-section {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+
+    &.is-utility {
+      padding: 4px 6px 0;
+      gap: 6px;
+    }
+  }
+
+  .group-heading {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: #94a3b8;
+    letter-spacing: 0.03em;
+    padding: 2px 6px;
+  }
+
+  .tool-group-section.is-utility .group-heading {
+    padding: 0;
+  }
+
+  .group-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .tool-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 8px;
+    border-radius: 9px;
+    cursor: pointer;
+    user-select: none;
+    transition: background-color 0.14s ease;
+
+    &:hover:not(.disabled) {
+      background: #f8fafc;
+    }
+
+    &.is-active {
+      background: #f8fbff;
+
+      &:hover:not(.disabled) {
+        background: #eff6ff;
+      }
+
+      .row-icon-box {
+        background: #eff6ff;
+        color: var(--erj-accent, #2563eb);
+      }
+    }
+
+    &.disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+  }
+
+  .row-icon-box {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    background: var(--erj-surface-subtle, #f1f5f9);
+    color: #64748b;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: background-color 0.14s ease, color 0.14s ease;
+  }
+
+  .row-icon {
+    font-size: 13.5px;
+  }
+
+  .row-copy {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .row-title-line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .row-name {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--erj-ink-primary, #0f172a);
+    line-height: 1.3;
+  }
+
+  .row-cost-tag {
+    font-family: var(--erj-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-size: 10px;
+    font-weight: 600;
+    color: #475569;
+    background: #f1f5f9;
+    border: 1px solid #e2e8f0;
+    padding: 0 5px;
+    border-radius: 4px;
+    line-height: 15px;
+    white-space: nowrap;
+  }
+
+  .row-desc {
+    font-size: 11px;
+    color: var(--erj-ink-muted, #64748b);
+    line-height: 1.35;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .row-switch {
+    flex-shrink: 0;
+  }
+
+  .utility-pills-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .utility-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 30px;
+    padding: 0 8px;
+    border-radius: 8px;
+    border: 1px solid var(--erj-border, #e2e8f0);
+    background: var(--erj-surface, #ffffff);
+    color: var(--erj-ink-secondary, #1e293b);
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+
+    &:hover:not(:disabled) {
+      border-color: #cbd5e1;
+      background: #f8fafc;
+    }
+
+    &.is-active {
+      border-color: #93c5fd;
+      background: var(--erj-accent-soft, #eff6ff);
+      color: #1d4ed8;
+      font-weight: 600;
+
+      .utility-icon {
+        color: var(--erj-accent, #2563eb);
+      }
+
+      .utility-dot {
+        background: var(--erj-accent, #2563eb);
+      }
+    }
+
+    &:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+  }
+
+  .utility-icon {
+    font-size: 12px;
+    color: #64748b;
+    flex-shrink: 0;
+  }
+
+  .utility-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .utility-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 999px;
+    background: #cbd5e1;
+    flex-shrink: 0;
+  }
+}

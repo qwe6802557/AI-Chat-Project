@@ -296,7 +296,7 @@ import {
 import AttachmentFileBadge from '../AttachmentFileBadge.vue'
 import MarkdownMessage from '../MarkdownMessage.vue'
 import ChatReasoningPanel from '../ChatReasoningPanel.vue'
-import SearchSourceGallery from '../SearchSourceGallery.vue'
+import SearchSourceGallery from '../SearchSourceGallery'
 import ToolExecutionCard from '../ToolExecutionCard.vue'
 import PresentationDeliveryCard from '../PresentationDeliveryCard.vue'
 import AgentCollaborationTimeline from '../AgentCollaborationTimeline.vue'

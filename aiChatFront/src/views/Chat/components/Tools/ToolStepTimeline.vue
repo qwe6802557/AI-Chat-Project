@@ -115,7 +115,7 @@ import {
   isRejectedTool,
   isRunningTool,
 } from '../../utils/toolCallSummary'
-import type { ApprovalCodeArgPreview } from './ToolApprovalCard.vue'
+import type { ApprovalCodeArgPreview } from './ToolApprovalCard'
 
 defineOptions({
   name: 'ToolStepTimeline',

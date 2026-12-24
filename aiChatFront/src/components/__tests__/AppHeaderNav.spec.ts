@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Modal, message } from 'ant-design-vue'
-import AppHeaderNav from '../AppHeaderNav.vue'
+import AppHeaderNav from '../AppHeaderNav'
 import { useAuthStore, useConversationStore, useModelPreferencesStore } from '@/stores'
 
 const mockPush = vi.fn()

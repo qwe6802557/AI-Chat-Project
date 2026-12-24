@@ -22,7 +22,7 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
-import AppHeaderNav from '@/components/AppHeaderNav.vue'
+import AppHeaderNav from '@/components/AppHeaderNav'
 
 defineOptions({
   name: 'MainLayout',

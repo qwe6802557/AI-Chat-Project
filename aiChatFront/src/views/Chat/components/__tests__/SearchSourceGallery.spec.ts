@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import SearchSourceGallery from '../SearchSourceGallery.vue'
+import SearchSourceGallery from '../SearchSourceGallery'
 
 describe('SearchSourceGallery', () => {
   afterEach(() => {

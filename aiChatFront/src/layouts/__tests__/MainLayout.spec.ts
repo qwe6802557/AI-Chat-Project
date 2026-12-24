@@ -4,7 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory, RouterView } from 'vue-router'
 import MainLayout from '../MainLayout.vue'
 
-vi.mock('@/components/AppHeaderNav.vue', () => ({
+vi.mock('@/components/AppHeaderNav', () => ({
   default: {
     name: 'AppHeaderNav',
     template: '<header class="mock-header-nav">Header Nav</header>',

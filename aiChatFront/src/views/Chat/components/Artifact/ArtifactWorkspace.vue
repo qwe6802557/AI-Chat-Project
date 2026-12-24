@@ -51,7 +51,7 @@
 import { onMounted, onBeforeUnmount } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useArtifactStore } from '../../stores/useArtifactStore'
-import ArtifactHeader from './ArtifactHeader.vue'
+import ArtifactHeader from './ArtifactHeader'
 import ArtifactSandbox from './ArtifactSandbox.vue'
 import ArtifactCodeViewer from './ArtifactCodeViewer.vue'
 import ArtifactDiffViewer from './ArtifactDiffViewer.vue'

@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
-import ModelSelectorPopover, { type ModelOptionItem } from '../ModelSelectorPopover.vue'
+import ModelSelectorPopover, { type ModelOptionItem } from '../ModelSelectorPopover'
 
 const SAMPLE_MODELS: ModelOptionItem[] = [
   {

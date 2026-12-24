@@ -119,7 +119,7 @@ import {
   partitionToolCalls,
   summarizeRegularToolCalls,
 } from '../utils/toolCallSummary'
-import ToolApprovalCard, { type ApprovalCodeArgPreview } from './Tools/ToolApprovalCard.vue'
+import ToolApprovalCard, { type ApprovalCodeArgPreview } from './Tools/ToolApprovalCard'
 import ToolStepTimeline from './Tools/ToolStepTimeline.vue'
 
 defineOptions({

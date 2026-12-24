@@ -369,7 +369,7 @@ import {
   Search,
   Trash2,
 } from 'lucide-vue-next'
-import RetrievalPlayground from './components/RetrievalPlayground.vue'
+import RetrievalPlayground from './components/RetrievalPlayground'
 import ChunkContextDrawer from './components/ChunkContextDrawer'
 import {
   SUPPORTED_KB_FORMATS as supportedFormats,

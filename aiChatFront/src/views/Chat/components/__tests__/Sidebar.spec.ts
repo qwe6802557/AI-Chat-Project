@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
-import Sidebar from '../Sidebar.vue'
+import Sidebar from '../Sidebar'
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({

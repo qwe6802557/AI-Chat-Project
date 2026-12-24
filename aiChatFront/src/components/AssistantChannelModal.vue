@@ -140,8 +140,8 @@
 import { computed, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import { Network, Plus, RefreshCw } from 'lucide-vue-next'
-import ChannelCardItem from './ChannelCardItem.vue'
-import AgentRoleManager from './AgentRoleManager.vue'
+import ChannelCardItem from './ChannelCardItem'
+import AgentRoleManager from './AgentRoleManager'
 import { deduplicateMigratedRoles } from '@/utils/agentRoleFilter'
 import {
   getInstanceList,

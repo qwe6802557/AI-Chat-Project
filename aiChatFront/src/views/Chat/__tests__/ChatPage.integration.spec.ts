@@ -224,7 +224,7 @@ const mountChatPage = async (userOverrides?: Partial<{
       plugins: [pinia],
       stubs: {
         AppHeaderNav: true,
-        Sidebar: SidebarStub,
+        SidebarComponent: SidebarStub,
         ChatArea: ChatAreaStub,
       },
     },

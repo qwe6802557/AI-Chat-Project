@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
-import RetrievalPlayground from '../RetrievalPlayground.vue'
+import RetrievalPlayground from '../RetrievalPlayground'
 import { searchKnowledgeBase } from '@/api/knowledge'
 
 vi.mock('@/api/knowledge', () => ({

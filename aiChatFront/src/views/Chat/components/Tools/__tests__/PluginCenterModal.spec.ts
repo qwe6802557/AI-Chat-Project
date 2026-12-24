@@ -2,7 +2,7 @@ import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { useToolsStore } from '@/stores/tools'
-import PluginCenterModal from '../../PluginCenterModal.vue'
+import PluginCenterModal from '../../PluginCenterModal'
 
 describe('PluginCenterModal', () => {
   beforeEach(() => {

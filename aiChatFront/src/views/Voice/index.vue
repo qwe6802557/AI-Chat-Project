@@ -49,8 +49,8 @@ import { useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { message } from 'ant-design-vue'
 import axios from 'axios'
-import Sidebar from '@/views/Chat/components/Sidebar.vue'
-import VoiceTaskStream from './components/VoiceTaskStream.vue'
+import Sidebar from '@/views/Chat/components/Sidebar'
+import VoiceTaskStream from './components/VoiceTaskStream'
 import VoiceControlBar from './components/VoiceControlBar'
 import {
   getVoicesApi,
