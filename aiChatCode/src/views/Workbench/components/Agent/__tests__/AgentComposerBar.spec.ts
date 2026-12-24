@@ -5,7 +5,7 @@ import { useAgentTaskStore } from '@/stores/agentTask'
 import { useCloudSyncStore } from '@/stores/cloudSync'
 import { useEcosystemStore } from '@/stores/ecosystem'
 import { useWorkspaceStore } from '@/stores/workspace'
-import AgentComposerBar from '../AgentComposerBar.vue'
+import AgentComposerBar from '../AgentComposerBar'
 
 describe('AgentComposerBar', () => {
   beforeEach(() => {
