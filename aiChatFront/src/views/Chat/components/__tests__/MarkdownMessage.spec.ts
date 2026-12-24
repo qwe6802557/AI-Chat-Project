@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
-import MarkdownMessage from '../MarkdownMessage.vue'
+import MarkdownMessage from '../MarkdownMessage'
 
 describe('MarkdownMessage 交互引用角标', () => {
   beforeEach(() => {

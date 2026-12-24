@@ -347,11 +347,11 @@ import {
   Unlink2,
   Workflow,
 } from 'lucide-vue-next'
-import DagNodeCard from '../DagNodeCard.vue'
+import DagNodeCard from '../DagNodeCard'
 import DagNodeEmptyInspector from '../DagNodeEmptyInspector.vue'
 import DagNodeInspector from '../DagNodeInspector'
 import { WORKFLOW_PALETTE_LIST as PALETTE_ITEMS } from '../../workflowNodeMeta'
-import AgentCollaborationTimeline from '@/views/Chat/components/AgentCollaborationTimeline.vue'
+import AgentCollaborationTimeline from '@/views/Chat/components/AgentCollaborationTimeline'
 import type { WorkflowCanvasPanelProps } from './WorkflowCanvasPanel.types'
 import { useWorkflowCanvasPanel } from './WorkflowCanvasPanel'
 

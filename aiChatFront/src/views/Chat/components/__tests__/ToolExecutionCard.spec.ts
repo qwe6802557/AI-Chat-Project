@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
-import ToolExecutionCard from '../ToolExecutionCard.vue'
+import ToolExecutionCard from '../ToolExecutionCard'
 import type { ToolCallItem } from '@/interface/chat'
 
 describe('ToolExecutionCard', () => {

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { mount } from '@vue/test-utils'
-import TraceWaterfallView from '../TraceWaterfallView.vue'
+import TraceWaterfallView from '../TraceWaterfallView'
 import type { AgentSpanItem } from '@/api/trace'
 
 describe('TraceWaterfallView', () => {

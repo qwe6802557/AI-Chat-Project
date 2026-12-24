@@ -16,7 +16,7 @@ vi.mock('@/api/user', () => ({
 }))
 
 import { useModelPreferencesStore } from '@/stores'
-import ImageControlBar from '../ImageControlBar.vue'
+import ImageControlBar from '../ImageControlBar'
 
 const globalStubs = {
   'a-select': {

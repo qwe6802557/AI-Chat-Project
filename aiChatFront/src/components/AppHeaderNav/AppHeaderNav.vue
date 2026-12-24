@@ -132,7 +132,7 @@ import {
 } from 'lucide-vue-next'
 import AboutModal from '@/views/Chat/components/AboutModal.vue'
 import AccountModal from '@/views/Chat/components/AccountModal'
-import AssistantChannelModal from '../AssistantChannelModal.vue'
+import AssistantChannelModal from '../AssistantChannelModal'
 import BrandLogoMark from '../BrandLogoMark.vue'
 import ModelManageModal from '../ModelManageModal'
 import {

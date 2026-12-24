@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
-import AgentCollaborationTimeline from '../AgentCollaborationTimeline.vue'
+import AgentCollaborationTimeline from '../AgentCollaborationTimeline'
 import type { SwarmTimelineEvent } from '@/interface/chat'
 
 describe('AgentCollaborationTimeline', () => {

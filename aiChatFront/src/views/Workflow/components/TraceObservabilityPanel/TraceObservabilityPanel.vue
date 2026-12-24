@@ -323,7 +323,7 @@ import { Activity, Copy, RefreshCw, Search, X } from 'lucide-vue-next'
 import { VueFlow } from '@vue-flow/core'
 import MiniSparkline from '@/components/common/MiniSparkline.vue'
 import TraceReplayNode from '../TraceReplayNode.vue'
-import TraceWaterfallView from '../TraceWaterfallView.vue'
+import TraceWaterfallView from '../TraceWaterfallView'
 import {
   DONUT_CIRCUMFERENCE,
   getTraceSourceText as getSourceText,

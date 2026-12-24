@@ -183,7 +183,7 @@
 <script setup lang="ts">
 import { DatabaseOutlined, GlobalOutlined, LoadingOutlined } from '@ant-design/icons-vue'
 import type { SearchSource } from '@/interface/chat'
-import KnowledgeSourceDrawer from '../KnowledgeSourceDrawer.vue'
+import KnowledgeSourceDrawer from '../KnowledgeSourceDrawer'
 import { useSearchSourceGallery, type SearchSourceGalleryProps } from './SearchSourceGallery'
 
 defineOptions({

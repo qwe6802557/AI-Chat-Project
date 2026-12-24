@@ -1,0 +1,105 @@
+.streaming-markdown :deep(.streaming-text) {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.streaming-wait-placeholder {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  user-select: none;
+
+  .wait-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--erj-accent);
+    opacity: 0.65;
+    animation: wait-dot-bounce 1.35s ease-in-out infinite both;
+
+    &:nth-child(1) {
+      animation-delay: -0.32s;
+    }
+
+    &:nth-child(2) {
+      animation-delay: -0.16s;
+    }
+  }
+
+  .wait-text {
+    margin-left: 4px;
+    font-size: 13px;
+    color: var(--erj-ink-muted);
+    font-weight: 400;
+    letter-spacing: 0.2px;
+  }
+}
+
+@keyframes wait-dot-bounce {
+  0%,
+  80%,
+  100% {
+    transform: scale(0.65);
+    opacity: 0.35;
+  }
+  40% {
+    transform: scale(1.15);
+    opacity: 1;
+  }
+}
+
+:deep(.streaming-cursor),
+.streaming-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 1.15em;
+  vertical-align: -0.15em;
+  margin-left: 2px;
+  margin-right: 1px;
+  background: var(--erj-accent);
+  border-radius: 1px;
+  user-select: none;
+  pointer-events: none;
+  animation: streaming-cursor-blink 1s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+@keyframes streaming-cursor-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.15;
+  }
+}
+
+:deep(.citation-ref-badge) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 5px;
+  min-width: 18px;
+  height: 18px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--erj-accent);
+  background: var(--erj-accent-soft);
+  border: 1px solid var(--erj-accent-border);
+  border-radius: 4px;
+  cursor: pointer;
+  margin: 0 2px;
+  vertical-align: super;
+  line-height: 1;
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
+  transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+
+  &:hover {
+    background: var(--erj-accent);
+    color: var(--erj-surface);
+    border-color: var(--erj-accent);
+    transform: translateY(-1px);
+    box-shadow: 0 2px 4px rgba(37, 99, 235, 0.2);
+  }
+}

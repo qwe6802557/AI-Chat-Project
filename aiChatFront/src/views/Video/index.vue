@@ -55,7 +55,7 @@ import { storeToRefs } from 'pinia'
 import { message } from 'ant-design-vue'
 import Sidebar from '@/views/Chat/components/Sidebar'
 import VideoGallery from './components/VideoGallery'
-import VideoControlBar from './components/VideoControlBar.vue'
+import VideoControlBar from './components/VideoControlBar'
 import VideoPreviewModal from './components/VideoPreviewModal.vue'
 import {
   generateVideoApi,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
-import ArtifactConsoleDrawer, { type ConsoleEntry } from '../ArtifactConsoleDrawer.vue'
+import ArtifactConsoleDrawer, { type ConsoleEntry } from '../ArtifactConsoleDrawer'
 
 describe('ArtifactConsoleDrawer', () => {
   const mockEntries: ConsoleEntry[] = [

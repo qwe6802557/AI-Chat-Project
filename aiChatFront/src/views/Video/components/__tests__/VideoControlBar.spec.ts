@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
-import VideoControlBar from '../VideoControlBar.vue'
+import VideoControlBar from '../VideoControlBar'
 
 const globalStubs = {
   'a-select': {

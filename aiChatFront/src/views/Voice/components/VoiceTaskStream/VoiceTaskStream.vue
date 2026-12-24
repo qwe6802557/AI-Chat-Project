@@ -189,7 +189,7 @@
 <script setup lang="ts">
 import { AlertCircle, AudioLines, Copy, Download, Loader2, RotateCcw } from 'lucide-vue-next'
 import type { VoiceTask } from '@/interface/voice'
-import VoiceAudioPlayer from '../VoiceAudioPlayer.vue'
+import VoiceAudioPlayer from '../VoiceAudioPlayer'
 import { useVoiceTaskStream, VOICE_SAMPLE_PROMPTS } from './VoiceTaskStream'
 
 defineOptions({

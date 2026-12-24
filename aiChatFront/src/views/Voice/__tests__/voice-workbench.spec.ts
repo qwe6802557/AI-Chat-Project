@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
-import VoiceAudioPlayer from '../components/VoiceAudioPlayer.vue'
+import VoiceAudioPlayer from '../components/VoiceAudioPlayer'
 import VoiceControlBar from '../components/VoiceControlBar'
 import VoiceTaskStream from '../components/VoiceTaskStream'
 import type { VoiceTask, VoiceInfo } from '@/interface/voice'

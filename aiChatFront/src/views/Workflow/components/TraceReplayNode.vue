@@ -58,7 +58,7 @@ import { computed, inject, type Ref } from 'vue'
 import { Handle, Position } from '@vue-flow/core'
 import { Loader2, MinusCircle, XCircle } from 'lucide-vue-next'
 import type { DagNodeData, DagNodeType } from '@/api/workflow'
-import type { DagRuntimeInjection } from './DagNodeCard.vue'
+import type { DagRuntimeInjection } from './DagNodeCard'
 import { WORKFLOW_NODE_META } from '../workflowNodeMeta'
 
 defineOptions({

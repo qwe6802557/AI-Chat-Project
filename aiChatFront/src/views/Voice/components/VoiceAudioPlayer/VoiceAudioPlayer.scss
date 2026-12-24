@@ -1,0 +1,218 @@
+.voice-audio-player {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: transparent;
+  border: none;
+  padding: 2px 0;
+
+  .play-toggle-btn {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: var(--erj-surface);
+    color: var(--erj-accent);
+    border: 1px solid #e2e8f0;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: all 0.18s var(--erj-ease-spring);
+    box-shadow:
+      0 3px 10px rgba(15, 23, 42, 0.08),
+      inset 0 1px 0 rgba(255, 255, 255, 0.95);
+
+    .play-svg,
+    .pause-svg {
+      width: 15px;
+      height: 15px;
+    }
+
+    .play-svg {
+      margin-left: 2px;
+    }
+
+    &:hover:not(:disabled) {
+      border-color: var(--erj-accent-border);
+      background: #f8fbff;
+      transform: scale(1.04);
+    }
+
+    &:active:not(:disabled) {
+      transform: scale(0.96);
+    }
+
+    &.playing {
+      background: #2563eb;
+      border-color: transparent;
+      color: var(--erj-surface);
+      box-shadow:
+        0 0 0 4px rgba(37, 99, 235, 0.14),
+        0 4px 12px rgba(37, 99, 235, 0.24);
+    }
+
+    &.disabled {
+      background: var(--erj-surface-subtle);
+      border-color: var(--erj-border);
+      color: var(--erj-ink-subtle);
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+  }
+
+  .waveform-progress-area {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+
+    .waveform-column {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .track-wrapper {
+      width: 100%;
+      position: relative;
+      height: 40px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+
+      .waveform-bars {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 2px;
+        pointer-events: none;
+
+        .wave-bar {
+          flex: 1;
+          min-width: 1.5px;
+          max-width: 2.2px;
+          background: #d5d9e0;
+          border-radius: 999px;
+          transition: background-color 0.15s ease, transform 0.2s ease;
+
+          &.filled {
+            background: #2563eb;
+          }
+
+          &.active.filled {
+            animation: pulseWave 0.75s ease-in-out infinite alternate;
+          }
+        }
+      }
+
+      .scrubber-thumb {
+        position: absolute;
+        top: 50%;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--erj-accent);
+        transform: translate(-50%, -50%);
+        pointer-events: none;
+        box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.95);
+      }
+    }
+
+    .waveform-ruler {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      font-family: var(--erj-font-body);
+      font-variant-numeric: tabular-nums;
+      font-size: 10.5px;
+      line-height: 1;
+      color: var(--erj-ink-subtle);
+      user-select: none;
+      padding-top: 2px;
+
+      .ruler-tick {
+        display: inline-flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 3px;
+
+        &:first-child {
+          align-items: flex-start;
+        }
+
+        &:last-child {
+          align-items: flex-end;
+        }
+
+        &::before {
+          content: '';
+          width: 1px;
+          height: 4px;
+          background: #cbd5e1;
+        }
+      }
+    }
+
+    .time-display {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 12.5px;
+      font-family: var(--erj-font-mono);
+      font-variant-numeric: tabular-nums;
+      color: var(--erj-ink-secondary);
+      flex-shrink: 0;
+
+      .divider {
+        color: var(--erj-ink-subtle);
+      }
+    }
+  }
+
+  .actions-area {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+
+    .volume-btn,
+    .download-btn {
+      background: transparent;
+      border: none;
+      border-radius: 7px;
+      width: 28px;
+      height: 28px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      color: var(--erj-ink-secondary);
+      font-size: 15px;
+      transition: color 0.16s ease, background-color 0.16s ease;
+
+      .volume-svg {
+        width: 15px;
+        height: 15px;
+      }
+
+      &:hover {
+        background: var(--erj-surface-subtle);
+        color: var(--erj-ink-primary);
+      }
+    }
+  }
+}
+
+@keyframes pulseWave {
+  0% {
+    transform: scaleY(0.86);
+  }
+  100% {
+    transform: scaleY(1.14);
+  }
+}

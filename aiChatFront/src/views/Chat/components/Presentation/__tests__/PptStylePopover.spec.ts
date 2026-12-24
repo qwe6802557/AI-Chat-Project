@@ -3,7 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as presentationApi from '@/api/presentation'
 import { usePresentationStyleStore } from '@/stores/presentationStyle'
-import PptStylePopover from '../PptStylePopover.vue'
+import PptStylePopover from '../PptStylePopover'
 
 describe('PptStylePopover', () => {
   beforeEach(() => {

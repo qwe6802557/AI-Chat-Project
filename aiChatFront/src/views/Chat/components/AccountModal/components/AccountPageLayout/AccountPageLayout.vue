@@ -249,7 +249,7 @@ import { Copy, Pencil, RefreshCw } from 'lucide-vue-next'
 import MiniSparkline from '@/components/common/MiniSparkline.vue'
 import ApiKeyManagerPanel from '../../../ApiKeyManagerPanel'
 import AvatarUploader from '../../../AvatarUploader.vue'
-import CreditLedgerPanel from '../../../CreditLedgerPanel.vue'
+import CreditLedgerPanel from '../../../CreditLedgerPanel'
 import { useAccountPageLayout, type AccountPageLayoutProps } from './AccountPageLayout'
 
 defineOptions({

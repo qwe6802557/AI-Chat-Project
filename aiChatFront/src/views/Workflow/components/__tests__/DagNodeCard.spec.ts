@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { ref } from 'vue'
-import DagNodeCard from '../DagNodeCard.vue'
+import DagNodeCard from '../DagNodeCard'
 
 describe('DagNodeCard', () => {
   it('renders node label, runtime status, and tabular latency cleanly', () => {

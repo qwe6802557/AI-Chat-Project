@@ -273,11 +273,11 @@
 
 <script setup lang="ts">
 import { ChevronDown, LayoutGrid, List, Search, SlidersHorizontal, X } from 'lucide-vue-next'
-import ModelSpotlightStrip from './components/ModelSpotlightStrip.vue'
-import ModelFilterRail from './components/ModelFilterRail.vue'
+import ModelSpotlightStrip from './components/ModelSpotlightStrip'
+import ModelFilterRail from './components/ModelFilterRail'
 import ModelGalleryCard from './components/ModelGalleryCard.vue'
 import ModelSpecTable from './components/ModelSpecTable.vue'
-import ModelDetailDrawer from './components/ModelDetailDrawer.vue'
+import ModelDetailDrawer from './components/ModelDetailDrawer'
 import ModelCompareDock from './components/ModelCompareDock.vue'
 import ModelCompareDrawer from './components/ModelCompareDrawer.vue'
 import { PLAZA_QUICK_FILTER_PILLS as QUICK_FILTER_PILLS } from './Models.types'

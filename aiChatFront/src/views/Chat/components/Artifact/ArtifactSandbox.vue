@@ -40,7 +40,7 @@ import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import DOMPurify from 'dompurify'
 import { renderMarkdown } from '@/utils/markdown'
 import type { ViewportMode, ArtifactType } from '../../types/artifact'
-import ArtifactConsoleDrawer, { type ConsoleEntry } from './ArtifactConsoleDrawer.vue'
+import ArtifactConsoleDrawer, { type ConsoleEntry } from './ArtifactConsoleDrawer'
 
 defineOptions({
   name: 'ArtifactSandbox',

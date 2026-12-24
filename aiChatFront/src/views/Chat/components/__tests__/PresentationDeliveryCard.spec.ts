@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import PresentationDeliveryCard from '../PresentationDeliveryCard.vue'
+import PresentationDeliveryCard from '../PresentationDeliveryCard'
 import { useArtifactStore } from '../../stores/useArtifactStore'
 import type { ToolCallItem } from '@/interface/chat'
 
