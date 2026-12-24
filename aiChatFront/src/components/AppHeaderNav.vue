@@ -201,7 +201,7 @@ import {
   type WorkbenchRouteMode,
 } from '@/router/prefetch'
 import AboutModal from '@/views/Chat/components/AboutModal.vue'
-import AccountModal from '@/views/Chat/components/AccountModal.vue'
+import AccountModal from '@/views/Chat/components/AccountModal'
 import BrandLogoMark from './BrandLogoMark.vue'
 import ModelManageModal from './ModelManageModal.vue'
 import AssistantChannelModal from './AssistantChannelModal.vue'

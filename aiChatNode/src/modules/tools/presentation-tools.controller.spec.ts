@@ -9,6 +9,7 @@ import { PresentationToolsController } from './presentation-tools.controller';
 import type { PresentationRendererService } from './services/presentation-renderer.service';
 import { PresentationBrandFacadeService } from './services/presentation/presentation-brand-facade.service';
 import type { PresentationBrandService } from './services/presentation/presentation-brand.service';
+import { PresentationRevisualService } from './services/presentation/presentation-revisual.service';
 import type { PresentationVisualService } from './services/presentation/presentation-visual.service';
 import { PresentationWorkbenchService } from './services/presentation/presentation-workbench.service';
 
@@ -22,12 +23,16 @@ function createPresentationController(deps: {
   const workbench = new PresentationWorkbenchService(
     deps.files,
     deps.renderer,
-    deps.credits,
-    deps.visual,
     deps.brand,
   );
+  const revisual = new PresentationRevisualService(
+    deps.files,
+    deps.renderer,
+    deps.credits,
+    deps.visual,
+  );
   const brandFacade = new PresentationBrandFacadeService(deps.brand);
-  return new PresentationToolsController(workbench, brandFacade);
+  return new PresentationToolsController(workbench, revisual, brandFacade);
 }
 
 describe('PresentationToolsController', () => {

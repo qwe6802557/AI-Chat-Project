@@ -73,7 +73,7 @@ const seedAuthenticated = async () => {
 }
 
 const mountPanel = async (visible = true) => {
-  const { default: ApiKeyManagerPanel } = await import('../ApiKeyManagerPanel.vue')
+  const { default: ApiKeyManagerPanel } = await import('../ApiKeyManagerPanel')
   return mount(ApiKeyManagerPanel, {
     props: { visible },
     global: {

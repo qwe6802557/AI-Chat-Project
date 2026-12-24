@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import SlideContentEditorDrawer from '../SlideContentEditorDrawer.vue'
+import SlideContentEditorDrawer from '../SlideContentEditorDrawer'
 import * as presentationApi from '@/api/presentation'
 import type { PresentationDeliveryItem } from '../../../utils/presentationPayload'
 

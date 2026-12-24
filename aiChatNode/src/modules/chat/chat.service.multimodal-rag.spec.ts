@@ -7,6 +7,8 @@ import { ChatBillingCoordinatorService } from './services/chat-billing-coordinat
 import { ChatContextAssemblerService } from './services/chat-context-assembler.service';
 import { ChatRagHydratorService } from './services/chat-rag-hydrator.service';
 import { ChatHistoryQueryService } from './services/chat-history-query.service';
+import { ChatTurnOrchestratorService } from './services/chat-turn-orchestrator.service';
+import { ChatTurnPreparerService } from './services/chat-turn-preparer.service';
 import { AIClientService } from './services/ai-client.service';
 import { ChatMessage as ChatRecord } from './entities/chat.entity';
 import { UserService } from '../user/user.service';
@@ -40,6 +42,7 @@ describe('ChatService - Multimodal RAG Context Injection', () => {
     save: jest.fn((v: any) =>
       Promise.resolve({ ...v, id: 'msg-1', createdAt: new Date() }),
     ),
+    find: jest.fn().mockResolvedValue([]),
     findAndCount: jest.fn(),
   };
 
@@ -105,6 +108,8 @@ describe('ChatService - Multimodal RAG Context Injection', () => {
         ChatContextAssemblerService,
         ChatRagHydratorService,
         ChatHistoryQueryService,
+        ChatTurnPreparerService,
+        ChatTurnOrchestratorService,
         { provide: AIClientService, useValue: mockAiClientService },
         { provide: getRepositoryToken(ChatRecord), useValue: mockChatRecordRepo },
         { provide: DataSource, useValue: mockDataSource },

@@ -58,6 +58,10 @@ export interface FinalizedAssistantPayload {
   reasoning: ExtractedAssistantReasoning | null;
 }
 
+import type { AgentRole } from '../../channel/entities/agent-role.entity';
+import type { WebSearchResult } from '../../web-search/types/web-search.types';
+import type { ChatMessage } from './completion.types';
+
 /** 经过模型元数据与视觉能力归一化后的计费配置 */
 export interface ResolvedChatModelConfig {
   modelId: string;
@@ -69,4 +73,24 @@ export interface ResolvedChatModelConfig {
   providerName?: string | null;
   supportsVision: boolean;
   pricingRule?: AiModelTieredPricingRule | null;
+}
+
+/** 对话回合准备阶段产物（同步与流式共用） */
+export interface PreparedConversationTurn {
+  userId: string;
+  sessionId?: string;
+  effectiveWorkflowId: string | null;
+  selectedRole: AgentRole | null;
+  effectiveKnowledgeBaseIds: string[];
+  clientRequestId: string;
+  attachmentIds: string[];
+  messages: ChatMessage[];
+  openAiTools: Array<{
+    type: 'function';
+    function: { name: string; description: string; parameters: unknown };
+  }>;
+  isDataPptActive: boolean;
+  searchResult: WebSearchResult | null;
+  chargeModel: ResolvedChatModelConfig;
+  reserveCredits: number;
 }

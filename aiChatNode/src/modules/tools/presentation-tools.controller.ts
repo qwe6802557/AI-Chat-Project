@@ -28,6 +28,7 @@ import { EditPresentationSlidesDto } from './dto/edit-presentation-slides.dto';
 import { RethemePresentationDto } from './dto/retheme-presentation.dto';
 import { RevisualPresentationDto } from './dto/revisual-presentation.dto';
 import { PresentationBrandFacadeService } from './services/presentation/presentation-brand-facade.service';
+import { PresentationRevisualService } from './services/presentation/presentation-revisual.service';
 import { PresentationWorkbenchService } from './services/presentation/presentation-workbench.service';
 
 /**
@@ -38,6 +39,7 @@ import { PresentationWorkbenchService } from './services/presentation/presentati
 export class PresentationToolsController {
   constructor(
     private readonly presentationWorkbenchService: PresentationWorkbenchService,
+    private readonly presentationRevisualService: PresentationRevisualService,
     private readonly presentationBrandFacadeService: PresentationBrandFacadeService,
   ) {}
 
@@ -202,7 +204,7 @@ export class PresentationToolsController {
     @Param('id') id: string,
     @CurrentUser('id') userId?: string,
   ) {
-    return this.presentationWorkbenchService.getPresentationSlidesSummary(
+    return this.presentationRevisualService.getPresentationSlidesSummary(
       id,
       userId,
     );
@@ -229,7 +231,7 @@ export class PresentationToolsController {
     @UploadedFile() file: Express.Multer.File | undefined,
     @CurrentUser('id') userId?: string,
   ) {
-    return this.presentationWorkbenchService.revisualPresentationSlide(
+    return this.presentationRevisualService.revisualPresentationSlide(
       id,
       dto,
       file,

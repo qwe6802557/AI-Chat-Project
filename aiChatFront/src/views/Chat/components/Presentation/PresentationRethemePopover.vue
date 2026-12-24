@@ -100,7 +100,7 @@ import BrandKitPanel from './BrandKitPanel.vue'
 import BrandPresetBar from './BrandPresetBar.vue'
 import BrandPresetManagerModal, {
   type BrandPresetInitialDraft,
-} from './BrandPresetManagerModal.vue'
+} from './BrandPresetManagerModal'
 import ThemeSwatchGrid from './ThemeSwatchGrid.vue'
 
 defineOptions({

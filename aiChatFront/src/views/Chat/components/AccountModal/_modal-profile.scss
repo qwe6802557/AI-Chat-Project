@@ -1,0 +1,250 @@
+/** 弹窗模式概览卡片、积分流水预览、资料网格与响应式样式 */
+@mixin account-modal-detail-styles {
+  .overview-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+    gap: 16px;
+    align-items: stretch;
+    min-width: 0;
+  }
+
+  .surface-card {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: 16px 18px;
+    border-radius: var(--erj-radius-lg);
+    background: var(--erj-surface);
+    border: 1px solid var(--erj-border);
+  }
+
+  .recent-ledger-card {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .card-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+
+  .card-title-group {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    min-width: 0;
+
+    h4 {
+      font-family: var(--erj-font-display);
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--erj-ink-primary);
+    }
+
+    p {
+      margin: 2px 0 0;
+      font-size: 12px;
+      color: var(--erj-ink-muted);
+    }
+  }
+
+  .card-icon {
+    font-size: 16px;
+    margin-top: 3px;
+    color: var(--erj-accent);
+    flex-shrink: 0;
+  }
+
+  .view-all-ledger-btn {
+    padding-inline: 0;
+    font-size: 12.5px;
+    flex-shrink: 0;
+  }
+
+  .card-state {
+    flex: 1;
+    min-height: 180px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    color: var(--erj-ink-subtle);
+  }
+
+  .preview-ledger-list {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .preview-ledger-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 0;
+    border-top: 1px solid var(--erj-surface-subtle);
+  }
+
+  .preview-row-copy {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .preview-row-title {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--erj-ink-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .preview-row-meta {
+    font-size: 12px;
+    color: var(--erj-ink-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .preview-row-metrics {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  .mono-num {
+    font-family: var(--erj-font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .preview-amount {
+    font-size: 13.5px;
+    font-weight: 600;
+
+    &.positive {
+      color: var(--erj-mint-ink);
+    }
+
+    &.negative {
+      color: var(--erj-error);
+    }
+
+    &.neutral {
+      color: var(--erj-ink-muted);
+    }
+  }
+
+  .preview-balance {
+    font-size: 11.5px;
+    color: var(--erj-ink-muted);
+  }
+
+  .profile-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .profile-field {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 62px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: var(--erj-canvas);
+    border: 1px solid var(--erj-border);
+  }
+
+  .field-copy {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .field-label {
+    font-size: 11.5px;
+    color: var(--erj-ink-muted);
+  }
+
+  .field-value {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--erj-ink-primary);
+    word-break: break-all;
+
+    &.uid-full {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--erj-ink-secondary);
+    }
+  }
+
+  .field-icon {
+    font-size: 16px;
+    color: var(--erj-ink-subtle);
+    flex-shrink: 0;
+  }
+
+  .phone-input {
+    width: 160px;
+    height: 30px;
+  }
+
+  @media (max-width: 768px) {
+    .account-inline-surface {
+      padding: 16px 14px;
+      border-radius: var(--erj-radius-lg);
+    }
+
+    .account-summary-strip {
+      flex-direction: column;
+      align-items: stretch;
+      padding: 12px 14px;
+    }
+
+    .summary-credits {
+      min-width: 0;
+      flex: none;
+    }
+
+    .account-tab-bar {
+      align-items: flex-start;
+
+      :deep(.ant-segmented) {
+        max-width: 100%;
+      }
+    }
+
+    .tab-bar-actions {
+      width: 100%;
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+
+    .overview-grid,
+    .profile-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .surface-card {
+      padding: 14px;
+    }
+
+    .card-header {
+      flex-wrap: wrap;
+    }
+  }
+}

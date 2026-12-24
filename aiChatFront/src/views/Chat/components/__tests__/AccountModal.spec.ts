@@ -143,7 +143,7 @@ const ATableStub = defineComponent({
 })
 
 const mountAccountModal = async (initialOpen = false) => {
-  const { default: AccountModal } = await import('../AccountModal.vue')
+  const { default: AccountModal } = await import('../AccountModal')
   return mount(AccountModal, {
     props: {
       open: initialOpen,

@@ -1,0 +1,181 @@
+@use './modal-profile' as detail;
+
+.account-page-surface {
+  width: 100%;
+  min-width: 0;
+}
+
+.account-inline-surface {
+  max-width: 920px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: 22px 24px;
+  border-radius: var(--erj-radius-xl);
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.05);
+}
+
+.account-workbench {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 460px;
+  font-family: var(--erj-font-body);
+}
+
+.account-summary-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  border-radius: var(--erj-radius-lg);
+  background: var(--erj-canvas);
+  border: 1px solid var(--erj-border);
+}
+
+.summary-identity {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.identity-details {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.identity-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.summary-username {
+  margin: 0;
+  font-family: var(--erj-font-display);
+  font-size: 18px;
+  line-height: 1.25;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--erj-ink-primary);
+}
+
+.role-tag {
+  margin-inline-end: 0;
+  font-size: 11px;
+  line-height: 18px;
+  font-weight: 600;
+}
+
+.identity-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--erj-ink-muted);
+}
+
+.meta-dot {
+  color: var(--erj-border-strong);
+}
+
+.summary-credits {
+  min-width: 280px;
+  flex: 0 1 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  :deep(.ant-progress) {
+    line-height: 1;
+  }
+}
+
+.credits-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.credits-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--erj-ink-secondary);
+}
+
+.credits-percent-badge {
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--erj-accent);
+  background: var(--erj-accent-soft);
+  border: 1px solid var(--erj-accent-border);
+  padding: 1px 8px;
+  border-radius: var(--erj-radius-full);
+}
+
+.credits-figure-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.credits-remaining {
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 22px;
+  line-height: 1.1;
+  font-weight: 700;
+  color: var(--erj-ink-primary);
+}
+
+.credits-subtext {
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  color: var(--erj-ink-muted);
+}
+
+.account-tab-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.tab-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.session-quick-meta {
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--erj-ink-muted);
+}
+
+.account-tab-stage {
+  min-width: 0;
+  min-height: 330px;
+}
+
+@include detail.account-modal-detail-styles;

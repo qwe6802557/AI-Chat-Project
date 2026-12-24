@@ -36,7 +36,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft } from 'lucide-vue-next'
 import BrandLogoMark from '@/components/BrandLogoMark.vue'
 import SiteIcpFooter from '@/components/SiteIcpFooter.vue'
-import AccountModal from '../Chat/components/AccountModal.vue'
+import AccountModal from '../Chat/components/AccountModal'
 
 defineOptions({
   name: 'AccountPage',

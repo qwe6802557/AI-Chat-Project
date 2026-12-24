@@ -19,6 +19,7 @@ import { PresentationRendererService } from './services/presentation-renderer.se
 import { PresentationVisualService } from './services/presentation/presentation-visual.service';
 import { PresentationBrandService } from './services/presentation/presentation-brand.service';
 import { PresentationBrandFacadeService } from './services/presentation/presentation-brand-facade.service';
+import { PresentationRevisualService } from './services/presentation/presentation-revisual.service';
 import { PresentationWorkbenchService } from './services/presentation/presentation-workbench.service';
 
 @Module({
@@ -31,6 +32,7 @@ import { PresentationWorkbenchService } from './services/presentation/presentati
     PresentationVisualService,
     PresentationBrandService,
     PresentationBrandFacadeService,
+    PresentationRevisualService,
     PresentationWorkbenchService,
     CodeInterpreterPlugin,
     WebSearchPlugin,
@@ -49,6 +51,7 @@ import { PresentationWorkbenchService } from './services/presentation/presentati
     PresentationVisualService,
     PresentationBrandService,
     PresentationBrandFacadeService,
+    PresentationRevisualService,
     PresentationWorkbenchService,
   ],
 })

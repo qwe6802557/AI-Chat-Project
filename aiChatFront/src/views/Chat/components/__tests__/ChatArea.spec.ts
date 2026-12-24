@@ -2,7 +2,7 @@ import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import type { Ref } from 'vue'
-import ChatArea from '../ChatArea.vue'
+import ChatArea from '../ChatArea'
 
 const uploadMockState = vi.hoisted(() => ({
   files: undefined as unknown as Ref<Array<{ id: string; name: string }>>,

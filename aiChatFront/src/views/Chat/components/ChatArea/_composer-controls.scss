@@ -1,0 +1,275 @@
+@mixin submit-btn-styles {
+  .action-btn-cluster {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    margin-bottom: 2px;
+  }
+
+  .submit-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: 1px solid transparent;
+    background: linear-gradient(180deg, rgba(59, 130, 246, 0.54) 0%, rgba(37, 99, 235, 0.58) 100%);
+    color: #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: not-allowed;
+    transition: all 0.2s var(--erj-ease-spring);
+    flex-shrink: 0;
+    margin-bottom: 2px;
+
+    &.active {
+      background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%);
+      border-color: transparent;
+      color: var(--erj-surface);
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+
+      &:hover {
+        background: linear-gradient(180deg, #1d4ed8 0%, #1e40af 100%);
+        box-shadow: 0 6px 16px rgba(37, 99, 235, 0.36);
+        transform: translateY(-1px);
+      }
+
+      &.queue-btn {
+        background: var(--erj-accent);
+        box-shadow: 0 2px 8px rgba(37, 99, 235, 0.28);
+
+        &:hover {
+          background: var(--erj-accent-hover);
+          box-shadow: 0 4px 12px rgba(37, 99, 235, 0.36);
+        }
+      }
+    }
+
+    &.loading {
+      background: var(--erj-accent);
+      border-color: transparent;
+      color: var(--erj-surface);
+      cursor: wait;
+    }
+
+    &.stop-mode {
+      background: var(--erj-ink-primary);
+      border-color: transparent;
+      color: var(--erj-surface);
+      cursor: pointer;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.2);
+      transition: all 0.2s var(--erj-ease-spring);
+
+      &:hover {
+        background: var(--erj-error);
+        box-shadow: 0 2px 12px rgba(239, 68, 68, 0.35);
+        transform: scale(1.04);
+      }
+
+      .stop-square-icon {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        background: var(--erj-surface);
+        border-radius: 2px;
+      }
+    }
+
+    &.stop-mini-mode {
+      width: 32px;
+      height: 32px;
+      background: var(--erj-surface-subtle);
+      color: var(--erj-ink-secondary);
+      border: 1px solid var(--erj-border-strong);
+      cursor: pointer;
+      box-shadow: none;
+      transition: all 0.2s var(--erj-ease-spring);
+
+      &:hover {
+        background: var(--erj-border);
+        color: var(--erj-ink-primary);
+        border-color: var(--erj-ink-subtle);
+      }
+
+      .stop-square-icon {
+        display: inline-block;
+        width: 9px;
+        height: 9px;
+        background: var(--erj-ink-secondary);
+        border-radius: 2px;
+      }
+    }
+
+    &.steer-mode {
+      width: 36px;
+      height: 36px;
+      background: var(--erj-accent);
+      border-color: transparent;
+      color: var(--erj-surface);
+      cursor: pointer;
+      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.28);
+      transition: all 0.2s var(--erj-ease-spring);
+
+      &:hover {
+        background: var(--erj-accent-hover);
+        transform: translateY(-1px);
+      }
+
+      &:active {
+        transform: translateY(0);
+      }
+
+      .steer-btn-icon {
+        width: 15px;
+        height: 15px;
+      }
+    }
+
+    .btn-icon {
+      font-size: 16px;
+    }
+  }
+}
+
+// 窄屏及工具栏溢出时的图标紧凑模式（子组件内部类名必须完整放入 :deep() 内以避免附带父组件 scope 属性）
+@mixin compact-toolbar-rules {
+  .params-left {
+    gap: 6px;
+  }
+
+  .upload-trigger-btn {
+    width: 28px;
+    padding: 0;
+    justify-content: center;
+    gap: 0;
+
+    .upload-label {
+      display: none;
+    }
+
+    .upload-icon {
+      font-size: 14px;
+    }
+  }
+
+  :deep(.web-search-toggle) {
+    min-width: 28px;
+    padding: 0 7px;
+    justify-content: center;
+    gap: 4px;
+  }
+
+  :deep(.web-search-toggle .toggle-label) {
+    display: none;
+  }
+
+  :deep(.web-search-toggle .search-icon) {
+    font-size: 14px;
+  }
+
+  :deep(.tool-capsule-trigger) {
+    min-width: 28px;
+    padding: 0 7px;
+    justify-content: center;
+    gap: 4px;
+  }
+
+  :deep(.tool-capsule-trigger .trigger-label),
+  :deep(.tool-capsule-trigger .arrow-down) {
+    display: none;
+  }
+
+  :deep(.tool-capsule-trigger .trigger-icon) {
+    font-size: 14px;
+  }
+
+  :deep(.kb-capsule-btn) {
+    min-width: 28px;
+    padding: 0 7px;
+    justify-content: center;
+    gap: 4px;
+  }
+
+  :deep(.kb-capsule-btn .capsule-label) {
+    display: none;
+  }
+
+  :deep(.kb-capsule-btn .capsule-icon) {
+    font-size: 14px;
+  }
+
+  :deep(.memory-vault-trigger) {
+    width: 28px;
+    padding: 0;
+    justify-content: center;
+    gap: 0;
+  }
+
+  :deep(.memory-vault-trigger .vault-label) {
+    display: none;
+  }
+
+  :deep(.memory-vault-trigger .vault-icon) {
+    font-size: 14px;
+  }
+
+  :deep(.orchestrator-capsule-btn) {
+    min-width: 28px;
+    padding: 0 7px;
+    justify-content: center;
+    gap: 4px;
+  }
+
+  :deep(.orchestrator-capsule-btn .capsule-label) {
+    display: none;
+  }
+
+  :deep(.orchestrator-capsule-btn .capsule-icon) {
+    font-size: 14px;
+  }
+
+  :deep(.model-capsule-trigger .capsule-title) {
+    max-width: 150px;
+  }
+}
+
+@mixin composer-responsive-styles {
+  .control-bar-card .params-row.is-compact {
+    @include compact-toolbar-rules;
+  }
+
+  @media (max-width: 1200px) {
+    .control-bar-card .params-row {
+      @include compact-toolbar-rules;
+    }
+  }
+
+  @container composer-bar (max-width: 780px) {
+    .control-bar-card .params-row {
+      @include compact-toolbar-rules;
+    }
+  }
+
+  @container composer-bar (max-width: 560px) {
+    .control-bar-card .params-row {
+      .rate-hint {
+        display: none;
+      }
+
+      :deep(.model-capsule-trigger .capsule-title) {
+        max-width: 110px;
+      }
+    }
+  }
+
+  .fade-enter-active,
+  .fade-leave-active {
+    transition: opacity 0.3s ease, transform 0.3s ease;
+  }
+
+  .fade-enter-from,
+  .fade-leave-to {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}

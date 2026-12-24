@@ -21,13 +21,13 @@ vi.mock('vue-router', () => ({
   }),
 }))
 
-vi.mock('@/views/Chat/components/AccountModal.vue', () => ({
+vi.mock('@/views/Chat/components/AccountModal', () => ({
   default: defineComponent({
     name: 'AccountModalStub',
     template: '<div class="account-modal-inline-stub" />',
   }),
 }))
-vi.mock('../Chat/components/AccountModal.vue', () => ({
+vi.mock('../Chat/components/AccountModal', () => ({
   default: defineComponent({
     name: 'AccountModalStub',
     template: '<div class="account-modal-inline-stub" />',

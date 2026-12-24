@@ -43,7 +43,7 @@ vi.mock('ant-design-vue', async (importOriginal) => {
   }
 })
 
-import MemoryVaultDrawer from '../MemoryVaultDrawer.vue'
+import MemoryVaultDrawer from '../MemoryVaultDrawer'
 
 describe('MemoryVaultDrawer', () => {
   const globalOptions = {

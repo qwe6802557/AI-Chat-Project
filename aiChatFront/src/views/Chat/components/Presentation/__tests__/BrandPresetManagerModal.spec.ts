@@ -3,7 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as presentationApi from '@/api/presentation'
 import type { BrandPresetItem } from '@/interface/presentation'
-import BrandPresetManagerModal from '../BrandPresetManagerModal.vue'
+import BrandPresetManagerModal from '../BrandPresetManagerModal'
 
 const INITIAL_PRESET: BrandPresetItem = {
   id: 'preset_init_01',

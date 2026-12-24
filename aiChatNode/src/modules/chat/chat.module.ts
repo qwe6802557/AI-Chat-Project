@@ -15,6 +15,8 @@ import { ChatBillingCoordinatorService } from './services/chat-billing-coordinat
 import { ChatContextAssemblerService } from './services/chat-context-assembler.service';
 import { ChatRagHydratorService } from './services/chat-rag-hydrator.service';
 import { ChatHistoryQueryService } from './services/chat-history-query.service';
+import { ChatTurnOrchestratorService } from './services/chat-turn-orchestrator.service';
+import { ChatTurnPreparerService } from './services/chat-turn-preparer.service';
 import { ClaudeAdapter } from './adapters/claude.adapter';
 import { ZaiwenAdapter } from './adapters/zaiwen.adapter';
 import { Grok2APIAdapter } from './adapters/grok2api.adapter';
@@ -66,6 +68,8 @@ import { WorkflowModule } from '../workflow/workflow.module';
     ChatContextAssemblerService,
     ChatRagHydratorService,
     ChatHistoryQueryService,
+    ChatTurnPreparerService,
+    ChatTurnOrchestratorService,
     AIClientService,
     ClaudeAdapter,
     ZaiwenAdapter,

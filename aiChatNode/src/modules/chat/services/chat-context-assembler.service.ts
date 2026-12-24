@@ -272,9 +272,14 @@ export class ChatContextAssemblerService {
       const pptInstruction = `${this.DATA_PPT_SYSTEM_INSTRUCTION}${this.buildPptStyleInstruction(params.pptStyle)}`;
       const sysIdx = params.messages.findIndex((m) => m.role === 'system');
       if (sysIdx >= 0) {
+        const prevContent = params.messages[sysIdx].content;
+        const prevContentText =
+          typeof prevContent === 'string'
+            ? prevContent
+            : JSON.stringify(prevContent);
         params.messages[sysIdx] = {
           ...params.messages[sysIdx],
-          content: `${params.messages[sysIdx].content}\n\n${pptInstruction}`,
+          content: `${prevContentText}\n\n${pptInstruction}`,
         };
       } else {
         params.messages.unshift({

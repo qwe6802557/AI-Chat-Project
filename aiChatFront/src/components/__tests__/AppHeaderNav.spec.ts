@@ -23,7 +23,7 @@ vi.mock('vue-router', async (importOriginal) => {
   }
 })
 
-vi.mock('@/views/Chat/components/AccountModal.vue', () => ({
+vi.mock('@/views/Chat/components/AccountModal', () => ({
   default: { name: 'AccountModal', template: '<div />' },
 }))
 vi.mock('@/views/Chat/components/AboutModal.vue', () => ({

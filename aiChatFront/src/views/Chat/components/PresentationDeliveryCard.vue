@@ -119,8 +119,8 @@ import type { ToolCallItem } from '@/interface/chat'
 import { useArtifactStore } from '../stores/useArtifactStore'
 import PresentationRethemePopover from './Presentation/PresentationRethemePopover.vue'
 import PresentationTelemetryBadges from './Presentation/PresentationTelemetryBadges.vue'
-import SlideContentEditorDrawer from './Presentation/SlideContentEditorDrawer.vue'
-import SlideVisualStudioDrawer from './Presentation/SlideVisualStudioDrawer.vue'
+import SlideContentEditorDrawer from './Presentation/SlideContentEditorDrawer'
+import SlideVisualStudioDrawer from './Presentation/SlideVisualStudioDrawer'
 import {
   extractPresentationDeliveries,
   fetchPresentationPreviewHtml,

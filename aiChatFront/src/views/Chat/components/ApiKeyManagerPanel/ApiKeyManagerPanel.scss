@@ -1,0 +1,391 @@
+@use './modal-and-snippets' as extra;
+
+.api-key-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.mono-num {
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.gateway-overview-bar {
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.endpoint-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.endpoint-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.endpoint-value-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.endpoint-url {
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  color: #111318;
+  font-size: 12px;
+}
+
+.metrics-strip {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.metric-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.metric-label {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.metric-value {
+  font-size: 14px;
+  font-weight: 600;
+  color: #111318;
+}
+
+.create-primary-btn {
+  height: 32px;
+  padding: 0 13px;
+  border: none;
+  border-radius: 8px;
+  background: #2f75c3;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: opacity 0.14s ease;
+}
+
+.create-primary-btn:hover {
+  opacity: 0.92;
+}
+
+.mini-ghost-btn {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid #dbe2ea;
+  background: #ffffff;
+  color: #334155;
+  font-size: 11.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.mini-ghost-btn:hover {
+  border-color: #2f75c3;
+  color: #2f75c3;
+}
+
+.reveal-secret-card {
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid #a7f3d0;
+  border-left: 3.5px solid #059669;
+  background: #ecfdf5;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.reveal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.reveal-title-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: #065f46;
+  font-size: 13px;
+}
+
+.reveal-icon {
+  color: #059669;
+}
+
+.reveal-warn-pill {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: #ffffff;
+  color: #047857;
+}
+
+.reveal-key-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.reveal-key-code {
+  flex: 1;
+  padding: 8px 11px;
+  border-radius: 7px;
+  border: 1px solid #6ee7b7;
+  background: #ffffff;
+  color: #111318;
+  font-size: 12.5px;
+  word-break: break-all;
+}
+
+.copy-secret-btn {
+  height: 34px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 7px;
+  background: #059669;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.skeleton-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.skeleton-row,
+.skeleton-line {
+  border-radius: 10px;
+  background: linear-gradient(90deg, #f1f5f9 0%, #e2e8f0 50%, #f1f5f9 100%);
+  background-size: 200% 100%;
+  animation: erj-api-shimmer 1.4s ease-in-out infinite;
+}
+
+.skeleton-row {
+  height: 92px;
+}
+
+.skeleton-line {
+  height: 32px;
+}
+
+@keyframes erj-api-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
+
+.empty-keys-card {
+  padding: 32px 18px;
+  border-radius: 12px;
+  border: 1px dashed #cbd5e1;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+}
+
+.empty-icon {
+  color: #64748b;
+}
+
+.empty-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #111318;
+}
+
+.empty-desc {
+  font-size: 12.5px;
+  color: #64748b;
+  max-width: 440px;
+  line-height: 1.5;
+}
+
+.key-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.key-card {
+  padding: 13px 15px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  border-left: 3px solid #059669;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.key-card.is-paused {
+  border-left-color: #d97706;
+}
+
+.key-card.is-revoked {
+  border-left-color: #94a3b8;
+  opacity: 0.78;
+}
+
+.key-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.key-identity {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.key-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: #111318;
+}
+
+.status-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 5px;
+}
+
+.status-badge.is-live {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.status-badge.is-paused {
+  background: #fffbeb;
+  color: #b45309;
+}
+
+.status-badge.is-revoked {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+.key-mask {
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: #f8fafc;
+  color: #475569;
+}
+
+.key-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.row-action-btn {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #475569;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.row-action-btn:hover {
+  background: #f8fafc;
+  color: #111318;
+}
+
+.row-action-btn.is-warn:hover {
+  border-color: #f59e0b;
+  color: #b45309;
+}
+
+.row-action-btn.is-danger:hover {
+  border-color: #ef4444;
+  color: #dc2626;
+}
+
+.key-meta-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}
+
+.meta-chip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.meta-k {
+  color: #64748b;
+}
+
+.meta-v {
+  color: #1e293b;
+  font-weight: 500;
+}
+
+.key-last-seen {
+  font-size: 11.5px;
+  color: #64748b;
+}
+
+@include extra.api-key-extra-styles;
