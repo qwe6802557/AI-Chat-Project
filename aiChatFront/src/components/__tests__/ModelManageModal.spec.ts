@@ -1,7 +1,7 @@
 import { defineComponent, h } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import ModelManageModal from '../ModelManageModal.vue'
+import ModelManageModal from '../ModelManageModal'
 import type { BackendAiModel } from '@/interface/model'
 
 const {

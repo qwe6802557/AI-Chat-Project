@@ -108,7 +108,7 @@ import { onUnmounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { ArrowRight, KeyRound, Lock, Mail, ShieldCheck } from 'lucide-vue-next'
-import AuthShellLayout from '@/components/AuthShellLayout.vue'
+import AuthShellLayout from '@/components/AuthShellLayout'
 import { resetPassword, sendEmailCode } from '@/api/auth'
 import logger from '@/utils/logger'
 

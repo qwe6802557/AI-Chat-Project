@@ -252,7 +252,7 @@ import { ref, computed, watch, onUnmounted } from 'vue'
 import { message } from 'ant-design-vue'
 import { RefreshCw, Trash2 } from 'lucide-vue-next'
 import BrandIcon, { type BrandIconName } from '@/components/common/BrandIcon.vue'
-import ChannelAuditModal from './ChannelAuditModal.vue'
+import ChannelAuditModal from './ChannelAuditModal'
 import type { ChannelInfo, AgentRole } from '@/api/channel'
 import {
   toggleInstance,

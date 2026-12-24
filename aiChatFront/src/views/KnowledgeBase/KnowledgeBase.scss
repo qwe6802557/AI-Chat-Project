@@ -1,0 +1,409 @@
+@use './sidebar' as sidebar;
+@use './documents-table' as docs;
+
+@keyframes kb-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes kb-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.is-spinning {
+  animation: kb-spin 0.9s linear infinite;
+}
+
+.kb-workbench-layout {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  height: calc(100vh - 56px);
+  min-height: 0;
+  overflow: hidden;
+  background-color: #f3f6fb;
+  background-image: radial-gradient(
+    64% 38% at 58% 0%,
+    rgba(219, 234, 254, 0.58) 0%,
+    rgba(235, 244, 255, 0.24) 48%,
+    rgba(243, 246, 251, 0) 78%
+  );
+  background-repeat: no-repeat;
+  color: var(--erj-ink-secondary);
+  font-family: var(--erj-font-body);
+
+  @media (max-width: 1279px) {
+    height: auto;
+    overflow-y: auto;
+  }
+}
+
+.kb-main-container {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.kb-body-grid {
+  flex: 1;
+  height: 100%;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 265px minmax(0, 1fr);
+  gap: 0;
+  align-items: stretch;
+
+  @media (max-width: 992px) {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+}
+
+@include sidebar.styles;
+
+.kb-workspace-body {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 24px 32px 26px 31px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+
+  @media (max-width: 1279px) {
+    height: auto;
+    padding: 18px 20px 22px;
+  }
+}
+
+/* 仅在低于 1280px 视口展示中右双栏切换胶囊 */
+.responsive-tab-bar {
+  display: none;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 16px;
+  background: var(--erj-surface);
+  border: 1px solid var(--erj-border);
+  border-radius: var(--erj-radius-lg);
+
+  @media (max-width: 1279px) {
+    display: flex;
+  }
+
+  .tab-buttons {
+    display: inline-flex;
+    background: var(--erj-surface-subtle);
+    padding: 3px;
+    border-radius: var(--erj-radius-full);
+    gap: 2px;
+
+    .tab-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 14px;
+      border-radius: var(--erj-radius-full);
+      border: none;
+      background: transparent;
+      color: var(--erj-ink-muted);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      outline: none;
+
+      &:hover {
+        color: var(--erj-ink-primary);
+      }
+
+      &.active {
+        color: var(--erj-ink-primary);
+        background: var(--erj-surface);
+        font-weight: 600;
+      }
+    }
+  }
+
+  .current-kb-indicator {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    min-width: 0;
+
+    .label {
+      color: var(--erj-ink-muted);
+      flex-shrink: 0;
+    }
+
+    .name {
+      color: var(--erj-ink-primary);
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 240px;
+    }
+  }
+}
+
+.kb-stage-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 369px;
+  gap: 21px;
+  align-items: stretch;
+
+  @media (max-width: 1279px) {
+    grid-template-columns: minmax(0, 1fr);
+
+    .is-hidden-compact {
+      display: none;
+    }
+  }
+}
+
+.kb-center-column {
+  min-width: 0;
+  min-height: 0;
+  background: #ffffff;
+  border: 1px solid #e3e9f1;
+  border-radius: 14px;
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.035);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+
+  @media (max-width: 1279px) {
+    min-height: calc(100vh - 160px);
+  }
+}
+
+/* 与右栏召回测试实验室表头锁齐 82px，确保双卡底部分割线水平贯通 */
+.kb-stage-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  height: 82px;
+  padding: 0 24px;
+  box-sizing: border-box;
+  border-bottom: 1px solid #eaeff5;
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+
+  .stage-title-group {
+    min-width: 0;
+    flex: 1;
+
+    .stage-title {
+      margin: 0;
+      font-family: var(--erj-font-display);
+      font-size: 21px;
+      font-weight: 700;
+      color: var(--erj-ink-primary);
+      letter-spacing: -0.025em;
+      line-height: 1.25;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .stage-desc {
+      margin: 4px 0 0;
+      font-size: 12.5px;
+      color: var(--erj-ink-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+
+  .stage-header-right {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+
+  .stage-ready-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 11px;
+    border-radius: var(--erj-radius-full);
+    background: var(--erj-mint-soft);
+    border: 1px solid #bbf7d0;
+    color: var(--erj-mint);
+    font-family: var(--erj-font-mono);
+    font-size: 12px;
+    font-weight: 600;
+
+    .ready-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--erj-mint-bright);
+    }
+  }
+
+  .stage-metrics {
+    font-size: 13px;
+    font-weight: 500;
+    color: #475569;
+    flex-shrink: 0;
+  }
+}
+
+@include docs.styles;
+
+.kb-playground-column {
+  min-width: 0;
+  min-height: 0;
+  background: #ffffff;
+  border: 1px solid #e3e9f1;
+  border-radius: 14px;
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.035);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+
+  @media (max-width: 1279px) {
+    min-height: calc(100vh - 160px);
+  }
+
+  .playground-panel-header {
+    display: flex;
+    align-items: center;
+    height: 82px;
+    padding: 0 20px;
+    box-sizing: border-box;
+    border-bottom: 1px solid #eaeff5;
+    flex-shrink: 0;
+
+    .panel-title-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+
+      .panel-title {
+        font-family: var(--erj-font-display);
+        font-size: 16px;
+        font-weight: 700;
+        color: var(--erj-ink-primary);
+        line-height: 1.25;
+      }
+
+      .panel-subtitle {
+        font-size: 12px;
+        color: var(--erj-ink-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+    }
+  }
+
+  .playground-panel-body {
+    flex: 1;
+    min-height: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+}
+
+.kb-detail-column.empty-selection {
+  background: #ffffff;
+  border: 1px solid #e3e9f1;
+  border-radius: 14px;
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.035);
+  margin: 24px 32px 26px 31px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 64px 24px;
+  text-align: center;
+
+  .empty-selection-badge {
+    width: 60px;
+    height: 60px;
+    border-radius: 15px;
+    background: linear-gradient(180deg, #f8fbff 0%, #edf4ff 100%);
+    border: 1px solid #d5e4fa;
+    color: var(--erj-accent);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 4px;
+    box-shadow: var(--erj-highlight-inset);
+  }
+
+  .empty-selection-title {
+    margin: 0;
+    font-family: var(--erj-font-display);
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--erj-ink-primary);
+  }
+
+  .empty-selection-sub {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--erj-ink-muted);
+  }
+}
+
+.font-mono {
+  font-family: var(--erj-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.hidden-file-input {
+  display: none;
+}
+
+.modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 12px 0;
+
+  .form-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+
+    .field-label {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--erj-ink-secondary);
+
+      .required {
+        color: var(--erj-coral);
+      }
+    }
+  }
+}

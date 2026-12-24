@@ -29,7 +29,7 @@ vi.mock('@/views/Chat/components/AccountModal', () => ({
 vi.mock('@/views/Chat/components/AboutModal.vue', () => ({
   default: { name: 'AboutModal', template: '<div />' },
 }))
-vi.mock('../ModelManageModal.vue', () => ({
+vi.mock('../ModelManageModal', () => ({
   default: { name: 'ModelManageModal', template: '<div />' },
 }))
 vi.mock('../AssistantChannelModal.vue', () => ({

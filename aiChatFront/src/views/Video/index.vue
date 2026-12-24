@@ -54,7 +54,7 @@ import { useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { message } from 'ant-design-vue'
 import Sidebar from '@/views/Chat/components/Sidebar.vue'
-import VideoGallery from './components/VideoGallery.vue'
+import VideoGallery from './components/VideoGallery'
 import VideoControlBar from './components/VideoControlBar.vue'
 import VideoPreviewModal from './components/VideoPreviewModal.vue'
 import {

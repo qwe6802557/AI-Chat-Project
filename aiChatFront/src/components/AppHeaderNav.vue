@@ -203,7 +203,7 @@ import {
 import AboutModal from '@/views/Chat/components/AboutModal.vue'
 import AccountModal from '@/views/Chat/components/AccountModal'
 import BrandLogoMark from './BrandLogoMark.vue'
-import ModelManageModal from './ModelManageModal.vue'
+import ModelManageModal from './ModelManageModal'
 import AssistantChannelModal from './AssistantChannelModal.vue'
 
 defineOptions({

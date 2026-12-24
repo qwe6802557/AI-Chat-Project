@@ -51,7 +51,7 @@ import { message } from 'ant-design-vue'
 import axios from 'axios'
 import Sidebar from '@/views/Chat/components/Sidebar.vue'
 import VoiceTaskStream from './components/VoiceTaskStream.vue'
-import VoiceControlBar from './components/VoiceControlBar.vue'
+import VoiceControlBar from './components/VoiceControlBar'
 import {
   getVoicesApi,
   generateTtsApi,

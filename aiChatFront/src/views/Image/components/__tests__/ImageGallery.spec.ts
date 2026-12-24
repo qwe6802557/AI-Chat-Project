@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
-import ImageGallery from '../ImageGallery.vue'
+import ImageGallery from '../ImageGallery'
 import type { ImageGenerationTask } from '@/interface/image'
 
 describe('ImageGallery', () => {

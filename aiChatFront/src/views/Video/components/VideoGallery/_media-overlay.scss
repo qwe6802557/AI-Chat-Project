@@ -1,0 +1,360 @@
+// 视频播放器叠层、影院底栏、渲染占位与失败态样式
+@mixin styles {
+  .preview-video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    background: var(--erj-ink-primary);
+  }
+
+  .video-play-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(11, 18, 32, 0.06);
+    transition: background-color 0.2s ease;
+
+    .video-media-wrapper:hover & {
+      background: rgba(11, 18, 32, 0.2);
+    }
+  }
+
+  .play-indicator-btn {
+    width: 54px;
+    height: 54px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.3);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1.5px solid rgba(255, 255, 255, 0.84);
+    color: #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 8px 24px rgba(11, 18, 32, 0.22);
+    transition: transform 0.2s var(--erj-ease-spring), background-color 0.2s ease;
+
+    .play-caret-icon {
+      margin-left: 2px;
+    }
+
+    .video-media-wrapper:hover & {
+      background: rgba(255, 255, 255, 0.42);
+      transform: scale(1.06);
+    }
+  }
+
+  .media-status-pill {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    z-index: 3;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 11px;
+    border-radius: var(--erj-radius-full);
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1.2;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+
+    &.is-done {
+      background: rgba(15, 23, 42, 0.48);
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      color: #ffffff;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.18);
+
+      .status-pill-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #dcfce7;
+        box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.2);
+      }
+    }
+
+    &.is-rendering {
+      background: rgba(255, 255, 255, 0.92);
+      color: #1e40af;
+
+      .pill-spin-icon {
+        color: var(--erj-accent);
+      }
+    }
+  }
+
+  .media-top-actions {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    z-index: 4;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.18s ease;
+
+    .video-media-wrapper:hover &,
+    &:focus-within {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    @media (hover: none) {
+      opacity: 1;
+      pointer-events: auto;
+    }
+  }
+
+  .overlay-glass-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.55);
+    background: rgba(15, 23, 42, 0.48);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background-color 0.16s ease, transform 0.16s ease;
+
+    &:hover:not(:disabled) {
+      background: rgba(15, 23, 42, 0.72);
+      transform: translateY(-1px);
+    }
+
+    &.danger-btn:hover:not(:disabled) {
+      background: rgba(220, 38, 38, 0.85);
+    }
+  }
+
+  .video-cinema-overlay {
+    position: absolute;
+    inset: auto 0 0 0;
+    z-index: 3;
+    padding: 28px 14px 12px;
+    background: linear-gradient(
+      to top,
+      rgba(11, 18, 32, 0.72) 0%,
+      rgba(11, 18, 32, 0.24) 55%,
+      rgba(11, 18, 32, 0) 100%
+    );
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .cinema-meta-copy {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    cursor: pointer;
+    transition: padding-right 0.18s ease;
+  }
+
+  .cinema-title {
+    display: block;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.35;
+    color: #ffffff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  }
+
+  .cinema-subtitle {
+    font-family: var(--erj-font-body);
+    font-variant-numeric: tabular-nums;
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.78);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-height: 0;
+    opacity: 0;
+    transition: max-height 0.18s ease, opacity 0.18s ease;
+  }
+
+  .cinema-actions {
+    position: absolute;
+    right: 14px;
+    bottom: 10px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.18s ease;
+  }
+
+  /* 桌面端静息态保持通栏单行文案，悬停或键盘聚焦时平滑展开元信息与快捷操作 */
+  .video-media-wrapper:hover,
+  .video-media-wrapper:focus-within {
+    .cinema-meta-copy {
+      padding-right: 74px;
+    }
+
+    .cinema-subtitle {
+      max-height: 18px;
+      opacity: 1;
+    }
+
+    .cinema-actions {
+      opacity: 1;
+      pointer-events: auto;
+    }
+  }
+
+  @media (hover: none) {
+    .cinema-meta-copy {
+      padding-right: 74px;
+    }
+
+    .cinema-subtitle {
+      max-height: 18px;
+      opacity: 1;
+    }
+
+    .cinema-actions {
+      opacity: 1;
+      pointer-events: auto;
+    }
+  }
+
+  .cinema-icon-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    background: rgba(255, 255, 255, 0.14);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background-color 0.16s ease, border-color 0.16s ease;
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.26);
+      border-color: rgba(255, 255, 255, 0.45);
+    }
+  }
+
+  .is-spinning {
+    animation: video-lucide-spin 1s linear infinite;
+  }
+
+  .processing-placeholder {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    min-height: 220px;
+    background: var(--erj-canvas);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    color: var(--erj-ink-primary);
+    padding: 20px 16px;
+    box-sizing: border-box;
+
+    .breathing-ring {
+      position: relative;
+      z-index: 2;
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      background: var(--erj-accent-soft);
+      border: 1px solid var(--erj-accent-border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      animation: pulse-ring 2.4s infinite ease-in-out;
+
+      .spinner-icon {
+        font-size: 20px;
+        color: var(--erj-accent);
+      }
+    }
+
+    .processing-title {
+      position: relative;
+      z-index: 2;
+      font-family: var(--erj-font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--erj-ink-primary);
+    }
+
+    .processing-desc {
+      position: relative;
+      z-index: 2;
+      font-size: 12px;
+      color: var(--erj-ink-muted);
+      text-align: center;
+    }
+  }
+
+  .failed-placeholder {
+    width: 100%;
+    height: 100%;
+    min-height: 200px;
+    background: var(--erj-coral-soft);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 16px;
+    box-sizing: border-box;
+
+    .failed-icon {
+      font-size: 26px;
+      color: var(--erj-coral);
+    }
+
+    .failed-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--erj-error);
+    }
+
+    .failed-reason {
+      font-size: 12px;
+      color: var(--erj-ink-muted);
+      text-align: center;
+    }
+
+    .failed-refund-tag {
+      font-family: var(--erj-font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 11px;
+      font-weight: 500;
+      background: var(--erj-mint-soft);
+      border: 1px solid #a7f3d0;
+      color: var(--erj-mint-ink);
+      padding: 2px 8px;
+      border-radius: var(--erj-radius-full);
+      margin-top: 4px;
+    }
+  }
+}

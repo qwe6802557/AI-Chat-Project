@@ -47,8 +47,8 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import WorkflowCanvasPanel from './components/WorkflowCanvasPanel.vue'
-import TraceObservabilityPanel from './components/TraceObservabilityPanel.vue'
+import WorkflowCanvasPanel from './components/WorkflowCanvasPanel'
+import TraceObservabilityPanel from './components/TraceObservabilityPanel'
 
 defineOptions({
   name: 'WorkflowStudioPage',
