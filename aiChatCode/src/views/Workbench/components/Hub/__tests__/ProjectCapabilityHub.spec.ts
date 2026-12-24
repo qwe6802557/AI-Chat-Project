@@ -7,7 +7,7 @@ import { useEcosystemStore } from '@/stores/ecosystem'
 import { usePluginsStore } from '@/stores/plugins'
 import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
-import ProjectCapabilityHub from '../ProjectCapabilityHub.vue'
+import ProjectCapabilityHub from '../ProjectCapabilityHub'
 
 describe('ProjectCapabilityHub', () => {
   beforeEach(() => {

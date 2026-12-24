@@ -5,7 +5,7 @@ import { CURRENT_APP_VERSION } from '@/api/version'
 import { useAppearanceStore } from '@/stores/appearance'
 import { useAppUpdateStore } from '@/stores/appUpdate'
 import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
-import StageTopHeader from '../StageTopHeader.vue'
+import StageTopHeader from '../StageTopHeader'
 
 describe('StageTopHeader', () => {
   const originalErjCodeAPI = window.erjCodeAPI

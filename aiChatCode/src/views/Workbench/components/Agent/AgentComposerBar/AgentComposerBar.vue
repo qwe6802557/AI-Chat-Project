@@ -587,7 +587,7 @@ import FileAttachmentPreviewModal from '../FileAttachmentPreviewModal.vue'
 import FileAttachmentStrip from '../FileAttachmentStrip.vue'
 import ImageAttachmentStrip from '../ImageAttachmentStrip.vue'
 import ImageLightboxModal from '../ImageLightboxModal.vue'
-import NewSessionContextBar from '../NewSessionContextBar.vue'
+import NewSessionContextBar from '../NewSessionContextBar'
 import { type AgentComposerBarProps, useAgentComposerBar } from './AgentComposerBar'
 
 const props = withDefaults(defineProps<AgentComposerBarProps>(), {

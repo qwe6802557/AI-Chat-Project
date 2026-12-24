@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAppearanceStore } from '@/stores/appearance'
 import { useAuthStore } from '@/stores/auth'
 import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
-import AppearanceSettingsModal from '../AppearanceSettingsModal.vue'
+import AppearanceSettingsModal from '../AppearanceSettingsModal'
 
 const {
   mockQuickCreatePersonalApiKey,

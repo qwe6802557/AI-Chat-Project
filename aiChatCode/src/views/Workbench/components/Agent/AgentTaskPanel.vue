@@ -81,7 +81,7 @@ import { useAgentTaskStore } from '@/stores/agentTask'
 import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
 import AgentComposerBar from './AgentComposerBar'
-import AgentMessageList, { type MessageFileOpenOptions } from './AgentMessageList.vue'
+import AgentMessageList, { type MessageFileOpenOptions } from './AgentMessageList'
 import LocalApprovalCard from './LocalApprovalCard.vue'
 import RewindConfirmDialog from './RewindConfirmDialog.vue'
 

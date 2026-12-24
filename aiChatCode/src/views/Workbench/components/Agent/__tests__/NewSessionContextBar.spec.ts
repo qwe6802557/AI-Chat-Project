@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAgentTaskStore } from '@/stores/agentTask'
 import { useAuthStore } from '@/stores/auth'
 import { useWorkspaceStore } from '@/stores/workspace'
-import NewSessionContextBar from '../NewSessionContextBar.vue'
+import NewSessionContextBar from '../NewSessionContextBar'
 
 describe('NewSessionContextBar', () => {
   beforeEach(() => {

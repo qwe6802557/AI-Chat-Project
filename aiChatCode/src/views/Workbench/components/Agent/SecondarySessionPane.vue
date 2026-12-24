@@ -77,7 +77,7 @@ import {
   useWorkbenchLayoutStore,
 } from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
-import AgentMessageList, { type MessageFileOpenOptions } from './AgentMessageList.vue'
+import AgentMessageList, { type MessageFileOpenOptions } from './AgentMessageList'
 
 const props = defineProps<{
   pane: SecondarySessionPaneState

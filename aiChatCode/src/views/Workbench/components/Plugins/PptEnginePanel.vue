@@ -226,7 +226,7 @@ import type {
 import { usePluginsStore } from '@/stores/plugins'
 import { usePresentationStore } from '@/stores/presentation'
 import PluginIconTile from './PluginIconTile.vue'
-import PptStudioDrawer from './PptStudioDrawer.vue'
+import PptStudioDrawer from './PptStudioDrawer'
 
 const emit = defineEmits<{
   'apply-skill': [prompt: string]

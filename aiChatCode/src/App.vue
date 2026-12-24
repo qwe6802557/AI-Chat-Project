@@ -25,7 +25,7 @@ import { useAppearanceStore } from '@/stores/appearance'
 import { useAuthStore } from '@/stores/auth'
 import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import LoginView from '@/views/Login/LoginView.vue'
-import AppearanceSettingsModal from '@/views/Workbench/components/Settings/AppearanceSettingsModal.vue'
+import AppearanceSettingsModal from '@/views/Workbench/components/Settings/AppearanceSettingsModal'
 import WorkbenchView from '@/views/Workbench/WorkbenchView.vue'
 
 const authStore = useAuthStore()

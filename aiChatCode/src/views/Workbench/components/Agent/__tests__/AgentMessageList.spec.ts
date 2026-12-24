@@ -3,7 +3,7 @@ import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAuthStore } from '@/stores/auth'
 import type { LocalAgentMessage } from '../../../../../../electron/ipc/protocol'
-import AgentMessageList from '../AgentMessageList.vue'
+import AgentMessageList from '../AgentMessageList'
 
 describe('AgentMessageList', () => {
   beforeEach(() => {
