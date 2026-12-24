@@ -224,20 +224,20 @@ export class AppVersionService {
   ): AppVersionInfo {
     if (platformKey === 'windows-code') {
       return {
-        latestVersion: '0.3.1',
-        latestVersionCode: 301,
+        latestVersion: '0.3.2',
+        latestVersionCode: 302,
         minSupportedVersion: '0.1.0',
-        fileName: 'ERJ-Code-0.3.1-Setup.exe',
-        downloadUrl: `${baseUrl}/downloads/ERJ-Code-0.3.1-Setup.exe`,
-        packageSize: '89.29 MB',
+        fileName: 'ERJ-Code-0.3.2-Setup.exe',
+        downloadUrl: `${baseUrl}/downloads/ERJ-Code-0.3.2-Setup.exe`,
+        packageSize: '89.30 MB',
         releaseNotes: [
-          '安全沙箱与窄屏适配加固：grep_search 与 Git 拟稿双层隔离私钥及敏感 .env* 文件，收紧只读命令换行符注入拦截；优化 1080x700 最小窗口分屏自适应、输入舱折行与脏改冲突横幅排版',
-          '编码智能体核心升级：新增多轮工具轨迹摘要延续、无限深懒加载文件树与 rg --files 全仓检索（完整支持多级 .gitignore）、Windows PowerShell UTF-8 与 GB18030 无损读写、子代理 Worktree 自动清理及双会话实时同步',
-          '运行时自愈与 IDE 完备度提升：支持 UtilityProcess 崩溃限流自动重启重连与 RPC 超时保护、SSH 远端产物双轨写入、BYOK max_tokens 透传与 stream_options 兼容降级、文件树右键增删改重命名及 Monorepo 多子包并发静态诊断',
-          '交互体验与持久化打磨：Checkpoint 快照磁盘原子持久化支持重启后字节级无损回滚，Git 提交栏接入真实 LLM 中文拟稿，Plan 蓝图支持无序列表/单步提取，Toast 右下角避让并精修双主题 Diff 对比度与检查器滚动渐隐',
+          '凭据安全升级：BYOK API Key 与 MCP 敏感环境变量及请求头接入系统级 safeStorage（Windows DPAPI / macOS Keychain / Linux libsecret）加密落盘，启动自动完成历史明文擦除与原地平滑迁移，跨设备密文支持安全脱敏',
+          '终端与 SSH 远端体验闭环：底部集成终端跟随本地切仓、Git Worktree 互切与同 SSH 主机切目录自动重启绑定，引入并发令牌杜绝孤儿 PTY 并收敛离线待连态；新增零办公库膨胀的远端二进制读取，全面打通 SSH 工作区草稿检视、预览与运行',
+          '快照持久化与长程上下文稳健性：补齐 Checkpoint 跨重启按轮次精准水合与跨项目清空隔离，拦截超 4MB 省略快照误覆写 0 字节；长程对话自动压缩升级为 assistant(tool_calls) 与连续 tool 原子组剥离，杜绝孤儿消息触发 HTTP 400',
+          '运行时重连自愈闭环：UtilityProcess 崩溃恢复后自动对账并收敛过期运行态与流式占位，自动重建集成终端并保障工作区就绪后再同步 MCP 默认工作目录，消除崩溃后会话假死与终端失聪',
         ],
         forceUpdate: false,
-        publishedAt: '2026-12-23T08:58:38.000Z',
+        publishedAt: '2026-12-24T03:05:00.000Z',
       };
     }
 
