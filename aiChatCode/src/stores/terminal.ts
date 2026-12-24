@@ -18,6 +18,7 @@ export const useTerminalStore = defineStore('terminal', () => {
   const activeTerminalId = ref<string | null>(null)
   const backendLabel = ref<'node-pty' | 'spawn' | ''>('')
   const sshHostId = ref<string | null>(null)
+  const boundWorkspaceRoot = ref<string>('')
   const exited = ref(false)
   const recentLines = ref<string[]>([])
 
@@ -65,6 +66,7 @@ export const useTerminalStore = defineStore('terminal', () => {
     activeTerminalId,
     backendLabel,
     sshHostId,
+    boundWorkspaceRoot,
     exited,
     recentLines,
     toggleDock,

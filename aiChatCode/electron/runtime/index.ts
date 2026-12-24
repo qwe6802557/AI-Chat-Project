@@ -10,6 +10,7 @@ import type {
   HookDefinition,
   HookDiagnostic,
   HookExecutionLogEntry,
+  LocalFileAttachmentInput,
   LocalImageMimeType,
   RuleCatalogSnapshot,
   RuleDetailResult,
@@ -19,6 +20,7 @@ import type {
   SkillCatalogSnapshot,
   SkillDetailResult,
   TelemetryEventRecord,
+  WorkspaceBinaryFilePayload,
   WorkspaceGitSummary,
   WorkspaceImageFilePayload,
 } from '../ipc/protocol'
@@ -38,7 +40,7 @@ import { buildSanitizedMemoryDigestMessages } from './cloud/coding-memory.saniti
 import { PluginPrefsStore } from './cloud/plugin-prefs.store'
 import { WorkspaceCloudPrefsStore } from './cloud/workspace-cloud-prefs.store'
 import { resolveAnonymousWorkspaceKey } from './cloud/workspace-scope.util'
-import { DocumentParserService } from './files/document-parser.service'
+import { DocumentParserService, MAX_FILE_ATTACHMENT_BYTES } from './files/document-parser.service'
 import {
   decodeWorkspaceTextBuffer,
   detectExistingFileEncoding,
@@ -57,6 +59,7 @@ import { SessionStoreService } from './persistence/session-store.service'
 import { TelemetryStoreService } from './persistence/telemetry-store.service'
 import { matchAnyGlob } from './rules/glob-matcher'
 import { RuleRegistryService } from './rules/rule-registry.service'
+import { createParentPortSecretCipher } from './security/secret-cipher'
 import { WorkspaceGuard } from './security/workspace-guard'
 import { SkillRegistryService } from './skills/skill-registry.service'
 import { createRemoteWorkspaceDelegate } from './ssh/remote-workspace.adapter'
@@ -176,6 +179,8 @@ const hookRunner = new HookRunnerService(hookStore, (entries) => {
   })
 })
 
+const runtimeSecretCipher = createParentPortSecretCipher(process.parentPort)
+
 const mcpManager = new McpClientManager(
   storageBaseDir,
   toolRegistry,
@@ -194,6 +199,7 @@ const mcpManager = new McpClientManager(
       entries,
     })
   },
+  runtimeSecretCipher,
 )
 
 function ensureMcpInitialized(): Promise<void> {
@@ -597,6 +603,29 @@ function startWorkspaceWatcher(rootPath: string): void {
     )
   } catch {
     // 某些文件系统不支持递归 watch，静默降级为手动刷新
+  }
+}
+
+async function readRemoteWorkspaceBinaryFile(
+  hostId: string,
+  remoteRoot: string,
+  relativePath: string,
+): Promise<{ buf: Buffer; name: string; relativePath: string; dataBase64: string }> {
+  const payload = await sshManager.call<WorkspaceBinaryFilePayload>(
+    hostId,
+    'fs:read-binary',
+    {
+      workspaceRoot: remoteRoot,
+      relativePath,
+      maxBytes: MAX_FILE_ATTACHMENT_BYTES,
+    },
+    { timeoutMs: 30_000 },
+  )
+  return {
+    buf: Buffer.from(payload.dataBase64, 'base64'),
+    name: payload.name,
+    relativePath: payload.relativePath,
+    dataBase64: payload.dataBase64,
   }
 }
 
@@ -1404,6 +1433,42 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
           ? req.byokConfig.modelId.trim()
           : req.modelId
       const accountScope = buildTelemetryAccountScope(req.apiBaseUrl, req.userId)
+      let resolvedRunFiles: LocalFileAttachmentInput[] | undefined = req.files
+      if (!isStandalone && req.files?.length) {
+        resolvedRunFiles = await Promise.all(
+          req.files.map(async (item) => {
+            if (
+              !item.workspaceRelativePath ||
+              item.sourcePath?.trim() ||
+              item.dataBase64 ||
+              item.existingAttachmentFileName
+            ) {
+              return item
+            }
+            if (remoteWorkspace) {
+              const remoteFile = await readRemoteWorkspaceBinaryFile(
+                remoteWorkspace.hostId,
+                remoteWorkspace.remotePath,
+                item.workspaceRelativePath,
+              )
+              return {
+                ...item,
+                name: item.name || remoteFile.name,
+                sizeBytes: remoteFile.buf.byteLength,
+                dataBase64: remoteFile.dataBase64,
+              }
+            }
+            if (runGuard) {
+              const { absolutePath } = runGuard.resolveSafePath(item.workspaceRelativePath)
+              return {
+                ...item,
+                sourcePath: absolutePath,
+              }
+            }
+            return item
+          }),
+        )
+      }
       void agentEngine.executeRun({
         sessionId: req.sessionId,
         sessionWorkspaceRoot: isStandalone ? '' : req.sessionWorkspaceRoot,
@@ -1417,7 +1482,7 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
         mentionedFiles: isStandalone ? undefined : req.mentionedFiles,
         contextMentions: req.contextMentions,
         images: req.images,
-        files: req.files,
+        files: resolvedRunFiles,
         activatedSkills: req.activatedSkills,
         manualRuleIds: req.manualRuleIds,
         activeEditorPath: isStandalone ? undefined : req.activeEditorPath,
@@ -1597,8 +1662,16 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
     }
     case 'file:inspect-draft': {
       if (req.workspaceRelativePath) {
+        if (activeRemoteTarget) {
+          const remoteFile = await readRemoteWorkspaceBinaryFile(
+            activeRemoteTarget.hostId,
+            activeRemoteTarget.remotePath,
+            req.workspaceRelativePath,
+          )
+          return documentParser.inspectBuffer(remoteFile.buf, req.name || remoteFile.name)
+        }
         if (!activeGuard) {
-          throw new Error('当前未关联本地工作区，无法读取工作区文件')
+          throw new Error('当前未关联工作区，无法读取工作区文件')
         }
         const { absolutePath } = activeGuard.resolveSafePath(req.workspaceRelativePath)
         return documentParser.inspectFile(absolutePath, req.name || path.basename(absolutePath))
@@ -1615,6 +1688,51 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
       throw new Error('缺少可探测的文件路径或数据载荷')
     }
     case 'session:read-file-preview': {
+      if (req.workspaceRelativePath) {
+        const explicitRoot = req.workspaceRoot?.trim() || ''
+        if (explicitRoot && isSshWorkspaceUri(explicitRoot)) {
+          const parsed = parseSshWorkspaceUri(explicitRoot)
+          if (!parsed) {
+            throw new Error(`无效的 SSH 工作区地址: ${explicitRoot}`)
+          }
+          const remoteFile = await readRemoteWorkspaceBinaryFile(
+            parsed.hostId,
+            parsed.remotePath,
+            req.workspaceRelativePath,
+          )
+          return documentParser.readPreviewFromBuffer(
+            remoteFile.buf,
+            req.name || remoteFile.name,
+            { sheet: req.sheet, maxRows: req.maxRows, maxLines: req.maxLines },
+          )
+        }
+        if (activeRemoteTarget && !explicitRoot) {
+          const remoteFile = await readRemoteWorkspaceBinaryFile(
+            activeRemoteTarget.hostId,
+            activeRemoteTarget.remotePath,
+            req.workspaceRelativePath,
+          )
+          return documentParser.readPreviewFromBuffer(
+            remoteFile.buf,
+            req.name || remoteFile.name,
+            { sheet: req.sheet, maxRows: req.maxRows, maxLines: req.maxLines },
+          )
+        }
+        const targetGuard = explicitRoot
+          ? activeGuard && normalizePathKey(activeGuard.getRoot()) === normalizePathKey(explicitRoot)
+            ? activeGuard
+            : new WorkspaceGuard(explicitRoot)
+          : activeGuard
+        if (!targetGuard) {
+          throw new Error('当前未关联工作区，无法预览工作区文件')
+        }
+        const { absolutePath } = targetGuard.resolveSafePath(req.workspaceRelativePath)
+        return documentParser.readPreviewFromFile(
+          absolutePath,
+          req.name || path.basename(absolutePath),
+          { sheet: req.sheet, maxRows: req.maxRows, maxLines: req.maxLines },
+        )
+      }
       if (req.sourcePath?.trim()) {
         const resolved = path.resolve(req.sourcePath.trim())
         return documentParser.readPreviewFromFile(
@@ -1785,10 +1903,15 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
           },
         )
         remoteTerminalHosts.set(created.terminalId, target.hostId)
-        return { ...created, sshHostId: target.hostId }
+        return {
+          ...created,
+          sshHostId: target.hostId,
+          workspaceRoot: target.workspaceUri,
+        }
       }
-      const cwd = activeGuard ? activeGuard.getRoot() : process.cwd()
-      return terminalManager.createSession(
+      const boundRoot = activeGuard ? activeGuard.getRoot() : ''
+      const cwd = boundRoot || process.cwd()
+      const created = await terminalManager.createSession(
         { cwd, cols: req.cols, rows: req.rows },
         {
           onData: (terminalId, data) => {
@@ -1804,6 +1927,7 @@ async function handleRequest(req: RuntimeRequest): Promise<unknown> {
           },
         },
       )
+      return { ...created, workspaceRoot: boundRoot }
     }
     case 'terminal:write': {
       terminalManager.write(req.terminalId, req.data)

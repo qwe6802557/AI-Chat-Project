@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createRemoteRuntimeDispatcher } from '../../remote/remote-runtime.entry'
+import { DocumentParserService } from '../files/document-parser.service'
 import { execGit } from '../git/git-exec'
 import { encodeRpcFrame, tryDecodeRpcFrame } from '../ssh/ssh-utils'
 
@@ -276,6 +277,102 @@ describe('remote-runtime NDJSON-RPC 调度器与帧协议', () => {
       })
       expect(deleted.ok).toBe(true)
       await expect(fs.access(path.join(ws, 'notes'))).rejects.toThrow()
+    } finally {
+      dispatcher.dispose()
+    }
+  })
+
+  it('支持远端 fs:read-binary 受控读取、敏感凭据/越界/超限拦截及本机 DocumentParserService 探测预览闭环', async () => {
+    const root = await makeTempDir()
+    const ws = path.join(root, 'repo')
+    await fs.mkdir(path.join(ws, 'data'), { recursive: true })
+    await fs.writeFile(path.join(root, 'outside.txt'), 'secret outside', 'utf8')
+    await fs.writeFile(
+      path.join(ws, 'data', 'metrics.csv'),
+      'name,score\nalpha,95\nbeta,88\n',
+      'utf8',
+    )
+    await fs.writeFile(path.join(ws, '.env'), 'API_KEY=secret', 'utf8')
+    await fs.writeFile(path.join(ws, '.env.example'), 'API_KEY=placeholder', 'utf8')
+    await fs.writeFile(path.join(ws, 'empty.txt'), '', 'utf8')
+
+    const dispatcher = createRemoteRuntimeDispatcher({ stateDir: path.join(root, 'state') })
+    const parser = new DocumentParserService()
+    try {
+      const readCsv = await dispatcher.dispatch({
+        id: 'rb-1',
+        method: 'fs:read-binary',
+        params: { workspaceRoot: ws, relativePath: 'data/metrics.csv' },
+      })
+      expect(readCsv.ok).toBe(true)
+      const csvPayload = readCsv.data as {
+        relativePath: string
+        name: string
+        dataBase64: string
+        sizeBytes: number
+      }
+      expect(csvPayload.relativePath).toBe('data/metrics.csv')
+      expect(csvPayload.name).toBe('metrics.csv')
+      const csvBuf = Buffer.from(csvPayload.dataBase64, 'base64')
+      const inspected = await parser.inspectBuffer(csvBuf, csvPayload.name)
+      expect(inspected.category).toBe('spreadsheet')
+      expect(inspected.lineCount).toBe(3)
+      expect(inspected.summaryLabel).toContain('3 行')
+      expect(inspected.summaryLabel).toContain('2 列')
+      const preview = await parser.readPreviewFromBuffer(csvBuf, csvPayload.name)
+      expect(preview.kind).toBe('spreadsheet')
+      expect(preview.headers).toEqual(['name', 'score'])
+      expect(preview.rows).toEqual([
+        ['alpha', '95'],
+        ['beta', '88'],
+      ])
+
+      const escapeRes = await dispatcher.dispatch({
+        id: 'rb-2',
+        method: 'fs:read-binary',
+        params: { workspaceRoot: ws, relativePath: '../outside.txt' },
+      })
+      expect(escapeRes.ok).toBe(false)
+      expect(escapeRes.error).toContain('越界')
+
+      const envRes = await dispatcher.dispatch({
+        id: 'rb-3',
+        method: 'fs:read-binary',
+        params: { workspaceRoot: ws, relativePath: '.env' },
+      })
+      expect(envRes.ok).toBe(false)
+      expect(envRes.error).toContain('敏感凭据')
+
+      const envExampleRes = await dispatcher.dispatch({
+        id: 'rb-4',
+        method: 'fs:read-binary',
+        params: { workspaceRoot: ws, relativePath: '.env.example' },
+      })
+      expect(envExampleRes.ok).toBe(true)
+
+      const dirRes = await dispatcher.dispatch({
+        id: 'rb-5',
+        method: 'fs:read-binary',
+        params: { workspaceRoot: ws, relativePath: 'data' },
+      })
+      expect(dirRes.ok).toBe(false)
+      expect(dirRes.error).toContain('不是有效文件')
+
+      const emptyRes = await dispatcher.dispatch({
+        id: 'rb-6',
+        method: 'fs:read-binary',
+        params: { workspaceRoot: ws, relativePath: 'empty.txt' },
+      })
+      expect(emptyRes.ok).toBe(false)
+      expect(emptyRes.error).toContain('内容为空')
+
+      const oversizeRes = await dispatcher.dispatch({
+        id: 'rb-7',
+        method: 'fs:read-binary',
+        params: { workspaceRoot: ws, relativePath: 'data/metrics.csv', maxBytes: 16 },
+      })
+      expect(oversizeRes.ok).toBe(false)
+      expect(oversizeRes.error).toContain('上限')
     } finally {
       dispatcher.dispose()
     }

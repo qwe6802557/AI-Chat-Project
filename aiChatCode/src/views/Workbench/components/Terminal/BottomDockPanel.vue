@@ -20,10 +20,18 @@
         >
           <SquareTerminal :size="13" :stroke-width="1.6" />
           <span>集成终端</span>
-          <span v-if="remoteTerminalLabel" class="backend-tag is-ssh mono-num">
+          <span
+            v-if="remoteTerminalLabel"
+            class="backend-tag is-ssh mono-num"
+            :title="boundDirectoryTitle"
+          >
             SSH · {{ remoteTerminalLabel }}
           </span>
-          <span v-else-if="terminalStore.backendLabel" class="backend-tag mono-num">
+          <span
+            v-else-if="terminalStore.backendLabel"
+            class="backend-tag mono-num"
+            :title="boundDirectoryTitle"
+          >
             {{ terminalStore.backendLabel }}
           </span>
         </button>
@@ -142,6 +150,11 @@ const resizing = ref(false)
 const remoteTerminalLabel = computed(() =>
   terminalStore.sshHostId ? sshStore.getHostLabel(terminalStore.sshHostId) : '',
 )
+
+const boundDirectoryTitle = computed(() => {
+  const root = terminalStore.boundWorkspaceRoot || workspaceStore.workspaceRoot
+  return root ? `当前终端工作目录：${root}` : '当前终端未绑定项目目录'
+})
 
 const showReconnectTermBtn = computed(
   () =>

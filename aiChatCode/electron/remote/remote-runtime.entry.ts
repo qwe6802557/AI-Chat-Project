@@ -35,6 +35,7 @@ import {
 import {
   buildDirectoryTree,
   listWorkspaceFiles,
+  readWorkspaceBinaryFile,
   readWorkspaceImageFile,
   resolveWorkspaceFileReference,
   searchWorkspaceSymbols,
@@ -262,6 +263,12 @@ export function createRemoteRuntimeDispatcher(options: {
       case 'fs:read-image': {
         const guard = getGuard(getString(params, 'workspaceRoot'))
         return readWorkspaceImageFile(guard, getString(params, 'relativePath'))
+      }
+
+      case 'fs:read-binary': {
+        const guard = getGuard(getString(params, 'workspaceRoot'))
+        const maxBytes = getOptionalNumber(params, 'maxBytes')
+        return readWorkspaceBinaryFile(guard, getString(params, 'relativePath'), maxBytes)
       }
 
       case 'fs:write-file': {

@@ -79,7 +79,10 @@ onMounted(async () => {
   void layoutStore.syncZoomFactor()
   window.addEventListener('keydown', handleGlobalAppShortcuts)
   try {
-    await authStore.initSession()
+    await Promise.all([
+      authStore.initSession(),
+      layoutStore.initByokCredentials(),
+    ])
   } finally {
     booting.value = false
   }

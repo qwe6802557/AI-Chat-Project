@@ -1754,6 +1754,7 @@ const loadDraftPreview = async (item: DraftFileAttachment, sheet?: string) => {
       attachmentFileName: item.existingAttachmentFileName,
       sourcePath: item.sourcePath,
       dataBase64: item.dataBase64,
+      workspaceRelativePath: item.workspaceRelativePath,
       name: item.name,
       sheet,
     })

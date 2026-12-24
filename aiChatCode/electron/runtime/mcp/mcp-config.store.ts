@@ -6,6 +6,10 @@ import type {
   McpServerSaveInput,
   McpTransportType,
 } from '../../ipc/protocol'
+import {
+  isEncryptedSecret,
+  type SecretCipherAdapter,
+} from '../security/secret-cipher'
 
 const MIN_TIMEOUT_MS = 3_000
 const MAX_TIMEOUT_MS = 120_000
@@ -217,13 +221,44 @@ export function parseStandardMcpJson(rawJson: string): McpServerSaveInput[] {
   return results
 }
 
+function cloneConfigForStorage(config: McpServerConfig): McpServerConfig {
+  return {
+    ...config,
+    ...(config.args ? { args: [...config.args] } : {}),
+    ...(config.env ? { env: { ...config.env } } : {}),
+    ...(config.headers ? { headers: { ...config.headers } } : {}),
+  }
+}
+
+function collectCredentialSlots(
+  configs: McpServerConfig[],
+): Array<{ map: Record<string, string>; key: string; value: string }> {
+  const slots: Array<{ map: Record<string, string>; key: string; value: string }> = []
+  for (const cfg of configs) {
+    if (cfg.env) {
+      for (const [key, value] of Object.entries(cfg.env)) {
+        if (value) slots.push({ map: cfg.env, key, value })
+      }
+    }
+    if (cfg.headers) {
+      for (const [key, value] of Object.entries(cfg.headers)) {
+        if (value) slots.push({ map: cfg.headers, key, value })
+      }
+    }
+  }
+  return slots
+}
+
 /**
- * 本地 MCP 服务配置持久化存储（仅写入应用隔离目录，采用原子重命名落盘）
+ * 本地 MCP 服务配置持久化存储（仅写入应用隔离目录，支持 env/headers 系统级加密与旧版明文平滑迁移）
  */
 export class McpConfigStore {
   private readonly configFilePath: string
 
-  constructor(storageBaseDir: string) {
+  constructor(
+    storageBaseDir: string,
+    private readonly secretCipher?: SecretCipherAdapter,
+  ) {
     this.configFilePath = path.join(storageBaseDir, 'mcp-servers.json')
   }
 
@@ -242,15 +277,60 @@ export class McpConfigStore {
     if (!Array.isArray(parsed)) {
       throw new Error('mcp-servers.json 格式损坏：根节点必须为数组')
     }
-    return parsed.map((item) =>
+    const configs = parsed.map((item) =>
       validateMcpServerConfig(item as McpServerSaveInput, (item as McpServerConfig)?.id),
     )
+
+    const slots = collectCredentialSlots(configs)
+    if (slots.length === 0) {
+      return configs
+    }
+
+    if (!this.secretCipher) {
+      for (const slot of slots) {
+        if (isEncryptedSecret(slot.value)) {
+          slot.map[slot.key] = ''
+        }
+      }
+      return configs
+    }
+
+    const { values, hadPlaintext } = await this.secretCipher.decryptBatch(
+      slots.map((s) => s.value),
+    )
+    let hadUnrecoverable = false
+    for (let i = 0; i < slots.length; i += 1) {
+      const plain = values[i]
+      if (plain === null || plain === undefined) {
+        // 跨设备或系统钥匙串不可用导致无法解密时置空内存态，防止将密文前缀串误发给外部服务端
+        slots[i].map[slots[i].key] = ''
+        hadUnrecoverable = true
+      } else {
+        slots[i].map[slots[i].key] = plain
+      }
+    }
+
+    // 检测到历史明文且无不可恢复条目时，原子回写升级为系统级密文
+    if (hadPlaintext && !hadUnrecoverable && (await this.secretCipher.isAvailable())) {
+      await this.saveAll(configs)
+    }
+
+    return configs
   }
 
   async saveAll(configs: McpServerConfig[]): Promise<void> {
+    const diskConfigs = configs.map(cloneConfigForStorage)
+    const slots = collectCredentialSlots(diskConfigs)
+    if (slots.length > 0 && this.secretCipher && (await this.secretCipher.isAvailable())) {
+      const encrypted = await this.secretCipher.encryptBatch(slots.map((s) => s.value))
+      for (let i = 0; i < slots.length; i += 1) {
+        slots[i].map[slots[i].key] = encrypted[i] ?? slots[i].value
+      }
+    }
+
     await fs.mkdir(path.dirname(this.configFilePath), { recursive: true })
     const tmpPath = `${this.configFilePath}.${process.pid}.${Date.now()}.tmp`
-    await fs.writeFile(tmpPath, JSON.stringify(configs, null, 2), 'utf8')
+    await fs.writeFile(tmpPath, JSON.stringify(diskConfigs, null, 2), 'utf8')
     await fs.rename(tmpPath, this.configFilePath)
   }
 }

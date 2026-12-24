@@ -50,6 +50,14 @@ const erjCodeAPI = {
     ipcRenderer.invoke('erj-code:load-credentials'),
   clearCredentials: (): Promise<boolean> =>
     ipcRenderer.invoke('erj-code:clear-credentials'),
+  saveByokApiKey: (
+    apiKey: string,
+  ): Promise<{ persisted: boolean; encrypted: boolean }> =>
+    ipcRenderer.invoke('erj-code:save-byok-key', apiKey),
+  loadByokApiKey: (): Promise<string | null> =>
+    ipcRenderer.invoke('erj-code:load-byok-key'),
+  clearByokApiKey: (): Promise<boolean> =>
+    ipcRenderer.invoke('erj-code:clear-byok-key'),
   requestRuntimePort: (): Promise<boolean> =>
     ipcRenderer.invoke('erj-code:request-runtime-port'),
   getAppVersion: (): Promise<string> =>

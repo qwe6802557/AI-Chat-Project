@@ -1546,6 +1546,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     attachmentFileName?: string
     sourcePath?: string
     dataBase64?: string
+    workspaceRelativePath?: string
     name?: string
     sheet?: string
     maxRows?: number
@@ -1563,6 +1564,7 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
       attachmentFileName: params.attachmentFileName,
       sourcePath: params.sourcePath,
       dataBase64: params.dataBase64,
+      workspaceRelativePath: params.workspaceRelativePath,
       name: params.name,
       sheet: params.sheet,
       maxRows: params.maxRows,

@@ -231,6 +231,25 @@ function loadDualModelConfig(): DualModelConfig {
   }
 }
 
+function hasElectronByokVault(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.erjCodeAPI?.saveByokApiKey === 'function' &&
+    typeof window.erjCodeAPI?.loadByokApiKey === 'function'
+  )
+}
+
+function readLegacyPlaintextByokKey(): string {
+  try {
+    const raw = localStorage.getItem(BYOK_STORAGE_KEY)
+    if (!raw) return ''
+    const parsed = JSON.parse(raw) as { apiKey?: unknown }
+    return typeof parsed?.apiKey === 'string' ? parsed.apiKey : ''
+  } catch {
+    return ''
+  }
+}
+
 function loadByokSettings(): ByokSettingsState {
   try {
     const raw = localStorage.getItem(BYOK_STORAGE_KEY)
@@ -352,11 +371,72 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
     }
   }
 
+  let byokKeyEditedInSession = false
+  let pendingByokVaultKey: string | null = null
+  let activeByokVaultWrite: Promise<void> | null = null
+
   const persistByok = () => {
     try {
+      if (hasElectronByokVault()) {
+        // 桌面端仅在 localStorage 保留非敏感路由元数据，API Key 独立交由主进程 safeStorage 落盘
+        const { enabled, providerName, baseUrl, modelId } = byokConfig.value
+        localStorage.setItem(
+          BYOK_STORAGE_KEY,
+          JSON.stringify({ enabled, providerName, baseUrl, modelId }),
+        )
+        return
+      }
       localStorage.setItem(BYOK_STORAGE_KEY, JSON.stringify(byokConfig.value))
     } catch {
       // 忽略本地存储异常
+    }
+  }
+
+  const scheduleByokVaultWrite = (nextKey: string): Promise<void> => {
+    if (!hasElectronByokVault()) return Promise.resolve()
+    pendingByokVaultKey = nextKey
+    if (activeByokVaultWrite) return activeByokVaultWrite
+    activeByokVaultWrite = (async () => {
+      while (pendingByokVaultKey !== null) {
+        const target = pendingByokVaultKey
+        pendingByokVaultKey = null
+        if (target.trim()) {
+          await window.erjCodeAPI?.saveByokApiKey(target).catch(() => undefined)
+        } else {
+          await window.erjCodeAPI?.clearByokApiKey().catch(() => undefined)
+        }
+      }
+    })().finally(() => {
+      activeByokVaultWrite = null
+    })
+    return activeByokVaultWrite
+  }
+
+  /**
+   * 启动阶段恢复桌面端加密存储的 BYOK API Key，或将历史 localStorage 明文密钥平滑迁移并擦除
+   */
+  const initByokCredentials = async (): Promise<void> => {
+    if (!hasElectronByokVault()) return
+    const legacyKey = readLegacyPlaintextByokKey()
+    if (legacyKey.trim()) {
+      if (!byokKeyEditedInSession) {
+        byokConfig.value = { ...byokConfig.value, apiKey: legacyKey }
+      }
+      const saved = await window.erjCodeAPI
+        ?.saveByokApiKey(legacyKey)
+        .catch(() => null)
+      if (saved?.persisted) {
+        persistByok()
+      }
+      return
+    }
+
+    const vaultKey = await window.erjCodeAPI?.loadByokApiKey().catch(() => null)
+    if (!byokKeyEditedInSession && typeof vaultKey === 'string' && vaultKey.length > 0) {
+      byokConfig.value = {
+        ...byokConfig.value,
+        apiKey: vaultKey,
+      }
     }
   }
 
@@ -508,11 +588,18 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
   }
 
   const updateByokConfig = (patch: Partial<ByokSettingsState>) => {
+    const hasKeyChange = Object.prototype.hasOwnProperty.call(patch, 'apiKey')
+    if (hasKeyChange) {
+      byokKeyEditedInSession = true
+    }
     byokConfig.value = {
       ...byokConfig.value,
       ...patch,
     }
     persistByok()
+    if (hasKeyChange) {
+      void scheduleByokVaultWrite(byokConfig.value.apiKey)
+    }
   }
 
   const openSecondarySessionPane = (payload: SecondarySessionPaneState) => {
@@ -590,6 +677,7 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
     zoomIn,
     zoomOut,
     resetZoom,
+    initByokCredentials,
     updateByokConfig,
     updateDualModelConfig,
     openSecondarySessionPane,

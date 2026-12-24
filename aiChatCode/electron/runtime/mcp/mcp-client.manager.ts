@@ -28,6 +28,7 @@ import type {
 } from '../../ipc/protocol'
 import type { ILocalTool, LocalToolResult } from '../tools/tool.interface'
 import type { ToolRegistryService } from '../tools/tool-registry.service'
+import type { SecretCipherAdapter } from '../security/secret-cipher'
 import {
   McpConfigStore,
   parseStandardMcpJson,
@@ -323,8 +324,9 @@ export class McpClientManager {
     private readonly onStateChanged?: (servers: McpServerRuntimeState[]) => void,
     defaultCwd = process.cwd(),
     onLogsAppended?: (entries: McpLogEntry[]) => void,
+    secretCipher?: SecretCipherAdapter,
   ) {
-    this.configStore = new McpConfigStore(storageBaseDir)
+    this.configStore = new McpConfigStore(storageBaseDir, secretCipher)
     this.logBuffer = new McpLogBuffer(onLogsAppended)
     this.defaultCwd = defaultCwd
   }

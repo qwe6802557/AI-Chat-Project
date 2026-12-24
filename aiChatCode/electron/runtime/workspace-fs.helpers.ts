@@ -5,6 +5,7 @@ import fg from 'fast-glob'
 import ignore from 'ignore'
 import type {
   LocalImageMimeType,
+  WorkspaceBinaryFilePayload,
   WorkspaceImageFilePayload,
   WorkspaceSearchMatch,
   WorkspaceSymbolMatch,
@@ -655,6 +656,40 @@ export async function readWorkspaceImageFile(
     relativePath,
     name: path.basename(relativePath),
     mimeType,
+    dataBase64: buf.toString('base64'),
+    sizeBytes: buf.byteLength,
+  }
+}
+
+const DEFAULT_MAX_WORKSPACE_BINARY_BYTES = 20 * 1024 * 1024
+
+/**
+ * 在工作区沙箱内读取通用二进制或文本文件载荷（默认阻断敏感凭据并前置校验体积上限）
+ */
+export async function readWorkspaceBinaryFile(
+  guard: WorkspaceGuard,
+  reqRelativePath: string,
+  maxBytes = DEFAULT_MAX_WORKSPACE_BINARY_BYTES,
+): Promise<WorkspaceBinaryFilePayload> {
+  const { absolutePath, relativePath } = guard.resolveSafePath(reqRelativePath)
+  const stat = await fsp.stat(absolutePath)
+  if (!stat.isFile()) {
+    throw new Error(`路径不是有效文件：${relativePath}`)
+  }
+  if (stat.size === 0) {
+    throw new Error(`文件 ${path.basename(relativePath)} 内容为空`)
+  }
+  if (stat.size > maxBytes) {
+    const limitMb = Math.round(maxBytes / (1024 * 1024))
+    const actualMb = (stat.size / (1024 * 1024)).toFixed(1)
+    throw new Error(
+      `文件 ${path.basename(relativePath)} 超过单文件 ${limitMb} MB 上限（当前 ${actualMb} MB）`,
+    )
+  }
+  const buf = await fsp.readFile(absolutePath)
+  return {
+    relativePath,
+    name: path.basename(relativePath),
     dataBase64: buf.toString('base64'),
     sizeBytes: buf.byteLength,
   }

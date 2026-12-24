@@ -865,6 +865,16 @@ export interface WorkspaceImageFilePayload {
 }
 
 /**
+ * 在工作区沙箱内读取通用二进制/文本文件返回的原始数据载荷
+ */
+export interface WorkspaceBinaryFilePayload {
+  relativePath: string
+  name: string
+  dataBase64: string
+  sizeBytes: number
+}
+
+/**
  * 通用非图片文件附件分类与来源
  */
 export type LocalFileCategory =
@@ -1414,6 +1424,7 @@ export type RuntimeRequest =
       attachmentFileName?: string
       sourcePath?: string
       dataBase64?: string
+      workspaceRelativePath?: string
       name?: string
       sheet?: string
       maxRows?: number

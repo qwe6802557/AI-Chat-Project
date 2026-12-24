@@ -17,6 +17,11 @@ import {
   type UtilityProcess,
 } from 'electron'
 import {
+  attachSecretCipherHost,
+  createSafeStorageCipher,
+  EncryptedSecretFileVault,
+} from './runtime/security/secret-cipher'
+import {
   DesktopUpdaterService,
   type DesktopUpdateDownloadPayload,
 } from './updater/desktop-updater.service'
@@ -67,6 +72,19 @@ interface StoredCredentials {
 
 function getCredentialsFilePath(): string {
   return path.join(app.getPath('userData'), 'credentials.json')
+}
+
+const mainSecretCipher = createSafeStorageCipher(safeStorage)
+let byokSecretVault: EncryptedSecretFileVault | null = null
+
+function getByokSecretVault(): EncryptedSecretFileVault {
+  if (!byokSecretVault) {
+    byokSecretVault = new EncryptedSecretFileVault(
+      path.join(app.getPath('userData'), 'byok-credentials.json'),
+      safeStorage,
+    )
+  }
+  return byokSecretVault
 }
 
 function getDesktopUpdater(): DesktopUpdaterService {
@@ -127,6 +145,7 @@ function ensureRuntimeProcess(): UtilityProcess {
     },
   })
   runtimeProcess = proc
+  attachSecretCipherHost(proc, mainSecretCipher)
   proc.on('exit', (code) => {
     if (runtimeProcess === proc) {
       runtimeProcess = null
@@ -292,6 +311,18 @@ function registerIpcHandlers(): void {
   ipcMain.handle('erj-code:clear-credentials', async () => {
     await fs.rm(getCredentialsFilePath(), { force: true })
     return true
+  })
+
+  ipcMain.handle('erj-code:save-byok-key', async (_event, apiKey: string) => {
+    return getByokSecretVault().save(typeof apiKey === 'string' ? apiKey : '')
+  })
+
+  ipcMain.handle('erj-code:load-byok-key', async () => {
+    return getByokSecretVault().load()
+  })
+
+  ipcMain.handle('erj-code:clear-byok-key', async () => {
+    return getByokSecretVault().clear()
   })
 
   ipcMain.handle('erj-code:get-app-version', () => app.getVersion())

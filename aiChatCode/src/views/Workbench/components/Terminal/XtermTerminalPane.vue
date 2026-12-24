@@ -14,6 +14,7 @@ import { useAppearanceStore } from '@/stores/appearance'
 import { useSshStore } from '@/stores/ssh'
 import { useTerminalStore, type TerminalThemeMode } from '@/stores/terminal'
 import { useWorkspaceStore } from '@/stores/workspace'
+import { normalizeWorkspaceKey } from '../../../../../electron/ipc/workspace-uri'
 
 const CERAMIC_LIGHT_THEME: ITheme = {
   background: '#F7F9FC',
@@ -74,33 +75,69 @@ let fitAddon: FitAddon | null = null
 let resizeObserver: ResizeObserver | null = null
 let unsubscribeRuntime: (() => void) | null = null
 let unsubscribeReconnected: (() => void) | null = null
+let ptyCreateSeq = 0
+
+const normalizeRootKey = (raw: string): string =>
+  normalizeWorkspaceKey(raw, { caseInsensitiveLocal: true })
+
+const killActivePtyIfPresent = async () => {
+  const prevId = terminalStore.activeTerminalId
+  if (!prevId) return
+  terminalStore.activeTerminalId = null
+  await runtimeBridge
+    .invoke({
+      type: 'terminal:kill',
+      terminalId: prevId,
+    })
+    .catch(() => undefined)
+}
 
 const resolveTheme = (mode: TerminalThemeMode): ITheme =>
   mode === 'slate-dark' ? SLATE_DARK_THEME : CERAMIC_LIGHT_THEME
 
 const createPtySession = async () => {
   if (!runtimeBridge.isElectronRuntimeAvailable() || !term) return
-  if (terminalStore.activeTerminalId) {
-    await runtimeBridge
-      .invoke({
-        type: 'terminal:kill',
-        terminalId: terminalStore.activeTerminalId,
-      })
-      .catch(() => undefined)
+  const seq = ++ptyCreateSeq
+  await killActivePtyIfPresent()
+
+  const pendingHostId = workspaceStore.activeSshHostId
+  if (
+    workspaceStore.isPendingRemote ||
+    Boolean(pendingHostId && !sshStore.isHostConnected(pendingHostId))
+  ) {
+    terminalStore.sshHostId = pendingHostId
+    terminalStore.boundWorkspaceRoot = ''
+    terminalStore.exited = true
+    return
   }
 
+  const expectedRoot = workspaceStore.workspaceRoot
   const res = await runtimeBridge.invoke<{
     terminalId: string
     backendName: 'node-pty' | 'spawn'
     sshHostId?: string
+    workspaceRoot?: string
   }>({
     type: 'terminal:create',
     cols: term.cols || 100,
     rows: term.rows || 14,
   })
+
+  // 并发切换工作区时回收晚到的过期 PTY，防止孤儿进程与目录句柄残留
+  if (!term || seq !== ptyCreateSeq) {
+    void runtimeBridge
+      .invoke({
+        type: 'terminal:kill',
+        terminalId: res.terminalId,
+      })
+      .catch(() => undefined)
+    return
+  }
+
   terminalStore.activeTerminalId = res.terminalId
   terminalStore.backendLabel = res.backendName
   terminalStore.sshHostId = res.sshHostId ?? null
+  terminalStore.boundWorkspaceRoot = res.workspaceRoot ?? expectedRoot
   terminalStore.exited = false
 }
 
@@ -143,16 +180,68 @@ watch(
 )
 
 watch(
-  () => workspaceStore.activeSshHostId,
-  (nextHostId, prevHostId) => {
-    if (nextHostId === prevHostId || !term || !runtimeBridge.isElectronRuntimeAvailable()) return
-    if (terminalStore.sshHostId === nextHostId) return
-    if (nextHostId && !sshStore.isHostConnected(nextHostId)) return
-    term.writeln(
-      nextHostId
-        ? `\r\n[已切换至 SSH 工作区，正在重新打开远端终端 ${sshStore.getHostLabel(nextHostId)}...]`
-        : '\r\n[已切换至本机工作区，正在重新打开本地终端...]',
-    )
+  () => [workspaceStore.workspaceRoot, workspaceStore.isPendingRemote] as const,
+  ([nextRoot, nextPending]) => {
+    if (!term || !runtimeBridge.isElectronRuntimeAvailable()) return
+    const trimmedRoot = nextRoot.trim()
+    const nextHostId = workspaceStore.activeSshHostId
+
+    if (!trimmedRoot) {
+      if (
+        terminalStore.activeTerminalId ||
+        terminalStore.boundWorkspaceRoot ||
+        terminalStore.sshHostId
+      ) {
+        ptyCreateSeq += 1
+        terminalStore.boundWorkspaceRoot = ''
+        terminalStore.sshHostId = null
+        terminalStore.exited = false
+        terminalStore.clearRecentOutput()
+        void killActivePtyIfPresent()
+      }
+      return
+    }
+
+    if (nextPending || Boolean(nextHostId && !sshStore.isHostConnected(nextHostId))) {
+      if (
+        !terminalStore.activeTerminalId &&
+        terminalStore.exited &&
+        terminalStore.sshHostId === nextHostId &&
+        !terminalStore.boundWorkspaceRoot
+      ) {
+        return
+      }
+      ptyCreateSeq += 1
+      terminalStore.boundWorkspaceRoot = ''
+      terminalStore.sshHostId = nextHostId
+      terminalStore.exited = true
+      terminalStore.clearRecentOutput()
+      void killActivePtyIfPresent()
+      term.writeln('\r\n[已切换至待连接的 SSH 工作区，完成主机连接后将自动打开远端终端]')
+      return
+    }
+
+    const nextKey = normalizeRootKey(trimmedRoot)
+    const boundKey = normalizeRootKey(terminalStore.boundWorkspaceRoot)
+    if (
+      nextKey === boundKey &&
+      Boolean(terminalStore.activeTerminalId) &&
+      !terminalStore.exited
+    ) {
+      return
+    }
+
+    terminalStore.clearRecentOutput()
+    if (nextHostId) {
+      const hostLabel = sshStore.getHostLabel(nextHostId)
+      const remoteDir = workspaceStore.activeRemotePath || trimmedRoot
+      term.writeln(
+        `\r\n[已切换至 SSH 工作区 ${hostLabel}:${remoteDir}，正在重新打开远端终端...]`,
+      )
+    } else {
+      term.writeln(`\r\n[已切换工作区至 ${trimmedRoot}，正在重新打开本地终端...]`)
+    }
+
     void createPtySession().catch((err) => {
       terminalStore.exited = true
       term?.writeln(`[终端重建失败] ${err instanceof Error ? err.message : String(err)}`)
@@ -213,13 +302,16 @@ onMounted(async () => {
           : `\r\n[终端进程已退出，退出码 ${evt.exitCode}]`,
       )
       terminalStore.activeTerminalId = null
+      terminalStore.boundWorkspaceRoot = ''
       terminalStore.exited = true
     }
   })
 
   unsubscribeReconnected = runtimeBridge.onReconnected(() => {
     // 旧 UtilityProcess 消亡后其终端 ID 已失效，置空后等待工作区根目录恢复完成再重建 PTY
+    ptyCreateSeq += 1
     terminalStore.activeTerminalId = null
+    terminalStore.boundWorkspaceRoot = ''
     terminalStore.exited = false
     if (workspaceStore.isPendingRemote) {
       terminalStore.exited = true
@@ -242,9 +334,20 @@ onMounted(async () => {
   resizeObserver.observe(containerRef.value)
 
   if (runtimeBridge.isElectronRuntimeAvailable()) {
-    await createPtySession().catch((err) => {
-      term?.writeln(`[终端初始化失败] ${err instanceof Error ? err.message : String(err)}`)
-    })
+    const initialHostId = workspaceStore.activeSshHostId
+    if (
+      workspaceStore.isPendingRemote ||
+      Boolean(initialHostId && !sshStore.isHostConnected(initialHostId))
+    ) {
+      terminalStore.sshHostId = initialHostId
+      terminalStore.boundWorkspaceRoot = ''
+      terminalStore.exited = true
+      term.writeln('[当前 SSH 工作区尚未连接，完成主机连接后将自动打开远端终端]')
+    } else {
+      await createPtySession().catch((err) => {
+        term?.writeln(`[终端初始化失败] ${err instanceof Error ? err.message : String(err)}`)
+      })
+    }
   } else {
     terminalStore.backendLabel = 'node-pty'
     term.writeln('\x1b[1;34mPS D:\\aiChatProjects>\x1b[0m npm test -- code-gateway.spec.ts')
@@ -256,9 +359,11 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  ptyCreateSeq += 1
   resizeObserver?.disconnect()
   unsubscribeRuntime?.()
   unsubscribeReconnected?.()
+  terminalStore.boundWorkspaceRoot = ''
   if (terminalStore.activeTerminalId) {
     void runtimeBridge
       .invoke({
