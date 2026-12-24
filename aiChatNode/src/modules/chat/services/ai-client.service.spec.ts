@@ -16,6 +16,11 @@ import type { GeminiAdapter } from '../adapters/gemini.adapter';
 import { DynamicOpenAIAdapterRegistry } from '../adapters/openai-compatible.adapter';
 import type { CompletionChunk } from '../types/completion.types';
 import { AIClientService } from './ai-client.service';
+import { AiAdapterRouterService } from './ai-adapter-router.service';
+import { ProviderCircuitHealthService } from './provider-circuit-health.service';
+import { ModelFailoverResolverService } from './model-failover-resolver.service';
+import { ReasoningStreamNormalizerService } from './reasoning-stream-normalizer.service';
+import { ProviderProbeService } from './provider-probe.service';
 
 async function* createAsyncChunks(
   chunks: CompletionChunk[],
@@ -35,11 +40,18 @@ const asModel = (fixture: Record<string, unknown>): AiModel =>
   fixture as unknown as AiModel;
 
 describe('AIClientService', () => {
-  const claudeCreateChatCompletionMock =
-    jest.fn<ReturnType<ClaudeAdapter['createChatCompletion']>, Parameters<ClaudeAdapter['createChatCompletion']>>();
-  const claudeCreateStreamChatCompletionMock =
-    jest.fn<ReturnType<ClaudeAdapter['createStreamChatCompletion']>, Parameters<ClaudeAdapter['createStreamChatCompletion']>>();
-  const claudeHealthCheckMock = jest.fn<ReturnType<ClaudeAdapter['healthCheck']>, Parameters<ClaudeAdapter['healthCheck']>>();
+  const claudeCreateChatCompletionMock = jest.fn<
+    ReturnType<ClaudeAdapter['createChatCompletion']>,
+    Parameters<ClaudeAdapter['createChatCompletion']>
+  >();
+  const claudeCreateStreamChatCompletionMock = jest.fn<
+    ReturnType<ClaudeAdapter['createStreamChatCompletion']>,
+    Parameters<ClaudeAdapter['createStreamChatCompletion']>
+  >();
+  const claudeHealthCheckMock = jest.fn<
+    ReturnType<ClaudeAdapter['healthCheck']>,
+    Parameters<ClaudeAdapter['healthCheck']>
+  >();
   const claudeAdapter: Pick<
     ClaudeAdapter,
     | 'providerName'
@@ -54,11 +66,18 @@ describe('AIClientService', () => {
     createStreamChatCompletion: claudeCreateStreamChatCompletionMock,
     healthCheck: claudeHealthCheckMock,
   };
-  const zaiwenCreateChatCompletionMock =
-    jest.fn<ReturnType<ZaiwenAdapter['createChatCompletion']>, Parameters<ZaiwenAdapter['createChatCompletion']>>();
-  const zaiwenCreateStreamChatCompletionMock =
-    jest.fn<ReturnType<ZaiwenAdapter['createStreamChatCompletion']>, Parameters<ZaiwenAdapter['createStreamChatCompletion']>>();
-  const zaiwenHealthCheckMock = jest.fn<ReturnType<ZaiwenAdapter['healthCheck']>, Parameters<ZaiwenAdapter['healthCheck']>>();
+  const zaiwenCreateChatCompletionMock = jest.fn<
+    ReturnType<ZaiwenAdapter['createChatCompletion']>,
+    Parameters<ZaiwenAdapter['createChatCompletion']>
+  >();
+  const zaiwenCreateStreamChatCompletionMock = jest.fn<
+    ReturnType<ZaiwenAdapter['createStreamChatCompletion']>,
+    Parameters<ZaiwenAdapter['createStreamChatCompletion']>
+  >();
+  const zaiwenHealthCheckMock = jest.fn<
+    ReturnType<ZaiwenAdapter['healthCheck']>,
+    Parameters<ZaiwenAdapter['healthCheck']>
+  >();
   const zaiwenAdapter: Pick<
     ZaiwenAdapter,
     | 'providerName'
@@ -73,11 +92,18 @@ describe('AIClientService', () => {
     createStreamChatCompletion: zaiwenCreateStreamChatCompletionMock,
     healthCheck: zaiwenHealthCheckMock,
   };
-  const grok2apiCreateChatCompletionMock =
-    jest.fn<ReturnType<Grok2APIAdapter['createChatCompletion']>, Parameters<Grok2APIAdapter['createChatCompletion']>>();
-  const grok2apiCreateStreamChatCompletionMock =
-    jest.fn<ReturnType<Grok2APIAdapter['createStreamChatCompletion']>, Parameters<Grok2APIAdapter['createStreamChatCompletion']>>();
-  const grok2apiHealthCheckMock = jest.fn<ReturnType<Grok2APIAdapter['healthCheck']>, Parameters<Grok2APIAdapter['healthCheck']>>();
+  const grok2apiCreateChatCompletionMock = jest.fn<
+    ReturnType<Grok2APIAdapter['createChatCompletion']>,
+    Parameters<Grok2APIAdapter['createChatCompletion']>
+  >();
+  const grok2apiCreateStreamChatCompletionMock = jest.fn<
+    ReturnType<Grok2APIAdapter['createStreamChatCompletion']>,
+    Parameters<Grok2APIAdapter['createStreamChatCompletion']>
+  >();
+  const grok2apiHealthCheckMock = jest.fn<
+    ReturnType<Grok2APIAdapter['healthCheck']>,
+    Parameters<Grok2APIAdapter['healthCheck']>
+  >();
   const grok2apiAdapter: Pick<
     Grok2APIAdapter,
     | 'providerName'
@@ -134,10 +160,14 @@ describe('AIClientService', () => {
     createStreamChatCompletion: jest.fn(),
     healthCheck: jest.fn(),
   };
-  const xfyunCreateChatCompletionMock =
-    jest.fn<ReturnType<XfyunMaaSAdapter['createChatCompletion']>, Parameters<XfyunMaaSAdapter['createChatCompletion']>>();
-  const xfyunCreateStreamChatCompletionMock =
-    jest.fn<ReturnType<XfyunMaaSAdapter['createStreamChatCompletion']>, Parameters<XfyunMaaSAdapter['createStreamChatCompletion']>>();
+  const xfyunCreateChatCompletionMock = jest.fn<
+    ReturnType<XfyunMaaSAdapter['createChatCompletion']>,
+    Parameters<XfyunMaaSAdapter['createChatCompletion']>
+  >();
+  const xfyunCreateStreamChatCompletionMock = jest.fn<
+    ReturnType<XfyunMaaSAdapter['createStreamChatCompletion']>,
+    Parameters<XfyunMaaSAdapter['createStreamChatCompletion']>
+  >();
   const xfyunMaaSAdapter: Pick<
     XfyunMaaSAdapter,
     | 'providerName'
@@ -166,10 +196,18 @@ describe('AIClientService', () => {
     createStreamChatCompletion: jest.fn(),
     healthCheck: jest.fn(),
   };
-  const findByModelIdMock = jest.fn<ReturnType<AiModelService['findByModelId']>, Parameters<AiModelService['findByModelId']>>();
-  const findActiveModelsMock = jest.fn<ReturnType<AiModelService['findActiveModels']>, Parameters<AiModelService['findActiveModels']>>();
-  const findExistingModelIdsMock =
-    jest.fn<ReturnType<AiModelService['findExistingModelIds']>, Parameters<AiModelService['findExistingModelIds']>>();
+  const findByModelIdMock = jest.fn<
+    ReturnType<AiModelService['findByModelId']>,
+    Parameters<AiModelService['findByModelId']>
+  >();
+  const findActiveModelsMock = jest.fn<
+    ReturnType<AiModelService['findActiveModels']>,
+    Parameters<AiModelService['findActiveModels']>
+  >();
+  const findExistingModelIdsMock = jest.fn<
+    ReturnType<AiModelService['findExistingModelIds']>,
+    Parameters<AiModelService['findExistingModelIds']>
+  >();
   const aiModelService: Pick<
     AiModelService,
     'findByModelId' | 'findActiveModels' | 'findExistingModelIds'
@@ -178,11 +216,18 @@ describe('AIClientService', () => {
     findActiveModels: findActiveModelsMock,
     findExistingModelIds: findExistingModelIdsMock,
   };
-  const incrementAccessCountMock =
-    jest.fn<ReturnType<AiProviderService['incrementAccessCount']>, Parameters<AiProviderService['incrementAccessCount']>>();
-  const findAllProvidersMock = jest.fn<ReturnType<AiProviderService['findAll']>, Parameters<AiProviderService['findAll']>>();
-  const findOneWithSecretMock =
-    jest.fn<ReturnType<AiProviderService['findOneWithSecret']>, Parameters<AiProviderService['findOneWithSecret']>>();
+  const incrementAccessCountMock = jest.fn<
+    ReturnType<AiProviderService['incrementAccessCount']>,
+    Parameters<AiProviderService['incrementAccessCount']>
+  >();
+  const findAllProvidersMock = jest.fn<
+    ReturnType<AiProviderService['findAll']>,
+    Parameters<AiProviderService['findAll']>
+  >();
+  const findOneWithSecretMock = jest.fn<
+    ReturnType<AiProviderService['findOneWithSecret']>,
+    Parameters<AiProviderService['findOneWithSecret']>
+  >();
   const aiProviderService: Pick<
     AiProviderService,
     | 'incrementAccessCount'
@@ -195,9 +240,18 @@ describe('AIClientService', () => {
     findAllWithSecrets: findAllProvidersMock,
     findOneWithSecret: findOneWithSecretMock,
   };
-  const redisGetMock = jest.fn<ReturnType<RedisService['get']>, Parameters<RedisService['get']>>();
-  const redisSetMock = jest.fn<ReturnType<RedisService['set']>, Parameters<RedisService['set']>>();
-  const redisDelMock = jest.fn<ReturnType<RedisService['del']>, Parameters<RedisService['del']>>();
+  const redisGetMock = jest.fn<
+    ReturnType<RedisService['get']>,
+    Parameters<RedisService['get']>
+  >();
+  const redisSetMock = jest.fn<
+    ReturnType<RedisService['set']>,
+    Parameters<RedisService['set']>
+  >();
+  const redisDelMock = jest.fn<
+    ReturnType<RedisService['del']>,
+    Parameters<RedisService['del']>
+  >();
   const redisService: Pick<RedisService, 'get' | 'set' | 'del'> = {
     get: redisGetMock,
     set: redisSetMock,
@@ -215,7 +269,7 @@ describe('AIClientService', () => {
     jest.clearAllMocks();
     configGetMock.mockReturnValue(undefined);
     redisDelMock.mockResolvedValue(1);
-    service = new AIClientService(
+    const adapterRouter = new AiAdapterRouterService(
       claudeAdapter as ClaudeAdapter,
       zaiwenAdapter as ZaiwenAdapter,
       grok2apiAdapter as Grok2APIAdapter,
@@ -224,23 +278,53 @@ describe('AIClientService', () => {
       ofmAdapter as OFMAdapter,
       xfyunMaaSAdapter as XfyunMaaSAdapter,
       geminiAdapter as GeminiAdapter,
-      aiModelService as AiModelService,
+      dynamicRegistry,
+    );
+    const circuitHealth = new ProviderCircuitHealthService(
       aiProviderService as AiProviderService,
       redisService as RedisService,
+      adapterRouter,
+    );
+    const reasoningNormalizer = new ReasoningStreamNormalizerService(
       configService as ConfigService,
-      undefined,
-      dynamicRegistry,
+    );
+    const failoverResolver = new ModelFailoverResolverService(
+      aiModelService as AiModelService,
+      aiProviderService as AiProviderService,
+      adapterRouter,
+      circuitHealth,
+      reasoningNormalizer,
+    );
+    const providerProbe = new ProviderProbeService(
+      aiModelService as AiModelService,
+      aiProviderService as AiProviderService,
+      adapterRouter,
+    );
+    service = new AIClientService(
+      aiModelService as AiModelService,
+      aiProviderService as AiProviderService,
+      adapterRouter,
+      circuitHealth,
+      failoverResolver,
+      reasoningNormalizer,
+      providerProbe,
     );
   });
 
   it('decorates non-stream usage with estimated cost', async () => {
-    findByModelIdMock.mockResolvedValue(asModel({
-      isActive: true,
-      inputPrice: 0.5,
-      outputPrice: 2,
-      provider: asProvider({ id: 'provider-1', name: 'Zaiwen', isActive: true }),
-      modelName: 'GLM-5',
-    }));
+    findByModelIdMock.mockResolvedValue(
+      asModel({
+        isActive: true,
+        inputPrice: 0.5,
+        outputPrice: 2,
+        provider: asProvider({
+          id: 'provider-1',
+          name: 'Zaiwen',
+          isActive: true,
+        }),
+        modelName: 'GLM-5',
+      }),
+    );
     zaiwenCreateChatCompletionMock.mockResolvedValue({
       content: 'ok',
       model: 'GLM-5',
@@ -264,13 +348,19 @@ describe('AIClientService', () => {
   });
 
   it('strips leading think block from non-stream content', async () => {
-    findByModelIdMock.mockResolvedValue(asModel({
-      isActive: true,
-      inputPrice: 0.5,
-      outputPrice: 2,
-      provider: asProvider({ id: 'provider-1', name: 'Zaiwen', isActive: true }),
-      modelName: 'GLM-5',
-    }));
+    findByModelIdMock.mockResolvedValue(
+      asModel({
+        isActive: true,
+        inputPrice: 0.5,
+        outputPrice: 2,
+        provider: asProvider({
+          id: 'provider-1',
+          name: 'Zaiwen',
+          isActive: true,
+        }),
+        modelName: 'GLM-5',
+      }),
+    );
     zaiwenCreateChatCompletionMock.mockResolvedValue({
       content: '<think>\n内部推理\n</think>\n最终答案',
       model: 'GLM-5',
@@ -293,15 +383,24 @@ describe('AIClientService', () => {
       return undefined;
     });
     const logSpy = jest
-      .spyOn((service as unknown as { logger: { log: jest.Mock } }).logger, 'log')
+      .spyOn(
+        (service as unknown as { logger: { log: jest.Mock } }).logger,
+        'log',
+      )
       .mockImplementation(jest.fn());
-    findByModelIdMock.mockResolvedValue(asModel({
-      isActive: true,
-      inputPrice: 0.5,
-      outputPrice: 2,
-      provider: asProvider({ id: 'provider-1', name: 'Zaiwen', isActive: true }),
-      modelName: 'GLM-5',
-    }));
+    findByModelIdMock.mockResolvedValue(
+      asModel({
+        isActive: true,
+        inputPrice: 0.5,
+        outputPrice: 2,
+        provider: asProvider({
+          id: 'provider-1',
+          name: 'Zaiwen',
+          isActive: true,
+        }),
+        modelName: 'GLM-5',
+      }),
+    );
     zaiwenCreateChatCompletionMock.mockResolvedValue({
       content: '<think>\n内部推理\n</think>\n最终答案',
       model: 'GLM-5',
@@ -320,13 +419,19 @@ describe('AIClientService', () => {
   });
 
   it('decorates stream usage with estimated cost', async () => {
-    findByModelIdMock.mockResolvedValue(asModel({
-      isActive: true,
-      inputPrice: 0.5,
-      outputPrice: 2,
-      provider: asProvider({ id: 'provider-1', name: 'Zaiwen', isActive: true }),
-      modelName: 'GLM-5',
-    }));
+    findByModelIdMock.mockResolvedValue(
+      asModel({
+        isActive: true,
+        inputPrice: 0.5,
+        outputPrice: 2,
+        provider: asProvider({
+          id: 'provider-1',
+          name: 'Zaiwen',
+          isActive: true,
+        }),
+        modelName: 'GLM-5',
+      }),
+    );
     zaiwenCreateStreamChatCompletionMock.mockResolvedValue(
       createAsyncChunks([
         {
@@ -364,13 +469,19 @@ describe('AIClientService', () => {
   });
 
   it('filters leading think content from stream chunks', async () => {
-    findByModelIdMock.mockResolvedValue(asModel({
-      isActive: true,
-      inputPrice: 0.5,
-      outputPrice: 2,
-      provider: asProvider({ id: 'provider-1', name: 'Zaiwen', isActive: true }),
-      modelName: 'GLM-5',
-    }));
+    findByModelIdMock.mockResolvedValue(
+      asModel({
+        isActive: true,
+        inputPrice: 0.5,
+        outputPrice: 2,
+        provider: asProvider({
+          id: 'provider-1',
+          name: 'Zaiwen',
+          isActive: true,
+        }),
+        modelName: 'GLM-5',
+      }),
+    );
     zaiwenCreateStreamChatCompletionMock.mockResolvedValue(
       createAsyncChunks([
         {
@@ -413,11 +524,17 @@ describe('AIClientService', () => {
   });
 
   it('throws when provider is disabled', async () => {
-    findByModelIdMock.mockResolvedValue(asModel({
-      isActive: true,
-      provider: asProvider({ id: 'provider-1', name: 'Zaiwen', isActive: false }),
-      modelName: 'GLM-5',
-    }));
+    findByModelIdMock.mockResolvedValue(
+      asModel({
+        isActive: true,
+        provider: asProvider({
+          id: 'provider-1',
+          name: 'Zaiwen',
+          isActive: false,
+        }),
+        modelName: 'GLM-5',
+      }),
+    );
 
     await expect(
       service.createStreamChatCompletion('GLM-5', []),
@@ -545,14 +662,20 @@ describe('AIClientService', () => {
     });
 
     it('主模型发生 429 限流时自动无感降级至同级备用模型并返回 failover 标识', async () => {
-      findByModelIdMock.mockResolvedValue(asModel({
-        isActive: true,
-        inputPrice: 0.5,
-        outputPrice: 2,
-        provider: asProvider({ id: 'provider-1', name: 'Zaiwen', isActive: true }),
-        modelName: 'GLM-5',
-        modelId: 'GLM-5',
-      }));
+      findByModelIdMock.mockResolvedValue(
+        asModel({
+          isActive: true,
+          inputPrice: 0.5,
+          outputPrice: 2,
+          provider: asProvider({
+            id: 'provider-1',
+            name: 'Zaiwen',
+            isActive: true,
+          }),
+          modelName: 'GLM-5',
+          modelId: 'GLM-5',
+        }),
+      );
 
       // 主通道抛出 429 限流异常
       zaiwenCreateChatCompletionMock.mockRejectedValueOnce(
@@ -568,7 +691,11 @@ describe('AIClientService', () => {
           isActive: true,
           inputPrice: 1,
           outputPrice: 3,
-          provider: asProvider({ id: 'provider-claude', name: 'Claude', isActive: true }),
+          provider: asProvider({
+            id: 'provider-claude',
+            name: 'Claude',
+            isActive: true,
+          }),
         } as any,
       ]);
 
@@ -599,14 +726,20 @@ describe('AIClientService', () => {
     });
 
     it('流式模式下主模型故障时通过 failover_notice 无感热切换至备用通道', async () => {
-      findByModelIdMock.mockResolvedValue(asModel({
-        isActive: true,
-        inputPrice: 0.5,
-        outputPrice: 2,
-        provider: asProvider({ id: 'provider-1', name: 'Zaiwen', isActive: true }),
-        modelName: 'GLM-5',
-        modelId: 'GLM-5',
-      }));
+      findByModelIdMock.mockResolvedValue(
+        asModel({
+          isActive: true,
+          inputPrice: 0.5,
+          outputPrice: 2,
+          provider: asProvider({
+            id: 'provider-1',
+            name: 'Zaiwen',
+            isActive: true,
+          }),
+          modelName: 'GLM-5',
+          modelId: 'GLM-5',
+        }),
+      );
 
       // 主通道抛出 502 Bad Gateway 异常
       zaiwenCreateStreamChatCompletionMock.mockRejectedValueOnce(
@@ -622,7 +755,11 @@ describe('AIClientService', () => {
           isActive: true,
           inputPrice: 1,
           outputPrice: 3,
-          provider: asProvider({ id: 'provider-claude', name: 'Claude', isActive: true }),
+          provider: asProvider({
+            id: 'provider-claude',
+            name: 'Claude',
+            isActive: true,
+          }),
         } as any,
       ]);
 
@@ -657,13 +794,19 @@ describe('AIClientService', () => {
     });
 
     it('正确路由 OurFreeModel 适配器并正常调用非流式请求', async () => {
-      findByModelIdMock.mockResolvedValue(asModel({
-        isActive: true,
-        inputPrice: 0,
-        outputPrice: 0,
-        provider: asProvider({ id: 'provider-ofm', name: 'OurFreeModel', isActive: true }),
-        modelName: 'DeepSeek-V4.1-Flash',
-      } as any));
+      findByModelIdMock.mockResolvedValue(
+        asModel({
+          isActive: true,
+          inputPrice: 0,
+          outputPrice: 0,
+          provider: asProvider({
+            id: 'provider-ofm',
+            name: 'OurFreeModel',
+            isActive: true,
+          }),
+          modelName: 'DeepSeek-V4.1-Flash',
+        } as any),
+      );
 
       (ofmAdapter.createChatCompletion as jest.Mock).mockResolvedValueOnce({
         content: 'Hello from OFM',
@@ -671,9 +814,10 @@ describe('AIClientService', () => {
         usage: { promptTokens: 10, completionTokens: 20, totalTokens: 30 },
       });
 
-      const response = await service.createChatCompletion('DeepSeek-V4.1-Flash', [
-        { role: 'user', content: 'hi' },
-      ]);
+      const response = await service.createChatCompletion(
+        'DeepSeek-V4.1-Flash',
+        [{ role: 'user', content: 'hi' }],
+      );
 
       expect(response.content).toBe('Hello from OFM');
       expect(ofmAdapter.createChatCompletion).toHaveBeenCalled();
@@ -696,14 +840,20 @@ describe('AIClientService', () => {
       expect(service.isTransientProviderError(error403En)).toBe(true);
       expect(service.isTransientProviderError(error403Zh)).toBe(true);
 
-      findByModelIdMock.mockResolvedValue(asModel({
-        isActive: true,
-        inputPrice: 0,
-        outputPrice: 0,
-        provider: asProvider({ id: 'provider-iflytek', name: 'iFLYTEK', isActive: true }),
-        modelName: 'Spark-X2.6',
-        modelId: 'spark-x2.6',
-      }));
+      findByModelIdMock.mockResolvedValue(
+        asModel({
+          isActive: true,
+          inputPrice: 0,
+          outputPrice: 0,
+          provider: asProvider({
+            id: 'provider-iflytek',
+            name: 'iFLYTEK',
+            isActive: true,
+          }),
+          modelName: 'Spark-X2.6',
+          modelId: 'spark-x2.6',
+        }),
+      );
 
       xfyunCreateStreamChatCompletionMock.mockRejectedValueOnce(error403Zh);
 
@@ -715,7 +865,11 @@ describe('AIClientService', () => {
           isActive: true,
           inputPrice: 0,
           outputPrice: 0,
-          provider: asProvider({ id: 'provider-gemini', name: 'Gemini', isActive: true }),
+          provider: asProvider({
+            id: 'provider-gemini',
+            name: 'Gemini',
+            isActive: true,
+          }),
         } as any,
         {
           id: 'model-claude',
@@ -724,7 +878,11 @@ describe('AIClientService', () => {
           isActive: true,
           inputPrice: 1,
           outputPrice: 3,
-          provider: asProvider({ id: 'provider-claude', name: 'Claude', isActive: true }),
+          provider: asProvider({
+            id: 'provider-claude',
+            name: 'Claude',
+            isActive: true,
+          }),
         } as any,
       ]);
 
@@ -755,7 +913,11 @@ describe('AIClientService', () => {
           modelName: 'Spark Text',
           isActive: true,
           supportsVision: false,
-          provider: asProvider({ id: 'p-iflytek', name: 'iFLYTEK', isActive: true }),
+          provider: asProvider({
+            id: 'p-iflytek',
+            name: 'iFLYTEK',
+            isActive: true,
+          }),
         } as any,
         {
           id: 'model-vision',
@@ -763,7 +925,11 @@ describe('AIClientService', () => {
           modelName: 'GLM-4V-Flash',
           isActive: true,
           supportsVision: true,
-          provider: asProvider({ id: 'p-zhipu', name: 'Zhipu', isActive: true }),
+          provider: asProvider({
+            id: 'p-zhipu',
+            name: 'Zhipu',
+            isActive: true,
+          }),
         } as any,
       ]);
 
@@ -781,7 +947,11 @@ describe('AIClientService', () => {
           modelName: 'Spark Text',
           isActive: true,
           supportsVision: false,
-          provider: asProvider({ id: 'p-iflytek', name: 'iFLYTEK', isActive: true }),
+          provider: asProvider({
+            id: 'p-iflytek',
+            name: 'iFLYTEK',
+            isActive: true,
+          }),
         } as any,
       ]);
 
@@ -814,24 +984,26 @@ describe('AIClientService', () => {
           healthCheck: jest.fn(),
         } as never);
 
-      findByModelIdMock.mockResolvedValue(asModel({
-        id: 'm-qiniu-glm54',
-        modelId: 'qiniu/glm-5.4',
-        upstreamModelId: 'GLM-5.4',
-        modelName: 'GLM-5.4',
-        isActive: true,
-        supportsReasoning: true,
-        inputPrice: 0.008,
-        outputPrice: 0.028,
-        provider: asProvider({
-          id: 'p-qiniu',
-          name: 'Qiniu',
-          adapterType: 'openai_compatible',
-          baseUrl: 'https://api.qnaigc.com/v1',
-          apiKey: 'sk-qiniu-secret',
+      findByModelIdMock.mockResolvedValue(
+        asModel({
+          id: 'm-qiniu-glm54',
+          modelId: 'qiniu/glm-5.4',
+          upstreamModelId: 'GLM-5.4',
+          modelName: 'GLM-5.4',
           isActive: true,
+          supportsReasoning: true,
+          inputPrice: 0.008,
+          outputPrice: 0.028,
+          provider: asProvider({
+            id: 'p-qiniu',
+            name: 'Qiniu',
+            adapterType: 'openai_compatible',
+            baseUrl: 'https://api.qnaigc.com/v1',
+            apiKey: 'sk-qiniu-secret',
+            isActive: true,
+          }),
         }),
-      }));
+      );
 
       const response = await service.createChatCompletion('qiniu/glm-5.4', [
         { role: 'user', content: 'hi' },
@@ -879,23 +1051,25 @@ describe('AIClientService', () => {
         healthCheck: jest.fn(),
       } as never);
 
-      findByModelIdMock.mockResolvedValue(asModel({
-        id: 'm-qiniu-conatus',
-        modelId: 'qiniu/conatus-free',
-        modelName: 'Conatus Free',
-        isActive: true,
-        supportsReasoning: false,
-        inputPrice: 0,
-        outputPrice: 0,
-        provider: asProvider({
-          id: 'p-qiniu',
-          name: 'Qiniu',
-          adapterType: 'openai_compatible',
-          baseUrl: 'https://api.qnaigc.com/v1',
-          apiKey: 'sk-qiniu-secret',
+      findByModelIdMock.mockResolvedValue(
+        asModel({
+          id: 'm-qiniu-conatus',
+          modelId: 'qiniu/conatus-free',
+          modelName: 'Conatus Free',
           isActive: true,
+          supportsReasoning: false,
+          inputPrice: 0,
+          outputPrice: 0,
+          provider: asProvider({
+            id: 'p-qiniu',
+            name: 'Qiniu',
+            adapterType: 'openai_compatible',
+            baseUrl: 'https://api.qnaigc.com/v1',
+            apiKey: 'sk-qiniu-secret',
+            isActive: true,
+          }),
         }),
-      }));
+      );
 
       const stream = await service.createStreamChatCompletion(
         'qiniu/conatus-free',
@@ -912,7 +1086,12 @@ describe('AIClientService', () => {
 
     it('流式调用遇到 429 限流时应短退避原模型重试成功且不盲目降级', async () => {
       const delaySpy = jest
-        .spyOn(service as unknown as { delayWithAbort: (ms: number) => Promise<void> }, 'delayWithAbort')
+        .spyOn(
+          service as unknown as {
+            delayWithAbort: (ms: number) => Promise<void>;
+          },
+          'delayWithAbort',
+        )
         .mockResolvedValue(undefined);
       const qiniuStreamMock = jest
         .fn()
@@ -963,12 +1142,19 @@ describe('AIClientService', () => {
       expect(delaySpy).toHaveBeenCalledTimes(1);
       expect(qiniuStreamMock).toHaveBeenCalledTimes(2);
       expect(findActiveModelsMock).not.toHaveBeenCalled();
-      expect(chunks.map((c) => c.delta?.content || '').join('')).toBe('重试后成功');
+      expect(chunks.map((c) => c.delta?.content || '').join('')).toBe(
+        '重试后成功',
+      );
     });
 
     it('流式降级遇到失效候选通道时应自动跳过并切换至下一个可用通道', async () => {
       jest
-        .spyOn(service as unknown as { delayWithAbort: (ms: number) => Promise<void> }, 'delayWithAbort')
+        .spyOn(
+          service as unknown as {
+            delayWithAbort: (ms: number) => Promise<void>;
+          },
+          'delayWithAbort',
+        )
         .mockResolvedValue(undefined);
 
       const qiniuStreamMock = jest
@@ -1026,7 +1212,9 @@ describe('AIClientService', () => {
       grok2apiCreateStreamChatCompletionMock.mockRejectedValueOnce(
         new Error('502 Bad Gateway'),
       );
-      (zhipuAdapter.createStreamChatCompletion as jest.Mock).mockResolvedValueOnce(
+      (
+        zhipuAdapter.createStreamChatCompletion as jest.Mock
+      ).mockResolvedValueOnce(
         createAsyncChunks([
           {
             delta: { content: '第二备用通道成功' },

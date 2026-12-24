@@ -5,11 +5,18 @@ import { ChatSessionController } from './chat-session.controller';
 import { ChatService } from './chat.service';
 import { ChatSessionService } from './chat-session.service';
 import { AIClientService } from './services/ai-client.service';
+import { AiAdapterRouterService } from './services/ai-adapter-router.service';
+import { ProviderCircuitHealthService } from './services/provider-circuit-health.service';
+import { ModelFailoverResolverService } from './services/model-failover-resolver.service';
+import { ReasoningStreamNormalizerService } from './services/reasoning-stream-normalizer.service';
+import { ProviderProbeService } from './services/provider-probe.service';
 import { AgentExecutorService } from './services/agent-executor.service';
 import { ApprovalManagerService } from './services/approval-manager.service';
 import { SwarmOrchestratorService } from './services/swarm-orchestrator.service';
 import { ActiveStreamRegistry } from './services/active-stream.registry';
 import { ChatStreamRunManagerService } from './services/chat-stream-run-manager.service';
+import { StreamRunRedisStoreService } from './services/stream-run-redis-store.service';
+import { StreamRunConsumerService } from './services/stream-run-consumer.service';
 import { AgentStreamExecutorService } from './services/agent-stream-executor.service';
 import { ChatBillingCoordinatorService } from './services/chat-billing-coordinator.service';
 import { ChatContextAssemblerService } from './services/chat-context-assembler.service';
@@ -71,6 +78,11 @@ import { WorkflowModule } from '../workflow/workflow.module';
     ChatTurnPreparerService,
     ChatTurnOrchestratorService,
     AIClientService,
+    AiAdapterRouterService,
+    ProviderCircuitHealthService,
+    ModelFailoverResolverService,
+    ReasoningStreamNormalizerService,
+    ProviderProbeService,
     ClaudeAdapter,
     ZaiwenAdapter,
     Grok2APIAdapter,
@@ -85,6 +97,8 @@ import { WorkflowModule } from '../workflow/workflow.module';
     SwarmOrchestratorService,
     ActiveStreamRegistry,
     ChatStreamRunManagerService,
+    StreamRunRedisStoreService,
+    StreamRunConsumerService,
     AgentStreamExecutorService,
   ],
   exports: [
