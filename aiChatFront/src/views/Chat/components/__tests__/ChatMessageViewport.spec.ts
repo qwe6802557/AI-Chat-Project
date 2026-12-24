@@ -30,7 +30,7 @@ vi.mock('@/views/Chat/hooks/useMessageListWatcher', () => ({
   useMessageListWatcher: vi.fn(),
 }))
 
-import ChatMessageViewport from '../ChatMessageViewport.vue'
+import ChatMessageViewport from '../ChatMessageViewport'
 
 describe('ChatMessageViewport', () => {
   beforeEach(() => {
@@ -47,6 +47,7 @@ describe('ChatMessageViewport', () => {
       global: {
         stubs: {
           BrandLogoMark: false,
+          ChatWelcomeHero: false,
           'a-avatar': true,
           'a-image': true,
           'a-image-preview-group': true,
@@ -69,7 +70,12 @@ describe('ChatMessageViewport', () => {
       },
       shallow: true,
       global: {
-        stubs: ['a-avatar', 'a-image', 'a-image-preview-group'],
+        stubs: {
+          ChatWelcomeHero: false,
+          'a-avatar': true,
+          'a-image': true,
+          'a-image-preview-group': true,
+        },
       },
     })
 
@@ -164,6 +170,7 @@ describe('ChatMessageViewport', () => {
       shallow: true,
       global: {
         stubs: {
+          ChatAssistantFooterBar: false,
           'a-avatar': true,
           'a-image': true,
           'a-image-preview-group': true,

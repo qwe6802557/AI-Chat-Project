@@ -11,6 +11,10 @@ import { SwarmOrchestratorService } from './services/swarm-orchestrator.service'
 import { ActiveStreamRegistry } from './services/active-stream.registry';
 import { ChatStreamRunManagerService } from './services/chat-stream-run-manager.service';
 import { AgentStreamExecutorService } from './services/agent-stream-executor.service';
+import { ChatBillingCoordinatorService } from './services/chat-billing-coordinator.service';
+import { ChatContextAssemblerService } from './services/chat-context-assembler.service';
+import { ChatRagHydratorService } from './services/chat-rag-hydrator.service';
+import { ChatHistoryQueryService } from './services/chat-history-query.service';
 import { ClaudeAdapter } from './adapters/claude.adapter';
 import { ZaiwenAdapter } from './adapters/zaiwen.adapter';
 import { Grok2APIAdapter } from './adapters/grok2api.adapter';
@@ -37,7 +41,12 @@ import { WorkflowModule } from '../workflow/workflow.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([ChatMessage, ChatSession, ChatAttachment, AgentRole]),
+    TypeOrmModule.forFeature([
+      ChatMessage,
+      ChatSession,
+      ChatAttachment,
+      AgentRole,
+    ]),
     UserModule,
     forwardRef(() => AiProviderModule),
     CreditsModule,
@@ -53,6 +62,10 @@ import { WorkflowModule } from '../workflow/workflow.module';
   providers: [
     ChatService,
     ChatSessionService,
+    ChatBillingCoordinatorService,
+    ChatContextAssemblerService,
+    ChatRagHydratorService,
+    ChatHistoryQueryService,
     AIClientService,
     ClaudeAdapter,
     ZaiwenAdapter,

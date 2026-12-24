@@ -3,6 +3,10 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
 import { ChatService } from './chat.service';
+import { ChatBillingCoordinatorService } from './services/chat-billing-coordinator.service';
+import { ChatContextAssemblerService } from './services/chat-context-assembler.service';
+import { ChatRagHydratorService } from './services/chat-rag-hydrator.service';
+import { ChatHistoryQueryService } from './services/chat-history-query.service';
 import { AIClientService } from './services/ai-client.service';
 import { ChatMessage as ChatRecord } from './entities/chat.entity';
 import { UserService } from '../user/user.service';
@@ -97,6 +101,10 @@ describe('ChatService - Multimodal RAG Context Injection', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ChatService,
+        ChatBillingCoordinatorService,
+        ChatContextAssemblerService,
+        ChatRagHydratorService,
+        ChatHistoryQueryService,
         { provide: AIClientService, useValue: mockAiClientService },
         { provide: getRepositoryToken(ChatRecord), useValue: mockChatRecordRepo },
         { provide: DataSource, useValue: mockDataSource },

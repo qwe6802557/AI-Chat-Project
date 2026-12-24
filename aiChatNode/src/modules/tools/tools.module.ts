@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { CreditsModule } from '../credits/credits.module';
 import { FilesModule } from '../files/files.module';
 import { WebSearchModule } from '../web-search/web-search.module';
+import { PresentationToolsController } from './presentation-tools.controller';
 import { ToolsController } from './tools.controller';
 import { ToolRegistryService } from './tools.registry.service';
 import { CodeInterpreterPlugin } from './plugins/code-interpreter.plugin';
@@ -17,16 +18,20 @@ import { SpreadsheetWorkspaceService } from './services/spreadsheet-workspace.se
 import { PresentationRendererService } from './services/presentation-renderer.service';
 import { PresentationVisualService } from './services/presentation/presentation-visual.service';
 import { PresentationBrandService } from './services/presentation/presentation-brand.service';
+import { PresentationBrandFacadeService } from './services/presentation/presentation-brand-facade.service';
+import { PresentationWorkbenchService } from './services/presentation/presentation-workbench.service';
 
 @Module({
   imports: [WebSearchModule, FilesModule, CreditsModule],
-  controllers: [ToolsController],
+  controllers: [ToolsController, PresentationToolsController],
   providers: [
     ToolRegistryService,
     SpreadsheetWorkspaceService,
     PresentationRendererService,
     PresentationVisualService,
     PresentationBrandService,
+    PresentationBrandFacadeService,
+    PresentationWorkbenchService,
     CodeInterpreterPlugin,
     WebSearchPlugin,
     UrlFetcherPlugin,
@@ -43,6 +48,8 @@ import { PresentationBrandService } from './services/presentation/presentation-b
     PresentationRendererService,
     PresentationVisualService,
     PresentationBrandService,
+    PresentationBrandFacadeService,
+    PresentationWorkbenchService,
   ],
 })
 export class ToolsModule {}

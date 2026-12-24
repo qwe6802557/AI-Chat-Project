@@ -1,0 +1,195 @@
+.welcome-screen {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 24px 148px;
+  overflow-y: auto;
+  background: transparent;
+
+  .welcome-content {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 28px;
+    width: 100%;
+    max-width: 790px;
+
+    .welcome-hero {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      text-align: center;
+
+      .welcome-sculpture-stage {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding-bottom: 14px;
+        user-select: none;
+
+        .welcome-sculpture-aura {
+          position: absolute;
+          width: 240px;
+          height: 165px;
+          border-radius: 9999px;
+          background: radial-gradient(
+            ellipse at center,
+            rgba(37, 99, 235, 0.14) 0%,
+            rgba(255, 255, 255, 0.82) 48%,
+            rgba(255, 255, 255, 0) 76%
+          );
+          filter: blur(12px);
+          pointer-events: none;
+        }
+
+        .welcome-sculpture-img {
+          position: relative;
+          z-index: 1;
+          width: clamp(148px, 11.5vw, 178px);
+          height: auto;
+          display: block;
+          filter: drop-shadow(0 16px 24px rgba(15, 23, 42, 0.08));
+          animation: welcome-float 5.6s ease-in-out infinite;
+        }
+
+        .welcome-sculpture-shadow {
+          position: absolute;
+          bottom: 0;
+          width: 118px;
+          height: 15px;
+          border-radius: 50%;
+          background: radial-gradient(ellipse at center, rgba(147, 197, 253, 0.34) 0%, rgba(147, 197, 253, 0) 72%);
+          pointer-events: none;
+        }
+      }
+
+      .welcome-title {
+        margin: 4px 0 0;
+        font-family: var(--erj-font-display);
+        font-size: clamp(26px, 2vw, 32px);
+        font-weight: 700;
+        letter-spacing: 0.015em;
+        line-height: 1.24;
+        color: var(--erj-ink-primary);
+      }
+
+      .welcome-subtitle {
+        margin: 0;
+        font-size: 14px;
+        letter-spacing: 0.01em;
+        color: var(--erj-ink-muted);
+      }
+    }
+
+    .welcome-suggestions-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+      width: 100%;
+
+      @media (max-width: 768px) {
+        grid-template-columns: 1fr;
+      }
+
+      .example-card {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        gap: 14px;
+        min-height: 80px;
+        background: var(--erj-surface);
+        padding: 16px 18px;
+        border-radius: 12px;
+        border: 1px solid #e2e6e9;
+        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04), var(--erj-highlight-inset);
+        color: var(--erj-ink-primary);
+        transition:
+          border-color 0.2s var(--erj-ease-spring),
+          background-color 0.2s var(--erj-ease-spring),
+          box-shadow 0.2s var(--erj-ease-spring),
+          transform 0.2s var(--erj-ease-spring);
+        cursor: pointer;
+        text-align: left;
+        width: 100%;
+
+        .example-card-icon {
+          width: 36px;
+          height: 36px;
+          border-radius: 8px;
+          background: #eef4ff;
+          border: 1px solid rgba(191, 219, 254, 0.65);
+          color: var(--erj-accent);
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+        }
+
+        .example-card-copy {
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+          min-width: 0;
+          flex: 1;
+        }
+
+        .example-card-title {
+          font-size: 14px;
+          font-weight: 600;
+          letter-spacing: 0.015em;
+          color: var(--erj-ink-primary);
+        }
+
+        .example-card-desc {
+          font-size: 12px;
+          line-height: 1.48;
+          color: var(--erj-ink-muted);
+          display: -webkit-box;
+          -webkit-line-clamp: 1;
+          -webkit-box-orient: vertical;
+          overflow: hidden;
+        }
+
+        &:hover:not(:disabled) {
+          background: var(--erj-surface);
+          border-color: var(--erj-accent-border);
+          box-shadow: var(--erj-shadow-card-hover), var(--erj-highlight-inset);
+          transform: translateY(-2px);
+
+          .example-card-icon {
+            background: #dbeafe;
+            border-color: #93c5fd;
+            color: var(--erj-accent-hover);
+          }
+
+          .example-card-title {
+            color: var(--erj-accent-hover);
+          }
+        }
+
+        &:disabled {
+          cursor: not-allowed;
+          opacity: 0.6;
+          transform: none;
+        }
+      }
+    }
+  }
+}
+
+@keyframes welcome-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
