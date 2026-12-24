@@ -173,9 +173,9 @@ import {
 } from 'lucide-vue-next'
 import type { TelemetryExportFormat } from '../../../../../electron/ipc/protocol'
 import { useTelemetryStore, type UsageToolsTabKey } from '@/stores/telemetry'
-import TelemetryCreditsTab from './TelemetryCreditsTab.vue'
+import TelemetryCreditsTab from './TelemetryCreditsTab'
 import TelemetryErrorsTab from './TelemetryErrorsTab.vue'
-import TelemetryOverviewTab from './TelemetryOverviewTab.vue'
+import TelemetryOverviewTab from './TelemetryOverviewTab'
 import TelemetryRequestsTab from './TelemetryRequestsTab.vue'
 
 const props = defineProps<{

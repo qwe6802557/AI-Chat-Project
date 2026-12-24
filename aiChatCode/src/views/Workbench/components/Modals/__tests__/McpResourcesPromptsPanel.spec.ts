@@ -2,7 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useEcosystemStore } from '@/stores/ecosystem'
-import McpResourcesPromptsPanel from '../McpResourcesPromptsPanel.vue'
+import McpResourcesPromptsPanel from '../McpResourcesPromptsPanel'
 
 describe('McpResourcesPromptsPanel', () => {
   beforeEach(() => {

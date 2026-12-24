@@ -94,7 +94,7 @@ import StageTopHeader from './components/TopBar/StageTopHeader'
 import { type AgentPanelExposed, useWorkbenchView } from './WorkbenchView'
 
 const PluginsView = defineAsyncComponent(() => import('./components/Plugins/PluginsView.vue'))
-const SshHostModal = defineAsyncComponent(() => import('./components/Modals/SshHostModal.vue'))
+const SshHostModal = defineAsyncComponent(() => import('./components/Modals/SshHostModal'))
 const WorkspaceSearchModal = defineAsyncComponent(
   () => import('./components/Modals/WorkspaceSearchModal.vue'),
 )

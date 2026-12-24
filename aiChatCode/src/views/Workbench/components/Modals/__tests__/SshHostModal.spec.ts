@@ -5,7 +5,7 @@ import type { SshHostView } from '../../../../../../electron/ipc/protocol'
 import { runtimeBridge } from '@/services/runtime-bridge'
 import { useSshStore } from '@/stores/ssh'
 import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
-import SshHostModal from '../SshHostModal.vue'
+import SshHostModal from '../SshHostModal'
 
 function makeHost(overrides: Partial<SshHostView> = {}): SshHostView {
   return {

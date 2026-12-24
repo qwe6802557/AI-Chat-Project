@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { useAuthStore } from '@/stores/auth'
 import { useEcosystemStore } from '@/stores/ecosystem'
 import { useWorkspaceStore } from '@/stores/workspace'
-import HooksManagerPanel from '../HooksManagerPanel.vue'
+import HooksManagerPanel from '../HooksManagerPanel'
 
 describe('HooksManagerPanel', () => {
   beforeEach(() => {

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { useAuthStore } from '@/stores/auth'
 import { useEcosystemStore } from '@/stores/ecosystem'
 import { useWorkspaceStore } from '@/stores/workspace'
-import WorkspaceRulesPanel from '../WorkspaceRulesPanel.vue'
+import WorkspaceRulesPanel from '../WorkspaceRulesPanel'
 
 describe('WorkspaceRulesPanel', () => {
   beforeEach(() => {
