@@ -1,21 +1,10 @@
-import crypto from 'node:crypto'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
-import {
-  getDefaultEnvironment,
-  StdioClientTransport,
-} from '@modelcontextprotocol/sdk/client/stdio.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import { LoggingMessageNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
 import type {
   McpLogEntry,
-  McpLogLevel,
-  McpPromptArgumentDescriptor,
   McpPromptDescriptor,
-  McpPromptRenderedMessage,
   McpPromptRenderedResult,
-  McpResourceContentItem,
   McpResourceContentResult,
   McpResourceDescriptor,
   McpResourceTemplateDescriptor,
@@ -26,100 +15,40 @@ import type {
   McpToolAnnotations,
   McpToolDescriptor,
 } from '../../ipc/protocol'
-import type { ILocalTool, LocalToolResult } from '../tools/tool.interface'
-import type { ToolRegistryService } from '../tools/tool-registry.service'
 import type { SecretCipherAdapter } from '../security/secret-cipher'
+import type { ILocalTool } from '../tools/tool.interface'
+import type { ToolRegistryService } from '../tools/tool-registry.service'
 import {
   McpConfigStore,
   parseStandardMcpJson,
   validateMcpServerConfig,
 } from './mcp-config.store'
-import { McpLogBuffer, redactSensitiveText } from './mcp-log.buffer'
+import { McpLogBuffer } from './mcp-log.buffer'
+import {
+  type RawMcpPrompt,
+  type RawMcpResource,
+  type RawMcpResourceTemplate,
+  type RawMcpTool,
+  buildQualifiedMcpToolName,
+  formatMcpCallResult,
+  formatMcpPromptMessages,
+  isMethodNotFoundError,
+  mapDiscoveredPrompts,
+  mapDiscoveredResourceTemplates,
+  mapDiscoveredResources,
+  mapProtocolLogLevel,
+  normalizeCwdForCompare,
+  normalizeInputSchema,
+  parseMcpResourceContents,
+  summarizeArgsForLog,
+} from './mcp-tool-adapter'
+import { createMcpClientTransport, formatMcpConnectError } from './mcp-transport.factory'
+
+export { buildQualifiedMcpToolName }
 
 const CONNECT_TIMEOUT_MS = 45_000
 const DEFAULT_CALL_TIMEOUT_MS = 30_000
 const MAX_STDERR_LINES = 20
-const MAX_TOOL_OUTPUT_CHARS = 24_000
-const MAX_RESOURCE_TEXT_CHARS = 65_536
-const MAX_TOOL_NAME_LEN = 64
-
-/**
- * 除 MCP SDK 默认白名单外，额外安全透传的宿主工具链、代理与包管理器缓存环境变量
- */
-const EXTRA_STDIO_INHERITED_ENV_VARS = [
-  'TMP',
-  'TEMP',
-  'COMSPEC',
-  'PATHEXT',
-  'WINDIR',
-  'ProgramData',
-  'NVM_HOME',
-  'NVM_SYMLINK',
-  'NODE_EXTRA_CA_CERTS',
-  'HTTP_PROXY',
-  'HTTPS_PROXY',
-  'NO_PROXY',
-  'http_proxy',
-  'https_proxy',
-  'no_proxy',
-  'npm_config_cache',
-  'NPM_CONFIG_CACHE',
-  'npm_config_registry',
-  'UV_CACHE_DIR',
-  'PIP_CACHE_DIR',
-]
-
-function buildStdioProcessEnv(configEnv?: Record<string, string>): Record<string, string> {
-  const inherited: Record<string, string> = {
-    ...getDefaultEnvironment(),
-  }
-  for (const key of EXTRA_STDIO_INHERITED_ENV_VARS) {
-    const val = process.env[key]
-    if (typeof val === 'string' && val.length > 0 && !val.startsWith('()')) {
-      inherited[key] = val
-    }
-  }
-  return {
-    ...inherited,
-    ...(configEnv || {}),
-  }
-}
-
-interface RawMcpTool {
-  name: string
-  title?: string
-  description?: string
-  inputSchema?: Record<string, unknown>
-  annotations?: McpToolAnnotations
-}
-
-interface RawMcpResource {
-  uri: string
-  name: string
-  title?: string
-  description?: string
-  mimeType?: string
-  size?: number
-}
-
-interface RawMcpResourceTemplate {
-  uriTemplate: string
-  name: string
-  title?: string
-  description?: string
-  mimeType?: string
-}
-
-interface RawMcpPrompt {
-  name: string
-  title?: string
-  description?: string
-  arguments?: Array<{
-    name: string
-    description?: string
-    required?: boolean
-  }>
-}
 
 interface ManagedServerEntry {
   config: McpServerConfig
@@ -138,174 +67,6 @@ interface ManagedServerEntry {
   client: Client | null
   transport: Transport | null
   epoch: number
-}
-
-function normalizeCwdForCompare(raw: string): string {
-  const trimmed = raw.trim().replace(/[\\/]+$/, '')
-  return process.platform === 'win32' ? trimmed.toLowerCase() : trimmed
-}
-
-function mapProtocolLogLevel(raw?: string): McpLogLevel {
-  const normalized = (raw || 'info').toLowerCase()
-  if (normalized === 'debug') return 'debug'
-  if (normalized === 'warning' || normalized === 'warn') return 'warn'
-  if (
-    normalized === 'error' ||
-    normalized === 'critical' ||
-    normalized === 'alert' ||
-    normalized === 'emergency'
-  ) {
-    return 'error'
-  }
-  return 'info'
-}
-
-function isMethodNotFoundError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false
-  const code = (err as { code?: unknown }).code
-  if (code === -32601) return true
-  const msg = err instanceof Error ? err.message : String(err)
-  return /method not found|-32601/i.test(msg)
-}
-
-function summarizeArgsForLog(args?: Record<string, unknown>): string | undefined {
-  if (!args || Object.keys(args).length === 0) return undefined
-  try {
-    return redactSensitiveText(JSON.stringify(args)).slice(0, 400)
-  } catch {
-    return undefined
-  }
-}
-
-function slugifySegment(raw: string): string {
-  const cleaned = raw
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-  return cleaned || 'item'
-}
-
-/**
- * 构造符合主流模型函数名正则（^[a-zA-Z0-9_-]{1,64}$）的全限定 MCP 工具名
- */
-export function buildQualifiedMcpToolName(
-  serverName: string,
-  originalToolName: string,
-  usedNames: Set<string>,
-): string {
-  const serverSlug = slugifySegment(serverName).slice(0, 20)
-  const toolSlug = slugifySegment(originalToolName)
-  let candidate = `mcp__${serverSlug}__${toolSlug}`
-
-  if (candidate.length > MAX_TOOL_NAME_LEN) {
-    const hash = crypto
-      .createHash('sha1')
-      .update(`${serverName}:${originalToolName}`)
-      .digest('hex')
-      .slice(0, 6)
-    const maxPrefixLen = MAX_TOOL_NAME_LEN - hash.length - 1
-    candidate = `${candidate.slice(0, maxPrefixLen)}_${hash}`
-  }
-
-  if (!usedNames.has(candidate)) {
-    usedNames.add(candidate)
-    return candidate
-  }
-
-  let seq = 2
-  while (seq < 100) {
-    const suffix = `_${seq}`
-    const next = `${candidate.slice(0, MAX_TOOL_NAME_LEN - suffix.length)}${suffix}`
-    if (!usedNames.has(next)) {
-      usedNames.add(next)
-      return next
-    }
-    seq += 1
-  }
-  const fallbackHash = crypto
-    .createHash('sha1')
-    .update(`${serverName}:${originalToolName}:${Date.now()}`)
-    .digest('hex')
-    .slice(0, 8)
-  const unique = `mcp_${fallbackHash}`
-  usedNames.add(unique)
-  return unique
-}
-
-/**
- * 规范化远端 MCP 工具的 JSON Schema，避免无参或缺失 properties 导致上游模型接口 400
- */
-function normalizeInputSchema(
-  raw?: Record<string, unknown>,
-): Record<string, unknown> {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return { type: 'object', properties: {} }
-  }
-  const next: Record<string, unknown> = { ...raw }
-  if (next.type !== 'object') {
-    next.type = 'object'
-  }
-  if (
-    !next.properties ||
-    typeof next.properties !== 'object' ||
-    Array.isArray(next.properties)
-  ) {
-    next.properties = {}
-  }
-  return next
-}
-
-function formatMcpCallResult(raw: unknown): LocalToolResult {
-  const result = raw as {
-    content?: Array<Record<string, unknown>>
-    structuredContent?: unknown
-    isError?: boolean
-  }
-
-  const parts: string[] = []
-  if (Array.isArray(result?.content)) {
-    for (const block of result.content) {
-      const type = String(block.type || '')
-      if (type === 'text' && typeof block.text === 'string') {
-        parts.push(block.text)
-      } else if (type === 'resource' && block.resource && typeof block.resource === 'object') {
-        const res = block.resource as { uri?: string; text?: string; mimeType?: string }
-        if (typeof res.text === 'string') {
-          parts.push(`[Resource ${res.uri || ''}]\n${res.text}`)
-        } else {
-          parts.push(`[Resource ${res.uri || ''} (${res.mimeType || 'binary'})]`)
-        }
-      } else if (type === 'resource_link') {
-        parts.push(
-          `[ResourceLink ${String(block.name || block.uri || '')}: ${String(block.uri || '')}]`,
-        )
-      } else if (type === 'image' || type === 'audio') {
-        parts.push(`[${type} content (${String(block.mimeType || 'unknown')})]`)
-      } else {
-        parts.push(JSON.stringify(block))
-      }
-    }
-  }
-
-  if (parts.length === 0 && result?.structuredContent !== undefined) {
-    parts.push(JSON.stringify(result.structuredContent, null, 2))
-  }
-
-  const joined = parts.join('\n').trim() || '(空输出)'
-  const truncated =
-    joined.length > MAX_TOOL_OUTPUT_CHARS
-      ? `${joined.slice(0, MAX_TOOL_OUTPUT_CHARS)}\n... [MCP 工具输出已截断至 ${MAX_TOOL_OUTPUT_CHARS} 字符]`
-      : joined
-
-  const ok = result?.isError !== true
-  const firstLine = truncated.split(/\r?\n/)[0]?.slice(0, 88) || (ok ? '调用成功' : '调用失败')
-
-  return {
-    ok,
-    summary: ok ? firstLine : `MCP 工具返回错误: ${firstLine}`,
-    content: truncated,
-  }
 }
 
 /**
@@ -380,9 +141,6 @@ export class McpClientManager {
       }))
   }
 
-  /**
-   * 启动阶段加载全部本地配置，并并发连接所有已启用服务（单个服务失败互不阻塞）
-   */
   async initialize(): Promise<McpServerRuntimeState[]> {
     const configs = await this.configStore.loadAll()
     for (const config of configs) {
@@ -397,9 +155,6 @@ export class McpClientManager {
     return this.getStates()
   }
 
-  /**
-   * 新增或更新单条 MCP 服务配置；若 enabled 为 true 则立即建立或重建连接
-   */
   async saveServer(input: McpServerSaveInput): Promise<McpServerRuntimeState> {
     const existing = input.id ? this.entries.get(input.id) : undefined
     const validated = validateMcpServerConfig(input, existing?.config.id)
@@ -431,9 +186,6 @@ export class McpClientManager {
     return this.toPublicState(this.entries.get(validated.id)!)
   }
 
-  /**
-   * 批量校验并导入标准 `{ "mcpServers": { ... } }` JSON 配置
-   */
   async importFromJson(rawJson: string): Promise<McpServerRuntimeState[]> {
     const imported = parseStandardMcpJson(rawJson)
     const idsToConnect: string[] = []
@@ -465,13 +217,7 @@ export class McpClientManager {
     return this.getStates()
   }
 
-  /**
-   * 启停指定 MCP 服务并同步释放或注册工具
-   */
-  async toggleServer(
-    serverId: string,
-    enabled: boolean,
-  ): Promise<McpServerRuntimeState> {
+  async toggleServer(serverId: string, enabled: boolean): Promise<McpServerRuntimeState> {
     const entry = this.requireEntry(serverId)
     entry.config = { ...entry.config, enabled }
     await this.persistConfigs()
@@ -486,9 +232,6 @@ export class McpClientManager {
     return this.toPublicState(entry)
   }
 
-  /**
-   * 手动重连指定 MCP 服务并重新拉取工具清单
-   */
   async reconnectServer(serverId: string): Promise<McpServerRuntimeState> {
     const entry = this.requireEntry(serverId)
     if (!entry.config.enabled) {
@@ -498,9 +241,6 @@ export class McpClientManager {
     return this.connectServer(serverId)
   }
 
-  /**
-   * 断开并移除指定 MCP 服务配置
-   */
   async removeServer(serverId: string): Promise<boolean> {
     const entry = this.entries.get(serverId)
     if (!entry) return false
@@ -511,9 +251,6 @@ export class McpClientManager {
     return true
   }
 
-  /**
-   * 按需读取指定 MCP 服务的单个资源或已展开的模板 URI 内容（支持 64KB 文本截断与二进制标注）
-   */
   async readResource(serverId: string, uri: string): Promise<McpResourceContentResult> {
     const entry = this.requireEntry(serverId)
     const activeClient = entry.client
@@ -530,37 +267,7 @@ export class McpClientManager {
     try {
       const raw = await activeClient.readResource({ uri: cleanUri }, { timeout: timeoutMs })
       const contents = Array.isArray(raw?.contents) ? raw.contents : []
-      const items: McpResourceContentItem[] = contents.map((item) => {
-        const record = item as {
-          uri?: string
-          mimeType?: string
-          text?: string
-          blob?: string
-        }
-        if (typeof record.text === 'string') {
-          const byteLength = Buffer.byteLength(record.text, 'utf8')
-          const truncated = record.text.length > MAX_RESOURCE_TEXT_CHARS
-          return {
-            uri: record.uri || cleanUri,
-            mimeType: record.mimeType,
-            text: truncated
-              ? `${record.text.slice(0, MAX_RESOURCE_TEXT_CHARS)}\n... [资源正文已截断至 ${MAX_RESOURCE_TEXT_CHARS} 字符]`
-              : record.text,
-            isBinary: false,
-            byteLength,
-            truncated,
-          }
-        }
-        const blobStr = typeof record.blob === 'string' ? record.blob : ''
-        const byteLength = blobStr ? Buffer.from(blobStr, 'base64').byteLength : 0
-        return {
-          uri: record.uri || cleanUri,
-          mimeType: record.mimeType || 'application/octet-stream',
-          isBinary: true,
-          byteLength,
-          truncated: false,
-        }
-      })
+      const items = parseMcpResourceContents(contents, cleanUri)
 
       this.logBuffer.append({
         serverId: entry.config.id,
@@ -592,9 +299,6 @@ export class McpClientManager {
     }
   }
 
-  /**
-   * 按需渲染指定 MCP 服务的提示词模板，校验必填参数并输出规范化对话文本
-   */
   async getPrompt(
     serverId: string,
     name: string,
@@ -639,38 +343,7 @@ export class McpClientManager {
         },
         { timeout: timeoutMs },
       )
-      const messages: McpPromptRenderedMessage[] = []
-      for (const msg of raw.messages || []) {
-        const content = msg.content as Record<string, unknown>
-        const type = String(content?.type || '')
-        let text = ''
-        if (type === 'text' && typeof content.text === 'string') {
-          text = content.text
-        } else if (type === 'resource' && content.resource && typeof content.resource === 'object') {
-          const res = content.resource as { uri?: string; text?: string; mimeType?: string }
-          text =
-            typeof res.text === 'string'
-              ? `[Resource ${res.uri || ''}]\n${res.text}`
-              : `[Resource ${res.uri || ''} (${res.mimeType || 'binary'})]`
-        } else if (type === 'resource_link') {
-          text = `[ResourceLink ${String(content.name || content.uri || '')}: ${String(content.uri || '')}]`
-        } else if (type === 'image' || type === 'audio') {
-          text = `[${type} content (${String(content.mimeType || 'unknown')})]`
-        } else {
-          text = JSON.stringify(content)
-        }
-        messages.push({
-          role: msg.role === 'assistant' ? 'assistant' : 'user',
-          text,
-        })
-      }
-
-      const combinedText =
-        messages.length <= 1
-          ? messages[0]?.text || ''
-          : messages
-              .map((m) => (m.role === 'assistant' ? `[Assistant]\n${m.text}` : m.text))
-              .join('\n\n')
+      const { messages, combinedText } = formatMcpPromptMessages(raw.messages || [])
 
       this.logBuffer.append({
         serverId: entry.config.id,
@@ -705,9 +378,6 @@ export class McpClientManager {
     }
   }
 
-  /**
-   * 仅刷新已连接 MCP 服务的 Tools / Resources / Templates / Prompts 清单，无需断开重建连接
-   */
   async refreshServerCapabilities(serverId: string): Promise<McpServerRuntimeState> {
     const entry = this.requireEntry(serverId)
     if (!entry.client || entry.status !== 'connected') {
@@ -732,9 +402,6 @@ export class McpClientManager {
     }
   }
 
-  /**
-   * 应用退出时优雅关闭所有 MCP 客户端与 stdio 子进程，防止僵尸进程残留
-   */
   async disposeAll(): Promise<void> {
     const all = Array.from(this.entries.values())
     await Promise.allSettled(all.map((entry) => this.disconnectEntry(entry)))
@@ -764,7 +431,25 @@ export class McpClientManager {
     let client: Client | null = null
 
     try {
-      transport = this.createTransport(entry)
+      const built = createMcpClientTransport({
+        config: entry.config,
+        defaultCwd: this.defaultCwd,
+        onStderrLines: (lines) => {
+          entry.stderrTail = [...entry.stderrTail, ...lines].slice(-MAX_STDERR_LINES)
+          for (const line of lines) {
+            this.logBuffer.append({
+              serverId: entry.config.id,
+              serverName: entry.config.name,
+              level: 'warn',
+              source: 'stderr',
+              message: line,
+            })
+          }
+        },
+      })
+      transport = built.transport
+      entry.spawnedCwd = built.spawnedCwd
+
       client = new Client(
         { name: 'erj-code', version: '0.3.2' },
         {
@@ -813,8 +498,9 @@ export class McpClientManager {
                   return
                 }
                 if (Array.isArray(nextResources)) {
-                  entry.resources = this.mapDiscoveredResources(
-                    entry,
+                  entry.resources = mapDiscoveredResources(
+                    entry.config.id,
+                    entry.config.name,
                     nextResources as RawMcpResource[],
                   )
                   this.logBuffer.append({
@@ -843,8 +529,9 @@ export class McpClientManager {
                   return
                 }
                 if (Array.isArray(nextPrompts)) {
-                  entry.prompts = this.mapDiscoveredPrompts(
-                    entry,
+                  entry.prompts = mapDiscoveredPrompts(
+                    entry.config.id,
+                    entry.config.name,
                     nextPrompts as RawMcpPrompt[],
                   )
                   this.logBuffer.append({
@@ -867,9 +554,7 @@ export class McpClientManager {
         const params = notification.params
         const loggerPrefix = params.logger ? `[${params.logger}] ` : ''
         const text =
-          typeof params.data === 'string'
-            ? params.data
-            : JSON.stringify(params.data ?? '')
+          typeof params.data === 'string' ? params.data : JSON.stringify(params.data ?? '')
         this.logBuffer.append({
           serverId: entry.config.id,
           serverName: entry.config.name,
@@ -941,7 +626,7 @@ export class McpClientManager {
         entry.prompts = []
         entry.capabilities = undefined
         entry.status = 'error'
-        entry.error = this.formatConnectError(entry.config, err)
+        entry.error = formatMcpConnectError(entry.config, err)
         this.logBuffer.append({
           serverId: entry.config.id,
           serverName: entry.config.name,
@@ -957,9 +642,6 @@ export class McpClientManager {
     }
   }
 
-  /**
-   * 依据服务端握手声明的能力按需发现 Tools / Resources / ResourceTemplates / Prompts
-   */
   private async discoverAllCapabilities(
     entry: ManagedServerEntry,
     client: Client,
@@ -969,9 +651,7 @@ export class McpClientManager {
     const caps = entry.capabilities
     const opts = { signal, timeout: CONNECT_TIMEOUT_MS }
 
-    const rawTools = caps?.tools
-      ? ((await client.listTools(undefined, opts)).tools || [])
-      : []
+    const rawTools = caps?.tools ? (await client.listTools(undefined, opts)).tools || [] : []
 
     let rawResources: RawMcpResource[] = []
     let rawTemplates: RawMcpResourceTemplate[] = []
@@ -1011,114 +691,14 @@ export class McpClientManager {
 
     if (entry.epoch !== epoch) return
 
-    entry.resources = this.mapDiscoveredResources(entry, rawResources)
-    entry.resourceTemplates = this.mapDiscoveredResourceTemplates(entry, rawTemplates)
-    entry.prompts = this.mapDiscoveredPrompts(entry, rawPrompts)
+    entry.resources = mapDiscoveredResources(entry.config.id, entry.config.name, rawResources)
+    entry.resourceTemplates = mapDiscoveredResourceTemplates(
+      entry.config.id,
+      entry.config.name,
+      rawTemplates,
+    )
+    entry.prompts = mapDiscoveredPrompts(entry.config.id, entry.config.name, rawPrompts)
     this.syncDiscoveredTools(entry, rawTools as RawMcpTool[])
-  }
-
-  private mapDiscoveredResources(
-    entry: ManagedServerEntry,
-    rawList: RawMcpResource[],
-  ): McpResourceDescriptor[] {
-    return rawList.map((item) => ({
-      serverId: entry.config.id,
-      serverName: entry.config.name,
-      uri: item.uri,
-      name: item.name,
-      title: item.title,
-      description: item.description,
-      mimeType: item.mimeType,
-      size: typeof item.size === 'number' ? item.size : undefined,
-    }))
-  }
-
-  private mapDiscoveredResourceTemplates(
-    entry: ManagedServerEntry,
-    rawList: RawMcpResourceTemplate[],
-  ): McpResourceTemplateDescriptor[] {
-    return rawList.map((item) => ({
-      serverId: entry.config.id,
-      serverName: entry.config.name,
-      uriTemplate: item.uriTemplate,
-      name: item.name,
-      title: item.title,
-      description: item.description,
-      mimeType: item.mimeType,
-    }))
-  }
-
-  private mapDiscoveredPrompts(
-    entry: ManagedServerEntry,
-    rawList: RawMcpPrompt[],
-  ): McpPromptDescriptor[] {
-    return rawList.map((item) => ({
-      serverId: entry.config.id,
-      serverName: entry.config.name,
-      name: item.name,
-      title: item.title,
-      description: item.description,
-      arguments: Array.isArray(item.arguments)
-        ? item.arguments.map(
-            (arg): McpPromptArgumentDescriptor => ({
-              name: arg.name,
-              description: arg.description,
-              required: Boolean(arg.required),
-            }),
-          )
-        : [],
-    }))
-  }
-
-  private createTransport(entry: ManagedServerEntry): Transport {
-    const { config } = entry
-
-    if (config.transport === 'stdio') {
-      const mergedEnv = buildStdioProcessEnv(config.env)
-      const effectiveCwd = config.cwd?.trim() || this.defaultCwd
-      entry.spawnedCwd = effectiveCwd
-      const stdioTransport = new StdioClientTransport({
-        command: config.command!,
-        args: config.args || [],
-        env: mergedEnv,
-        cwd: effectiveCwd,
-        stderr: 'pipe',
-      })
-
-      stdioTransport.stderr?.on('data', (chunk: Buffer | string) => {
-        const lines = String(chunk)
-          .split(/\r?\n/)
-          .map((line) => line.trim())
-          .filter(Boolean)
-        if (lines.length === 0) return
-        entry.stderrTail = [...entry.stderrTail, ...lines].slice(-MAX_STDERR_LINES)
-        for (const line of lines) {
-          this.logBuffer.append({
-            serverId: entry.config.id,
-            serverName: entry.config.name,
-            level: 'warn',
-            source: 'stderr',
-            message: line,
-          })
-        }
-      })
-      return stdioTransport
-    }
-
-    const endpoint = new URL(config.url!)
-    const requestInit: RequestInit | undefined = config.headers
-      ? { headers: { ...config.headers } }
-      : undefined
-
-    if (config.transport === 'streamable-http') {
-      return new StreamableHTTPClientTransport(endpoint, {
-        requestInit,
-      })
-    }
-
-    return new SSEClientTransport(endpoint, {
-      requestInit,
-    })
   }
 
   private bindLifecycleHandlers(
@@ -1169,10 +749,7 @@ export class McpClientManager {
     }
   }
 
-  private syncDiscoveredTools(
-    entry: ManagedServerEntry,
-    rawTools: RawMcpTool[],
-  ): void {
+  private syncDiscoveredTools(entry: ManagedServerEntry, rawTools: RawMcpTool[]): void {
     const usedNames = new Set<string>(this.toolRegistry.getReservedBuiltinNames())
     for (const other of this.entries.values()) {
       if (other.config.id === entry.config.id) continue
@@ -1185,11 +762,7 @@ export class McpClientManager {
     const bridgedTools: ILocalTool[] = []
 
     for (const raw of rawTools) {
-      const qualifiedName = buildQualifiedMcpToolName(
-        entry.config.name,
-        raw.name,
-        usedNames,
-      )
+      const qualifiedName = buildQualifiedMcpToolName(entry.config.name, raw.name, usedNames)
       const normalizedSchema = normalizeInputSchema(raw.inputSchema)
       const annotations: McpToolAnnotations | undefined = raw.annotations
         ? {
@@ -1201,8 +774,7 @@ export class McpClientManager {
           }
         : undefined
 
-      const displayTitle =
-        annotations?.title || raw.title || `${entry.config.name} · ${raw.name}`
+      const displayTitle = annotations?.title || raw.title || `${entry.config.name} · ${raw.name}`
       const readOnlyHint = annotations?.readOnlyHint === true
       const destructiveHint = annotations?.destructiveHint === true
 
@@ -1313,17 +885,6 @@ export class McpClientManager {
     } else if (transport) {
       await transport.close().catch(() => undefined)
     }
-  }
-
-  private formatConnectError(config: McpServerConfig, err: unknown): string {
-    const detail = err instanceof Error ? err.message : String(err)
-    if (config.transport === 'streamable-http') {
-      return `Streamable HTTP 握手失败（若目标仅支持旧版 SSE，请切换传输协议为 sse）: ${detail}`
-    }
-    if (config.transport === 'sse') {
-      return `SSE 握手失败（若目标采用新版 Streamable HTTP，请切换传输协议为 streamable-http）: ${detail}`
-    }
-    return `stdio 子进程连接失败: ${detail}`
   }
 
   private createInitialEntry(config: McpServerConfig): ManagedServerEntry {
