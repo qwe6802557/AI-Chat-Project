@@ -1,0 +1,575 @@
+import crypto from 'node:crypto'
+import type { CodeCompletionMessage } from '@erj/shared'
+import type {
+  AgentExecutionMode,
+  FileDiffRecord,
+  LocalAgentMessage,
+  LocalGeneratedArtifact,
+  LocalToolStep,
+  PluginPrefsState,
+  RuntimeEvent,
+  TelemetryEventRecord,
+  WorkspaceCloudPrefs,
+} from '../../ipc/protocol'
+import type { CheckpointService } from '../checkpoint/checkpoint.service'
+import type { CloudSyncClient } from '../cloud/cloud-sync.client'
+import type {
+  HookBatchOutcome,
+  HookRunContext,
+  HookSingleExecutionOutcome,
+} from '../hooks/hook-runner.service'
+import type { ILlmProvider } from '../llm/provider.interface'
+import { normalizePosixPath } from '../rules/glob-matcher'
+import type { RuleRegistryService } from '../rules/rule-registry.service'
+import type { PermissionPolicyEngine, PolicyOptions } from '../security/permission-policy'
+import type { WorkspaceGuard } from '../security/workspace-guard'
+import type { SkillRegistryService } from '../skills/skill-registry.service'
+import type { RemoteWorkspaceDelegate } from '../ssh/remote-workspace.adapter'
+import type { TerminalManagerService } from '../terminal/terminal-manager.service'
+import type { ILocalFileAttachmentService } from '../tools/tool.interface'
+import type { ToolRegistryService } from '../tools/tool-registry.service'
+import type { ContextMentionsResolution } from './agent-context-assembler'
+import type { SubagentRunnerService } from './subagent-runner.service'
+
+const MAX_IDENTICAL_ERROR_RETRIES = 3
+const MAX_PARALLEL_SUBAGENTS = 3
+
+export interface ToolCallDescriptor {
+  id: string
+  name: string
+  arguments: string
+}
+
+export interface ToolLoopTrackers {
+  lastErrorSignature: string
+  identicalErrorCount: number
+  editRevision: number
+  editedRelativePaths: Set<string>
+  injectedRuleIds: Set<string>
+}
+
+export interface ApprovalVerdict {
+  decision: 'approved' | 'rejected'
+  trustReadonlyCommands?: boolean
+  trustMcpServerId?: string
+}
+
+export interface ToolBatchDispatchContext {
+  sessionId: string
+  turnId: string
+  mode: AgentExecutionMode
+  hasWorkspace: boolean
+  executionRoot: string
+  modelId: string
+  provider: ILlmProvider
+  accountScope?: string
+  telemetrySessionTitle: string
+  telemetryWorkspaceRoot: string
+  telemetryProjectName: string
+  abortSignal: AbortSignal
+  policyOptions: PolicyOptions
+  setPendingApproval: (pending: boolean) => void
+  assistantMsg: LocalAgentMessage
+  toolRegistry: ToolRegistryService
+  permissionPolicy: PermissionPolicyEngine
+  checkpointService: CheckpointService
+  terminalManager: TerminalManagerService
+  skillRegistry?: SkillRegistryService
+  ruleRegistry?: RuleRegistryService
+  cloudSyncClient?: CloudSyncClient
+  subagentRunner?: SubagentRunnerService
+  workspaceGuard?: WorkspaceGuard
+  remoteWorkspace?: RemoteWorkspaceDelegate
+  fileAttachmentService: ILocalFileAttachmentService
+  cloudPrefs?: WorkspaceCloudPrefs
+  pluginPrefs?: PluginPrefsState
+  mentionResolution: ContextMentionsResolution
+  workspaceKey?: string
+  uuidSessionId?: string
+  trackers: ToolLoopTrackers
+  runHooks: (ctx: HookRunContext) => Promise<HookBatchOutcome | null>
+  emitEvent: (event: RuntimeEvent) => void
+  emitHookStepIfNeeded: (assistantMsg: LocalAgentMessage, outcome: HookSingleExecutionOutcome) => void
+  upsertToolStep: (assistantMsg: LocalAgentMessage, step: LocalToolStep) => void
+  waitForApproval: (
+    approvalId: string,
+    sessionId: string,
+    abortSignal: AbortSignal,
+  ) => Promise<ApprovalVerdict>
+  onTelemetryEvent?: (record: TelemetryEventRecord) => void
+}
+
+async function executeSingleToolCall(
+  call: ToolCallDescriptor,
+  ctx: ToolBatchDispatchContext,
+): Promise<{ message: CodeCompletionMessage | null; aborted: boolean }> {
+  const {
+    sessionId,
+    turnId,
+    mode,
+    hasWorkspace,
+    executionRoot,
+    abortSignal,
+    policyOptions,
+    assistantMsg,
+    toolRegistry,
+    permissionPolicy,
+    workspaceGuard,
+    remoteWorkspace,
+    trackers,
+  } = ctx
+
+  if (abortSignal.aborted) {
+    return { message: null, aborted: true }
+  }
+
+  let parsedArgs: Record<string, unknown> = {}
+  try {
+    parsedArgs = call.arguments ? JSON.parse(call.arguments) : {}
+  } catch {
+    parsedArgs = { raw: call.arguments }
+  }
+
+  const tool = toolRegistry.getTool(call.name)
+  const stepItem: LocalToolStep = {
+    id: call.id,
+    name: call.name,
+    title: tool?.title || call.name,
+    status: 'calling',
+    args: parsedArgs,
+    source: tool?.source || 'builtin',
+    serverId: tool?.mcpMeta?.serverId,
+    serverName: tool?.mcpMeta?.serverName,
+    originalToolName: tool?.mcpMeta?.originalName,
+    mcpReadOnlyHint: tool?.mcpMeta?.readOnlyHint,
+  }
+  ctx.upsertToolStep(assistantMsg, stepItem)
+
+  if (!tool || (mode !== 'agent' && !tool.readonly)) {
+    stepItem.status = 'rejected'
+    stepItem.error = tool
+      ? mode === 'plan'
+        ? '当前处于只读架构规划 Plan 模式，已拦截写入或命令执行工具'
+        : '当前处于只读 Ask 模式，已拦截写入或命令执行工具'
+      : `未知工具: ${call.name}`
+    ctx.upsertToolStep(assistantMsg, stepItem)
+    return {
+      aborted: false,
+      message: {
+        role: 'tool',
+        tool_call_id: call.id,
+        name: call.name,
+        content: stepItem.error,
+      },
+    }
+  }
+
+  if (!hasWorkspace && toolRegistry.requiresWorkspace(tool)) {
+    stepItem.status = 'rejected'
+    stepItem.error = '当前会话未关联本地项目工作区，暂不支持调用本地文件或工作区命令工具'
+    ctx.upsertToolStep(assistantMsg, stepItem)
+    return {
+      aborted: false,
+      message: {
+        role: 'tool',
+        tool_call_id: call.id,
+        name: call.name,
+        content: stepItem.error,
+      },
+    }
+  }
+
+  const policy = permissionPolicy.evaluate(tool.name, parsedArgs, policyOptions, {
+    source: tool.source,
+    mcpMeta: tool.mcpMeta,
+  })
+  stepItem.riskLevel = policy.level
+  stepItem.riskReason = policy.reason
+
+  if (policy.decision === 'deny') {
+    stepItem.status = 'rejected'
+    stepItem.error = policy.reason
+    ctx.upsertToolStep(assistantMsg, stepItem)
+    return {
+      aborted: false,
+      message: {
+        role: 'tool',
+        tool_call_id: call.id,
+        name: call.name,
+        content: `安全策略已拒绝执行该工具：${policy.reason}`,
+      },
+    }
+  }
+
+  const rawTargetPath =
+    typeof parsedArgs.path === 'string'
+      ? parsedArgs.path
+      : typeof parsedArgs.filePath === 'string'
+        ? parsedArgs.filePath
+        : ''
+  const normalizedTargetPath = rawTargetPath ? normalizePosixPath(rawTargetPath) : undefined
+
+  // PreToolUse 生命周期 Hook：位于不可绕过黑名单之后、HITL 审批与工具执行之前
+  const preOutcome = await ctx.runHooks({
+    event: 'PreToolUse',
+    sessionId,
+    workspaceRoot: executionRoot || undefined,
+    hasWorkspace,
+    toolName: tool.name,
+    targetPath: normalizedTargetPath,
+    toolArgs: parsedArgs,
+    abortSignal,
+  })
+  if (preOutcome) {
+    for (const single of preOutcome.outcomes) {
+      ctx.emitHookStepIfNeeded(assistantMsg, single)
+    }
+    if (preOutcome.blocked) {
+      const blockReason =
+        preOutcome.blockedBy?.reason ||
+        `生命周期 Hook (${preOutcome.blockedBy?.hook.name || 'PreToolUse'}) 已阻断本次工具调用`
+      stepItem.status = 'rejected'
+      stepItem.error = blockReason
+      ctx.upsertToolStep(assistantMsg, stepItem)
+      return {
+        aborted: false,
+        message: {
+          role: 'tool',
+          tool_call_id: call.id,
+          name: call.name,
+          content: `生命周期 Hook 已阻断该工具执行：${blockReason}`,
+        },
+      }
+    }
+  }
+
+  if (policy.decision === 'ask') {
+    const approvalId = `apr_${crypto.randomUUID().slice(0, 10)}`
+    stepItem.status = 'pending_approval'
+    stepItem.approvalId = approvalId
+    ctx.setPendingApproval(true)
+    ctx.upsertToolStep(assistantMsg, stepItem)
+    const approvalPromise = ctx.waitForApproval(approvalId, sessionId, abortSignal)
+    ctx.emitEvent({
+      kind: 'event',
+      type: 'agent:approval-required',
+      sessionId,
+      messageId: assistantMsg.id,
+      step: { ...stepItem },
+    })
+
+    const verdict = await approvalPromise
+    ctx.setPendingApproval(false)
+    if (verdict.trustReadonlyCommands) {
+      policyOptions.trustReadonlyCommands = true
+    }
+    if (verdict.trustMcpServerId) {
+      const current = policyOptions.trustedMcpServerIds || []
+      if (!current.includes(verdict.trustMcpServerId)) {
+        policyOptions.trustedMcpServerIds = [...current, verdict.trustMcpServerId]
+      }
+    }
+    if (verdict.decision !== 'approved') {
+      stepItem.status = 'rejected'
+      stepItem.error = '用户拒绝了本次工具执行授权'
+      ctx.upsertToolStep(assistantMsg, stepItem)
+      return {
+        aborted: false,
+        message: {
+          role: 'tool',
+          tool_call_id: call.id,
+          name: call.name,
+          content:
+            '用户已拒绝本次工具调用，请勿重复尝试相同高危操作，改用其他方案或直接向用户说明。',
+        },
+      }
+    }
+  }
+
+  stepItem.status = 'executing'
+  ctx.upsertToolStep(assistantMsg, stepItem)
+
+  const startedAt = Date.now()
+  try {
+    const shouldRunRemotely =
+      Boolean(remoteWorkspace) &&
+      (!tool.source || tool.source === 'builtin') &&
+      tool.name !== 'load_skill' &&
+      tool.name !== 'delegate_subagent' &&
+      tool.name !== 'read_attachment_file' &&
+      tool.name !== 'export_file_artifact'
+
+    const toolResult = shouldRunRemotely
+      ? await (async () => {
+          const remoteRes = await remoteWorkspace!.executeTool({
+            toolName: tool.name,
+            args: parsedArgs,
+            turnId,
+            parentMode: mode,
+            abortSignal,
+          })
+          for (const diff of remoteRes.diffs) {
+            ctx.emitEvent({
+              kind: 'event',
+              type: 'workspace:file-changed-by-agent',
+              diff,
+              sessionId,
+              workspaceRoot: executionRoot,
+            })
+          }
+          return remoteRes.result
+        })()
+      : await tool.execute(parsedArgs, {
+          turnId,
+          parentMode: mode,
+          workspaceGuard,
+          checkpointService: ctx.checkpointService,
+          terminalManager: ctx.terminalManager,
+          skillRegistry: ctx.skillRegistry,
+          cloudSyncClient: ctx.cloudSyncClient,
+          fileAttachmentService: ctx.fileAttachmentService,
+          boundKnowledgeBaseIds: ctx.cloudPrefs?.boundKnowledgeBaseIds,
+          explicitMentionKbIds: ctx.mentionResolution.mentionKbIds,
+          explicitMentionDocIds: ctx.mentionResolution.mentionDocIds,
+          workspaceKey: ctx.workspaceKey,
+          includeGlobalChatMemory: ctx.cloudPrefs?.includeGlobalChatMemory,
+          sessionId: ctx.uuidSessionId,
+          toolCallId: stepItem.id,
+          pptStyle: ctx.pluginPrefs?.pptStyle,
+          abortSignal,
+          onPresentationGenerated: (presentation) => {
+            ctx.emitEvent({
+              kind: 'event',
+              type: 'ppt:generated',
+              presentation,
+              sessionId,
+            })
+          },
+          onArtifactCreated: (artifact: LocalGeneratedArtifact) => {
+            assistantMsg.artifacts = [...(assistantMsg.artifacts || []), artifact]
+            ctx.emitEvent({
+              kind: 'event',
+              type: 'agent:artifact-created',
+              sessionId,
+              messageId: assistantMsg.id,
+              artifact,
+            })
+          },
+          onFileChanged: (diff: FileDiffRecord) => {
+            ctx.emitEvent({
+              kind: 'event',
+              type: 'workspace:file-changed-by-agent',
+              diff,
+              sessionId,
+              workspaceRoot: executionRoot,
+            })
+          },
+          delegateSubagent:
+            ctx.subagentRunner && (workspaceGuard || remoteWorkspace)
+              ? async (input) =>
+                  ctx.subagentRunner!.runSubagent({
+                    input,
+                    parentGuard: workspaceGuard,
+                    remoteWorkspace,
+                    provider: ctx.provider,
+                    modelId: ctx.modelId,
+                    abortSignal,
+                    accountScope: ctx.accountScope,
+                    sessionId,
+                    sessionTitle: ctx.telemetrySessionTitle,
+                    workspaceRoot: ctx.telemetryWorkspaceRoot,
+                    projectName: ctx.telemetryProjectName,
+                    parentTurnId: turnId,
+                    onCreditsUpdated: (creditsSnapshot, charge) => {
+                      ctx.emitEvent({
+                        kind: 'event',
+                        type: 'agent:credits-updated',
+                        creditsSnapshot,
+                        charge,
+                      })
+                    },
+                    onTelemetryEvent: ctx.onTelemetryEvent,
+                    onSnapshot: (subSnapshot) => {
+                      stepItem.subagent = subSnapshot
+                      stepItem.summary = `${subSnapshot.role} · 第 ${subSnapshot.currentStep}/${subSnapshot.maxSteps} 步`
+                      ctx.upsertToolStep(assistantMsg, stepItem)
+                      ctx.emitEvent({
+                        kind: 'event',
+                        type: 'agent:subagent-updated',
+                        sessionId,
+                        messageId: assistantMsg.id,
+                        stepId: stepItem.id,
+                        subagent: subSnapshot,
+                      })
+                    },
+                  })
+              : undefined,
+        })
+
+    stepItem.durationMs = Date.now() - startedAt
+    stepItem.status = toolResult.ok ? 'success' : 'error'
+    stepItem.summary = toolResult.summary
+    stepItem.outputPreview = toolResult.content.slice(0, 1200)
+    stepItem.changedFilePath = toolResult.changedFilePath
+    stepItem.additions = toolResult.additions
+    stepItem.deletions = toolResult.deletions
+    if (toolResult.subagent) {
+      stepItem.subagent = toolResult.subagent
+    }
+    if (toolResult.cloudCitations) {
+      stepItem.cloudCitations = toolResult.cloudCitations
+    }
+    if (toolResult.ok && toolResult.changedFilePath) {
+      trackers.editRevision += 1
+      trackers.editedRelativePaths.add(toolResult.changedFilePath)
+    }
+    if (!toolResult.ok) {
+      stepItem.error = toolResult.summary
+    }
+    ctx.upsertToolStep(assistantMsg, stepItem)
+
+    if (!toolResult.ok) {
+      const sig = `${call.name}:${call.arguments}`
+      if (sig === trackers.lastErrorSignature) {
+        trackers.identicalErrorCount += 1
+      } else {
+        trackers.lastErrorSignature = sig
+        trackers.identicalErrorCount = 1
+      }
+      if (trackers.identicalErrorCount >= MAX_IDENTICAL_ERROR_RETRIES) {
+        throw new Error(
+          `工具 ${call.name} 连续 ${MAX_IDENTICAL_ERROR_RETRIES} 次相同参数执行失败，已自动熔断防止死循环`,
+        )
+      }
+    } else {
+      trackers.lastErrorSignature = ''
+      trackers.identicalErrorCount = 0
+    }
+
+    let enrichedToolContent = toolResult.content
+
+    // 多步运行中动态按触及路径增量激活新命中的 Glob 作用域规则
+    if (ctx.ruleRegistry) {
+      const touchedPaths = [normalizedTargetPath, toolResult.changedFilePath].filter(
+        (p): p is string => Boolean(p),
+      )
+      if (touchedPaths.length > 0) {
+        const newlyMatchedRules = ctx.ruleRegistry.resolveRulesForContext({
+          hasWorkspace,
+          targetPaths: touchedPaths,
+          alreadyInjectedIds: trackers.injectedRuleIds,
+          includeAlwaysOn: false,
+        })
+        if (newlyMatchedRules.length > 0) {
+          for (const rule of newlyMatchedRules) {
+            trackers.injectedRuleIds.add(rule.id)
+          }
+          const dynamicRulesBlock = newlyMatchedRules
+            .map(
+              (rule) =>
+                `[动态激活作用域规则 · ${rule.title} (${rule.relativePath})]\n${rule.body}`,
+            )
+            .join('\n\n')
+          enrichedToolContent = `${enrichedToolContent}\n\n${dynamicRulesBlock}`
+        }
+      }
+    }
+
+    // PostToolUse 生命周期 Hook
+    const postOutcome = await ctx.runHooks({
+      event: 'PostToolUse',
+      sessionId,
+      workspaceRoot: executionRoot || undefined,
+      hasWorkspace,
+      toolName: tool.name,
+      targetPath: toolResult.changedFilePath || normalizedTargetPath,
+      toolArgs: parsedArgs,
+      toolResult: {
+        ok: toolResult.ok,
+        summary: toolResult.summary,
+        changedFilePath: toolResult.changedFilePath,
+      },
+      abortSignal,
+    })
+    if (postOutcome) {
+      for (const single of postOutcome.outcomes) {
+        ctx.emitHookStepIfNeeded(assistantMsg, single)
+      }
+      if (postOutcome.feedbackMessages.length > 0) {
+        enrichedToolContent = `${enrichedToolContent}\n\n[PostToolUse Hook 反馈]\n${postOutcome.feedbackMessages.join('\n')}`
+      }
+    }
+
+    return {
+      aborted: false,
+      message: {
+        role: 'tool',
+        tool_call_id: call.id,
+        name: call.name,
+        content: enrichedToolContent,
+      },
+    }
+  } catch (toolErr) {
+    const errMsg = toolErr instanceof Error ? toolErr.message : String(toolErr)
+    stepItem.durationMs = Date.now() - startedAt
+    stepItem.status = 'error'
+    stepItem.error = errMsg
+    ctx.upsertToolStep(assistantMsg, stepItem)
+    return {
+      aborted: false,
+      message: {
+        role: 'tool',
+        tool_call_id: call.id,
+        name: call.name,
+        content: `工具执行失败: ${errMsg}`,
+      },
+    }
+  }
+}
+
+/**
+ * 编排单轮工具调用批：全为子代理委派且多于 1 项时受控并发扇出（上限 3），普通工具保持有序执行
+ */
+export async function dispatchToolCallBatch(
+  toolCalls: ToolCallDescriptor[],
+  ctx: ToolBatchDispatchContext,
+): Promise<{ messages: CodeCompletionMessage[]; aborted: boolean }> {
+  const allSubagentCalls =
+    toolCalls.length > 1 && toolCalls.every((c) => c.name === 'delegate_subagent')
+
+  if (allSubagentCalls) {
+    const orderedResults: Array<{ message: CodeCompletionMessage | null; aborted: boolean }> =
+      new Array(toolCalls.length).fill({ message: null, aborted: false })
+    let cursor = 0
+    const workerCount = Math.min(MAX_PARALLEL_SUBAGENTS, toolCalls.length)
+    await Promise.all(
+      Array.from({ length: workerCount }, async () => {
+        while (cursor < toolCalls.length) {
+          const idx = cursor
+          cursor += 1
+          orderedResults[idx] = await executeSingleToolCall(toolCalls[idx], ctx)
+        }
+      }),
+    )
+    const messages: CodeCompletionMessage[] = []
+    let aborted = false
+    for (const item of orderedResults) {
+      if (item.aborted) aborted = true
+      if (item.message) messages.push(item.message)
+    }
+    return { messages, aborted }
+  }
+
+  const messages: CodeCompletionMessage[] = []
+  for (const call of toolCalls) {
+    if (ctx.abortSignal.aborted) {
+      return { messages, aborted: true }
+    }
+    const res = await executeSingleToolCall(call, ctx)
+    if (res.message) messages.push(res.message)
+    if (res.aborted) {
+      return { messages, aborted: true }
+    }
+  }
+  return { messages, aborted: false }
+}
