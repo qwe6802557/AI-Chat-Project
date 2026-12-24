@@ -1,12 +1,5 @@
-import {
-  BadRequestException,
-  ForbiddenException,
-  Injectable,
-  Logger,
-  Optional,
-} from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import type { Response } from 'express';
 import { startSseHeartbeat } from '../../common/utils/sse-heartbeat.util';
 import { AiModelService } from '../ai-provider/ai-model.service';
 import type { AiModel } from '../ai-provider/entities/ai-model.entity';
@@ -19,42 +12,52 @@ import type {
   ChatMessage,
   CompletionUsageStats,
 } from '../chat/types/completion.types';
-import { sanitizeAssistantContent } from '../chat/utils/assistant-content.util';
-import {
-  calculateActualChargeCredits,
-  calculateReserveCredits,
-} from '../chat/utils/chat-pricing.util';
-import {
-  GATEWAY_PAYLOAD_LIMITS,
-  inspectGatewayMessagesPayload,
-} from '../chat/utils/gateway-payload.util';
-import { resolveModelReasoningProfile } from '../chat/utils/reasoning-profile.util';
-import { resolveEffectiveSupportsVision } from '../chat/utils/vision-profile.util';
+import { inspectGatewayMessagesPayload } from '../chat/utils/gateway-payload.util';
 import { CreditsService } from '../credits/credits.service';
 import {
   CreditBusinessType,
-  DEFAULT_CHAT_MODEL_CREDIT_COST,
   type UserCreditsSnapshot,
 } from '../credits/types/credits.types';
 import { TraceContextService } from '../observability/services/trace-context.service';
 import type { OpenAiChatCompletionDto } from './dto/openai-chat-completion.dto';
 import type { GatewayClientPrincipal } from './guards/gateway-auth.guard';
+import {
+  buildGatewayModelsList,
+  buildGatewayReserveChargeInput,
+  buildNonStreamCompletionResponse,
+  computeGatewayActualCredits,
+  computeGatewayReserveCredits,
+  DEFAULT_GATEWAY_OUTPUT_BUDGET,
+  ensureVisionSupportedIfImagesPresent,
+  estimateGatewayPromptTokens,
+  normalizeGatewayMessages,
+  resolveGatewayModelDetails,
+} from './helpers/gateway-policy.helper';
+import {
+  bindGatewayStreamAbort,
+  consumeGatewayCompletionStream,
+  type GatewayStreamResponse,
+  initGatewaySseHeaders,
+  resolveEffectiveStreamUsage,
+  resolveGatewayStreamOutcome,
+  writeGatewaySseCompletionTail,
+  writeGatewaySseError,
+} from './helpers/gateway-stream-writer.helper';
 
-interface ResolvedGatewayModel {
+interface PreparedGatewayRequest {
   targetModelId: string;
   model: AiModel | null;
+  messages: ChatMessage[];
+  outputTokenBudget: number;
+  estimatedPromptTokens: number;
+  billable: boolean;
+  clientRequestId: string;
+  billingMode: string;
 }
-
-type GatewayStreamResponse = Response & {
-  flushHeaders?: () => void;
-  flush?: () => void;
-};
 
 @Injectable()
 export class OpenaiGatewayService {
   private readonly logger = new Logger(OpenaiGatewayService.name);
-  private readonly defaultFallbackModel = 'glm-4-flash';
-  private static readonly DEFAULT_OUTPUT_BUDGET = 2048;
 
   constructor(
     private readonly aiClientService: AIClientService,
@@ -64,18 +67,6 @@ export class OpenaiGatewayService {
     @Optional() private readonly traceContext?: TraceContextService,
   ) {}
 
-  private isModelAllowedForPrincipal(
-    principal: GatewayClientPrincipal | undefined,
-    candidateIds: string[],
-  ): boolean {
-    const allowed = principal?.allowedModels;
-    if (!allowed || allowed.length === 0) {
-      return true;
-    }
-    const allowedSet = new Set(allowed.map((id) => id.trim()));
-    return candidateIds.some((id) => allowedSet.has(id.trim()));
-  }
-
   /**
    * 校验并解析网关请求的模型 ID，同时验证 API Key 白名单与视觉支持
    */
@@ -83,164 +74,113 @@ export class OpenaiGatewayService {
     requestedModel?: string,
     principal?: GatewayClientPrincipal,
   ): Promise<string> {
-    const resolved = await this.resolveModelDetails(requestedModel, principal);
+    const resolved = await resolveGatewayModelDetails(
+      this.aiModelService,
+      this.logger,
+      requestedModel,
+      principal,
+    );
     return resolved.targetModelId;
   }
 
-  private async resolveModelDetails(
-    requestedModel?: string,
+  private async prepareGatewayRequest(
+    dto: OpenAiChatCompletionDto,
     principal?: GatewayClientPrincipal,
-  ): Promise<ResolvedGatewayModel> {
-    const trimmed =
-      typeof requestedModel === 'string' ? requestedModel.trim() : '';
-    if (!trimmed) {
-      throw new BadRequestException('model 参数不能为空');
-    }
-
-    const lower = trimmed.toLowerCase();
-    let mappedId = trimmed;
-
-    if (
-      lower.includes('deepseek-reasoner') ||
-      lower.includes('deepseek-r1') ||
-      lower === 'r1'
-    ) {
-      mappedId = 'deepseek-ai/DeepSeek-R1-Distill-Qwen-7B';
-    } else if (
-      lower.includes('qwen2.5-coder') ||
-      lower.includes('qwen-coder') ||
-      lower === 'coder'
-    ) {
-      mappedId = 'Qwen/Qwen2.5-Coder-7B-Instruct';
-    } else if (
-      lower === 'deepseek-chat' ||
-      lower === 'gpt-3.5-turbo' ||
-      lower === 'gpt-4o-mini' ||
-      lower === 'default'
-    ) {
-      mappedId = this.defaultFallbackModel;
-    }
-
-    if (!this.isModelAllowedForPrincipal(principal, [trimmed, mappedId])) {
-      throw new ForbiddenException({
-        error: {
-          message: `Current API key is not permitted to access model "${trimmed}".`,
-          type: 'invalid_request_error',
-          code: 'model_not_allowed',
-        },
-      });
-    }
-
-    const existing = await this.aiModelService.findByModelIdOrNull(
-      mappedId,
-      true,
+  ): Promise<PreparedGatewayRequest> {
+    const { targetModelId, model } = await resolveGatewayModelDetails(
+      this.aiModelService,
+      this.logger,
+      dto.model,
+      principal,
+    );
+    const messages = normalizeGatewayMessages(dto);
+    const payloadStats = inspectGatewayMessagesPayload(messages, dto.tools);
+    ensureVisionSupportedIfImagesPresent(
+      payloadStats.imageCount,
+      model,
+      targetModelId,
     );
 
-    // 别名直连场景允许在测试 mock 未返回别名表记录时继续使用兼容行为，但禁止调用显式停用的模型
-    if (mappedId !== trimmed) {
-      if (
-        existing &&
-        (!existing.isActive ||
-          (existing.provider && existing.provider.isActive === false))
-      ) {
-        throw new BadRequestException(
-          `模型 "${trimmed}" 当前不可用，请刷新模型列表后重试`,
-        );
-      }
-      return { targetModelId: mappedId, model: existing };
-    }
-
-    if (
-      existing &&
-      existing.isActive &&
-      (existing.provider ? existing.provider.isActive !== false : true)
-    ) {
-      return { targetModelId: trimmed, model: existing };
-    }
-
-    this.logger.warn(`拒绝未知或未启用的网关模型请求: "${trimmed}"`);
-    throw new BadRequestException(
-      `模型 "${trimmed}" 不存在或已停用，请刷新模型列表后重试`,
+    const outputTokenBudget = dto.max_tokens ?? DEFAULT_GATEWAY_OUTPUT_BUDGET;
+    const estimatedPromptTokens = estimateGatewayPromptTokens(
+      payloadStats.textChars,
+      payloadStats.imageCount,
     );
-  }
-
-  private normalizeChatMessages(dto: OpenAiChatCompletionDto): ChatMessage[] {
-    return dto.messages.map((m) => ({
-      role: m.role as ChatMessage['role'],
-      content: (m.content ?? '') as ChatMessage['content'],
-      ...(m.name ? { name: m.name } : {}),
-      ...(m.tool_call_id ? { tool_call_id: m.tool_call_id } : {}),
-      ...(m.tool_calls ? { tool_calls: m.tool_calls } : {}),
-    }));
-  }
-
-  private ensureVisionSupportedIfImagesPresent(
-    imageCount: number,
-    model: AiModel | null,
-    targetModelId: string,
-  ): void {
-    if (imageCount <= 0 || !model) return;
-    const canSeeImages = resolveEffectiveSupportsVision({
-      providerName: model.provider?.name,
-      adapterType: model.provider?.adapterType,
-      modelId: model.modelId,
-      category: model.category,
-      supportsVision: model.supportsVision,
-    });
-    if (!canSeeImages) {
-      throw new BadRequestException(
-        `模型 "${model.modelName || targetModelId}" 不支持图像输入，请切换视觉模型`,
-      );
-    }
-  }
-
-  private shouldBillPrincipal(
-    principal?: GatewayClientPrincipal,
-  ): principal is GatewayClientPrincipal {
-    return Boolean(
+    const billable = Boolean(
       principal &&
         !principal.isLegacyKey &&
         principal.id &&
         this.creditsService,
     );
-  }
-
-  private computeReserveCredits(params: {
-    model: AiModel | null;
-    estimatedPromptTokens: number;
-    outputTokenBudget: number;
-  }): { billingMode: string; reserveCredits: number } {
-    const billingMode = params.model?.billingMode || 'flat_per_request';
-    const pricingRule = params.model?.plazaMeta?.pricingRule || null;
-    const reserveCredits = calculateReserveCredits({
-      promptTokens: params.estimatedPromptTokens,
-      outputTokenBudget: params.outputTokenBudget,
-      billingMode,
-      reserveCredits: Number(params.model?.creditCost ?? 0),
-      defaultFlatCredits: DEFAULT_CHAT_MODEL_CREDIT_COST,
-      inputPrice: Number(params.model?.inputPrice ?? 0),
-      outputPrice: Number(params.model?.outputPrice ?? 0),
-      pricingRule,
+    const clientRequestId = `gw_${randomUUID()}`;
+    const { billingMode, reserveCredits } = computeGatewayReserveCredits({
+      model,
+      estimatedPromptTokens,
+      outputTokenBudget,
     });
-    return { billingMode, reserveCredits };
+
+    if (billable && principal) {
+      await this.creditsService!.reserveChatCharge(
+        buildGatewayReserveChargeInput({
+          userId: principal.id,
+          apiKeyId: principal.apiKeyId,
+          clientRequestId,
+          targetModelId,
+          billingMode,
+          reserveCredits,
+          model,
+        }),
+      );
+    }
+
+    return {
+      targetModelId,
+      model,
+      messages,
+      outputTokenBudget,
+      estimatedPromptTokens,
+      billable,
+      clientRequestId,
+      billingMode,
+    };
   }
 
-  private computeActualCredits(params: {
-    model: AiModel | null;
-    billingMode: string;
-    usage: CompletionUsageStats;
-  }): number {
-    return (
-      calculateActualChargeCredits({
-        usage: params.usage,
-        billingMode: params.billingMode,
-        reserveCredits: Number(params.model?.creditCost ?? 0),
-        defaultFlatCredits: DEFAULT_CHAT_MODEL_CREDIT_COST,
-        inputPrice: Number(params.model?.inputPrice ?? 0),
-        outputPrice: Number(params.model?.outputPrice ?? 0),
-        pricingRule: params.model?.plazaMeta?.pricingRule || null,
-      }) ?? 0
-    );
+  private async captureChargeAndRecordUsage(
+    req: PreparedGatewayRequest,
+    principal: GatewayClientPrincipal | undefined,
+    usage: CompletionUsageStats,
+  ): Promise<number> {
+    const actualCredits = req.billable
+      ? computeGatewayActualCredits({
+          model: req.model,
+          billingMode: req.billingMode,
+          usage,
+        })
+      : 0;
+
+    if (req.billable && principal) {
+      await this.creditsService!.captureChatCharge({
+        userId: principal.id,
+        clientRequestId: req.clientRequestId,
+        totalCredits: actualCredits,
+        businessType: CreditBusinessType.API_GATEWAY,
+      });
+      this.traceContext?.ensureMinimumTraceCredits(actualCredits);
+    }
+
+    if (principal?.apiKeyId && this.apiKeysService) {
+      await this.apiKeysService
+        .recordKeyUsage(principal.apiKeyId, {
+          creditsDelta: actualCredits,
+          promptTokens: usage.promptTokens,
+          completionTokens: usage.completionTokens,
+          clientIp: principal.clientIp,
+        })
+        .catch((err) =>
+          this.logger.warn(`记录 API Key 统计失败: ${(err as Error).message}`),
+        );
+    }
+    return actualCredits;
   }
 
   private async runWithOptionalTrace<T>(
@@ -270,71 +210,7 @@ export class OpenaiGatewayService {
       true,
       'chat',
     );
-    const now = Math.floor(Date.now() / 1000);
-
-    const modelEntries = activeModels
-      .filter((m) => m.isActive !== false && m.provider?.isActive !== false)
-      .filter((m) => this.isModelAllowedForPrincipal(principal, [m.modelId]))
-      .map((m) => {
-        const providerName = m.provider?.name || 'system';
-        const adapterType = m.provider?.adapterType || 'builtin';
-        const supportsVision = resolveEffectiveSupportsVision({
-          providerName,
-          adapterType,
-          modelId: m.modelId,
-          category: m.category,
-          supportsVision: m.supportsVision,
-        });
-        const reasoningProfile = resolveModelReasoningProfile({
-          providerName,
-          adapterType,
-          supportsReasoning: m.supportsReasoning,
-          modelId: m.modelId,
-        });
-
-        return {
-          id: m.modelId,
-          object: 'model',
-          created: now,
-          owned_by: providerName,
-          permission: [],
-          root: m.modelId,
-          parent: null,
-          display_name: m.modelName || m.modelId,
-          description: m.description || '',
-          supports_vision: supportsVision,
-          supports_reasoning: reasoningProfile.capability !== 'none',
-          sort_order: Number.isFinite(Number(m.sortOrder))
-            ? Number(m.sortOrder)
-            : 100,
-        };
-      });
-
-    const aliasMap: Array<{ id: string; target: string }> = [
-      { id: 'deepseek-chat', target: this.defaultFallbackModel },
-      {
-        id: 'deepseek-reasoner',
-        target: 'deepseek-ai/DeepSeek-R1-Distill-Qwen-7B',
-      },
-      { id: 'gpt-3.5-turbo', target: this.defaultFallbackModel },
-    ];
-
-    const aliasEntries = aliasMap
-      .filter((a) => this.isModelAllowedForPrincipal(principal, [a.id]))
-      .map((a) => ({
-        id: a.id,
-        object: 'model',
-        created: now,
-        owned_by: 'alias',
-        permission: [],
-        root: a.id,
-        parent: null,
-      }));
-
-    return {
-      object: 'list',
-      data: [...modelEntries, ...aliasEntries],
-    };
+    return buildGatewayModelsList(activeModels, principal);
   }
 
   /**
@@ -373,153 +249,54 @@ export class OpenaiGatewayService {
     dto: OpenAiChatCompletionDto,
     principal?: GatewayClientPrincipal,
   ) {
-    const { targetModelId, model } = await this.resolveModelDetails(
-      dto.model,
-      principal,
-    );
-    const messages = this.normalizeChatMessages(dto);
-    const payloadStats = inspectGatewayMessagesPayload(messages, dto.tools);
-    this.ensureVisionSupportedIfImagesPresent(
-      payloadStats.imageCount,
-      model,
-      targetModelId,
-    );
-
-    const outputTokenBudget =
-      dto.max_tokens ?? OpenaiGatewayService.DEFAULT_OUTPUT_BUDGET;
-    const estimatedPromptTokens = Math.max(
-      1,
-      Math.ceil(payloadStats.textChars / 3.5) +
-        payloadStats.imageCount *
-          GATEWAY_PAYLOAD_LIMITS.ESTIMATED_TOKENS_PER_IMAGE,
-    );
-
-    const billable = this.shouldBillPrincipal(principal);
-    const clientRequestId = `gw_${randomUUID()}`;
-    const { billingMode, reserveCredits } = this.computeReserveCredits({
-      model,
-      estimatedPromptTokens,
-      outputTokenBudget,
-    });
-
-    if (billable) {
-      await this.creditsService!.reserveChatCharge({
-        userId: principal.id,
-        clientRequestId,
-        modelId: targetModelId,
-        billingMode,
-        creditCost: reserveCredits,
-        businessType: CreditBusinessType.API_GATEWAY,
-        ruleSnapshot: {
-          source: 'api_gateway',
-          businessType: CreditBusinessType.API_GATEWAY,
-          apiKeyId: principal.apiKeyId,
-          billingMode,
-          creditCost: Number(model?.creditCost ?? 0),
-          inputPrice: Number(model?.inputPrice ?? 0),
-          outputPrice: Number(model?.outputPrice ?? 0),
-        },
-      });
-    }
+    const req = await this.prepareGatewayRequest(dto, principal);
 
     try {
-      const responsePayload = await this.runWithOptionalTrace(
+      return await this.runWithOptionalTrace(
         principal,
-        targetModelId,
+        req.targetModelId,
         async () => {
           const completion = await this.aiClientService.createChatCompletion(
-            targetModelId,
-            messages,
+            req.targetModelId,
+            req.messages,
             {
               temperature: dto.temperature ?? 0.7,
-              maxTokens: outputTokenBudget,
+              maxTokens: req.outputTokenBudget,
               tools: dto.tools,
               toolChoice: dto.tool_choice,
             },
           );
 
+          const promptTokens =
+            completion.usage?.promptTokens || req.estimatedPromptTokens;
+          const completionTokens = completion.usage?.completionTokens || 0;
           const effectiveUsage: CompletionUsageStats = {
-            promptTokens:
-              completion.usage?.promptTokens || estimatedPromptTokens,
-            completionTokens: completion.usage?.completionTokens || 0,
+            promptTokens,
+            completionTokens,
             totalTokens:
-              completion.usage?.totalTokens ||
-              (completion.usage?.promptTokens || estimatedPromptTokens) +
-                (completion.usage?.completionTokens || 0),
+              completion.usage?.totalTokens || promptTokens + completionTokens,
             cachedPromptTokens: completion.usage?.cachedPromptTokens,
           };
 
-          const actualCredits = billable
-            ? this.computeActualCredits({
-                model,
-                billingMode,
-                usage: effectiveUsage,
-              })
-            : 0;
+          await this.captureChargeAndRecordUsage(
+            req,
+            principal,
+            effectiveUsage,
+          );
 
-          if (billable) {
-            await this.creditsService!.captureChatCharge({
-              userId: principal.id,
-              clientRequestId,
-              totalCredits: actualCredits,
-              businessType: CreditBusinessType.API_GATEWAY,
-            });
-            this.traceContext?.ensureMinimumTraceCredits(actualCredits);
-          }
-
-          if (principal?.apiKeyId && this.apiKeysService) {
-            await this.apiKeysService
-              .recordKeyUsage(principal.apiKeyId, {
-                creditsDelta: actualCredits,
-                promptTokens: effectiveUsage.promptTokens,
-                completionTokens: effectiveUsage.completionTokens,
-                clientIp: principal.clientIp,
-              })
-              .catch((err) =>
-                this.logger.warn(
-                  `记录 API Key 统计失败: ${(err as Error).message}`,
-                ),
-              );
-          }
-
-          const hasToolCalls =
-            Array.isArray(completion.toolCalls) &&
-            completion.toolCalls.length > 0;
-
-          return {
+          return buildNonStreamCompletionResponse({
             id: `chatcmpl-${randomUUID()}`,
-            object: 'chat.completion',
-            created: Math.floor(Date.now() / 1000),
-            model: targetModelId,
-            choices: [
-              {
-                index: 0,
-                message: {
-                  role: 'assistant',
-                  content: sanitizeAssistantContent(completion.content || ''),
-                  ...(hasToolCalls ? { tool_calls: completion.toolCalls } : {}),
-                  ...(dto.include_reasoning && completion.reasoning?.content
-                    ? { reasoning_content: completion.reasoning.content }
-                    : {}),
-                },
-                finish_reason: hasToolCalls ? 'tool_calls' : 'stop',
-              },
-            ],
-            usage: {
-              prompt_tokens: completion.usage?.promptTokens || 0,
-              completion_tokens: completion.usage?.completionTokens || 0,
-              total_tokens: completion.usage?.totalTokens || 0,
-            },
-          };
+            targetModelId: req.targetModelId,
+            completion,
+            includeReasoning: dto.include_reasoning,
+          });
         },
       );
-
-      return responsePayload;
     } catch (error) {
-      if (billable) {
+      if (req.billable && principal) {
         await this.creditsService!.releaseChatCharge({
           userId: principal.id,
-          clientRequestId,
+          clientRequestId: req.clientRequestId,
           failureReason: `API 网关调用失败: ${(error as Error).message}`,
           businessType: CreditBusinessType.API_GATEWAY,
         }).catch(() => undefined);
@@ -536,62 +313,14 @@ export class OpenaiGatewayService {
     res: GatewayStreamResponse,
     principal?: GatewayClientPrincipal,
   ) {
-    const { targetModelId, model } = await this.resolveModelDetails(
-      dto.model,
-      principal,
-    );
-    const messages = this.normalizeChatMessages(dto);
-    const payloadStats = inspectGatewayMessagesPayload(messages, dto.tools);
-    this.ensureVisionSupportedIfImagesPresent(
-      payloadStats.imageCount,
-      model,
-      targetModelId,
-    );
-
-    const outputTokenBudget =
-      dto.max_tokens ?? OpenaiGatewayService.DEFAULT_OUTPUT_BUDGET;
-    const estimatedPromptTokens = Math.max(
-      1,
-      Math.ceil(payloadStats.textChars / 3.5) +
-        payloadStats.imageCount *
-          GATEWAY_PAYLOAD_LIMITS.ESTIMATED_TOKENS_PER_IMAGE,
-    );
-
-    const billable = this.shouldBillPrincipal(principal);
-    const clientRequestId = `gw_${randomUUID()}`;
-    const { billingMode, reserveCredits } = this.computeReserveCredits({
-      model,
-      estimatedPromptTokens,
-      outputTokenBudget,
-    });
-
-    if (billable) {
-      await this.creditsService!.reserveChatCharge({
-        userId: principal.id,
-        clientRequestId,
-        modelId: targetModelId,
-        billingMode,
-        creditCost: reserveCredits,
-        businessType: CreditBusinessType.API_GATEWAY,
-        ruleSnapshot: {
-          source: 'api_gateway',
-          businessType: CreditBusinessType.API_GATEWAY,
-          apiKeyId: principal.apiKeyId,
-          billingMode,
-          creditCost: Number(model?.creditCost ?? 0),
-          inputPrice: Number(model?.inputPrice ?? 0),
-          outputPrice: Number(model?.outputPrice ?? 0),
-        },
-      });
-    }
-
+    const req = await this.prepareGatewayRequest(dto, principal);
     let settled = false;
     const releaseSafely = async (reason: string) => {
-      if (!billable || settled) return;
+      if (!req.billable || !principal || settled) return;
       settled = true;
       await this.creditsService!.releaseChatCharge({
         userId: principal.id,
-        clientRequestId,
+        clientRequestId: req.clientRequestId,
         failureReason: reason,
         businessType: CreditBusinessType.API_GATEWAY,
       }).catch((err) =>
@@ -599,311 +328,119 @@ export class OpenaiGatewayService {
       );
     };
 
-    const abortController = new AbortController();
-    let clientClosed = false;
-    const onClientClose = () => {
-      clientClosed = true;
-      abortController.abort();
-    };
-    if (typeof res.on === 'function') {
-      res.on('close', onClientClose);
-      res.on('error', onClientClose);
-    }
-
-    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-cache, no-transform');
-    res.setHeader('Connection', 'keep-alive');
-    res.setHeader('X-Accel-Buffering', 'no');
-
-    if (typeof res.flushHeaders === 'function') {
-      res.flushHeaders();
-    }
-
+    const abortHandle = bindGatewayStreamAbort(res);
+    initGatewaySseHeaders(res);
     const stopHeartbeat = startSseHeartbeat(res);
     const chunkId = `chatcmpl-${randomUUID()}`;
     const created = Math.floor(Date.now() / 1000);
 
     try {
-      await this.runWithOptionalTrace(principal, targetModelId, async () => {
-        const executeStream = async (recorder?: {
-          setOutput: (output: unknown) => void;
-          setUsage: (usage: {
-            promptTokens?: number;
-            completionTokens?: number;
-            estimatedCredits?: number;
-          }) => void;
-        }) => {
-          const stream = await this.aiClientService.createStreamChatCompletion(
-            targetModelId,
-            messages,
-            {
-              temperature: dto.temperature ?? 0.7,
-              maxTokens: outputTokenBudget,
-              tools: dto.tools,
-              toolChoice: dto.tool_choice,
-              abortSignal: abortController.signal,
-            },
-          );
-
-          let emittedAnswerChars = 0;
-          let emittedReasoningChars = 0;
-          let emittedToolCallChars = 0;
-          let emittedToolCallCount = 0;
-          let lastFinishReason: string | null = null;
-          let latestUsage: CompletionUsageStats | null = null;
-
-          for await (const chunk of stream) {
-            if (clientClosed || res.writableEnded) {
-              break;
-            }
-            if (chunk.finish_reason) {
-              lastFinishReason = chunk.finish_reason;
-            }
-            if (chunk.usage) {
-              latestUsage = chunk.usage;
-            }
-
-            if (dto.include_reasoning && chunk.type === 'reasoning_delta') {
-              const reasoningText =
-                chunk.delta?.content || chunk.reasoning?.content || '';
-              if (reasoningText) {
-                emittedReasoningChars += reasoningText.length;
-                const payload = {
-                  id: chunkId,
-                  object: 'chat.completion.chunk',
-                  created,
-                  model: targetModelId,
-                  choices: [
-                    {
-                      index: 0,
-                      delta: { reasoning_content: reasoningText },
-                      finish_reason: null,
-                    },
-                  ],
-                };
-                res.write(`data: ${JSON.stringify(payload)}\n\n`);
-                if (typeof res.flush === 'function') {
-                  res.flush();
-                }
-              }
-              continue;
-            }
-
-            const deltaPayload: Record<string, unknown> = {};
-            if (
-              Array.isArray(chunk.delta?.tool_calls) &&
-              chunk.delta.tool_calls.length > 0
-            ) {
-              emittedToolCallCount += chunk.delta.tool_calls.length;
-              emittedToolCallChars += JSON.stringify(
-                chunk.delta.tool_calls,
-              ).length;
-              deltaPayload.tool_calls = chunk.delta.tool_calls;
-            }
-            if (
-              (chunk.type === 'answer_delta' || !chunk.type) &&
-              typeof chunk.delta?.content === 'string' &&
-              chunk.delta.content.length > 0
-            ) {
-              emittedAnswerChars += chunk.delta.content.length;
-              deltaPayload.content = chunk.delta.content;
-            }
-
-            if (Object.keys(deltaPayload).length > 0) {
-              const payload = {
-                id: chunkId,
-                object: 'chat.completion.chunk',
-                created,
-                model: targetModelId,
-                choices: [
-                  {
-                    index: 0,
-                    delta: deltaPayload,
-                    finish_reason: null,
-                  },
-                ],
-              };
-              res.write(`data: ${JSON.stringify(payload)}\n\n`);
-              if (typeof res.flush === 'function') {
-                res.flush();
-              }
-            }
-          }
-
-          if (clientClosed || res.writableEnded) {
-            await releaseSafely('客户端中止 API 网关 SSE 流，返还预占积分');
-            this.traceContext?.markCurrentTraceOutcome(
-              'aborted',
-              '客户端断开连接',
-            );
-            return;
-          }
-
-          const effectiveUsage: CompletionUsageStats = latestUsage ?? {
-            promptTokens: estimatedPromptTokens,
-            completionTokens: Math.max(
-              0,
-              Math.ceil(
-                (emittedAnswerChars +
-                  emittedReasoningChars +
-                  emittedToolCallChars) /
-                  3.5,
-              ),
-            ),
-            totalTokens:
-              estimatedPromptTokens +
-              Math.max(
-                0,
-                Math.ceil(
-                  (emittedAnswerChars +
-                    emittedReasoningChars +
-                    emittedToolCallChars) /
-                    3.5,
-                ),
-              ),
-          };
-
-          const hasValidOutput =
-            emittedAnswerChars > 0 ||
-            emittedToolCallCount > 0 ||
-            emittedReasoningChars > 0;
-
-          if (!hasValidOutput && billable) {
-            await releaseSafely('上游未返回有效内容，返还预占积分');
-          } else {
-            const actualCredits = billable
-              ? this.computeActualCredits({
-                  model,
-                  billingMode,
-                  usage: effectiveUsage,
-                })
-              : 0;
-
-            if (billable) {
-              settled = true;
-              await this.creditsService!.captureChatCharge({
-                userId: principal.id,
-                clientRequestId,
-                totalCredits: actualCredits,
-                businessType: CreditBusinessType.API_GATEWAY,
-              });
-              this.traceContext?.ensureMinimumTraceCredits(actualCredits);
-            }
-
-            if (principal?.apiKeyId && this.apiKeysService) {
-              await this.apiKeysService
-                .recordKeyUsage(principal.apiKeyId, {
-                  creditsDelta: actualCredits,
-                  promptTokens: effectiveUsage.promptTokens,
-                  completionTokens: effectiveUsage.completionTokens,
-                  clientIp: principal.clientIp,
-                })
-                .catch((err) =>
-                  this.logger.warn(
-                    `记录 API Key 统计失败: ${(err as Error).message}`,
-                  ),
-                );
-            }
-
-            recorder?.setUsage({
-              promptTokens: effectiveUsage.promptTokens,
-              completionTokens: effectiveUsage.completionTokens,
-              estimatedCredits: actualCredits,
-            });
-            recorder?.setOutput(
-              `answerChars=${emittedAnswerChars}, toolCalls=${emittedToolCallCount}`,
-            );
-          }
-
-          const finishReason =
-            emittedToolCallCount > 0
-              ? lastFinishReason || 'tool_calls'
-              : lastFinishReason || 'stop';
-
-          const finalPayload = {
-            id: chunkId,
-            object: 'chat.completion.chunk',
-            created,
-            model: targetModelId,
-            choices: [
-              {
-                index: 0,
-                delta: {},
-                finish_reason: finishReason,
-              },
-            ],
-          };
-          res.write(`data: ${JSON.stringify(finalPayload)}\n\n`);
-
-          if (dto.stream_options?.include_usage) {
-            const usageChunk = {
-              id: chunkId,
-              object: 'chat.completion.chunk',
+      await this.runWithOptionalTrace(
+        principal,
+        req.targetModelId,
+        async () => {
+          const runStream = async (recorder?: {
+            setOutput: (output: unknown) => void;
+            setUsage: (usage: {
+              promptTokens?: number;
+              completionTokens?: number;
+              estimatedCredits?: number;
+            }) => void;
+          }) => {
+            const stream =
+              await this.aiClientService.createStreamChatCompletion(
+                req.targetModelId,
+                req.messages,
+                {
+                  temperature: dto.temperature ?? 0.7,
+                  maxTokens: req.outputTokenBudget,
+                  tools: dto.tools,
+                  toolChoice: dto.tool_choice,
+                  abortSignal: abortHandle.signal,
+                },
+              );
+            const metrics = await consumeGatewayCompletionStream({
+              stream,
+              res,
+              chunkId,
               created,
-              model: targetModelId,
-              choices: [],
-              usage: {
-                prompt_tokens: effectiveUsage.promptTokens,
-                completion_tokens: effectiveUsage.completionTokens,
-                total_tokens: effectiveUsage.totalTokens,
+              targetModelId: req.targetModelId,
+              includeReasoning: dto.include_reasoning,
+              isClientClosed: abortHandle.isClosed,
+            });
+            if (abortHandle.isClosed() || res.writableEnded) {
+              await releaseSafely('客户端中止 API 网关 SSE 流，返还预占积分');
+              this.traceContext?.markCurrentTraceOutcome(
+                'aborted',
+                '客户端断开连接',
+              );
+              return;
+            }
+            const effectiveUsage = resolveEffectiveStreamUsage(
+              metrics,
+              req.estimatedPromptTokens,
+            );
+            const { hasValidOutput, finishReason } =
+              resolveGatewayStreamOutcome(metrics);
+            if (!hasValidOutput && req.billable) {
+              await releaseSafely('上游未返回有效内容，返还预占积分');
+            } else {
+              settled = true;
+              const actualCredits = await this.captureChargeAndRecordUsage(
+                req,
+                principal,
+                effectiveUsage,
+              );
+              recorder?.setUsage({
+                promptTokens: effectiveUsage.promptTokens,
+                completionTokens: effectiveUsage.completionTokens,
+                estimatedCredits: actualCredits,
+              });
+              recorder?.setOutput(
+                `answerChars=${metrics.emittedAnswerChars}, toolCalls=${metrics.emittedToolCallCount}`,
+              );
+            }
+            writeGatewaySseCompletionTail(res, {
+              chunkId,
+              created,
+              targetModelId: req.targetModelId,
+              finishReason,
+              includeUsage: dto.stream_options?.include_usage,
+              usage: effectiveUsage,
+            });
+          };
+
+          if (this.traceContext && principal?.id) {
+            await this.traceContext.withSpan(
+              {
+                spanType: 'llm',
+                name: `Gateway SSE · ${req.targetModelId}`,
+                modelId: req.targetModelId,
+                input: req.messages.slice(-2),
+                metadata: {
+                  apiKeyId: principal.apiKeyId,
+                  keyPrefix: principal.keyPrefix,
+                },
               },
-            };
-            res.write(`data: ${JSON.stringify(usageChunk)}\n\n`);
+              runStream,
+            );
+          } else {
+            await runStream();
           }
-
-          res.write('data: [DONE]\n\n');
-          res.end();
-        };
-
-        if (this.traceContext && principal?.id) {
-          await this.traceContext.withSpan(
-            {
-              spanType: 'llm',
-              name: `Gateway SSE · ${targetModelId}`,
-              modelId: targetModelId,
-              input: messages.slice(-2),
-              metadata: {
-                apiKeyId: principal.apiKeyId,
-                keyPrefix: principal.keyPrefix,
-              },
-            },
-            async (recorder) => executeStream(recorder),
-          );
-        } else {
-          await executeStream();
-        }
-      });
+        },
+      );
     } catch (err: unknown) {
       const errMsg = err instanceof Error ? err.message : 'Upstream LLM error';
-      const errStack = err instanceof Error ? err.stack : undefined;
       await releaseSafely(`API 网关流式调用异常: ${errMsg}`);
-      if (clientClosed || abortController.signal.aborted) {
-        return;
-      }
-      this.logger.error(`OpenAI 网关流式生成异常: ${errMsg}`, errStack);
-      if (!res.headersSent) {
-        res.status(500).json({
-          error: {
-            message: errMsg,
-            type: 'api_error',
-            code: 'internal_error',
-          },
-        });
-      } else if (!res.writableEnded) {
-        res.write(
-          `data: ${JSON.stringify({
-            error: { message: errMsg || 'Stream generation failed' },
-          })}\n\n`,
-        );
-        res.write('data: [DONE]\n\n');
-        res.end();
-      }
+      if (abortHandle.isClosed() || abortHandle.signal.aborted) return;
+      this.logger.error(
+        `OpenAI 网关流式生成异常: ${errMsg}`,
+        err instanceof Error ? err.stack : undefined,
+      );
+      writeGatewaySseError(res, errMsg);
     } finally {
       stopHeartbeat();
-      if (typeof res.off === 'function') {
-        res.off('close', onClientClose);
-        res.off('error', onClientClose);
-      }
+      abortHandle.cleanup();
     }
   }
 }

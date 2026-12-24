@@ -5,12 +5,22 @@ import { ChatCreditCharge } from './entities/chat-credit-charge.entity';
 import { CreditLedger } from './entities/credit-ledger.entity';
 import { UserCreditAccount } from './entities/user-credit-account.entity';
 import {
+  type ChatChargeResult,
+  type CreditTransactionCallbacks,
+  executeCaptureChatCharge,
+  executeReleaseChatCharge,
+  executeReserveChatCharge,
+} from './helpers/credit-chat-charge.helper';
+import {
+  isPgUniqueConstraintError,
+  toCreditsSnapshot,
+  toRecentCreditLedgerItem,
+} from './helpers/credit-ledger-mapper.helper';
+import {
   CreditBusinessType,
   CreditLedgerType,
-  ChatCreditChargeStatus,
-  type ChatCreditChargeSummary,
-  type RecentCreditLedgerPage,
   type RecentCreditLedgerItem,
+  type RecentCreditLedgerPage,
   type UserCreditsSnapshot,
 } from './types/credits.types';
 
@@ -44,179 +54,11 @@ export class CreditsService {
       : this.creditLedgerRepository;
   }
 
-  private getChargeRepository(
-    manager?: EntityManager,
-  ): Repository<ChatCreditCharge> {
-    return manager
-      ? manager.getRepository(ChatCreditCharge)
-      : this.chatCreditChargeRepository;
-  }
-
-  private toSnapshot(account: UserCreditAccount): UserCreditsSnapshot {
+  private getChargeCallbacks(): CreditTransactionCallbacks {
     return {
-      total:
-        account.availableCredits +
-        account.reservedCredits +
-        account.consumedCredits,
-      consumed: account.consumedCredits,
-      remaining: account.availableCredits,
-      reserved: account.reservedCredits,
+      ensureAccount: (userId, tm) => this.ensureAccount(userId, undefined, tm),
+      lockAccountByUserId: (userId, tm) => this.lockAccountByUserId(userId, tm),
     };
-  }
-
-  private toChargeSummary(charge: ChatCreditCharge): ChatCreditChargeSummary {
-    return {
-      id: charge.id,
-      clientRequestId: charge.clientRequestId,
-      modelId: charge.modelId,
-      billingMode: charge.billingMode,
-      credits: charge.totalCredits,
-      status: charge.status,
-    };
-  }
-
-  private toRecentLedgerItem(
-    ledger: CreditLedger,
-  ): RecentCreditLedgerItem | null {
-    if (ledger.type === CreditLedgerType.RESERVE) {
-      return null;
-    }
-
-    const defaultDescription = ledger.modelId
-      ? `模型：${ledger.modelId}`
-      : ledger.remark || null;
-
-    const createItem = (
-      title: string,
-      amount: number,
-      description: string | null = defaultDescription,
-    ): RecentCreditLedgerItem => ({
-      id: ledger.id,
-      type: ledger.type,
-      title,
-      description,
-      amount,
-      balanceAfter: ledger.availableAfter,
-      createdAt: ledger.createdAt,
-    });
-
-    switch (ledger.type) {
-      case CreditLedgerType.GRANT:
-        if (ledger.businessType === CreditBusinessType.REGISTER_BONUS) {
-          return createItem('注册赠送积分', Math.abs(ledger.deltaAvailable));
-        }
-        return createItem('积分发放', ledger.deltaAvailable);
-      case CreditLedgerType.CAPTURE:
-        if (ledger.businessType === CreditBusinessType.IMAGE_GENERATION) {
-          return createItem(
-            'AI 生图扣费',
-            ledger.deltaAvailable,
-            ledger.modelId ? `模型：${ledger.modelId}` : 'AI 生图扣费',
-          );
-        }
-        if (ledger.businessType === CreditBusinessType.VOICE_TTS) {
-          return createItem(
-            '语音合成扣费',
-            ledger.deltaAvailable,
-            ledger.modelId ? `模型：${ledger.modelId}` : '语音合成扣费',
-          );
-        }
-        if (ledger.businessType === CreditBusinessType.VOICE_STT) {
-          return createItem(
-            '语音识别扣费',
-            ledger.deltaAvailable,
-            ledger.modelId ? `模型：${ledger.modelId}` : '语音识别扣费',
-          );
-        }
-        if (ledger.businessType === CreditBusinessType.PPT_GENERATION) {
-          return createItem(
-            'PPT 生成扣费',
-            ledger.deltaAvailable,
-            ledger.remark || '智能体 PPT 生成扣费',
-          );
-        }
-        if (String(ledger.businessType) === String(CreditBusinessType.API_GATEWAY)) {
-          const settledAmount = ledger.deltaAvailable + ledger.deltaReserved;
-          return createItem(
-            'API 网关调用扣费',
-            settledAmount,
-            ledger.modelId
-              ? `模型：${ledger.modelId}`
-              : ledger.remark || '开放网关 API 调用扣费',
-          );
-        }
-        if (ledger.businessType === CreditBusinessType.CHAT_MESSAGE) {
-          const settledAmount = ledger.deltaAvailable + ledger.deltaReserved;
-          return createItem(
-            '模型消息扣费',
-            settledAmount,
-            ledger.modelId ? `模型：${ledger.modelId}` : '聊天消息扣费',
-          );
-        }
-        return createItem(
-          '积分结算',
-          ledger.deltaAvailable + ledger.deltaReserved,
-        );
-      case CreditLedgerType.RELEASE:
-        if (String(ledger.businessType) === String(CreditBusinessType.API_GATEWAY)) {
-          return createItem(
-            'API 网关退还预占',
-            ledger.deltaAvailable,
-            ledger.remark || 'API 网关请求中止，返还预占积分',
-          );
-        }
-        if (ledger.businessType === CreditBusinessType.CHAT_MESSAGE) {
-          return createItem(
-            '失败释放积分',
-            ledger.deltaAvailable,
-            ledger.remark || '聊天请求失败，返还预占积分',
-          );
-        }
-        return createItem('释放预占积分', ledger.deltaAvailable);
-      case CreditLedgerType.REFUND:
-        if (ledger.businessType === CreditBusinessType.IMAGE_GENERATION) {
-          return createItem(
-            '生图失败退款',
-            ledger.deltaAvailable,
-            ledger.remark || '生图失败退还积分',
-          );
-        }
-        if (ledger.businessType === CreditBusinessType.VOICE_TTS) {
-          return createItem(
-            '语音合成失败退款',
-            ledger.deltaAvailable,
-            ledger.remark || '语音合成失败退还积分',
-          );
-        }
-        if (ledger.businessType === CreditBusinessType.VOICE_STT) {
-          return createItem(
-            '语音识别失败退款',
-            ledger.deltaAvailable,
-            ledger.remark || '语音识别失败退还积分',
-          );
-        }
-        if (ledger.businessType === CreditBusinessType.PPT_GENERATION) {
-          return createItem(
-            'PPT 生成失败退款',
-            ledger.deltaAvailable,
-            ledger.remark || 'PPT 生成失败退还积分',
-          );
-        }
-        return createItem('积分退款', ledger.deltaAvailable);
-      case CreditLedgerType.ADJUST:
-        return createItem('积分调整', ledger.deltaAvailable);
-      default:
-        return createItem('积分变动', ledger.deltaAvailable);
-    }
-  }
-
-  private isUniqueConstraintError(error: unknown): boolean {
-    return (
-      typeof error === 'object' &&
-      error !== null &&
-      'code' in error &&
-      (error as { code?: string }).code === '23505'
-    );
   }
 
   private async runInTransaction<T>(
@@ -226,7 +68,6 @@ export class CreditsService {
     if (manager) {
       return callback(manager);
     }
-
     return this.dataSource.transaction(callback);
   }
 
@@ -246,13 +87,11 @@ export class CreditsService {
     if (!account) {
       throw new BadRequestException('用户积分账户不存在');
     }
-
     return account;
   }
 
   /**
-   * 确保用户积分账户存在。
-   * - 首次创建时可附带初始赠送积分，并同时写入 grant 流水
+   * 确保用户积分账户存在；首次创建时可附带初始赠送积分并写入 GRANT 流水
    */
   async ensureAccount(
     userId: string,
@@ -270,9 +109,7 @@ export class CreditsService {
     const existingAccount = await accountRepository.findOne({
       where: { userId },
     });
-    if (existingAccount) {
-      return existingAccount;
-    }
+    if (existingAccount) return existingAccount;
 
     const initialCredits = Math.max(0, options?.initialCredits ?? 0);
     const account = accountRepository.create({
@@ -284,7 +121,6 @@ export class CreditsService {
 
     try {
       const savedAccount = await accountRepository.save(account);
-
       if (initialCredits > 0) {
         await ledgerRepository.save(
           ledgerRepository.create({
@@ -301,39 +137,32 @@ export class CreditsService {
           }),
         );
       }
-
       return savedAccount;
     } catch (error) {
-      if (!this.isUniqueConstraintError(error)) {
+      if (!isPgUniqueConstraintError(error)) {
         throw error;
       }
-
       const fallbackAccount = await accountRepository.findOne({
         where: { userId },
       });
-      if (fallbackAccount) {
-        return fallbackAccount;
-      }
-
+      if (fallbackAccount) return fallbackAccount;
       throw error;
     }
   }
 
   /**
-   * 获取用户当前积分快照。
-   * - 若旧用户尚未初始化账户，则自动补齐零余额账户
+   * 获取用户当前积分快照（旧用户无账户时自动补齐零余额账户）
    */
   async getSnapshotForUser(
     userId: string,
     manager?: EntityManager,
   ): Promise<UserCreditsSnapshot> {
     const account = await this.ensureAccount(userId, undefined, manager);
-    return this.toSnapshot(account);
+    return toCreditsSnapshot(account);
   }
 
   /**
-   * 显式赠送积分。
-   * - 第一阶段主要用于注册赠送，后续也可复用于运营补偿
+   * 显式赠送积分（注册赠送或运营补偿）
    */
   async grantCredits(
     params: {
@@ -350,9 +179,7 @@ export class CreditsService {
     const ledgerRepository = this.getLedgerRepository(manager);
 
     const account = await this.ensureAccount(params.userId, undefined, manager);
-    if (amount === 0) {
-      return this.toSnapshot(account);
-    }
+    if (amount === 0) return toCreditsSnapshot(account);
 
     account.availableCredits += amount;
     const savedAccount = await accountRepository.save(account);
@@ -375,10 +202,12 @@ export class CreditsService {
     this.logger.log(
       `积分赠送成功: userId=${params.userId}, amount=${amount}, businessType=${params.businessType}`,
     );
-
-    return this.toSnapshot(savedAccount);
+    return toCreditsSnapshot(savedAccount);
   }
 
+  /**
+   * 为对话或 API 网关请求预占积分
+   */
   async reserveChatCharge(
     params: {
       userId: string;
@@ -391,96 +220,15 @@ export class CreditsService {
       ruleSnapshot?: Record<string, unknown>;
     },
     manager?: EntityManager,
-  ): Promise<{
-    charge: ChatCreditChargeSummary;
-    creditsSnapshot: UserCreditsSnapshot;
-  }> {
-    return this.runInTransaction(manager, async (transactionManager) => {
-      const chargeRepository = this.getChargeRepository(transactionManager);
-      const ledgerRepository = this.getLedgerRepository(transactionManager);
-      const accountRepository = this.getAccountRepository(transactionManager);
-
-      const existingCharge = await chargeRepository.findOne({
-        where: {
-          userId: params.userId,
-          clientRequestId: params.clientRequestId,
-        },
-      });
-
-      if (existingCharge) {
-        if (existingCharge.status === ChatCreditChargeStatus.CAPTURED) {
-          throw new BadRequestException('该请求已完成，请勿重复提交');
-        }
-
-        if (existingCharge.status === ChatCreditChargeStatus.RESERVED) {
-          throw new BadRequestException('该请求正在处理中，请勿重复提交');
-        }
-
-        throw new BadRequestException('该请求已结束，请重新发起');
-      }
-
-      const account = await this.lockAccountByUserId(
-        params.userId,
-        transactionManager,
-      );
-      const amount = Math.max(0, Math.trunc(params.creditCost));
-
-      if (account.availableCredits < amount) {
-        throw new BadRequestException(
-          `积分不足，当前模型需要 ${amount} 积分，剩余 ${account.availableCredits} 积分`,
-        );
-      }
-
-      account.availableCredits -= amount;
-      account.reservedCredits += amount;
-      const savedAccount = await accountRepository.save(account);
-
-      const savedCharge = await chargeRepository.save(
-        chargeRepository.create({
-          userId: params.userId,
-          clientRequestId: params.clientRequestId,
-          sessionId: params.sessionId || null,
-          modelId: params.modelId,
-          billingMode: params.billingMode,
-          unitCredits: amount,
-          quantity: 1,
-          totalCredits: amount,
-          status: ChatCreditChargeStatus.RESERVED,
-          ruleSnapshot: params.ruleSnapshot || null,
-        }),
-      );
-
-      const ledgerBusinessType =
-        params.businessType || CreditBusinessType.CHAT_MESSAGE;
-
-      await ledgerRepository.save(
-        ledgerRepository.create({
-          userId: params.userId,
-          accountId: savedAccount.id,
-          type: CreditLedgerType.RESERVE,
-          deltaAvailable: -amount,
-          deltaReserved: amount,
-          availableAfter: savedAccount.availableCredits,
-          reservedAfter: savedAccount.reservedCredits,
-          businessType: ledgerBusinessType,
-          businessId: savedCharge.id,
-          modelId: params.modelId,
-          sessionId: params.sessionId || null,
-          remark:
-            String(ledgerBusinessType) ===
-            String(CreditBusinessType.API_GATEWAY)
-              ? 'API 网关请求预占积分'
-              : '聊天请求预占积分',
-        }),
-      );
-
-      return {
-        charge: this.toChargeSummary(savedCharge),
-        creditsSnapshot: this.toSnapshot(savedAccount),
-      };
-    });
+  ): Promise<ChatChargeResult> {
+    return this.runInTransaction(manager, (tm) =>
+      executeReserveChatCharge(tm, this.getChargeCallbacks(), params),
+    );
   }
 
+  /**
+   * 结算预占积分并按实际用量多退少补
+   */
   async captureChatCharge(
     params: {
       userId: string;
@@ -491,110 +239,15 @@ export class CreditsService {
       businessType?: CreditBusinessType | string;
     },
     manager?: EntityManager,
-  ): Promise<{
-    charge: ChatCreditChargeSummary;
-    creditsSnapshot: UserCreditsSnapshot;
-  }> {
-    return this.runInTransaction(manager, async (transactionManager) => {
-      const chargeRepository = this.getChargeRepository(transactionManager);
-      const ledgerRepository = this.getLedgerRepository(transactionManager);
-      const accountRepository = this.getAccountRepository(transactionManager);
-
-      const charge = await chargeRepository.findOne({
-        where: {
-          userId: params.userId,
-          clientRequestId: params.clientRequestId,
-        },
-      });
-
-      if (!charge) {
-        throw new BadRequestException('未找到待结算的积分记录');
-      }
-
-      if (charge.status === ChatCreditChargeStatus.CAPTURED) {
-        const account = await this.ensureAccount(
-          params.userId,
-          undefined,
-          transactionManager,
-        );
-        return {
-          charge: this.toChargeSummary(charge),
-          creditsSnapshot: this.toSnapshot(account),
-        };
-      }
-
-      if (charge.status !== ChatCreditChargeStatus.RESERVED) {
-        throw new BadRequestException('当前积分记录不可结算');
-      }
-
-      const account = await this.lockAccountByUserId(
-        params.userId,
-        transactionManager,
-      );
-
-      const reservedCredits = charge.totalCredits;
-      const actualCredits = Math.max(
-        0,
-        Math.trunc(params.totalCredits ?? reservedCredits),
-      );
-
-      if (account.reservedCredits < reservedCredits) {
-        throw new BadRequestException('预占积分状态异常，无法完成结算');
-      }
-
-      const deltaAvailable = reservedCredits - actualCredits;
-      account.reservedCredits -= reservedCredits;
-      account.availableCredits += deltaAvailable;
-      account.consumedCredits += actualCredits;
-      const savedAccount = await accountRepository.save(account);
-
-      charge.status = ChatCreditChargeStatus.CAPTURED;
-      charge.unitCredits = actualCredits;
-      charge.quantity = 1;
-      charge.totalCredits = actualCredits;
-      charge.sessionId = params.sessionId || charge.sessionId || null;
-      charge.messageId = params.messageId || charge.messageId || null;
-      charge.failureReason = null;
-      const savedCharge = await chargeRepository.save(charge);
-
-      const captureRemark =
-        deltaAvailable > 0
-          ? '按实际 token 结算，返还预占差额'
-          : deltaAvailable < 0
-            ? '按实际 token 结算，补扣预占差额'
-            : '聊天请求积分结算';
-
-      const captureBusinessType =
-        params.businessType ||
-        (typeof savedCharge.ruleSnapshot?.businessType === 'string'
-          ? savedCharge.ruleSnapshot.businessType
-          : CreditBusinessType.CHAT_MESSAGE);
-
-      await ledgerRepository.save(
-        ledgerRepository.create({
-          userId: params.userId,
-          accountId: savedAccount.id,
-          type: CreditLedgerType.CAPTURE,
-          deltaAvailable,
-          deltaReserved: -reservedCredits,
-          availableAfter: savedAccount.availableCredits,
-          reservedAfter: savedAccount.reservedCredits,
-          businessType: captureBusinessType,
-          businessId: savedCharge.id,
-          modelId: savedCharge.modelId,
-          sessionId: savedCharge.sessionId || null,
-          messageId: savedCharge.messageId || null,
-          remark: captureRemark,
-        }),
-      );
-
-      return {
-        charge: this.toChargeSummary(savedCharge),
-        creditsSnapshot: this.toSnapshot(savedAccount),
-      };
-    });
+  ): Promise<ChatChargeResult> {
+    return this.runInTransaction(manager, (tm) =>
+      executeCaptureChatCharge(tm, this.getChargeCallbacks(), params),
+    );
   }
 
+  /**
+   * 请求失败或中止时全额释放预占积分
+   */
   async releaseChatCharge(
     params: {
       userId: string;
@@ -604,107 +257,14 @@ export class CreditsService {
       businessType?: CreditBusinessType | string;
     },
     manager?: EntityManager,
-  ): Promise<{
-    charge: ChatCreditChargeSummary;
-    creditsSnapshot: UserCreditsSnapshot;
-  }> {
-    return this.runInTransaction(manager, async (transactionManager) => {
-      const chargeRepository = this.getChargeRepository(transactionManager);
-      const ledgerRepository = this.getLedgerRepository(transactionManager);
-      const accountRepository = this.getAccountRepository(transactionManager);
-
-      const charge = await chargeRepository.findOne({
-        where: {
-          userId: params.userId,
-          clientRequestId: params.clientRequestId,
-        },
-      });
-
-      if (!charge) {
-        throw new BadRequestException('未找到待释放的积分记录');
-      }
-
-      if (charge.status === ChatCreditChargeStatus.RELEASED) {
-        const account = await this.ensureAccount(
-          params.userId,
-          undefined,
-          transactionManager,
-        );
-        return {
-          charge: this.toChargeSummary(charge),
-          creditsSnapshot: this.toSnapshot(account),
-        };
-      }
-
-      if (charge.status === ChatCreditChargeStatus.CAPTURED) {
-        const account = await this.ensureAccount(
-          params.userId,
-          undefined,
-          transactionManager,
-        );
-        return {
-          charge: this.toChargeSummary(charge),
-          creditsSnapshot: this.toSnapshot(account),
-        };
-      }
-
-      if (charge.status !== ChatCreditChargeStatus.RESERVED) {
-        throw new BadRequestException('当前积分记录不可释放');
-      }
-
-      const account = await this.lockAccountByUserId(
-        params.userId,
-        transactionManager,
-      );
-
-      if (account.reservedCredits < charge.totalCredits) {
-        throw new BadRequestException('预占积分状态异常，无法释放');
-      }
-
-      account.reservedCredits -= charge.totalCredits;
-      account.availableCredits += charge.totalCredits;
-      const savedAccount = await accountRepository.save(account);
-
-      charge.status = ChatCreditChargeStatus.RELEASED;
-      charge.sessionId = params.sessionId || charge.sessionId || null;
-      charge.failureReason =
-        params.failureReason ||
-        charge.failureReason ||
-        '聊天请求失败，释放预占积分';
-      const savedCharge = await chargeRepository.save(charge);
-
-      const releaseBusinessType =
-        params.businessType ||
-        (typeof savedCharge.ruleSnapshot?.businessType === 'string'
-          ? savedCharge.ruleSnapshot.businessType
-          : CreditBusinessType.CHAT_MESSAGE);
-
-      await ledgerRepository.save(
-        ledgerRepository.create({
-          userId: params.userId,
-          accountId: savedAccount.id,
-          type: CreditLedgerType.RELEASE,
-          deltaAvailable: savedCharge.totalCredits,
-          deltaReserved: -savedCharge.totalCredits,
-          availableAfter: savedAccount.availableCredits,
-          reservedAfter: savedAccount.reservedCredits,
-          businessType: releaseBusinessType,
-          businessId: savedCharge.id,
-          modelId: savedCharge.modelId,
-          sessionId: savedCharge.sessionId || null,
-          remark: savedCharge.failureReason || '聊天请求失败，释放预占积分',
-        }),
-      );
-
-      return {
-        charge: this.toChargeSummary(savedCharge),
-        creditsSnapshot: this.toSnapshot(savedAccount),
-      };
-    });
+  ): Promise<ChatChargeResult> {
+    return this.runInTransaction(manager, (tm) =>
+      executeReleaseChatCharge(tm, this.getChargeCallbacks(), params),
+    );
   }
 
   /**
-   * 直接扣减积分（如图片生成等一次性扣费业务）
+   * 直接扣减积分（生图、语音、PPT 等一次性扣费业务）
    */
   async deductDirectCredits(
     params: {
@@ -718,13 +278,10 @@ export class CreditsService {
     manager?: EntityManager,
   ): Promise<UserCreditsSnapshot> {
     const amount = Math.max(0, Math.trunc(params.amount));
-    return this.runInTransaction(manager, async (transactionManager) => {
-      const accountRepository = this.getAccountRepository(transactionManager);
-      const ledgerRepository = this.getLedgerRepository(transactionManager);
-      const account = await this.lockAccountByUserId(
-        params.userId,
-        transactionManager,
-      );
+    return this.runInTransaction(manager, async (tm) => {
+      const accountRepository = this.getAccountRepository(tm);
+      const ledgerRepository = this.getLedgerRepository(tm);
+      const account = await this.lockAccountByUserId(params.userId, tm);
 
       if (amount > 0 && account.availableCredits < amount) {
         throw new BadRequestException(
@@ -753,13 +310,12 @@ export class CreditsService {
           }),
         );
       }
-
-      return this.toSnapshot(savedAccount);
+      return toCreditsSnapshot(savedAccount);
     });
   }
 
   /**
-   * 直接退还积分（如生图失败回滚）
+   * 直接退还积分（生图、语音、PPT 等失败回滚）
    */
   async refundDirectCredits(
     params: {
@@ -776,13 +332,10 @@ export class CreditsService {
     if (amount === 0) {
       return this.getSnapshotForUser(params.userId, manager);
     }
-    return this.runInTransaction(manager, async (transactionManager) => {
-      const accountRepository = this.getAccountRepository(transactionManager);
-      const ledgerRepository = this.getLedgerRepository(transactionManager);
-      const account = await this.lockAccountByUserId(
-        params.userId,
-        transactionManager,
-      );
+    return this.runInTransaction(manager, async (tm) => {
+      const accountRepository = this.getAccountRepository(tm);
+      const ledgerRepository = this.getLedgerRepository(tm);
+      const account = await this.lockAccountByUserId(params.userId, tm);
 
       account.availableCredits += amount;
       account.consumedCredits = Math.max(0, account.consumedCredits - amount);
@@ -803,11 +356,13 @@ export class CreditsService {
           remark: params.remark || null,
         }),
       );
-
-      return this.toSnapshot(savedAccount);
+      return toCreditsSnapshot(savedAccount);
     });
   }
 
+  /**
+   * 分页查询用户近期积分流水（过滤 RESERVE 内部预占项）
+   */
   async getRecentLedgerForUser(
     userId: string,
     page: number = 1,
@@ -828,8 +383,8 @@ export class CreditsService {
     });
 
     const items = ledgers
-      .map((ledger) => this.toRecentLedgerItem(ledger))
-      .filter((item): item is RecentCreditLedgerItem => !!item);
+      .map((ledger) => toRecentCreditLedgerItem(ledger))
+      .filter((item): item is RecentCreditLedgerItem => Boolean(item));
 
     return {
       items,

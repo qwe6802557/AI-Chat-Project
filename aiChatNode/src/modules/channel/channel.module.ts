@@ -6,6 +6,12 @@ import { ChannelMessage } from './entities/channel-message.entity';
 import { ChannelManagerService } from './channel-manager.service';
 import { ChannelMetricsService } from './channel-metrics.service';
 import { ChannelController } from './channel.controller';
+import { ChannelDriverPoolService } from './services/channel-driver-pool.service';
+import { ChannelInboundPipelineService } from './services/channel-inbound-pipeline.service';
+import { ChannelInstanceService } from './services/channel-instance.service';
+import { ChannelRoleService } from './services/channel-role.service';
+import { ChannelSchemaMigratorService } from './services/channel-schema-migrator.service';
+import { ChannelSessionMemoryService } from './services/channel-session-memory.service';
 import { ChatModule } from '../chat/chat.module';
 import { AiProviderModule } from '../ai-provider/ai-provider.module';
 import { CreditsModule } from '../credits/credits.module';
@@ -29,7 +35,16 @@ import { WorkflowModule } from '../workflow/workflow.module';
     RedisModule,
   ],
   controllers: [ChannelController],
-  providers: [ChannelManagerService, ChannelMetricsService],
+  providers: [
+    ChannelSessionMemoryService,
+    ChannelRoleService,
+    ChannelInboundPipelineService,
+    ChannelSchemaMigratorService,
+    ChannelDriverPoolService,
+    ChannelInstanceService,
+    ChannelManagerService,
+    ChannelMetricsService,
+  ],
   exports: [ChannelManagerService, ChannelMetricsService],
 })
 export class ChannelModule {}

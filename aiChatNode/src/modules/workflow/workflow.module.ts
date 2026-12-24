@@ -7,6 +7,7 @@ import { CreditsModule } from '../credits/credits.module';
 import { KnowledgeBaseModule } from '../knowledge-base/knowledge-base.module';
 import { ToolsModule } from '../tools/tools.module';
 import { AgentWorkflow } from './entities/agent-workflow.entity';
+import { DagNodeRunnerService } from './services/dag-node-runner.service';
 import { DagWorkflowExecutorService } from './services/dag-workflow-executor.service';
 import { WorkflowService } from './services/workflow.service';
 import { WorkflowController } from './workflow.controller';
@@ -24,7 +25,11 @@ import { WorkflowController } from './workflow.controller';
     CreditsModule,
   ],
   controllers: [WorkflowController],
-  providers: [DagWorkflowExecutorService, WorkflowService],
+  providers: [
+    DagNodeRunnerService,
+    DagWorkflowExecutorService,
+    WorkflowService,
+  ],
   exports: [DagWorkflowExecutorService, WorkflowService],
 })
 export class WorkflowModule {}
