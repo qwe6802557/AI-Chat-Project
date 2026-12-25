@@ -108,29 +108,47 @@ describe('ChatRagHydratorService 云笔记双链挂载与 CloudNotesReadGraphPlu
   });
 
   it('CloudNotesReadGraphPlugin 正常返回正文与 1-hop 双链并在缺参时报错', async () => {
+    const validId = '6b2e919724f6959ad5d9f4ef';
+    const searchForUser = jest.fn().mockResolvedValue({
+      baseUrl: 'https://notes.yanggenbwebsite.site',
+      citations: [{ noteId: validId, noteTitle: 'MCP 规范' }],
+    });
+    const readNoteGraphForUser = jest.fn().mockResolvedValue({
+      note: {
+        id: validId,
+        title: 'MCP 规范',
+        notebookName: '工程笔记',
+        content: 'Streamable HTTP 协议实现细节',
+        contentVersion: 1,
+        outlinkCount: 0,
+        backlinkCount: 0,
+        unresolvedLinks: ['后续优化'],
+      },
+      outlinks: [],
+      backlinks: [],
+    });
     const cloudNotesService = {
-      readNoteGraphForUser: jest.fn().mockResolvedValue({
-        note: {
-          id: 'note-1',
-          title: 'MCP 规范',
-          notebookName: '工程笔记',
-          content: 'Streamable HTTP 协议实现细节',
-          contentVersion: 1,
-          outlinkCount: 0,
-          backlinkCount: 0,
-          unresolvedLinks: ['后续优化'],
-        },
-        outlinks: [],
-        backlinks: [],
-      }),
+      searchForUser,
+      readNoteGraphForUser,
     } as unknown as CloudNotesIntegrationService;
 
     const plugin = new CloudNotesReadGraphPlugin(cloudNotesService);
     const bad = await plugin.execute({}, { userId: 'u-1' });
     expect(bad.status).toBe('error');
 
-    const ok = await plugin.execute({ noteId: 'note-1' }, { userId: 'u-1' });
+    const ok = await plugin.execute({ noteId: validId }, { userId: 'u-1' });
     expect(ok.status).toBe('success');
     expect((ok.output as { title: string }).title).toBe('MCP 规范');
+
+    const byTitle = await plugin.execute(
+      { noteId: 'AI 记忆周报' },
+      { userId: 'u-1' },
+    );
+    expect(byTitle.status).toBe('success');
+    expect(searchForUser).toHaveBeenCalledWith(
+      'u-1',
+      expect.objectContaining({ query: 'AI 记忆周报', limit: 1 }),
+    );
+    expect(readNoteGraphForUser).toHaveBeenLastCalledWith('u-1', validId, 8000);
   });
 });

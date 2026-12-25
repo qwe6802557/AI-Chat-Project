@@ -213,7 +213,7 @@ export class ChatRagHydratorService {
         {
           query: params.message,
           limit: 5,
-          timeoutMs: 4500,
+          timeoutMs: 12000,
         },
       );
 
@@ -241,7 +241,7 @@ export class ChatRagHydratorService {
               await this.cloudNotesIntegrationService!.readNoteGraphForUser(
                 params.userId,
                 noteId,
-                2500,
+                4000,
               );
             return [noteId, graph] as const;
           }),
