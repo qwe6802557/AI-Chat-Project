@@ -13,11 +13,7 @@ import { UpdateModelDto } from './dto/update-model.dto';
 import { BatchCreateModelsDto } from './dto/batch-create-models.dto';
 import { AiProviderService } from './ai-provider.service';
 import { resolveModelVisionProfile } from '../chat/utils/vision-profile.util';
-import {
-  QINIU_ACTIVE_CHAT_MODELS,
-  QINIU_RETIRED_MODEL_IDS,
-} from './constants/qiniu-models';
-import { DEFAULT_CHAT_BILLING_MODE } from '../credits/types/credits.types';
+import { syncQiniuActiveModelsCatalog } from './helpers/qiniu-model-sync.helper';
 
 @Injectable()
 export class AiModelService {
@@ -70,7 +66,9 @@ export class AiModelService {
    * 创建模型
    */
   async create(createModelDto: CreateModelDto): Promise<AiModel> {
-    const provider = await this.providerService.findOne(createModelDto.providerId);
+    const provider = await this.providerService.findOne(
+      createModelDto.providerId,
+    );
 
     this.assertVisionSettingAllowed({
       providerName: provider.name,
@@ -173,7 +171,9 @@ export class AiModelService {
     });
     if (existingModels.length > 0) {
       const conflicts = existingModels.map((item) => item.modelId).join(', ');
-      throw new ConflictException(`以下站内模型ID已存在，请先修改别名: ${conflicts}`);
+      throw new ConflictException(
+        `以下站内模型ID已存在，请先修改别名: ${conflicts}`,
+      );
     }
 
     const saved = await this.modelRepository.manager.transaction(
@@ -202,10 +202,7 @@ export class AiModelService {
     }
 
     const rows = await this.modelRepository.find({
-      where: [
-        { modelId: In(cleaned) },
-        { upstreamModelId: In(cleaned) },
-      ],
+      where: [{ modelId: In(cleaned) }, { upstreamModelId: In(cleaned) }],
       select: ['modelId', 'upstreamModelId'],
     });
 
@@ -229,9 +226,12 @@ export class AiModelService {
     if (includeProvider) {
       query.leftJoinAndSelect('model.provider', 'provider');
       if (!includeInactiveProviders) {
-        query.andWhere('(provider.id IS NULL OR provider.isActive = :providerActive)', {
-          providerActive: true,
-        });
+        query.andWhere(
+          '(provider.id IS NULL OR provider.isActive = :providerActive)',
+          {
+            providerActive: true,
+          },
+        );
       }
     }
 
@@ -476,138 +476,17 @@ export class AiModelService {
     return this.findOne(targetModel.id, true);
   }
 
-  /**
-   * 幂等同步七牛云 OpenAI 兼容在役对话模型，并自动下架已退役旧模型
-   * 对已有在役模型保留管理员手动切换的 isActive 状态，仅同步元数据、能力标记、排序与计费配置
-   */
+  /** 幂等同步七牛云 OpenAI 兼容在役对话模型，并自动下架已退役旧模型 */
   async syncQiniuActiveModels(providerId: string): Promise<{
     created: number;
     updated: number;
     retired: number;
   }> {
-    let created = 0;
-    let updated = 0;
-    let retired = 0;
-
-    // 下架七牛云侧已退役的旧模型
-    for (const retiredModelId of QINIU_RETIRED_MODEL_IDS) {
-      const existing = await this.findByModelIdOrNull(retiredModelId);
-      if (existing && existing.providerId === providerId && existing.isActive) {
-        await this.modelRepository.update(existing.id, {
-          isActive: false,
-          isDefault: false,
-        });
-        retired += 1;
-      }
-    }
-
-    // 幂等创建或回填在役模型（含海外阶梯按量模型与预注册模型）
-    for (const seed of QINIU_ACTIVE_CHAT_MODELS) {
-      const seedBillingMode = seed.billingMode ?? DEFAULT_CHAT_BILLING_MODE;
-      const seedInputPrice = Number(seed.inputPrice ?? 0);
-      const seedOutputPrice = Number(seed.outputPrice ?? 0);
-      const existing = await this.findByModelIdOrNull(seed.modelId);
-      if (!existing) {
-        const entity = this.modelRepository.create({
-          providerId,
-          modelId: seed.modelId,
-          modelName: seed.modelName,
-          upstreamModelId: null,
-          category: 'chat',
-          contextLength: seed.contextLength,
-          maxOutput: seed.maxOutput,
-          inputPrice: seedInputPrice,
-          outputPrice: seedOutputPrice,
-          availability: 100,
-          tps: 0,
-          billingMode: seedBillingMode,
-          creditCost: seed.creditCost,
-          sortOrder: seed.sortOrder,
-          supportsVision: seed.supportsVision,
-          supportsReasoning: seed.supportsReasoning,
-          description: seed.description,
-          plazaMeta: seed.plazaMeta,
-          isActive: seed.defaultActive ?? true,
-        });
-        await this.modelRepository.save(entity);
-        created += 1;
-        continue;
-      }
-
-      // 已有模型保留管理员手动调整的 isActive 状态；能力开关、输入模态与计费规格与官方种子保持对齐
-      const mergedPlazaMeta = {
-        ...seed.plazaMeta,
-        ...(existing.plazaMeta || {}),
-        shortName: existing.plazaMeta?.shortName || seed.plazaMeta.shortName,
-        vendor: existing.plazaMeta?.vendor || seed.plazaMeta.vendor,
-        tags: [...(seed.plazaMeta.tags || [])],
-        badges:
-          Array.isArray(existing.plazaMeta?.badges)
-            ? existing.plazaMeta.badges
-            : seed.plazaMeta.badges,
-        supportsToolCalling: seed.plazaMeta.supportsToolCalling,
-        inputModalities: [...(seed.plazaMeta.inputModalities || ['text'])],
-        recommendedFor:
-          existing.plazaMeta?.recommendedFor || seed.plazaMeta.recommendedFor,
-        ...(seed.plazaMeta.pricingRule
-          ? { pricingRule: seed.plazaMeta.pricingRule }
-          : {}),
-      };
-
-      const pricingRuleChanged =
-        JSON.stringify(existing.plazaMeta?.pricingRule || null) !==
-        JSON.stringify(seed.plazaMeta.pricingRule || null);
-      const modalitiesChanged =
-        JSON.stringify(existing.plazaMeta?.inputModalities || []) !==
-        JSON.stringify(mergedPlazaMeta.inputModalities);
-      const tagsChanged =
-        JSON.stringify(existing.plazaMeta?.tags || []) !==
-        JSON.stringify(mergedPlazaMeta.tags);
-      const toolCallingChanged =
-        Boolean(existing.plazaMeta?.supportsToolCalling) !==
-        Boolean(mergedPlazaMeta.supportsToolCalling);
-
-      const needsPatch =
-        !existing.plazaMeta ||
-        existing.contextLength !== seed.contextLength ||
-        existing.maxOutput !== seed.maxOutput ||
-        existing.creditCost !== seed.creditCost ||
-        existing.billingMode !== seedBillingMode ||
-        Number(existing.inputPrice || 0) !== seedInputPrice ||
-        Number(existing.outputPrice || 0) !== seedOutputPrice ||
-        pricingRuleChanged ||
-        modalitiesChanged ||
-        tagsChanged ||
-        toolCallingChanged ||
-        existing.sortOrder !== seed.sortOrder ||
-        existing.supportsReasoning !== seed.supportsReasoning ||
-        existing.supportsVision !== seed.supportsVision;
-
-      if (needsPatch) {
-        await this.modelRepository.update(existing.id, {
-          modelName: seed.modelName,
-          contextLength: seed.contextLength,
-          maxOutput: seed.maxOutput,
-          creditCost: seed.creditCost,
-          billingMode: seedBillingMode,
-          inputPrice: seedInputPrice,
-          outputPrice: seedOutputPrice,
-          sortOrder: seed.sortOrder,
-          supportsReasoning: seed.supportsReasoning,
-          supportsVision: seed.supportsVision,
-          description: seed.description,
-          plazaMeta: mergedPlazaMeta,
-        });
-        updated += 1;
-      }
-    }
-
-    if (created > 0 || updated > 0 || retired > 0) {
-      this.logger.log(
-        `七牛云 ${QINIU_ACTIVE_CHAT_MODELS.length} 款在役模型同步完成: 新增=${created}, 更新=${updated}, 下架退役=${retired}`,
-      );
-    }
-
-    return { created, updated, retired };
+    return syncQiniuActiveModelsCatalog({
+      providerId,
+      modelRepository: this.modelRepository,
+      findByModelIdOrNull: (modelId) => this.findByModelIdOrNull(modelId),
+      logger: this.logger,
+    });
   }
 }

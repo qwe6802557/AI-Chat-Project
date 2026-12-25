@@ -55,9 +55,7 @@ export function buildPptxHexTokens(
   };
 }
 
-/**
- * 将逐页演讲者备注写入 .pptx 原生 Notes 轨道
- */
+/** 将逐页演讲者备注写入 .pptx 原生 Notes 轨道 */
 export function attachSpeakerNotes(
   slide: PptxGenJS.Slide,
   speakerNotes?: string,
@@ -68,9 +66,7 @@ export function attachSpeakerNotes(
   }
 }
 
-/**
- * 渲染底部结论提示横幅（通用复用组件）
- */
+/** 渲染底部结论提示横幅 */
 export function renderTakeawayBanner(
   pptx: PptxGenJS,
   slide: PptxGenJS.Slide,
@@ -112,11 +108,6 @@ export function renderTakeawayBanner(
   });
 }
 
-import {
-  renderCoverVisualFrame,
-  renderSectionBackdropVisual,
-} from './pptx-visuals';
-
 function toPptxLogoImageData(dataUri: string): string {
   return dataUri.startsWith('data:') ? dataUri.slice(5) : dataUri;
 }
@@ -132,10 +123,8 @@ function calcBrandLogoBoxWidth(
   return Math.min(maxW, Number((boxH * ratio).toFixed(3)));
 }
 
-/**
- * 渲染封面左上角极简品牌 Lockup（Logo + 企业署名，遇深色背景与深色 Logo 冲突时自动加象牙雾白托底）
- */
-function renderPptxBrandLockup(
+/** 渲染企业品牌 Lockup（遇深浅对比度冲突时自动叠加胶囊托底） */
+export function renderPptxBrandLockup(
   pptx: PptxGenJS,
   slide: PptxGenJS.Slide,
   deckSpec: PresentationSpec,
@@ -168,7 +157,10 @@ function renderPptxBrandLockup(
         y: opts.y - padY,
         w: imgW + padX * 2,
         h: opts.logoH + padY * 2,
-        fill: { color: needsLightPill ? 'F8FAFC' : '0F172A', transparency: 8 },
+        fill: {
+          color: needsLightPill ? 'F8FAFC' : '0F172A',
+          transparency: 8,
+        },
         line: { color: needsLightPill ? 'E2E8F0' : '334155', pt: 0.5 },
         rectRadius: 0.06,
       });
@@ -201,359 +193,7 @@ function renderPptxBrandLockup(
   }
 }
 
-/**
- * 渲染高对比深色建筑感封面页（覆盖深浅全部 8 套主题，支持右侧非对称定制配图画框与左上角企业品牌位）
- */
-export function renderCoverSlide(
-  pptx: PptxGenJS,
-  slide: PptxGenJS.Slide,
-  spec: PresentationSlideSpec,
-  deckSpec: PresentationSpec,
-  theme: PresentationThemePalette,
-  tokens: PptxHexTokens,
-  visualPath?: string,
-  brandLogoDataUri?: string | null,
-): void {
-  slide.background = { color: tokens.coverBg };
-  const hasVisual = Boolean(visualPath);
-  const titleW = hasVisual ? 6.45 : 7.45;
-  const subW = hasVisual ? 6.35 : 7.3;
-  const dividerW = hasVisual ? 6.25 : 7.2;
-
-  // 封面左上角独立企业品牌锁区（与 y=1.05 装饰条保持充足净空，零重叠）
-  if (brandLogoDataUri || deckSpec.brandKit?.brandName) {
-    renderPptxBrandLockup(pptx, slide, deckSpec, brandLogoDataUri, {
-      x: 0.75,
-      y: 0.44,
-      logoH: 0.34,
-      maxLogoW: 1.5,
-      surfaceIsDark: true,
-      textColor: tokens.coverInk,
-      fontSize: 10.5,
-      labelText: deckSpec.brandKit?.brandName || undefined,
-      maxTotalW: hasVisual ? 6.2 : 7.2,
-    });
-  }
-
-  // 左侧顶部细装饰条
-  slide.addShape(pptx.ShapeType.rect, {
-    x: 0.75,
-    y: 1.05,
-    w: 0.9,
-    h: 0.07,
-    fill: { color: tokens.coverAccent },
-    line: { color: tokens.coverAccent, pt: 0 },
-  });
-
-  // Kicker 胶囊
-  slide.addShape(pptx.ShapeType.roundRect, {
-    x: 0.75,
-    y: 1.42,
-    w: 3.1,
-    h: 0.36,
-    fill: { color: tokens.coverSurface },
-    line: { color: tokens.coverAccent, pt: 0.75 },
-    rectRadius: 0.06,
-  });
-  slide.addText((spec.kicker || 'DATA INTELLIGENCE REPORT').toUpperCase(), {
-    x: 0.88,
-    y: 1.46,
-    w: 2.86,
-    h: 0.28,
-    fontFace: PPTX_FONT_MONO,
-    fontSize: 9.5,
-    bold: true,
-    color: tokens.coverAccent,
-  });
-
-  // 主标题
-  slide.addText(spec.title, {
-    x: 0.75,
-    y: 2.02,
-    w: titleW,
-    h: 1.9,
-    valign: 'top',
-    fontFace: PPTX_FONT_SANS,
-    fontSize: hasVisual ? 31 : 33,
-    bold: true,
-    color: tokens.coverInk,
-  });
-
-  // 副标题
-  if (spec.subtitle) {
-    slide.addText(spec.subtitle, {
-      x: 0.75,
-      y: 4.02,
-      w: subW,
-      h: 1.05,
-      valign: 'top',
-      fontFace: PPTX_FONT_SANS,
-      fontSize: 15,
-      color: tokens.coverInkMuted,
-    });
-  }
-
-  // 底部元数据分隔线与署名
-  slide.addShape(pptx.ShapeType.line, {
-    x: 0.75,
-    y: 5.75,
-    w: dividerW,
-    h: 0,
-    line: { color: tokens.coverSurface, pt: 1.2 },
-  });
-  slide.addText(
-    `${deckSpec.author || 'ERJ Chat 智能体'}   ·   ${deckSpec.dateLabel}   ·   ${deckSpec.slides.length} 页演示文稿`,
-    {
-      x: 0.75,
-      y: 5.95,
-      w: subW,
-      h: 0.36,
-      fontFace: PPTX_FONT_MONO,
-      fontSize: 11,
-      color: tokens.coverInkMuted,
-    },
-  );
-
-  // 若存在定制配图则渲染右侧 45% 精装视觉画框，否则回退建筑几何色块
-  if (visualPath) {
-    renderCoverVisualFrame(pptx, slide, visualPath, theme, tokens, deckSpec);
-    return;
-  }
-
-  // 右侧多层建筑几何色块与主题徽标
-  slide.addShape(pptx.ShapeType.roundRect, {
-    x: 8.85,
-    y: 0.78,
-    w: 3.72,
-    h: 1.5,
-    fill: { color: tokens.coverDecorA },
-    line: { color: tokens.coverAccent, pt: 0.75 },
-    rectRadius: 0.12,
-  });
-  slide.addText(theme.label, {
-    x: 9.15,
-    y: 1.15,
-    w: 3.12,
-    h: 0.36,
-    fontFace: PPTX_FONT_SANS,
-    fontSize: 13.5,
-    bold: true,
-    color: tokens.coverInk,
-  });
-  slide.addText(
-    `${String(deckSpec.slides.length).padStart(2, '0')} SLIDES DECK`,
-    {
-      x: 9.15,
-      y: 1.56,
-      w: 3.12,
-      h: 0.28,
-      fontFace: PPTX_FONT_MONO,
-      fontSize: 10,
-      color: tokens.coverAccent,
-    },
-  );
-
-  slide.addShape(pptx.ShapeType.roundRect, {
-    x: 8.85,
-    y: 2.5,
-    w: 3.72,
-    h: 2.75,
-    fill: { color: tokens.coverDecorB },
-    line: { color: tokens.coverDecorB, pt: 0 },
-    rectRadius: 0.12,
-  });
-  slide.addShape(pptx.ShapeType.roundRect, {
-    x: 9.25,
-    y: 2.95,
-    w: 2.92,
-    h: 1.85,
-    fill: { color: tokens.coverSurface },
-    line: { color: tokens.coverAccent, pt: 0.6 },
-    rectRadius: 0.1,
-  });
-  slide.addText('01', {
-    x: 9.45,
-    y: 3.2,
-    w: 2.5,
-    h: 0.9,
-    fontFace: PPTX_FONT_MONO,
-    fontSize: 38,
-    bold: true,
-    color: tokens.coverAccent,
-  });
-  slide.addText('EXECUTIVE PRESENTATION', {
-    x: 9.45,
-    y: 4.18,
-    w: 2.5,
-    h: 0.3,
-    fontFace: PPTX_FONT_MONO,
-    fontSize: 9,
-    color: tokens.coverInkMuted,
-  });
-
-  slide.addShape(pptx.ShapeType.roundRect, {
-    x: 8.85,
-    y: 5.46,
-    w: 3.72,
-    h: 1.24,
-    fill: { color: tokens.coverSurface },
-    line: { color: tokens.coverDecorA, pt: 1 },
-    rectRadius: 0.12,
-  });
-  slide.addText(deckSpec.dateLabel || '', {
-    x: 9.15,
-    y: 5.88,
-    w: 3.12,
-    h: 0.38,
-    fontFace: PPTX_FONT_MONO,
-    fontSize: 12,
-    color: tokens.coverInkMuted,
-  });
-}
-
-/**
- * 渲染全幅深色章节过渡页（section_divider，画报模式下支持 16:9 氛围底图 + 深色蒙版）
- */
-export function renderSectionDividerSlide(
-  pptx: PptxGenJS,
-  slide: PptxGenJS.Slide,
-  spec: PresentationSlideSpec,
-  deckSpec: PresentationSpec,
-  theme: PresentationThemePalette,
-  tokens: PptxHexTokens,
-  index: number,
-  total: number,
-  visualPath?: string,
-  brandLogoDataUri?: string | null,
-): void {
-  slide.background = { color: tokens.coverBg };
-  if (visualPath) {
-    renderSectionBackdropVisual(pptx, slide, visualPath, tokens);
-  }
-  const numStr = String(index + 1).padStart(2, '0');
-  const totalStr = String(total).padStart(2, '0');
-
-  // 右侧垂直建筑装饰条
-  slide.addShape(pptx.ShapeType.rect, {
-    x: 11.4,
-    y: 0,
-    w: 1.93,
-    h: 7.5,
-    fill: { color: tokens.coverSurface },
-    line: { color: tokens.coverSurface, pt: 0 },
-  });
-  slide.addShape(pptx.ShapeType.rect, {
-    x: 11.24,
-    y: 0,
-    w: 0.16,
-    h: 7.5,
-    fill: { color: tokens.coverDecorB },
-    line: { color: tokens.coverDecorB, pt: 0 },
-  });
-
-  // 超大章节序号水印
-  slide.addText(numStr, {
-    x: 0.85,
-    y: 1.15,
-    w: 3.6,
-    h: 1.35,
-    fontFace: PPTX_FONT_MONO,
-    fontSize: 72,
-    bold: true,
-    color: tokens.coverDecorA,
-  });
-
-  // 强调横条
-  slide.addShape(pptx.ShapeType.rect, {
-    x: 0.85,
-    y: 2.68,
-    w: 1.35,
-    h: 0.08,
-    fill: { color: tokens.coverAccent },
-    line: { color: tokens.coverAccent, pt: 0 },
-  });
-
-  // 章节 Kicker
-  slide.addText((spec.kicker || `PART ${numStr}`).toUpperCase(), {
-    x: 0.85,
-    y: 2.95,
-    w: 9.2,
-    h: 0.34,
-    fontFace: PPTX_FONT_MONO,
-    fontSize: 11.5,
-    bold: true,
-    color: tokens.coverAccent,
-  });
-
-  // 章节主标题
-  slide.addText(spec.title, {
-    x: 0.85,
-    y: 3.38,
-    w: 9.6,
-    h: 1.5,
-    valign: 'top',
-    fontFace: PPTX_FONT_SANS,
-    fontSize: 34,
-    bold: true,
-    color: tokens.coverInk,
-  });
-
-  if (spec.subtitle) {
-    slide.addText(spec.subtitle, {
-      x: 0.85,
-      y: 4.95,
-      w: 9.4,
-      h: 0.9,
-      valign: 'top',
-      fontFace: PPTX_FONT_SANS,
-      fontSize: 15,
-      color: tokens.coverInkMuted,
-    });
-  }
-
-  // 右侧页码竖向标识与底部页脚
-  slide.addText(`${numStr} / ${totalStr}`, {
-    x: 11.55,
-    y: 6.72,
-    w: 1.5,
-    h: 0.35,
-    align: 'center',
-    fontFace: PPTX_FONT_MONO,
-    fontSize: 11,
-    bold: true,
-    color: tokens.coverAccent,
-  });
-  const sectionFooterLabel = deckSpec.brandKit?.brandName
-    ? `${deckSpec.brandKit.brandName}   ·   ${deckSpec.title}`
-    : `${deckSpec.title}   ·   ${theme.label}`;
-  if (brandLogoDataUri) {
-    renderPptxBrandLockup(pptx, slide, deckSpec, brandLogoDataUri, {
-      x: 0.85,
-      y: 6.76,
-      logoH: 0.26,
-      maxLogoW: 1.05,
-      surfaceIsDark: true,
-      textColor: tokens.coverInkMuted,
-      fontSize: 10,
-      labelText: sectionFooterLabel,
-      maxTotalW: 9.4,
-    });
-  } else {
-    slide.addText(sectionFooterLabel, {
-      x: 0.85,
-      y: 6.78,
-      w: 9.4,
-      h: 0.3,
-      fontFace: PPTX_FONT_MONO,
-      fontSize: 10,
-      color: tokens.coverInkMuted,
-    });
-  }
-}
-
-/**
- * 渲染标准内页眉脚装饰框架（标题、副标题、页码胶囊、页脚来源与右下角极简品牌锁区）
- */
+/** 渲染标准内页眉脚装饰框架（标题、副标题、页码胶囊、页脚来源与右下角极简品牌锁区） */
 export function addSlideChrome(
   pptx: PptxGenJS,
   slide: PptxGenJS.Slide,
@@ -568,7 +208,6 @@ export function addSlideChrome(
   const numStr = String(index + 1).padStart(2, '0');
   const totalStr = String(total).padStart(2, '0');
 
-  // 左侧标题色条点缀
   slide.addShape(pptx.ShapeType.rect, {
     x: 0.65,
     y: 0.38,
@@ -676,7 +315,10 @@ export function addSlideChrome(
         y: 7.04 - padY,
         w: logoW + padX * 2,
         h: logoH + padY * 2,
-        fill: { color: needsLightPill ? 'F8FAFC' : '0F172A', transparency: 8 },
+        fill: {
+          color: needsLightPill ? 'F8FAFC' : '0F172A',
+          transparency: 8,
+        },
         line: { color: needsLightPill ? 'E2E8F0' : '334155', pt: 0.5 },
         rectRadius: 0.04,
       });

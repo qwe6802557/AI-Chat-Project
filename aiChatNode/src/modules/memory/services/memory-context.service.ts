@@ -10,17 +10,17 @@ import {
 } from '../entities/agent-daily-memory.entity';
 import {
   MEMORY_EXTRACT_QUEUE,
-  MEMORY_FALLBACK_MAX_CHARS,
-  MEMORY_FALLBACK_MAX_MESSAGES,
-  MEMORY_IDLE_DELAY_MS,
-  buildMemoryExtractJobId,
-  isUuidIdentifier,
   type MemoryExtractJobData,
 } from '../constants/memory-queue.constants';
 import { MemoryExtractorService } from './memory-extractor.service';
 import { MemoryDistillerService } from './memory-distiller.service';
 import { MemoryVectorStoreService } from './memory-vector-store.service';
 import { TraceContextService } from '../../observability/services/trace-context.service';
+import {
+  buildFallbackMessagesIfNeeded,
+  dispatchSessionExtraction,
+  sanitizeCodeActivityMessages,
+} from '../helpers/memory-extraction-scheduler.helper';
 
 export interface RecalledMemoryItem {
   id: string;
@@ -47,9 +47,7 @@ export interface CodeMemoryRecallParams {
   limit?: number;
 }
 
-/**
- * 分层记忆召回与上下文动态注入服务
- */
+/** 分层记忆召回与上下文动态注入服务 */
 @Injectable()
 export class MemoryContextService implements OnModuleDestroy {
   private readonly logger = new Logger(MemoryContextService.name);
@@ -77,9 +75,7 @@ export class MemoryContextService implements OnModuleDestroy {
     this.idleTimers.clear();
   }
 
-  /**
-   * 构建分层记忆 Prompt 注入内容 (Layer 3 核心画像常驻 + Layer 2 pgvector+pg_trgm Top-3 召回)
-   */
+  /** 构建分层记忆 Prompt 注入内容（核心画像 + 向量全文混合召回 Top-3） */
   async buildMemoryInjection(
     userId: string,
     currentQuery?: string,
@@ -184,9 +180,7 @@ export class MemoryContextService implements OnModuleDestroy {
     };
   }
 
-  /**
-   * 编码工作台专用的项目作用域记忆召回（支持首轮无 Query 温启动与语义按需检索）
-   */
+  /** 编码工作台专用的项目作用域记忆召回（支持首轮无 Query 温启动与语义按需检索） */
   async buildCodeMemoryRecall(
     params: CodeMemoryRecallParams,
   ): Promise<MemoryInjectionResult> {
@@ -355,195 +349,64 @@ export class MemoryContextService implements OnModuleDestroy {
     };
   }
 
-  /**
-   * 投递编码工作台已脱敏会话摘要进 BullMQ 延迟提取队列
-   */
+  /** 投递编码工作台已脱敏会话摘要进 BullMQ 延迟提取队列 */
   recordCodeSessionActivity(params: {
     userId: string;
     sessionId: string;
     workspaceKey?: string | null;
     messages: Array<{ role: string; content: string }>;
   }): { queued: boolean; mode: 'delayed' | 'fallback_timer' } {
-    const cleanMessages = params.messages
-      .filter((m) => m.role === 'user' || m.role === 'assistant')
-      .slice(-MEMORY_FALLBACK_MAX_MESSAGES)
-      .map((m) => ({
-        role: m.role,
-        content: m.content.trim().slice(0, MEMORY_FALLBACK_MAX_CHARS),
-      }))
-      .filter((m) => m.content.length > 0);
-
+    const cleanMessages = sanitizeCodeActivityMessages(params.messages);
     if (cleanMessages.length < 2) {
       return { queued: false, mode: 'delayed' };
     }
 
-    const scopeOptions = {
-      source: 'code' as MemorySource,
-      workspaceKey: params.workspaceKey?.trim() || null,
-    };
-
-    if (this.memoryQueue) {
-      void this.enqueueDelayedExtraction(
-        params.userId,
-        params.sessionId,
-        cleanMessages,
-        scopeOptions,
-      ).catch((err: unknown) => {
-        const errMsg = err instanceof Error ? err.message : String(err);
-        this.logger.warn(
-          `投递 BullMQ 编码记忆任务失败，回退进程内防抖定时器: ${errMsg}`,
-        );
-        this.scheduleFallbackTimer(
-          params.userId,
-          params.sessionId,
-          cleanMessages,
-          scopeOptions,
-        );
-      });
-      return { queued: true, mode: 'delayed' };
-    }
-
-    this.scheduleFallbackTimer(
-      params.userId,
-      params.sessionId,
-      cleanMessages,
-      scopeOptions,
-    );
-    return { queued: true, mode: 'fallback_timer' };
+    const mode = dispatchSessionExtraction({
+      logger: this.logger,
+      memoryQueue: this.memoryQueue,
+      idleTimers: this.idleTimers,
+      userId: params.userId,
+      sessionId: params.sessionId,
+      queueMessages: cleanMessages,
+      fallbackMessages: cleanMessages,
+      options: {
+        source: 'code',
+        workspaceKey: params.workspaceKey?.trim() || null,
+      },
+      warnPrefix: '投递 BullMQ 编码记忆任务失败，回退进程内防抖定时器',
+      onTrigger: (uid, sid, snapshot, opts) =>
+        this.runIdleExtraction(uid, sid, snapshot, opts),
+    });
+    return { queued: true, mode };
   }
 
-  /**
-   * 记录会话活动并投递/防抖刷新 BullMQ 3 分钟延迟提取任务（无队列时平滑回退本地 unref 定时器）
-   */
+  /** 记录会话活动并投递/防抖刷新 BullMQ 3 分钟延迟提取任务 */
   recordSessionActivity(
     userId: string,
     sessionId: string,
     messages: Array<{ role: string; content: string }>,
   ): void {
-    const compactFallback = this.buildFallbackMessagesIfNeeded(
+    const compactFallback = buildFallbackMessagesIfNeeded(
       userId,
       sessionId,
       messages,
     );
 
-    if (this.memoryQueue) {
-      void this.enqueueDelayedExtraction(
-        userId,
-        sessionId,
-        compactFallback,
-      ).catch((err: unknown) => {
-        const errMsg = err instanceof Error ? err.message : String(err);
-        this.logger.warn(
-          `投递 BullMQ 记忆延迟任务失败，回退进程内防抖定时器: ${errMsg}`,
-        );
-        this.scheduleFallbackTimer(userId, sessionId, messages);
-      });
-      return;
-    }
-
-    this.scheduleFallbackTimer(userId, sessionId, messages);
-  }
-
-  private buildFallbackMessagesIfNeeded(
-    userId: string,
-    sessionId: string,
-    messages: Array<{ role: string; content: string }>,
-  ): Array<{ role: string; content: string }> | undefined {
-    // 标准 UUID 会话由 Worker 在消费时按 sessionId 从 chat_messages 实时回查，零内存/Redis 消息驻留
-    if (isUuidIdentifier(userId) && isUuidIdentifier(sessionId)) {
-      return undefined;
-    }
-    return messages
-      .filter((m) => m.role === 'user' || m.role === 'assistant')
-      .slice(-MEMORY_FALLBACK_MAX_MESSAGES)
-      .map((m) => ({
-        role: m.role,
-        content: m.content.slice(0, MEMORY_FALLBACK_MAX_CHARS),
-      }));
-  }
-
-  private async enqueueDelayedExtraction(
-    userId: string,
-    sessionId: string,
-    fallbackMessages?: Array<{ role: string; content: string }>,
-    options?: { source?: MemorySource; workspaceKey?: string | null },
-  ): Promise<void> {
-    if (!this.memoryQueue) return;
-
-    const source: MemorySource = options?.source === 'code' ? 'code' : 'chat';
-    const baseJobId = buildMemoryExtractJobId(userId, sessionId, source);
-    const existingJob = await this.memoryQueue.getJob(baseJobId);
-    let targetJobId = baseJobId;
-
-    if (existingJob) {
-      const state = await existingJob.getState();
-      if (state === 'delayed' && !fallbackMessages) {
-        await existingJob.changeDelay(MEMORY_IDLE_DELAY_MS);
-        return;
-      }
-      if (state === 'active') {
-        targetJobId = `${baseJobId}__followup`;
-        const followup = await this.memoryQueue.getJob(targetJobId);
-        if (followup && (await followup.getState()) !== 'active') {
-          await followup.remove();
-        }
-      } else {
-        await existingJob.remove();
-      }
-    }
-
-    const payload: MemoryExtractJobData = {
+    dispatchSessionExtraction({
+      logger: this.logger,
+      memoryQueue: this.memoryQueue,
+      idleTimers: this.idleTimers,
       userId,
       sessionId,
-      ...(source === 'code'
-        ? {
-            source,
-            workspaceKey: options?.workspaceKey?.trim() || null,
-          }
-        : {}),
-      ...(fallbackMessages ? { fallbackMessages } : {}),
-    };
-
-    await this.memoryQueue.add('extract-session', payload, {
-      jobId: targetJobId,
-      delay: MEMORY_IDLE_DELAY_MS,
-      removeOnComplete: true,
-      removeOnFail: 50,
+      queueMessages: compactFallback,
+      fallbackMessages: messages,
+      warnPrefix: '投递 BullMQ 记忆延迟任务失败，回退进程内防抖定时器',
+      onTrigger: (uid, sid, snapshot, opts) =>
+        this.runIdleExtraction(uid, sid, snapshot, opts),
     });
   }
 
-  private scheduleFallbackTimer(
-    userId: string,
-    sessionId: string,
-    messages: Array<{ role: string; content: string }>,
-    options?: { source?: MemorySource; workspaceKey?: string | null },
-  ): void {
-    const source: MemorySource = options?.source === 'code' ? 'code' : 'chat';
-    const key = `${source}:${userId}:${sessionId}`;
-    const existing = this.idleTimers.get(key);
-    if (existing) {
-      clearTimeout(existing);
-    }
-
-    const snapshot = messages.slice(-MEMORY_FALLBACK_MAX_MESSAGES).map((m) => ({
-      role: m.role,
-      content: m.content.slice(0, MEMORY_FALLBACK_MAX_CHARS),
-    }));
-
-    const timer = setTimeout(() => {
-      this.idleTimers.delete(key);
-      void this.runIdleExtraction(userId, sessionId, snapshot, options);
-    }, MEMORY_IDLE_DELAY_MS);
-
-    if (typeof timer.unref === 'function') {
-      timer.unref();
-    }
-    this.idleTimers.set(key, timer);
-  }
-
-  /**
-   * 执行异步会话事实提取，并在未归档记忆达到阈值时触发核心画像蒸馏
-   */
+  /** 执行异步会话事实提取，并在未归档记忆达到阈值时触发核心画像蒸馏 */
   async runIdleExtraction(
     userId: string,
     sessionId: string,
@@ -580,9 +443,7 @@ export class MemoryContextService implements OnModuleDestroy {
     }
   }
 
-  /**
-   * 手动立即可靠触发某会话的记忆提取
-   */
+  /** 手动立即触发某会话的记忆提取并蒸馏核心画像 */
   async triggerImmediateSessionExtract(
     userId: string,
     sessionId: string,

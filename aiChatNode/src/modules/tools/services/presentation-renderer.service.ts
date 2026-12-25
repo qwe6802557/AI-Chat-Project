@@ -10,9 +10,11 @@ import {
   addSlideChrome,
   attachSpeakerNotes,
   buildPptxHexTokens,
+} from './presentation/pptx/pptx-chrome';
+import {
   renderCoverSlide,
   renderSectionDividerSlide,
-} from './presentation/pptx/pptx-chrome';
+} from './presentation/pptx/pptx-cover-divider';
 import { renderPptxContentLayout } from './presentation/pptx/pptx-layouts';
 import {
   applyPresentationPatch,
