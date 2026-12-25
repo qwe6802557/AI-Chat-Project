@@ -45,7 +45,7 @@ void main() {
 
       // 与 PC 端 PREFERRED_MODEL_ORDER 严格一致的顺序
       expect(modelIds, [
-        'grok-chat-fast',
+        'deepseek/deepseek-v4.1-flash-1214',
         'glm-4-flash',
         'deepseek-ai/DeepSeek-R1-Distill-Qwen-7B',
         'Qwen/Qwen2.5-Coder-7B-Instruct',
@@ -55,8 +55,11 @@ void main() {
       expect(modelIds.contains('grok-imagine-image-lite'), isFalse);
       expect(modelIds.contains('grok-imagine-image-2.0'), isFalse);
 
-      // 聊天对话统一为 10 算力点
-      for (final m in kAvailableChatModels) {
+      // 默认主力模型为 5 算力点，其余预置对话模型为 10 算力点
+      expect(kAvailableChatModels.first.isDefault, isTrue);
+      expect(kAvailableChatModels.first.cost, 5);
+      expect(kAvailableChatModels.first.costLabel, '5 算力点/次');
+      for (final m in kAvailableChatModels.skip(1)) {
         expect(m.cost, 10);
       }
     });

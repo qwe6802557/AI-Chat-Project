@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:cross_file/cross_file.dart';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
@@ -11,150 +12,9 @@ import '../../auth/providers/auth_provider.dart';
 import '../../chat/providers/chat_provider.dart';
 import '../data/voice_repository.dart';
 import '../domain/voice_task_model.dart';
+import 'voice_state.dart';
 
-/// 历史流筛选枚举
-enum VoiceFilter {
-  all,
-  tts,
-  stt;
-
-  String get label {
-    switch (this) {
-      case VoiceFilter.all:
-        return '全部';
-      case VoiceFilter.tts:
-        return '语音合成 TTS';
-      case VoiceFilter.stt:
-        return '语音识别 STT';
-    }
-  }
-}
-
-/// STT 输入方式
-enum SttInputMethod {
-  record,
-  upload;
-}
-
-/// Voice 状态载体
-class VoiceState {
-  final List<VoiceTaskModel> tasks;
-  final List<VoiceInfoModel> voices;
-  final bool isLoading;
-  final bool isGenerating;
-  final VoiceTaskType generatingType;
-  final int generatingElapsedSeconds;
-  final VoiceFilter currentFilter;
-  final VoiceTaskType currentMode;
-
-  // TTS 参数
-  final String ttsText;
-  final String ttsVoiceId;
-  final double ttsSpeed;
-  final String ttsLanguage;
-  final String ttsModel;
-
-  // STT 参数与音频录制/上传
-  final SttInputMethod sttMethod;
-  final String sttLanguage;
-  final String sttModel;
-  final bool isRecording;
-  final int recordingElapsedSeconds;
-  final String? recordedFilePath;
-  final Uint8List? recordedFileBytes;
-  final String? selectedFileName;
-  final Uint8List? selectedFileBytes;
-  final int? selectedFileSize;
-
-  final String? errorMessage;
-
-  const VoiceState({
-    this.tasks = const [],
-    this.voices = const [],
-    this.isLoading = false,
-    this.isGenerating = false,
-    this.generatingType = VoiceTaskType.tts,
-    this.generatingElapsedSeconds = 0,
-    this.currentFilter = VoiceFilter.all,
-    this.currentMode = VoiceTaskType.tts,
-    this.ttsText = '',
-    this.ttsVoiceId = '',
-    this.ttsSpeed = 1.0,
-    this.ttsLanguage = 'zh',
-    this.ttsModel = 'grok-voice-think-fast-1.0',
-    this.sttMethod = SttInputMethod.record,
-    this.sttLanguage = 'zh',
-    this.sttModel = 'grok-stt',
-    this.isRecording = false,
-    this.recordingElapsedSeconds = 0,
-    this.recordedFilePath,
-    this.recordedFileBytes,
-    this.selectedFileName,
-    this.selectedFileBytes,
-    this.selectedFileSize,
-    this.errorMessage,
-  });
-
-  VoiceState copyWith({
-    List<VoiceTaskModel>? tasks,
-    List<VoiceInfoModel>? voices,
-    bool? isLoading,
-    bool? isGenerating,
-    VoiceTaskType? generatingType,
-    int? generatingElapsedSeconds,
-    VoiceFilter? currentFilter,
-    VoiceTaskType? currentMode,
-    String? ttsText,
-    String? ttsVoiceId,
-    double? ttsSpeed,
-    String? ttsLanguage,
-    String? ttsModel,
-    SttInputMethod? sttMethod,
-    String? sttLanguage,
-    String? sttModel,
-    bool? isRecording,
-    int? recordingElapsedSeconds,
-    String? recordedFilePath,
-    bool clearRecordedFilePath = false,
-    Uint8List? recordedFileBytes,
-    bool clearRecordedFileBytes = false,
-    String? selectedFileName,
-    bool clearSelectedFileName = false,
-    Uint8List? selectedFileBytes,
-    bool clearSelectedFileBytes = false,
-    int? selectedFileSize,
-    bool clearSelectedFileSize = false,
-    String? errorMessage,
-    bool clearErrorMessage = false,
-  }) {
-    return VoiceState(
-      tasks: tasks ?? this.tasks,
-      voices: voices ?? this.voices,
-      isLoading: isLoading ?? this.isLoading,
-      isGenerating: isGenerating ?? this.isGenerating,
-      generatingType: generatingType ?? this.generatingType,
-      generatingElapsedSeconds: generatingElapsedSeconds ?? this.generatingElapsedSeconds,
-      currentFilter: currentFilter ?? this.currentFilter,
-      currentMode: currentMode ?? this.currentMode,
-      ttsText: ttsText ?? this.ttsText,
-      ttsVoiceId: ttsVoiceId ?? this.ttsVoiceId,
-      ttsSpeed: ttsSpeed ?? this.ttsSpeed,
-      ttsLanguage: ttsLanguage ?? this.ttsLanguage,
-      ttsModel: ttsModel ?? this.ttsModel,
-      sttMethod: sttMethod ?? this.sttMethod,
-      sttLanguage: sttLanguage ?? this.sttLanguage,
-      sttModel: sttModel ?? this.sttModel,
-      isRecording: isRecording ?? this.isRecording,
-      recordingElapsedSeconds: recordingElapsedSeconds ?? this.recordingElapsedSeconds,
-      recordedFilePath: clearRecordedFilePath ? null : (recordedFilePath ?? this.recordedFilePath),
-      recordedFileBytes: clearRecordedFileBytes ? null : (recordedFileBytes ?? this.recordedFileBytes),
-      selectedFileName: clearSelectedFileName ? null : (selectedFileName ?? this.selectedFileName),
-      selectedFileBytes: clearSelectedFileBytes ? null : (selectedFileBytes ?? this.selectedFileBytes),
-      selectedFileSize: clearSelectedFileSize ? null : (selectedFileSize ?? this.selectedFileSize),
-      errorMessage: clearErrorMessage ? null : (errorMessage ?? this.errorMessage),
-    );
-  }
-}
+export 'voice_state.dart';
 
 final voiceRepositoryProvider = Provider<VoiceRepository>((ref) {
   final client = ref.watch(dioClientProvider);
@@ -207,7 +67,8 @@ class VoiceNotifier extends StateNotifier<VoiceState> {
       if (list.isNotEmpty) {
         state = state.copyWith(
           voices: list,
-          ttsVoiceId: state.ttsVoiceId.isEmpty ? list.first.voiceId : state.ttsVoiceId,
+          ttsVoiceId:
+              state.ttsVoiceId.isEmpty ? list.first.voiceId : state.ttsVoiceId,
         );
       }
     } catch (e) {
@@ -223,7 +84,11 @@ class VoiceNotifier extends StateNotifier<VoiceState> {
       final filterString = state.currentFilter == VoiceFilter.all
           ? 'all'
           : (state.currentFilter == VoiceFilter.tts ? 'tts' : 'stt');
-      final tasks = await _repository.getVoiceHistory(page: 1, pageSize: 50, type: filterString);
+      final tasks = await _repository.getVoiceHistory(
+        page: 1,
+        pageSize: 50,
+        type: filterString,
+      );
       if (!mounted) return;
       state = state.copyWith(tasks: tasks, isLoading: false);
     } catch (e) {
@@ -235,48 +100,39 @@ class VoiceNotifier extends StateNotifier<VoiceState> {
     }
   }
 
-  /// 模式切换 (TTS / STT)
   void setMode(VoiceTaskType mode) {
     state = state.copyWith(currentMode: mode);
   }
 
-  /// 筛选器切换 (全部 / TTS / STT)
   void setFilter(VoiceFilter filter) {
     state = state.copyWith(currentFilter: filter);
     fetchHistory();
   }
 
-  /// 更新 TTS 文本
   void setTtsText(String text) {
     state = state.copyWith(ttsText: text);
   }
 
-  /// 更新音色
   void setTtsVoiceId(String voiceId) {
     state = state.copyWith(ttsVoiceId: voiceId);
   }
 
-  /// 更新语速
   void setTtsSpeed(double speed) {
     state = state.copyWith(ttsSpeed: speed);
   }
 
-  /// 更新 TTS 语言
   void setTtsLanguage(String language) {
     state = state.copyWith(ttsLanguage: language);
   }
 
-  /// 更新 TTS 模型
   void setTtsModel(String model) {
     state = state.copyWith(ttsModel: model);
   }
 
-  /// 更新 STT 输入模式 (录音 / 上传)
   void setSttMethod(SttInputMethod method) {
     state = state.copyWith(sttMethod: method);
   }
 
-  /// 更新 STT 语言
   void setSttLanguage(String language) {
     state = state.copyWith(sttLanguage: language);
   }
@@ -285,6 +141,7 @@ class VoiceNotifier extends StateNotifier<VoiceState> {
   Future<void> startRecording() async {
     try {
       if (!await _audioRecorder.hasPermission()) {
+        if (!mounted) return;
         state = state.copyWith(errorMessage: '请授予麦克风录音权限');
         return;
       }
@@ -292,13 +149,15 @@ class VoiceNotifier extends StateNotifier<VoiceState> {
       String path = '';
       if (!kIsWeb) {
         final dir = await getTemporaryDirectory();
-        path = '${dir.path}/voice_record_${DateTime.now().millisecondsSinceEpoch}.m4a';
+        path =
+            '${dir.path}/voice_record_${DateTime.now().millisecondsSinceEpoch}.m4a';
       }
 
       await _audioRecorder.start(
         const RecordConfig(encoder: AudioEncoder.aacLc),
         path: path,
       );
+      if (!mounted) return;
 
       _recordingTimer?.cancel();
       state = state.copyWith(
@@ -310,11 +169,16 @@ class VoiceNotifier extends StateNotifier<VoiceState> {
       );
 
       _recordingTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+        if (!mounted) {
+          timer.cancel();
+          return;
+        }
         state = state.copyWith(
           recordingElapsedSeconds: state.recordingElapsedSeconds + 1,
         );
       });
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(errorMessage: '启动录音失败: $e');
     }
   }
@@ -326,9 +190,11 @@ class VoiceNotifier extends StateNotifier<VoiceState> {
 
     try {
       final path = await _audioRecorder.stop();
+      if (!mounted) return;
       if (path != null && path.isNotEmpty) {
         final xFile = XFile(path);
         final bytes = await xFile.readAsBytes();
+        if (!mounted) return;
 
         state = state.copyWith(
           isRecording: false,
@@ -339,6 +205,7 @@ class VoiceNotifier extends StateNotifier<VoiceState> {
         state = state.copyWith(isRecording: false);
       }
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(isRecording: false, errorMessage: '处理录音文件失败: $e');
     }
   }
@@ -350,7 +217,12 @@ class VoiceNotifier extends StateNotifier<VoiceState> {
       if (await _audioRecorder.isRecording()) {
         await _audioRecorder.stop();
       }
-    } catch (_) {}
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('[VoiceNotifier] 重置录音时停止底层录音器失败: $e');
+      }
+    }
+    if (!mounted) return;
 
     state = state.copyWith(
       isRecording: false,
@@ -368,6 +240,7 @@ class VoiceNotifier extends StateNotifier<VoiceState> {
         allowedExtensions: ['mp3', 'wav', 'm4a', 'webm', 'ogg'],
         withData: true,
       );
+      if (!mounted) return;
 
       if (result != null && result.files.isNotEmpty) {
         final file = result.files.first;
@@ -375,6 +248,7 @@ class VoiceNotifier extends StateNotifier<VoiceState> {
         if (bytes == null && !kIsWeb && file.path != null) {
           final xFile = XFile(file.path!);
           bytes = await xFile.readAsBytes();
+          if (!mounted) return;
         }
 
         if (bytes != null) {
@@ -387,11 +261,11 @@ class VoiceNotifier extends StateNotifier<VoiceState> {
         }
       }
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(errorMessage: '选取文件失败: $e');
     }
   }
 
-  /// 清除已选音频文件
   void clearSelectedFile() {
     state = state.copyWith(
       clearSelectedFileName: true,
@@ -410,7 +284,9 @@ class VoiceNotifier extends StateNotifier<VoiceState> {
 
     final credits = _getCredits();
     if (credits < ApiConstants.voiceUnitCost) {
-      state = state.copyWith(errorMessage: '积分余额不足，需 ${ApiConstants.voiceUnitCost} 算力点');
+      state = state.copyWith(
+        errorMessage: '积分余额不足，需 ${ApiConstants.voiceUnitCost} 算力点',
+      );
       return false;
     }
 
@@ -439,16 +315,20 @@ class VoiceNotifier extends StateNotifier<VoiceState> {
       );
 
       _stopGeneratingTimer();
-      _chatNotifier.updateCredits(credits - ApiConstants.voiceUnitCost);
+      if (!mounted) return false;
+      _chatNotifier.updateCredits(
+        math.max(0, credits - ApiConstants.voiceUnitCost),
+      );
 
       state = state.copyWith(
         isGenerating: false,
         tasks: [task, ...state.tasks],
-        ttsText: '', // 清空已提交的输入文本
+        ttsText: '',
       );
       return true;
     } on DioException catch (e) {
       _stopGeneratingTimer();
+      if (!mounted) return false;
       if (CancelToken.isCancel(e)) {
         state = state.copyWith(isGenerating: false, errorMessage: '已中止语音合成');
         return false;
@@ -460,6 +340,7 @@ class VoiceNotifier extends StateNotifier<VoiceState> {
       return false;
     } catch (e) {
       _stopGeneratingTimer();
+      if (!mounted) return false;
       state = state.copyWith(isGenerating: false, errorMessage: '语音合成异常: $e');
       return false;
     }
@@ -483,12 +364,15 @@ class VoiceNotifier extends StateNotifier<VoiceState> {
         return false;
       }
       fileBytes = state.selectedFileBytes;
-      filename = state.selectedFileName ?? 'upload_${DateTime.now().millisecondsSinceEpoch}.mp3';
+      filename = state.selectedFileName ??
+          'upload_${DateTime.now().millisecondsSinceEpoch}.mp3';
     }
 
     final credits = _getCredits();
     if (credits < ApiConstants.voiceUnitCost) {
-      state = state.copyWith(errorMessage: '积分余额不足，需 ${ApiConstants.voiceUnitCost} 算力点');
+      state = state.copyWith(
+        errorMessage: '积分余额不足，需 ${ApiConstants.voiceUnitCost} 算力点',
+      );
       return false;
     }
 
@@ -511,9 +395,11 @@ class VoiceNotifier extends StateNotifier<VoiceState> {
       );
 
       _stopGeneratingTimer();
-      _chatNotifier.updateCredits(credits - ApiConstants.voiceUnitCost);
+      if (!mounted) return false;
+      _chatNotifier.updateCredits(
+        math.max(0, credits - ApiConstants.voiceUnitCost),
+      );
 
-      // 清空录音或上传文件状态
       state = state.copyWith(
         isGenerating: false,
         tasks: [task, ...state.tasks],
@@ -526,6 +412,7 @@ class VoiceNotifier extends StateNotifier<VoiceState> {
       return true;
     } on DioException catch (e) {
       _stopGeneratingTimer();
+      if (!mounted) return false;
       if (CancelToken.isCancel(e)) {
         state = state.copyWith(isGenerating: false, errorMessage: '已中止语音识别');
         return false;
@@ -537,6 +424,7 @@ class VoiceNotifier extends StateNotifier<VoiceState> {
       return false;
     } catch (e) {
       _stopGeneratingTimer();
+      if (!mounted) return false;
       state = state.copyWith(isGenerating: false, errorMessage: '语音识别异常: $e');
       return false;
     }
@@ -571,7 +459,6 @@ class VoiceNotifier extends StateNotifier<VoiceState> {
     }
   }
 
-  /// 应用预设提示词
   void applyPresetPrompt(String text) {
     state = state.copyWith(
       currentMode: VoiceTaskType.tts,
@@ -582,6 +469,10 @@ class VoiceNotifier extends StateNotifier<VoiceState> {
   void _startGeneratingTimer() {
     _generatingTimer?.cancel();
     _generatingTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
       state = state.copyWith(
         generatingElapsedSeconds: state.generatingElapsedSeconds + 1,
       );

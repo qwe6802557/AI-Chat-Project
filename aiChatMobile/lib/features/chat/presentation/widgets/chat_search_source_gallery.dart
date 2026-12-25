@@ -244,10 +244,7 @@ class _ChatSearchSourceGalleryState extends State<ChatSearchSourceGallery>
     final isSearching = widget.searchStatus == 'searching';
     final hasSources = widget.sources.isNotEmpty;
 
-    // 严格生命周期守卫：
-    // 1. 如果既不处于搜索态，也没有参考来源，直接隐藏
-    // 2. 如果没有命中来源，且已经进入正文回答阶段（hasAnswerContent）或回答已结束（isDone），雷达搜索框必须立即消失！
-    // 3. 如果根本未启用知识库且未开启联网搜索，无论 searchStatus 为何，在没有来源时一律隐藏！
+    // 未命中参考来源时，仅在启用检索能力且仍处于纯检索等待阶段显示雷达动画
     final noFeatureEnabled = !widget.isKnowledgeBaseEnabled && !widget.isWebSearchEnabled;
     if (!hasSources && (widget.hasAnswerContent || widget.isDone || !isSearching || noFeatureEnabled)) {
       return const SizedBox.shrink();

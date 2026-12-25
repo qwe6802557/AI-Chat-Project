@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/stitch_tokens.dart';
 import '../domain/memory_models.dart';
 import '../providers/memory_providers.dart';
+import 'widgets/create_memory_sheet.dart';
 import 'widgets/daily_memory_card.dart';
 
 /// 移动端记忆工坊主页面（对齐 PC MemoryVaultDrawer 功能与 Stitch 设计规范）
@@ -118,127 +119,11 @@ class _MemoryVaultPageState extends ConsumerState<MemoryVaultPage>
     }
   }
 
-  Future<void> _showCreateMemorySheet() async {
-    MemoryCategory selectedCategory = MemoryCategory.fact;
-    final contentController = TextEditingController();
-
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20.0)),
-      ),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheetState) {
-          final isCreating = ref.watch(memoryVaultProvider).isCreatingMemory;
-          final bottomInset = MediaQuery.of(ctx).viewInsets.bottom;
-
-          return Padding(
-            padding: EdgeInsets.fromLTRB(16.0, 16.0, 16.0, bottomInset + 20.0),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      '手动记录情境记忆',
-                      style: TextStyle(
-                        fontSize: 16.0,
-                        fontWeight: FontWeight.w700,
-                        color: StitchTokens.onSurface,
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close_rounded, size: 20.0),
-                      onPressed: () => Navigator.of(ctx).pop(),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8.0),
-                Wrap(
-                  spacing: 8.0,
-                  runSpacing: 6.0,
-                  children: MemoryCategory.values.map((cat) {
-                    final active = selectedCategory == cat;
-                    return ChoiceChip(
-                      label: Text('${cat.label} (${cat.code})'),
-                      selected: active,
-                      selectedColor: StitchTokens.onSurface,
-                      labelStyle: TextStyle(
-                        fontSize: 12.0,
-                        color: active ? Colors.white : StitchTokens.onSurfaceVariant,
-                      ),
-                      onSelected: (_) {
-                        setSheetState(() => selectedCategory = cat);
-                      },
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 12.0),
-                TextField(
-                  controller: contentController,
-                  maxLines: 3,
-                  maxLength: 1000,
-                  decoration: InputDecoration(
-                    hintText: '输入需要长期记住的事实、偏好、技术决策或待办...',
-                    hintStyle: const TextStyle(fontSize: 13.0),
-                    filled: true,
-                    fillColor: StitchTokens.surfaceContainerLow,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(StitchTokens.radiusLg),
-                      borderSide: const BorderSide(color: StitchTokens.surfaceVariant),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10.0),
-                SizedBox(
-                  width: double.infinity,
-                  height: 44.0,
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: StitchTokens.primary,
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(StitchTokens.radiusLg),
-                      ),
-                    ),
-                    onPressed: isCreating
-                        ? null
-                        : () async {
-                            final text = contentController.text.trim();
-                            if (text.length < 2) {
-                              _showMessage('记忆内容至少需要 2 个字符', isError: true);
-                              return;
-                            }
-                            final result = await ref
-                                .read(memoryVaultProvider.notifier)
-                                .createMemory(
-                                  category: selectedCategory,
-                                  content: text,
-                                );
-                            if (ctx.mounted && result != null) {
-                              Navigator.of(ctx).pop();
-                              _showMessage(
-                                result.isMerged
-                                    ? '已与高度相似记忆合并更新'
-                                    : '已保存新记忆',
-                              );
-                            }
-                          },
-                    child: Text(isCreating ? '向量化入库中...' : '保存记忆'),
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
+  Future<void> _showCreateMemorySheet() {
+    return CreateMemorySheet.show(
+      context,
+      onFeedback: _showMessage,
     );
-    contentController.dispose();
   }
 
   @override

@@ -10,7 +10,7 @@ import '../domain/file_attachment_model.dart';
 import '../domain/swarm_timeline_event_model.dart';
 import '../domain/tool_model.dart';
 import '../domain/knowledge_base_model.dart';
-import '../presentation/widgets/model_switcher_bottom_sheet.dart';
+import '../domain/model_info.dart';
 
 import '../../../core/storage/hive_storage_service.dart';
 

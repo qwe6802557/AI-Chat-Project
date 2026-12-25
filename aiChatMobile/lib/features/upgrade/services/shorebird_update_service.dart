@@ -76,7 +76,7 @@ class ShorebirdUpdateService {
     if (!isAvailable) return false;
     final currentNumber = await getCurrentPatchNumber();
 
-    // 1. 若后台自动更新已提前完成下载，直接确认就绪
+    // 后台自动更新已提前落盘补丁时直接返回就绪
     final preNext = await getNextPatchNumber();
     if (preNext != null && preNext != currentNumber) {
       return true;
@@ -94,7 +94,7 @@ class ShorebirdUpdateService {
       return true;
     }
 
-    // 2. 若原生 auto_update 线程仍在后台下载中，_updater.update() 会立即返回且 readNextPatch 暂为 null，轮询等待落盘
+    // 原生 auto_update 线程仍在后台下载时 _updater.update() 会提前返回，轮询等待补丁落盘
     final stopwatch = Stopwatch()..start();
     while (stopwatch.elapsed < _maxWait) {
       await Future<void>.delayed(_pollInterval);

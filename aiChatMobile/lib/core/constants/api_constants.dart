@@ -85,8 +85,8 @@ class ApiConstants {
   static const String memoryDistill = '/memory/distill';
 
   // 业务默认值与阈值
-  static const String appVersion = '1.4.1';
-  static const int appBuildNumber = 17;
+  static const String appVersion = '1.5.0';
+  static const int appBuildNumber = 18;
   static const String defaultChatModel = 'deepseek/deepseek-v4.1-flash-1214';
   static const int chatMessageCost = 10;
   static const int imageGenerationCost = 100;

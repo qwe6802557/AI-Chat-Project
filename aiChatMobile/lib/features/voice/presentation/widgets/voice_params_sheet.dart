@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../core/theme/stitch_tokens.dart';
-import '../voice_provider.dart';
+import '../../providers/voice_provider.dart';
 
 /// 底部毛玻璃参数调节抽屉
 class VoiceParamsSheet extends StatefulWidget {
@@ -139,7 +139,6 @@ class _VoiceParamsSheetState extends State<VoiceParamsSheet> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // 1. 音色选择
                     const Text(
                       '选择发音音色',
                       style: TextStyle(
@@ -199,7 +198,6 @@ class _VoiceParamsSheetState extends State<VoiceParamsSheet> {
 
                     const SizedBox(height: 16.0),
 
-                    // 2. 语速选择
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
@@ -260,7 +258,6 @@ class _VoiceParamsSheetState extends State<VoiceParamsSheet> {
 
                     const SizedBox(height: 16.0),
 
-                    // 3. 语言选择
                     const Text(
                       '目标合成语言',
                       style: TextStyle(
@@ -316,7 +313,6 @@ class _VoiceParamsSheetState extends State<VoiceParamsSheet> {
 
                     const SizedBox(height: 16.0),
 
-                    // 4. 模型选择
                     const Text(
                       '神经语音模型',
                       style: TextStyle(

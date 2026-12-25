@@ -6,8 +6,9 @@ import '../../../../core/theme/stitch_tokens.dart';
 import '../../data/knowledge_base_repository.dart';
 import '../../domain/chunk_model.dart';
 import '../../domain/document_model.dart';
-import 'chunk_visual_preview_card.dart';
-import 'highlighted_chunk_text.dart';
+import 'chunk_body_views.dart';
+import 'chunk_edit_dialog.dart';
+import 'chunk_item_card.dart';
 
 /// 知识库切片明细审阅与命中上下文抽屉
 class ChunkDetailDrawer extends ConsumerStatefulWidget {
@@ -265,54 +266,7 @@ class _ChunkDetailDrawerState extends ConsumerState<ChunkDetailDrawer> {
   }
 
   Future<void> _showEditDialog(ChunkModel chunk) async {
-    final controller = TextEditingController(text: chunk.content);
-    final newContent = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(StitchTokens.radiusXl),
-        ),
-        title: Text(
-          '编辑切片 #${chunk.chunkIndex + 1}',
-          style: const TextStyle(fontSize: 16.0, fontWeight: FontWeight.w700),
-        ),
-        content: TextField(
-          controller: controller,
-          maxLines: 7,
-          minLines: 4,
-          decoration: InputDecoration(
-            hintText: '修改切片正文后将自动重算向量...',
-            filled: true,
-            fillColor: StitchTokens.surfaceContainerLow,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(StitchTokens.radiusMd),
-              borderSide: BorderSide.none,
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('取消', style: TextStyle(color: StitchTokens.outline)),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: StitchTokens.primary,
-              elevation: 0,
-            ),
-            onPressed: () {
-              final text = controller.text.trim();
-              if (text.isNotEmpty) {
-                Navigator.of(ctx).pop(text);
-              }
-            },
-            child: const Text('保存重算', style: TextStyle(color: Colors.white)),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-
+    final newContent = await showChunkEditDialog(context, chunk);
     if (newContent == null || newContent == chunk.content) return;
 
     setState(() => _updatingChunkId = chunk.id);
@@ -474,155 +428,32 @@ class _ChunkDetailDrawerState extends ConsumerState<ChunkDetailDrawer> {
           const Divider(height: 1.0, color: StitchTokens.surfaceVariant),
           const SizedBox(height: 10.0),
           Expanded(
-            child: _isContextMode ? _buildContextBody() : _buildDocumentBody(),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildContextBody() {
-    if (_loading) {
-      return const Center(
-        child: CircularProgressIndicator(
-          strokeWidth: 2.0,
-          valueColor: AlwaysStoppedAnimation(StitchTokens.primary),
-        ),
-      );
-    }
-
-    if (_error != null) {
-      return _buildErrorRetry(_loadContext);
-    }
-
-    final ctx = _contextModel;
-    if (ctx == null) {
-      return const Center(child: Text('未找到目标切片上下文'));
-    }
-
-    final firstIndex = ctx.prevChunks.isNotEmpty
-        ? ctx.prevChunks.first.chunkIndex
-        : ctx.targetChunk.chunkIndex;
-    final lastIndex = ctx.nextChunks.isNotEmpty
-        ? ctx.nextChunks.last.chunkIndex
-        : ctx.targetChunk.chunkIndex;
-    final canExpand = _contextWindow < 5 &&
-        (firstIndex > 0 || lastIndex < ctx.document.chunkCount - 1);
-
-    return ListView(
-      children: [
-        if (firstIndex > 0 && _contextWindow < 5)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10.0),
-            child: OutlinedButton.icon(
-              onPressed: _expandContextWindow,
-              icon: const Icon(Icons.expand_less_rounded, size: 18.0),
-              label: const Text('展开上一段上下文', style: TextStyle(fontSize: 12.5)),
-            ),
-          ),
-        ...ctx.prevChunks.map(
-          (c) => Padding(
-            padding: const EdgeInsets.only(bottom: 10.0),
-            child: _buildChunkCard(c, roleLabel: '上文'),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.only(bottom: 10.0),
-          child: _buildChunkCard(
-            ctx.targetChunk,
-            isTarget: true,
-            roleLabel: '命中',
-            highlights: widget.initialHighlights,
-          ),
-        ),
-        ...ctx.nextChunks.map(
-          (c) => Padding(
-            padding: const EdgeInsets.only(bottom: 10.0),
-            child: _buildChunkCard(c, roleLabel: '下文'),
-          ),
-        ),
-        if (canExpand && lastIndex < ctx.document.chunkCount - 1)
-          OutlinedButton.icon(
-            onPressed: _expandContextWindow,
-            icon: const Icon(Icons.expand_more_rounded, size: 18.0),
-            label: const Text('展开下一段上下文', style: TextStyle(fontSize: 12.5)),
-          ),
-      ],
-    );
-  }
-
-  Widget _buildDocumentBody() {
-    if (_loading) {
-      return const Center(
-        child: CircularProgressIndicator(
-          strokeWidth: 2.0,
-          valueColor: AlwaysStoppedAnimation(StitchTokens.primary),
-        ),
-      );
-    }
-
-    if (_error != null) {
-      return _buildErrorRetry(() => _loadDocChunks(reset: true));
-    }
-
-    if (_chunks.isEmpty) {
-      return const Center(
-        child: Text(
-          '暂无符合条件的切片内容',
-          style: TextStyle(fontSize: 13.0, color: StitchTokens.outline),
-        ),
-      );
-    }
-
-    final hasMore = _chunks.length < _totalChunks;
-
-    return ListView.separated(
-      itemCount: _chunks.length + (hasMore ? 1 : 0),
-      separatorBuilder: (_, __) => const SizedBox(height: 12.0),
-      itemBuilder: (context, index) {
-        if (index == _chunks.length) {
-          return Center(
-            child: OutlinedButton(
-              onPressed: _loadingMore
-                  ? null
-                  : () {
+            child: _isContextMode
+                ? ChunkContextBody(
+                    loading: _loading,
+                    error: _error,
+                    contextModel: _contextModel,
+                    contextWindow: _contextWindow,
+                    initialHighlights: widget.initialHighlights,
+                    onRetry: _loadContext,
+                    onExpandWindow: _expandContextWindow,
+                    buildChunkCard: _buildChunkCard,
+                  )
+                : ChunkDocumentBody(
+                    loading: _loading,
+                    loadingMore: _loadingMore,
+                    error: _error,
+                    chunks: _chunks,
+                    totalChunks: _totalChunks,
+                    initialChunkId: widget.initialChunkId,
+                    initialHighlights: widget.initialHighlights,
+                    onRetry: () => _loadDocChunks(reset: true),
+                    onLoadMore: () {
                       _page += 1;
                       _loadDocChunks(reset: false);
                     },
-              child: _loadingMore
-                  ? const SizedBox(
-                      width: 16.0,
-                      height: 16.0,
-                      child: CircularProgressIndicator(strokeWidth: 2.0),
-                    )
-                  : Text('加载更多 (${_chunks.length} / $_totalChunks)'),
-            ),
-          );
-        }
-
-        final chunk = _chunks[index];
-        final isTarget = chunk.id == widget.initialChunkId;
-        return _buildChunkCard(
-          chunk,
-          isTarget: isTarget,
-          highlights: isTarget ? widget.initialHighlights : const [],
-        );
-      },
-    );
-  }
-
-  Widget _buildErrorRetry(VoidCallback onRetry) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.error_outline_rounded, color: StitchTokens.crimsonStop, size: 36.0),
-          const SizedBox(height: 8.0),
-          Text(_error!, style: const TextStyle(fontSize: 13.0, color: StitchTokens.crimsonStop)),
-          const SizedBox(height: 12.0),
-          OutlinedButton(
-            onPressed: onRetry,
-            child: const Text('重试加载'),
+                    buildChunkCard: _buildChunkCard,
+                  ),
           ),
         ],
       ),
@@ -635,121 +466,17 @@ class _ChunkDetailDrawerState extends ConsumerState<ChunkDetailDrawer> {
     String? roleLabel,
     List<HighlightSpan> highlights = const [],
   }) {
-    final isBusy = _updatingChunkId == chunk.id;
-
-    return Opacity(
-      opacity: chunk.isEnabled ? 1.0 : 0.56,
-      child: Container(
-        padding: const EdgeInsets.all(12.0),
-        decoration: BoxDecoration(
-          color: isTarget ? const Color(0xFFEFF6FF) : StitchTokens.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(StitchTokens.radiusMd),
-          border: Border.all(
-            color: isTarget
-                ? StitchTokens.primary
-                : StitchTokens.outlineVariant.withValues(alpha: 0.35),
-            width: isTarget ? 1.4 : 1.0,
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                if (roleLabel != null) ...[
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6.0, vertical: 2.0),
-                    decoration: BoxDecoration(
-                      color: isTarget ? StitchTokens.primary : const Color(0xFFE2E8F0),
-                      borderRadius: BorderRadius.circular(StitchTokens.radiusSm),
-                    ),
-                    child: Text(
-                      roleLabel,
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        color: isTarget ? Colors.white : const Color(0xFF475569),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6.0),
-                ],
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6.0, vertical: 2.0),
-                  decoration: BoxDecoration(
-                    color: StitchTokens.primary.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(StitchTokens.radiusSm),
-                  ),
-                  child: Text(
-                    '#${chunk.chunkIndex + 1}',
-                    style: const TextStyle(
-                      fontSize: 11.0,
-                      fontWeight: FontWeight.w700,
-                      color: StitchTokens.primary,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8.0),
-                Text(
-                  '${chunk.charCount} 字符',
-                  style: const TextStyle(fontSize: 11.0, color: StitchTokens.outline),
-                ),
-                if (!chunk.isEnabled) ...[
-                  const SizedBox(width: 6.0),
-                  const Text(
-                    '已停用',
-                    style: TextStyle(fontSize: 10.5, color: StitchTokens.crimsonStop),
-                  ),
-                ],
-                const Spacer(),
-                IconButton(
-                  icon: Icon(
-                    chunk.isEnabled ? Icons.visibility_rounded : Icons.visibility_off_rounded,
-                    size: 16.0,
-                    color: chunk.isEnabled ? StitchTokens.playbackEmerald : StitchTokens.outline,
-                  ),
-                  onPressed: isBusy ? null : () => _toggleChunkEnabled(chunk),
-                  tooltip: chunk.isEnabled ? '停用切片' : '启用切片',
-                  constraints: const BoxConstraints(),
-                  padding: const EdgeInsets.symmetric(horizontal: 6.0),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.edit_outlined, size: 16.0, color: StitchTokens.outline),
-                  onPressed: isBusy ? null : () => _showEditDialog(chunk),
-                  tooltip: '编辑切片',
-                  constraints: const BoxConstraints(),
-                  padding: const EdgeInsets.symmetric(horizontal: 6.0),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.copy_rounded, size: 16.0, color: StitchTokens.outline),
-                  onPressed: () => _copyChunkText(chunk.content),
-                  tooltip: '复制切片',
-                  constraints: const BoxConstraints(),
-                  padding: const EdgeInsets.only(left: 6.0),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8.0),
-            if (chunk.resolvedVisualAssetUrl != null)
-              ChunkVisualPreviewCard(
-                imageUrl: chunk.resolvedVisualAssetUrl!,
-                visualType: chunk.visualType,
-                pageNumber: chunk.pageNumber,
-                height: 148.0,
-              ),
-            HighlightedChunkText(
-              content: chunk.content,
-              highlights: highlights,
-              keyword: widget.searchQuery ?? (_keyword.isNotEmpty ? _keyword : null),
-              style: const TextStyle(
-                fontSize: 13.0,
-                color: StitchTokens.onSurface,
-                height: 1.5,
-              ),
-            ),
-          ],
-        ),
-      ),
+    return ChunkItemCard(
+      chunk: chunk,
+      isTarget: isTarget,
+      isBusy: _updatingChunkId == chunk.id,
+      roleLabel: roleLabel,
+      highlights: highlights,
+      highlightKeyword:
+          widget.searchQuery ?? (_keyword.isNotEmpty ? _keyword : null),
+      onToggleEnabled: () => _toggleChunkEnabled(chunk),
+      onEdit: () => _showEditDialog(chunk),
+      onCopy: () => _copyChunkText(chunk.content),
     );
   }
 }

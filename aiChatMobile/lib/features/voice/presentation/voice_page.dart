@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/stitch_tokens.dart';
 import '../../chat/providers/chat_provider.dart';
 import '../domain/voice_task_model.dart';
-import 'voice_provider.dart';
+import '../providers/voice_provider.dart';
 import 'widgets/voice_control_bar.dart';
 import 'widgets/voice_generating_card.dart';
 import 'widgets/voice_task_card.dart';

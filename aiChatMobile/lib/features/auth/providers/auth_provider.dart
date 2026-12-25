@@ -82,7 +82,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
       return;
     }
 
-    // 1. 优先从本地读取已缓存的 UserModel，实现热重载/刷新时 0 毫秒恢复认证态，不闪退到登录页
+    // 优先读取本地缓存快照，避免冷启动或热重载时闪退至登录页
     final cachedUser = await _storage.getCachedUser();
     if (cachedUser != null) {
       state = state.copyWith(
@@ -93,7 +93,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
       state = state.copyWith(status: AuthStatus.authenticated);
     }
 
-    // 2. 静默校验并更新最新用户资料与积分快照
+    // 静默拉取服务端资料以同步最新积分快照
     try {
       final user = await _repository.getUserProfile();
       await _storage.saveCachedUser(user);
@@ -102,7 +102,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
         user: user,
       );
     } catch (e) {
-      // 3. 只有明确服务器返回 401（未授权/Token无效）时才清除本地凭据与该账号离线缓存
+      // 仅在服务端明确返回 401 失效时清除本地凭据与账号缓存，弱网保留离线态
       if (e is DioException && e.response?.statusCode == 401) {
         final expiredUserId = state.user?.id ?? await _storage.getUserId();
         await _storage.clearAuthCredentials();
