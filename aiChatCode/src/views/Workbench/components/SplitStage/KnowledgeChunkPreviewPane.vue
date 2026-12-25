@@ -3,7 +3,7 @@
     <header class="kb-preview-bar">
       <div class="kb-preview-meta">
         <Database :size="14" :stroke-width="1.6" class="meta-icon" />
-        <span class="kb-name-pill">{{ preview.kbName }}</span>
+        <span class="kb-name-pill" :title="preview.kbName">{{ preview.kbName }}</span>
         <span class="doc-title" :title="preview.title">{{ preview.title }}</span>
         <span v-if="preview.score !== undefined" class="score-pill mono-num">
           相似度 {{ preview.score.toFixed(3) }}
@@ -92,6 +92,7 @@ const emit = defineEmits<{
   display: flex;
   flex-direction: column;
   background: var(--erj-stage-bg);
+  container-type: inline-size;
 }
 
 .kb-preview-bar {
@@ -106,7 +107,9 @@ const emit = defineEmits<{
 }
 
 .kb-preview-meta {
+  flex: 1;
   min-width: 0;
+  overflow: hidden;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -118,6 +121,9 @@ const emit = defineEmits<{
 }
 
 .kb-name-pill {
+  max-width: 148px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 11px;
   font-weight: 600;
   padding: 2px 7px;
@@ -125,9 +131,12 @@ const emit = defineEmits<{
   background: var(--erj-accent-soft);
   color: var(--erj-accent);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .doc-title {
+  flex: 1;
+  min-width: 0;
   font-size: 12.5px;
   font-weight: 600;
   color: var(--erj-ink-primary);
@@ -143,6 +152,29 @@ const emit = defineEmits<{
   background: var(--erj-mint-soft);
   color: var(--erj-mint-ink);
   white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* 窄分屏下将文档标题折至第二行，避免被徽章挤压消失或顶推右侧退出按钮 */
+@container (max-width: 560px) {
+  .kb-preview-bar {
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .kb-preview-meta {
+    flex-wrap: wrap;
+    row-gap: 5px;
+  }
+
+  .kb-name-pill {
+    max-width: 132px;
+  }
+
+  .doc-title {
+    order: 3;
+    flex: 1 0 100%;
+  }
 }
 
 .close-preview-btn {

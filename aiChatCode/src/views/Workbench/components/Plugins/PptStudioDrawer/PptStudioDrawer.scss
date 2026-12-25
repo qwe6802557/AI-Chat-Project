@@ -403,8 +403,12 @@ select.field-input {
 
 .preset-form {
   display: grid;
-  grid-template-columns: 1fr 1fr 140px auto;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
   gap: 8px;
+}
+
+.preset-form .cta-primary {
+  justify-self: end;
 }
 
 .preset-row {

@@ -228,14 +228,15 @@ const activeDetailPlugin = computed<PluginCatalogEntry | undefined>(() =>
   detailPluginId.value ? pluginsStore.getPluginById(detailPluginId.value) : undefined,
 )
 
+// 内含独立 section-title 的子面板统一收口外层返回标题为「插件」，避免双大标题重复
 const TAB_TITLE_MAP: Record<PluginManageTab, string> = {
   'ppt-studio': '插件',
-  mcp: 'MCP 服务',
-  resources: '资源与提示词',
-  logs: '运行日志',
-  skills: '工程技能',
-  rules: '作用域规则',
-  hooks: '生命周期 Hooks',
+  mcp: '插件',
+  resources: '插件',
+  logs: '插件',
+  skills: '插件',
+  rules: '插件',
+  hooks: '插件',
   tools: '内置工具',
   'cloud-kb': '知识库挂载',
   'cloud-memory': '记忆库管理',
