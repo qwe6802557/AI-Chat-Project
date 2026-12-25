@@ -451,7 +451,7 @@ export class McpClientManager {
       entry.spawnedCwd = built.spawnedCwd
 
       client = new Client(
-        { name: 'erj-code', version: '0.3.2' },
+        { name: 'erj-code', version: '0.3.3' },
         {
           capabilities: {},
           listChanged: {

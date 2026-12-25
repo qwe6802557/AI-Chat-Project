@@ -224,37 +224,36 @@ export class AppVersionService {
   ): AppVersionInfo {
     if (platformKey === 'windows-code') {
       return {
-        latestVersion: '0.3.2',
-        latestVersionCode: 302,
+        latestVersion: '0.3.3',
+        latestVersionCode: 303,
         minSupportedVersion: '0.1.0',
-        fileName: 'ERJ-Code-0.3.2-Setup.exe',
-        downloadUrl: `${baseUrl}/downloads/ERJ-Code-0.3.2-Setup.exe`,
+        fileName: 'ERJ-Code-0.3.3-Setup.exe',
+        downloadUrl: `${baseUrl}/downloads/ERJ-Code-0.3.3-Setup.exe`,
         packageSize: '89.30 MB',
         releaseNotes: [
-          '凭据安全升级：BYOK API Key 与 MCP 敏感环境变量及请求头接入系统级 safeStorage（Windows DPAPI / macOS Keychain / Linux libsecret）加密落盘，启动自动完成历史明文擦除与原地平滑迁移，跨设备密文支持安全脱敏',
-          '终端与 SSH 远端体验闭环：底部集成终端跟随本地切仓、Git Worktree 互切与同 SSH 主机切目录自动重启绑定，引入并发令牌杜绝孤儿 PTY 并收敛离线待连态；新增零办公库膨胀的远端二进制读取，全面打通 SSH 工作区草稿检视、预览与运行',
-          '快照持久化与长程上下文稳健性：补齐 Checkpoint 跨重启按轮次精准水合与跨项目清空隔离，拦截超 4MB 省略快照误覆写 0 字节；长程对话自动压缩升级为 assistant(tool_calls) 与连续 tool 原子组剥离，杜绝孤儿消息触发 HTTP 400',
-          '运行时重连自愈闭环：UtilityProcess 崩溃恢复后自动对账并收敛过期运行态与流式占位，自动重建集成终端并保障工作区就绪后再同步 MCP 默认工作目录，消除崩溃后会话假死与终端失聪',
+          'Phase 2 桌面端全栈模块化重构：完成 Wave C-B1/C-B2 后端运行时（MCP、文档解析、SSH）与 Wave C-F1~C-F3 工作台、审查舞台及 7 大生态遥测面板拆分，显著提升可维护性与首屏响应速度',
+          '界面细节修复：修复知识库分屏预览顶栏在窄屏下的元素重叠、PPT 品牌套件表单排版错位及插件子页面重复标题问题',
+          '质量基线加固：通过 vue-tsc、零警告 ESLint、Vitest 83 套件（260 用例）与真实打包产物 Playwright Electron E2E 全量回归',
         ],
         forceUpdate: false,
-        publishedAt: '2026-12-24T03:05:00.000Z',
+        publishedAt: '2026-12-25T03:00:00.000Z',
       };
     }
 
     return {
-      latestVersion: '1.5.0',
-      latestVersionCode: 18,
+      latestVersion: '1.5.1',
+      latestVersionCode: 19,
       minSupportedVersion: '1.0.0',
       fileName: 'aichat-latest.apk',
       downloadUrl: `${baseUrl}/downloads/aichat-latest.apk`,
       packageSize: '10.31 MB',
       releaseNotes: [
-        '重构 ERJ Chat 浅色画廊视觉体系，统一深度思考全宽面板并收纳常规工具调用',
-        '支持多表格分析、双轨 PPT 演示文稿工作室、品牌套件与扩展插件工具中心',
-        '移动端极致瘦身：原生库压缩 + R8 混淆与资源裁剪，安装包降至 10.31 MB，修复多账号缓存隔离与推理模型识别',
+        'Phase 3 移动端模块化架构升级：拆解超千行 ChatNotifier 状态机与 8 大核心交互页面/组件，消除数据层对 UI 层反向依赖与语音目录分层错位',
+        '体验与稳定性修复：修复语音合成输入框每帧重建导致的控制器泄漏与中文输入法光标跳动问题，修复对话乐观扣费与选中模型真实单价对齐及异步 mounted 守卫',
+        '版本元数据对齐与质量验证：同步客户端内置版本号至 v1.5.1+19，全量 Flutter 单元测试 121/121 通过且静态分析零问题',
       ],
       forceUpdate: false,
-      publishedAt: '2026-12-07T03:40:00.000Z',
+      publishedAt: '2026-12-25T03:00:00.000Z',
     };
   }
 
