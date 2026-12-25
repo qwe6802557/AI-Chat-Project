@@ -129,10 +129,15 @@
                   :playing-message-id="playingMessageId"
                   :audio-loading-message-id="audioLoadingMessageId"
                   :copied-message-id="copiedMessageId"
+                  :saving-cloud-note-message-id="savingCloudNoteMessageId"
+                  :saved-cloud-note-message-ids="savedCloudNoteMessageIds"
                   @toggle-read-aloud="handleToggleReadAloud"
                   @copy-message="handleCopyMessage"
                   @retry-message="handleRetryMessage"
                   @open-trace="handleOpenTrace"
+                  @save-to-cloud-notes="handleQuickSaveToCloudNotes"
+                  @save-to-cloud-notes-temp="(msg) => handleQuickSaveToCloudNotes(msg, 'temp')"
+                  @save-as-cloud-note="handleOpenSaveAsNoteModal"
                 />
               </div>
               <div
@@ -200,10 +205,15 @@
                 :playing-message-id="playingMessageId"
                 :audio-loading-message-id="audioLoadingMessageId"
                 :copied-message-id="copiedMessageId"
+                :saving-cloud-note-message-id="savingCloudNoteMessageId"
+                :saved-cloud-note-message-ids="savedCloudNoteMessageIds"
                 @toggle-read-aloud="handleToggleReadAloud"
                 @copy-message="handleCopyMessage"
                 @retry-message="handleRetryMessage"
                 @open-trace="handleOpenTrace"
+                @save-to-cloud-notes="handleQuickSaveToCloudNotes"
+                @save-to-cloud-notes-temp="(msg) => handleQuickSaveToCloudNotes(msg, 'temp')"
+                @save-as-cloud-note="handleOpenSaveAsNoteModal"
               />
               <div v-if="message.role === 'user'" class="user-message-content">
                 <div v-if="message.attachments?.length" class="message-attachments">
@@ -279,6 +289,19 @@
       v-model:open="isSourceDrawerOpen"
       :source="activeDrawerSource"
     />
+
+    <SaveToCloudNoteModal
+      :open="noteModalOpen"
+      :title="noteModalTitle"
+      :notebook-id="noteModalNotebookId"
+      :notebooks="noteModalNotebooks"
+      :notebooks-loading="noteModalNotebooksLoading"
+      :submitting="noteModalSubmitting"
+      @update:title="noteModalTitle = $event"
+      @update:notebook-id="noteModalNotebookId = $event"
+      @confirm="handleConfirmSaveAsNote"
+      @cancel="handleCloseSaveAsNoteModal"
+    />
   </div>
 </template>
 
@@ -305,6 +328,7 @@ import MemoryRecallBadge from '../MemoryRecallBadge.vue'
 import ChatSkeletonLoader from '../ChatSkeletonLoader.vue'
 import DocumentPreviewModal from '../DocumentPreviewModal.vue'
 import KnowledgeSourceDrawer from '../KnowledgeSourceDrawer'
+import SaveToCloudNoteModal from '../SaveToCloudNoteModal'
 import ArtifactCapsuleCard from '../Artifact/ArtifactCapsuleCard.vue'
 import ChatWelcomeHero from './components/ChatWelcomeHero'
 import ChatAssistantFooterBar from './components/ChatAssistantFooterBar'
@@ -344,6 +368,18 @@ const {
   handleRetryMessage,
   handleToggleReadAloud,
   handleCopyMessage,
+  savingCloudNoteMessageId,
+  savedCloudNoteMessageIds,
+  noteModalOpen,
+  noteModalSubmitting,
+  noteModalTitle,
+  noteModalNotebookId,
+  noteModalNotebooks,
+  noteModalNotebooksLoading,
+  handleQuickSaveToCloudNotes,
+  handleOpenSaveAsNoteModal,
+  handleConfirmSaveAsNote,
+  handleCloseSaveAsNoteModal,
   getMessageArtifacts,
   hasVisibleContent,
   hasVisibleReasoning,

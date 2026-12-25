@@ -1,0 +1,23 @@
+.save-cloud-note-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 6px;
+
+  .field-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+
+    .field-label {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--erj-ink-primary);
+    }
+
+    .field-tip {
+      font-size: 11.5px;
+      color: var(--erj-ink-muted);
+    }
+  }
+}

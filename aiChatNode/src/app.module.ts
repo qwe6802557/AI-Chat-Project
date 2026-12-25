@@ -23,6 +23,7 @@ import { ObservabilityModule } from './modules/observability/observability.modul
 import { WorkflowModule } from './modules/workflow/workflow.module';
 import { CodeGatewayModule } from './modules/code-gateway/code-gateway.module';
 import { ApiKeysModule } from './modules/api-keys/api-keys.module';
+import { CloudNotesIntegrationModule } from './modules/cloud-notes-integration/cloud-notes-integration.module';
 import { DatabaseSeederService } from './common/services/database-seeder.service';
 import { RedisModule } from './common/redis/redis.module';
 import { buildBullRedisConnection } from './common/redis/redis-connection.util';
@@ -81,6 +82,7 @@ import { buildDatabaseCoreOptions } from './config/database-options';
     WorkflowModule,
     CodeGatewayModule,
     ApiKeysModule,
+    CloudNotesIntegrationModule,
   ],
   controllers: [AppController],
   providers: [AppService, DatabaseSeederService],

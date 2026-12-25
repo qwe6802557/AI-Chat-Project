@@ -12,6 +12,7 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { OpenAiChatCompletionDto } from './dto/openai-chat-completion.dto';
+import { OpenAiEmbeddingDto } from './dto/openai-embedding.dto';
 import {
   GatewayAuthGuard,
   type GatewayRequest,
@@ -60,5 +61,18 @@ export class OpenaiGatewayController {
 
     const result = await this.gatewayService.handleNonStream(dto, req?.user);
     return res.json(result);
+  }
+
+  @Post('embeddings')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      '生成文本稠密语义向量（OpenAI 兼容，复用 BAAI/bge-m3 1024 维与双级缓存）',
+  })
+  async createEmbeddings(
+    @Body() dto: OpenAiEmbeddingDto,
+    @Req() req?: GatewayRequest,
+  ) {
+    return this.gatewayService.handleEmbeddings(dto, req?.user);
   }
 }

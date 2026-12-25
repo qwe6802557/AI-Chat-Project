@@ -46,7 +46,11 @@ const BACK_TARGET_STORAGE_KEY = 'accountPageBackTarget'
 
 const router = useRouter()
 const route = useRoute()
-const initialTab = computed(() => (route.query.tab === 'api-keys' ? 'api-keys' : 'overview'))
+const initialTab = computed(() => {
+  if (route.query.tab === 'api-keys') return 'api-keys'
+  if (route.query.tab === 'cloud-notes') return 'cloud-notes'
+  return 'overview'
+})
 
 const resolveBackTarget = (): string => {
   const fromQuery = typeof route.query.from === 'string' ? route.query.from : ''

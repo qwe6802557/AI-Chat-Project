@@ -282,6 +282,12 @@
             @keys-changed="fetchAccountDetails(ledgerPage)"
           />
         </section>
+
+        <section v-show="activeTab === 'cloud-notes'" class="surface-card api-keys-tab-card">
+          <CloudNotesBindingPanel
+            :visible="isVisible && !isPageLayout && activeTab === 'cloud-notes'"
+          />
+        </section>
       </div>
     </div>
   </component>
@@ -303,6 +309,7 @@ import { formatDate, formatPhone } from '@/utils/common'
 import ApiKeyManagerPanel from '../ApiKeyManagerPanel'
 import AvatarUploader from '../AvatarUploader.vue'
 import ChatStatsPanel from '../ChatStatsPanel.vue'
+import CloudNotesBindingPanel from '../CloudNotesBindingPanel'
 import CreditLedgerPanel from '../CreditLedgerPanel'
 import AccountPageLayout from './components/AccountPageLayout'
 import { useAccountModal } from './AccountModal'

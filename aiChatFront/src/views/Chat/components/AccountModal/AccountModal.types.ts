@@ -1,7 +1,12 @@
 import { ROLE_DISPLAY_MAP } from '@/types/user'
 
 /** 个人账户中心 Tab 键枚举 */
-export type AccountTabKey = 'overview' | 'ledger' | 'api-keys' | 'profile'
+export type AccountTabKey =
+  | 'overview'
+  | 'ledger'
+  | 'api-keys'
+  | 'cloud-notes'
+  | 'profile'
 
 /** AccountModal 组件输入属性 */
 export interface AccountModalProps {
@@ -16,6 +21,7 @@ export const ACCOUNT_TAB_OPTIONS = [
   { label: '用量与概览', value: 'overview' },
   { label: '积分流水', value: 'ledger' },
   { label: 'API 密钥', value: 'api-keys' },
+  { label: '云笔记联动', value: 'cloud-notes' },
   { label: '账号资料与安全', value: 'profile' },
 ]
 

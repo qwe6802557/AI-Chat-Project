@@ -5,6 +5,7 @@ import { AiProviderModule } from '../ai-provider/ai-provider.module';
 import { ApiKeysModule } from '../api-keys/api-keys.module';
 import { ChatModule } from '../chat/chat.module';
 import { CreditsModule } from '../credits/credits.module';
+import { KnowledgeBaseModule } from '../knowledge-base/knowledge-base.module';
 import { GatewayAuthGuard } from './guards/gateway-auth.guard';
 import { OpenaiGatewayController } from './openai-gateway.controller';
 import { OpenaiGatewayService } from './openai-gateway.service';
@@ -17,6 +18,7 @@ import { OpenaiGatewayService } from './openai-gateway.service';
     AiProviderModule,
     CreditsModule,
     ApiKeysModule,
+    KnowledgeBaseModule,
   ],
   controllers: [OpenaiGatewayController],
   providers: [OpenaiGatewayService, GatewayAuthGuard],

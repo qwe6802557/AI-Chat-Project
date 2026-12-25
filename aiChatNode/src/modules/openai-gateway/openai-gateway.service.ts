@@ -1,4 +1,10 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  Optional,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { startSseHeartbeat } from '../../common/utils/sse-heartbeat.util';
 import { AiModelService } from '../ai-provider/ai-model.service';
@@ -18,8 +24,10 @@ import {
   CreditBusinessType,
   type UserCreditsSnapshot,
 } from '../credits/types/credits.types';
+import { EmbeddingService } from '../knowledge-base/services/embedding.service';
 import { TraceContextService } from '../observability/services/trace-context.service';
 import type { OpenAiChatCompletionDto } from './dto/openai-chat-completion.dto';
+import type { OpenAiEmbeddingDto } from './dto/openai-embedding.dto';
 import type { GatewayClientPrincipal } from './guards/gateway-auth.guard';
 import {
   buildGatewayModelsList,
@@ -57,6 +65,9 @@ interface PreparedGatewayRequest {
 
 @Injectable()
 export class OpenaiGatewayService {
+  private static readonly MAX_EMBEDDING_BATCH = 64;
+  private static readonly MAX_EMBEDDING_TEXT_CHARS = 4000;
+  private static readonly GATEWAY_EMBEDDING_MODEL = 'BAAI/bge-m3';
   private readonly logger = new Logger(OpenaiGatewayService.name);
 
   constructor(
@@ -65,6 +76,7 @@ export class OpenaiGatewayService {
     @Optional() private readonly creditsService?: CreditsService,
     @Optional() private readonly apiKeysService?: ApiKeysService,
     @Optional() private readonly traceContext?: TraceContextService,
+    @Optional() private readonly embeddingService?: EmbeddingService,
   ) {}
 
   /**
@@ -239,6 +251,89 @@ export class OpenaiGatewayService {
       isLegacyKey: Boolean(principal?.isLegacyKey ?? true),
       credits,
       allowedModels: principal?.allowedModels ?? null,
+    };
+  }
+
+  /**
+   * 处理兼容 OpenAI 的文本向量化请求（单条走 L1/L2 缓存，多条自动分批，个人 Key 仅计量不扣积分）
+   */
+  async handleEmbeddings(
+    dto: OpenAiEmbeddingDto,
+    principal?: GatewayClientPrincipal,
+  ) {
+    if (!this.embeddingService) {
+      throw new ServiceUnavailableException('当前服务未启用向量嵌入引擎');
+    }
+
+    const rawInput = dto?.input;
+    let inputs: string[];
+    let isSingleQuery = false;
+
+    if (typeof rawInput === 'string') {
+      const normalized = rawInput
+        .slice(0, OpenaiGatewayService.MAX_EMBEDDING_TEXT_CHARS)
+        .trim();
+      if (!normalized) {
+        throw new BadRequestException('input 不能为空');
+      }
+      inputs = [normalized];
+      isSingleQuery = true;
+    } else if (Array.isArray(rawInput)) {
+      if (rawInput.length === 0) {
+        throw new BadRequestException('input 数组不能为空');
+      }
+      if (rawInput.length > OpenaiGatewayService.MAX_EMBEDDING_BATCH) {
+        throw new BadRequestException(
+          `单次向量请求最多支持 ${OpenaiGatewayService.MAX_EMBEDDING_BATCH} 条文本`,
+        );
+      }
+      inputs = rawInput.map((item) => {
+        if (typeof item !== 'string') {
+          throw new BadRequestException('input 数组中的每项都必须是字符串');
+        }
+        return (
+          item.slice(0, OpenaiGatewayService.MAX_EMBEDDING_TEXT_CHARS).trim() ||
+          ' '
+        );
+      });
+    } else {
+      throw new BadRequestException('input 必须是字符串或字符串数组');
+    }
+
+    const vectors = isSingleQuery
+      ? [await this.embeddingService.embedQuery(inputs[0])]
+      : await this.embeddingService.embedDocuments(inputs, 16);
+
+    const totalChars = inputs.reduce((acc, text) => acc + text.length, 0);
+    const promptTokens = Math.max(1, Math.ceil(totalChars / 2));
+
+    if (principal?.apiKeyId && this.apiKeysService) {
+      await this.apiKeysService
+        .recordKeyUsage(principal.apiKeyId, {
+          creditsDelta: 0,
+          promptTokens,
+          completionTokens: 0,
+          clientIp: principal.clientIp,
+        })
+        .catch((err) =>
+          this.logger.warn(
+            `记录 Embedding API Key 统计失败: ${(err as Error).message}`,
+          ),
+        );
+    }
+
+    return {
+      object: 'list' as const,
+      data: vectors.map((embedding, index) => ({
+        object: 'embedding' as const,
+        index,
+        embedding,
+      })),
+      model: OpenaiGatewayService.GATEWAY_EMBEDDING_MODEL,
+      usage: {
+        prompt_tokens: promptTokens,
+        total_tokens: promptTokens,
+      },
     };
   }
 

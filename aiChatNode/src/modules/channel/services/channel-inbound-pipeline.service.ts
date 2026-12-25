@@ -19,6 +19,7 @@ import {
 } from '../../knowledge-base/services/hybrid-rag.service';
 import { TraceContextService } from '../../observability/services/trace-context.service';
 import { WorkflowService } from '../../workflow/services/workflow.service';
+import { CloudNotesIntegrationService } from '../../cloud-notes-integration/cloud-notes-integration.service';
 import { ChannelMetricsService } from '../channel-metrics.service';
 import { AgentRole } from '../entities/agent-role.entity';
 import { ChannelConfig } from '../entities/channel-config.entity';
@@ -55,6 +56,8 @@ export class ChannelInboundPipelineService {
     private readonly workflowService?: WorkflowService,
     @Optional()
     private readonly traceContext?: TraceContextService,
+    @Optional()
+    private readonly cloudNotesIntegrationService?: CloudNotesIntegrationService,
   ) {}
 
   private getErrorMessage(err: unknown): string {
@@ -116,6 +119,22 @@ export class ChannelInboundPipelineService {
     content: string,
   ): Promise<string | null> {
     const userId = config.userId;
+
+    // 优先识别 /memo、/速记、/note、/笔记 云笔记速记指令（直通云笔记，零积分消耗）
+    if (this.cloudNotesIntegrationService) {
+      const commandReply =
+        await this.cloudNotesIntegrationService.tryHandleChannelCommand({
+          userId,
+          channelType,
+          instanceId,
+          fromId,
+          content,
+        });
+      if (commandReply !== null) {
+        return commandReply;
+      }
+    }
+
     let targetModelId: string =
       config.role?.boundModelId || config.boundModelId || '';
     if (!targetModelId) {

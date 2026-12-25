@@ -31,7 +31,7 @@ export interface AccountPageLayoutProps {
   ledgerTotal: number
   ledgerPage: number
   ledgerPageSize: number
-  pageRightTab: 'ledger' | 'api-keys'
+  pageRightTab: 'ledger' | 'api-keys' | 'cloud-notes'
   isEditingPhone: boolean
   editingPhone: string
 }

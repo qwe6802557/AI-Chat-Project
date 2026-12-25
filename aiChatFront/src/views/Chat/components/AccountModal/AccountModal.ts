@@ -30,9 +30,17 @@ export function useAccountModal(
   props: AccountModalProps,
   callbacks: AccountModalCallbacks,
 ) {
+  const resolvePageRightTab = (
+    tab?: AccountTabKey,
+  ): 'ledger' | 'api-keys' | 'cloud-notes' => {
+    if (tab === 'api-keys') return 'api-keys'
+    if (tab === 'cloud-notes') return 'cloud-notes'
+    return 'ledger'
+  }
+
   const activeTab = ref<AccountTabKey>(props.initialTab ?? 'overview')
-  const pageRightTab = ref<'ledger' | 'api-keys'>(
-    props.initialTab === 'api-keys' ? 'api-keys' : 'ledger',
+  const pageRightTab = ref<'ledger' | 'api-keys' | 'cloud-notes'>(
+    resolvePageRightTab(props.initialTab),
   )
 
   const authStore = useAuthStore()
@@ -205,7 +213,7 @@ export function useAccountModal(
     (nextTab) => {
       if (!nextTab) return
       activeTab.value = nextTab
-      pageRightTab.value = nextTab === 'api-keys' ? 'api-keys' : 'ledger'
+      pageRightTab.value = resolvePageRightTab(nextTab)
     },
   )
 
@@ -215,7 +223,7 @@ export function useAccountModal(
       if (newValue) {
         const preferredTab = props.initialTab ?? 'overview'
         activeTab.value = preferredTab
-        pageRightTab.value = preferredTab === 'api-keys' ? 'api-keys' : 'ledger'
+        pageRightTab.value = resolvePageRightTab(preferredTab)
         ledgerPage.value = 1
         ledgerTotal.value = 0
         recentCreditLedger.value = []

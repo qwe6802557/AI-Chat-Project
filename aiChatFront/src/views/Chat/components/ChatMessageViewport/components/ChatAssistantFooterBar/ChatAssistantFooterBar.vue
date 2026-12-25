@@ -51,6 +51,56 @@
         <RefreshCw class="action-icon" :size="14" :stroke-width="1.55" />
         <span class="action-text">重新生成</span>
       </button>
+      <div class="cloud-notes-action-group">
+        <button
+          type="button"
+          class="action-btn save-cloud-notes-btn"
+          :class="{ 'is-saved': Boolean(savedCloudNoteMessageIds?.[message.id]) }"
+          :disabled="savingCloudNoteMessageId === message.id"
+          :title="savedCloudNoteMessageIds?.[message.id] ? '已存入囧人云笔记（点击可再次确认）' : '一键存入囧人云笔记随心记'"
+          @click="emit('save-to-cloud-notes', message)"
+        >
+          <Loader2
+            v-if="savingCloudNoteMessageId === message.id"
+            class="action-icon is-spinning"
+            :size="14"
+            :stroke-width="1.7"
+          />
+          <BookmarkCheck
+            v-else-if="savedCloudNoteMessageIds?.[message.id]"
+            class="action-icon check-icon"
+            :size="14"
+            :stroke-width="1.7"
+          />
+          <BookmarkPlus v-else class="action-icon" :size="14" :stroke-width="1.55" />
+          <span class="action-text">{{ savedCloudNoteMessageIds?.[message.id] ? '已存云笔记' : '存云笔记' }}</span>
+        </button>
+        <a-dropdown :trigger="['click']" placement="topRight">
+          <button
+            type="button"
+            class="action-btn cloud-notes-more-btn"
+            :disabled="savingCloudNoteMessageId === message.id"
+            title="更多云笔记沉淀选项"
+            aria-label="更多云笔记沉淀选项"
+          >
+            <ChevronDown class="action-icon" :size="12" :stroke-width="1.75" />
+          </button>
+          <template #overlay>
+            <a-menu>
+              <a-menu-item key="permanent" @click="emit('save-to-cloud-notes', message)">
+                存入永久随心记
+              </a-menu-item>
+              <a-menu-item key="temp" @click="emit('save-to-cloud-notes-temp', message)">
+                存入临时随心记（20分钟）
+              </a-menu-item>
+              <a-menu-divider />
+              <a-menu-item key="note" @click="emit('save-as-cloud-note', message)">
+                存为正式笔记...
+              </a-menu-item>
+            </a-menu>
+          </template>
+        </a-dropdown>
+      </div>
     </div>
     <span
       v-if="message.content && (message.model || message.usage || message.durationMs)"
@@ -88,7 +138,18 @@
 </template>
 
 <script setup lang="ts">
-import { Check, Copy, Loader2, RefreshCw, Square, Volume2, Zap } from 'lucide-vue-next'
+import {
+  BookmarkCheck,
+  BookmarkPlus,
+  Check,
+  ChevronDown,
+  Copy,
+  Loader2,
+  RefreshCw,
+  Square,
+  Volume2,
+  Zap,
+} from 'lucide-vue-next'
 import type { Message } from '@/interface/conversation'
 import {
   useChatAssistantFooterBar,
@@ -108,6 +169,9 @@ const emit = defineEmits<{
   'copy-message': [message: Message]
   'retry-message': [messageId: string]
   'open-trace': [traceId: string]
+  'save-to-cloud-notes': [message: Message]
+  'save-to-cloud-notes-temp': [message: Message]
+  'save-as-cloud-note': [message: Message]
 }>()
 
 const {

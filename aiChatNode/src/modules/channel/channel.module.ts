@@ -19,6 +19,7 @@ import { UserModule } from '../user/user.module';
 import { KnowledgeBaseModule } from '../knowledge-base/knowledge-base.module';
 import { RedisModule } from '../../common/redis/redis.module';
 import { WorkflowModule } from '../workflow/workflow.module';
+import { CloudNotesIntegrationModule } from '../cloud-notes-integration/cloud-notes-integration.module';
 
 /**
  * 智能助理通道模块 (支持多实例与角色解耦、运行指标监控、知识库RAG及会话记忆审计)
@@ -33,6 +34,7 @@ import { WorkflowModule } from '../workflow/workflow.module';
     UserModule,
     KnowledgeBaseModule,
     RedisModule,
+    CloudNotesIntegrationModule,
   ],
   controllers: [ChannelController],
   providers: [

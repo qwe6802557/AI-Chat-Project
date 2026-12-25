@@ -23,6 +23,7 @@ import {
   type ChatMessageViewportProps,
 } from './ChatMessageViewport.types'
 import { useMessageReadAloud } from './useMessageReadAloud'
+import { useSaveToCloudNotes } from './useSaveToCloudNotes'
 
 interface ChatMessageViewportCallbacks {
   onPromptClick: (prompt: string) => void
@@ -48,6 +49,7 @@ export function useChatMessageViewport(
 
   const { playingMessageId, audioLoadingMessageId, handleToggleReadAloud } =
     useMessageReadAloud()
+  const cloudNotesSave = useSaveToCloudNotes(router)
 
   const handleOpenTrace = (traceId: string) => {
     if (router) {
@@ -289,6 +291,7 @@ export function useChatMessageViewport(
     handleRetryMessage,
     handleToggleReadAloud,
     handleCopyMessage,
+    ...cloudNotesSave,
     getMessageArtifacts,
     hasVisibleContent,
     hasVisibleReasoning,

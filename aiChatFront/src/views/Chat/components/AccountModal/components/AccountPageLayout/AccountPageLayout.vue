@@ -222,6 +222,15 @@
             >
               API 密钥与开放网关
             </button>
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="pageRightTab === 'cloud-notes'"
+              :class="['page-card-tab-btn', { active: pageRightTab === 'cloud-notes' }]"
+              @click="emit('update:pageRightTab', 'cloud-notes')"
+            >
+              云笔记联动
+            </button>
           </div>
         </div>
         <CreditLedgerPanel
@@ -235,9 +244,13 @@
           @page-change="emit('ledger-page-change', $event)"
         />
         <ApiKeyManagerPanel
-          v-else
+          v-else-if="pageRightTab === 'api-keys'"
           :visible="pageRightTab === 'api-keys'"
           @keys-changed="emit('keys-changed')"
+        />
+        <CloudNotesBindingPanel
+          v-else
+          :visible="pageRightTab === 'cloud-notes'"
         />
       </section>
     </div>
@@ -249,6 +262,7 @@ import { Copy, Pencil, RefreshCw } from 'lucide-vue-next'
 import MiniSparkline from '@/components/common/MiniSparkline.vue'
 import ApiKeyManagerPanel from '../../../ApiKeyManagerPanel'
 import AvatarUploader from '../../../AvatarUploader.vue'
+import CloudNotesBindingPanel from '../../../CloudNotesBindingPanel'
 import CreditLedgerPanel from '../../../CreditLedgerPanel'
 import { useAccountPageLayout, type AccountPageLayoutProps } from './AccountPageLayout'
 
@@ -259,7 +273,7 @@ defineOptions({
 const props = defineProps<AccountPageLayoutProps>()
 
 const emit = defineEmits<{
-  'update:pageRightTab': [tab: 'ledger' | 'api-keys']
+  'update:pageRightTab': [tab: 'ledger' | 'api-keys' | 'cloud-notes']
   'update:editingPhone': [value: string]
   'avatar-change': [avatarUrl: string]
   'start-edit-phone': []

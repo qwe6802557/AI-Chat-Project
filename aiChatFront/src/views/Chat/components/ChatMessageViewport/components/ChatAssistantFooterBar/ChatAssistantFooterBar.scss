@@ -127,6 +127,12 @@
   align-items: center;
   gap: 6px;
 
+  .cloud-notes-action-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+  }
+
   .stopped-inline-chip {
     display: inline-flex;
     align-items: center;
@@ -178,6 +184,14 @@
       &.is-loading {
         color: var(--erj-accent);
       }
+    }
+
+    &.save-cloud-notes-btn.is-saved {
+      color: var(--erj-mint);
+    }
+
+    &.cloud-notes-more-btn {
+      padding: 3px 4px;
     }
 
     .action-icon {

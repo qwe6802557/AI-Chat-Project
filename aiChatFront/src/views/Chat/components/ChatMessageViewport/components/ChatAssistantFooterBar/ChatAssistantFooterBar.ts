@@ -14,6 +14,8 @@ export interface ChatAssistantFooterBarProps {
   playingMessageId: string | null
   audioLoadingMessageId: string | null
   copiedMessageId: string | null
+  savingCloudNoteMessageId?: string | null
+  savedCloudNoteMessageIds?: Record<string, true>
 }
 
 /** 封装助手消息底栏操作文案与元数据格式化逻辑 */
