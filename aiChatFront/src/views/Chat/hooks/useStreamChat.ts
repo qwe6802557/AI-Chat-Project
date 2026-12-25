@@ -56,6 +56,7 @@ export function useStreamChat() {
       webSearch?: boolean
       enabledTools?: string[]
       knowledgeBaseIds?: string[]
+      useCloudNotes?: boolean
       roleId?: string | null
       workflowId?: string | null
       pptStyle?: PptStylePreference
@@ -70,6 +71,7 @@ export function useStreamChat() {
     overrideOptions?: {
       model?: string
       knowledgeBaseIds?: string[]
+      useCloudNotes?: boolean
       roleId?: string | null
       workflowId?: string | null
     },

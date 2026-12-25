@@ -90,6 +90,7 @@ export function useChatPage() {
       serverFiles?: ServerFileInfo[]
       webSearch?: boolean
       knowledgeBaseIds?: string[]
+      useCloudNotes?: boolean
       roleId?: string | null
       workflowId?: string | null
       pptStyle?: PptStylePreference
@@ -141,6 +142,7 @@ export function useChatPage() {
       serverFiles: item.serverFiles,
       webSearch: item.webSearch,
       knowledgeBaseIds: item.knowledgeBaseIds,
+      useCloudNotes: item.useCloudNotes,
     })
   }
 
@@ -148,6 +150,7 @@ export function useChatPage() {
     messageId: string,
     options?: {
       knowledgeBaseIds?: string[]
+      useCloudNotes?: boolean
       roleId?: string | null
       workflowId?: string | null
     },
@@ -156,6 +159,7 @@ export function useChatPage() {
     await retryMessage(currentConversationId.value, messageId, {
       model: modelState.selectedModel.value,
       knowledgeBaseIds: options?.knowledgeBaseIds,
+      useCloudNotes: options?.useCloudNotes,
       roleId: options?.roleId,
       workflowId: options?.workflowId,
     })

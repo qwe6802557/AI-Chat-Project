@@ -185,6 +185,7 @@ export function transformBackendSession(session: BackendChatSession): Conversati
       : new Date(session.updatedAt).getTime(),
     sessionId: session.id,
     knowledgeBaseIds: session.knowledgeBaseIds || [],
+    useCloudNotes: Boolean(session.useCloudNotes),
   }
 }
 

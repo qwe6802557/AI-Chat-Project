@@ -1,5 +1,12 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsUUID, IsOptional, IsString, MaxLength, IsArray } from 'class-validator';
+import {
+  IsUUID,
+  IsOptional,
+  IsString,
+  MaxLength,
+  IsArray,
+  IsBoolean,
+} from 'class-validator';
 
 /**
  * 创建聊天会话 DTO
@@ -46,4 +53,13 @@ export class CreateSessionDto {
   @IsArray({ message: 'knowledgeBaseIds 必须是数组' })
   @IsUUID('4', { each: true, message: 'knowledgeBaseIds 元素必须是 UUID' })
   knowledgeBaseIds?: string[];
+
+  @ApiProperty({
+    description: '是否开启实时挂载个人云笔记',
+    required: false,
+    default: false,
+  })
+  @IsOptional()
+  @IsBoolean({ message: 'useCloudNotes 必须是布尔值' })
+  useCloudNotes?: boolean;
 }

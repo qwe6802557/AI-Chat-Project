@@ -35,4 +35,10 @@ export class UpdateSessionDto {
     type: [String],
   })
   knowledgeBaseIds?: string[];
+
+  @ApiProperty({
+    description: '是否开启实时挂载个人云笔记',
+    required: false,
+  })
+  useCloudNotes?: boolean;
 }

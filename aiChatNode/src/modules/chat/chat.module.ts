@@ -47,6 +47,7 @@ import { ToolsModule } from '../tools/tools.module';
 import { KnowledgeBaseModule } from '../knowledge-base/knowledge-base.module';
 import { MemoryModule } from '../memory/memory.module';
 import { WorkflowModule } from '../workflow/workflow.module';
+import { CloudNotesIntegrationModule } from '../cloud-notes-integration/cloud-notes-integration.module';
 
 @Module({
   imports: [
@@ -66,6 +67,7 @@ import { WorkflowModule } from '../workflow/workflow.module';
     forwardRef(() => KnowledgeBaseModule),
     forwardRef(() => MemoryModule),
     forwardRef(() => WorkflowModule),
+    forwardRef(() => CloudNotesIntegrationModule),
   ],
   controllers: [ChatController, ChatSessionController],
   providers: [

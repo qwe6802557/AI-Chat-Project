@@ -75,6 +75,7 @@ export class ChatTurnPreparerService {
         userId,
         title: '新对话',
         knowledgeBaseIds: createChatDto.knowledgeBaseIds || [],
+        useCloudNotes: Boolean(createChatDto.useCloudNotes),
         activeRoleId: createChatDto.roleId || null,
         activeWorkflowId: createChatDto.workflowId || null,
       } as unknown as Parameters<ChatSessionService['create']>[0];
@@ -89,6 +90,9 @@ export class ChatTurnPreparerService {
       const sessionPatch: Partial<ChatSession> = {};
       if (createChatDto.knowledgeBaseIds !== undefined) {
         sessionPatch.knowledgeBaseIds = createChatDto.knowledgeBaseIds;
+      }
+      if (createChatDto.useCloudNotes !== undefined) {
+        sessionPatch.useCloudNotes = Boolean(createChatDto.useCloudNotes);
       }
       if (createChatDto.workflowId !== undefined) {
         sessionPatch.activeWorkflowId = createChatDto.workflowId || null;
@@ -130,6 +134,10 @@ export class ChatTurnPreparerService {
         ...(selectedRole?.knowledgeBaseIds || []),
       ]),
     );
+    const effectiveUseCloudNotes =
+      createChatDto.useCloudNotes !== undefined
+        ? Boolean(createChatDto.useCloudNotes)
+        : Boolean(boundSession?.useCloudNotes);
 
     const clientRequestId = this.createClientRequestId(
       createChatDto.clientRequestId,
@@ -171,6 +179,15 @@ export class ChatTurnPreparerService {
       messages.push(...createChatDto.history);
     }
 
+    const enabledToolsWithCloudNotes = effectiveUseCloudNotes
+      ? Array.from(
+          new Set([
+            ...(createChatDto.enabledTools || []),
+            'cloud_notes_read_graph',
+          ]),
+        )
+      : createChatDto.enabledTools;
+
     const { openAiTools, mergedTools, isDataPptActive } =
       await this.contextAssembler.resolveAgentToolsAndPrompt({
         userId,
@@ -178,7 +195,7 @@ export class ChatTurnPreparerService {
         userMessage: createChatDto.message,
         attachmentIds,
         fileDataForAI,
-        enabledTools: createChatDto.enabledTools,
+        enabledTools: enabledToolsWithCloudNotes,
         roleTools: selectedRole?.enabledTools,
         pptStyle: createChatDto.pptStyle,
         messages,
@@ -195,13 +212,46 @@ export class ChatTurnPreparerService {
     const existingImageCount =
       this.contextAssembler.countSupportedImages(fileDataForAI);
 
-    const ragContext = await this.ragHydrator.resolveKnowledgeBaseContext({
-      userId,
-      message: createChatDto.message,
-      knowledgeBaseIds: effectiveKnowledgeBaseIds,
-      supportsVision: chargeModel.supportsVision,
-      existingImageCount,
-    });
+    const [kbContext, cloudNotesContext] = await Promise.all([
+      this.ragHydrator.resolveKnowledgeBaseContext({
+        userId,
+        message: createChatDto.message,
+        knowledgeBaseIds: effectiveKnowledgeBaseIds,
+        supportsVision: chargeModel.supportsVision,
+        existingImageCount,
+      }),
+      this.ragHydrator.resolveCloudNotesContext({
+        userId,
+        message: createChatDto.message,
+        enabled: effectiveUseCloudNotes,
+      }),
+    ]);
+
+    // 若同时挂载知识库与云笔记，用原始 citations 重新按偏移编号渲染提示词，避免误伤笔记正文内的 [0]
+    const kbSourceCount = kbContext.sources.length;
+    const alignedCloudSources =
+      kbSourceCount > 0
+        ? cloudNotesContext.sources.map((src, idx) => ({
+            ...src,
+            id: kbSourceCount + idx + 1,
+          }))
+        : cloudNotesContext.sources;
+    const alignedCloudPrompt =
+      kbSourceCount > 0 && cloudNotesContext.rawCitations.length > 0
+        ? this.ragHydrator.buildCloudNotesContextPrompt(
+            cloudNotesContext.rawCitations,
+            cloudNotesContext.graphMap,
+            kbSourceCount,
+          )
+        : cloudNotesContext.promptText;
+
+    const ragContext = {
+      promptText: [kbContext.promptText, alignedCloudPrompt]
+        .filter(Boolean)
+        .join('\n\n'),
+      sources: [...kbContext.sources, ...alignedCloudSources],
+      visualParts: kbContext.visualParts,
+    };
 
     if (ragContext.sources.length > 0) {
       if (!searchResult) {

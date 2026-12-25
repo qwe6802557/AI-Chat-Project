@@ -363,6 +363,18 @@ export class CreateChatDto {
   knowledgeBaseIds?: string[];
 
   /**
+   * 是否开启实时挂载个人囧人云笔记（1024 维语义检索 + 双链图谱深读）
+   */
+  @ApiProperty({
+    description: '是否挂载个人云笔记实时检索',
+    example: false,
+    required: false,
+  })
+  @IsOptional()
+  @IsBoolean({ message: 'useCloudNotes 必须是布尔值' })
+  useCloudNotes?: boolean;
+
+  /**
    * 指定对话使用的智能体角色 ID（含 Swarm 团队角色）
    */
   @ApiProperty({

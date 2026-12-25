@@ -32,6 +32,7 @@ export function useChatArea(props: ChatAreaProps, callbacks: ChatAreaCallbacks) 
   const inputMessage = ref('')
   const webSearchEnabled = ref(false)
   const selectedKnowledgeBaseIds = ref<string[]>([])
+  const useCloudNotesEnabled = ref(false)
   const selectedRoleId = ref<string | null>(null)
   const selectedWorkflowId = ref<string | null>(null)
   const messageTextareaRef = ref<{ $el?: HTMLElement } | HTMLElement | null>(null)
@@ -92,13 +93,14 @@ export function useChatArea(props: ChatAreaProps, callbacks: ChatAreaCallbacks) 
     },
   )
 
-  // 切换对话时，自动恢复当前会话持久化绑定的知识库
+  // 切换对话时，自动恢复当前会话持久化绑定的知识库与云笔记挂载状态
   watch(
     () => currentConversation.value?.id,
     () => {
       selectedKnowledgeBaseIds.value = currentConversation.value?.knowledgeBaseIds
         ? [...currentConversation.value.knowledgeBaseIds]
         : []
+      useCloudNotesEnabled.value = Boolean(currentConversation.value?.useCloudNotes)
     },
     { immediate: true },
   )
@@ -107,6 +109,16 @@ export function useChatArea(props: ChatAreaProps, callbacks: ChatAreaCallbacks) 
     selectedKnowledgeBaseIds.value = ids
     if (currentConversation.value) {
       conversationStore.updateConversationKnowledgeBases(currentConversation.value.id, ids)
+    }
+  }
+
+  const handleCloudNotesMountUpdate = (enabled: boolean) => {
+    useCloudNotesEnabled.value = enabled
+    if (currentConversation.value) {
+      void conversationStore.updateConversationCloudNotesMount(
+        currentConversation.value.id,
+        enabled,
+      )
     }
   }
 
@@ -151,6 +163,7 @@ export function useChatArea(props: ChatAreaProps, callbacks: ChatAreaCallbacks) 
       props.hasCreditSnapshot,
       hasEnoughCredits.value,
       selectedKnowledgeBaseIds.value.length,
+      useCloudNotesEnabled.value,
     ],
     () => {
       expandedToolbarMinWidth = 0
@@ -212,10 +225,17 @@ export function useChatArea(props: ChatAreaProps, callbacks: ChatAreaCallbacks) 
   }
 
   const handlePromptClick = (prompt: string) => {
-    const options: { webSearch?: boolean; knowledgeBaseIds?: string[] } = {}
+    const options: {
+      webSearch?: boolean
+      knowledgeBaseIds?: string[]
+      useCloudNotes?: boolean
+    } = {}
     if (webSearchEnabled.value) options.webSearch = true
     if (selectedKnowledgeBaseIds.value.length > 0) {
       options.knowledgeBaseIds = selectedKnowledgeBaseIds.value
+    }
+    if (useCloudNotesEnabled.value) {
+      options.useCloudNotes = true
     }
     if (Object.keys(options).length > 0) {
       callbacks.onSendMessage(prompt, options)
@@ -246,6 +266,9 @@ export function useChatArea(props: ChatAreaProps, callbacks: ChatAreaCallbacks) 
     }
     if (item.knowledgeBaseIds) {
       selectedKnowledgeBaseIds.value = [...item.knowledgeBaseIds]
+    }
+    if (item.useCloudNotes !== undefined) {
+      useCloudNotesEnabled.value = Boolean(item.useCloudNotes)
     }
     focusMessageTextarea()
   }
@@ -281,6 +304,9 @@ export function useChatArea(props: ChatAreaProps, callbacks: ChatAreaCallbacks) 
     if (selectedKnowledgeBaseIds.value.length > 0) {
       sendOptions = { ...(sendOptions || {}), knowledgeBaseIds: selectedKnowledgeBaseIds.value }
     }
+    if (useCloudNotesEnabled.value) {
+      sendOptions = { ...(sendOptions || {}), useCloudNotes: true }
+    }
     if (selectedWorkflowId.value !== null || selectedRoleId.value !== null) {
       sendOptions = {
         ...(sendOptions || {}),
@@ -305,6 +331,7 @@ export function useChatArea(props: ChatAreaProps, callbacks: ChatAreaCallbacks) 
           serverFiles: sendOptions?.serverFiles,
           webSearch: sendOptions?.webSearch,
           knowledgeBaseIds: sendOptions?.knowledgeBaseIds,
+          useCloudNotes: sendOptions?.useCloudNotes,
           model: props.selectedModel,
         })
         inputMessage.value = ''
@@ -335,6 +362,7 @@ export function useChatArea(props: ChatAreaProps, callbacks: ChatAreaCallbacks) 
     inputMessage,
     webSearchEnabled,
     selectedKnowledgeBaseIds,
+    useCloudNotesEnabled,
     selectedRoleId,
     selectedWorkflowId,
     messageTextareaRef,
@@ -349,6 +377,7 @@ export function useChatArea(props: ChatAreaProps, callbacks: ChatAreaCallbacks) 
     showPptStyleCapsule,
     currentQueuedMessages,
     handleKnowledgeBaseUpdate,
+    handleCloudNotesMountUpdate,
     handleModelChange,
     handlePromptClick,
     handleStopClick,

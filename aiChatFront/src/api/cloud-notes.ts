@@ -8,6 +8,13 @@ export interface CloudNotesBindingView {
   defaultNotebookId: string | null
   defaultStorageType: CloudNotesStorageType
   isEnabled: boolean
+  distillEnabled: boolean
+  distillNotebookId: string | null
+  distillFolderName: string
+  distillWeekday: number
+  lastDistilledAt: string | null
+  lastDistilledNoteId: string | null
+  lastDistilledTitle: string | null
   lastVerifiedAt: string | null
   lastSyncedAt: string | null
 }
@@ -30,6 +37,38 @@ export interface UpsertCloudNotesBindingPayload {
   defaultNotebookId?: string | null
   defaultStorageType?: CloudNotesStorageType
   isEnabled?: boolean
+  distillEnabled?: boolean
+  distillNotebookId?: string | null
+  distillFolderName?: string
+  distillWeekday?: number
+}
+
+export interface TriggerCloudNotesDistillPayload {
+  days?: number
+  notebookId?: string
+  folderName?: string
+  dryRun?: boolean
+  title?: string
+  markdown?: string
+}
+
+export interface TriggerCloudNotesDistillResult {
+  skipped?: boolean
+  reason?: string
+  preview: boolean
+  weekKey: string
+  title: string
+  markdown: string
+  noteId?: string
+  action?: 'created' | 'appended' | 'overwritten'
+  notebookName?: string
+  folderName?: string
+  stats: {
+    days: number
+    dailyMemoryCount: number
+    chatTurnCount: number
+    hasCoreProfile: boolean
+  }
 }
 
 export interface UpsertCloudNotesBindingResponse {
@@ -90,5 +129,15 @@ export function pushToCloudNotes(payload: PushToCloudNotesPayload) {
   return request.post<never, ResponseData<PushToCloudNotesResult>>(
     '/integrations/cloud-notes/push',
     payload,
+  )
+}
+
+export function triggerCloudNotesDistill(
+  payload: TriggerCloudNotesDistillPayload = {},
+) {
+  return request.post<never, ResponseData<TriggerCloudNotesDistillResult>>(
+    '/integrations/cloud-notes/distill',
+    payload,
+    { timeout: 60000 },
   )
 }

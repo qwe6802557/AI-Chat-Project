@@ -77,6 +77,7 @@ export const useConversationStore = defineStore('conversation', () => {
     clearAllConversations: sessionActions.clearAllConversations,
     updateConversationTitle: sessionActions.updateConversationTitle,
     updateConversationKnowledgeBases: sessionActions.updateConversationKnowledgeBases,
+    updateConversationCloudNotesMount: sessionActions.updateConversationCloudNotesMount,
     ensureServerSession: sessionActions.ensureServerSession,
     cleanupEmptyTemporaryConversations: sessionActions.cleanupEmptyTemporaryConversations,
     getConversationById: sessionActions.getConversationById,

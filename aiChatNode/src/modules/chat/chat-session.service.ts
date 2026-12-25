@@ -46,6 +46,7 @@ export class ChatSessionService {
       title: createSessionDto.title || '新对话',
       lastActiveAt: new Date(),
       knowledgeBaseIds: createSessionDto.knowledgeBaseIds || [],
+      useCloudNotes: Boolean(createSessionDto.useCloudNotes),
     });
 
     this.logger.log(`准备保存会话: ${JSON.stringify(session)}`);
@@ -236,6 +237,9 @@ export class ChatSessionService {
     }
     if (updateSessionDto.knowledgeBaseIds !== undefined) {
       session.knowledgeBaseIds = updateSessionDto.knowledgeBaseIds;
+    }
+    if (updateSessionDto.useCloudNotes !== undefined) {
+      session.useCloudNotes = Boolean(updateSessionDto.useCloudNotes);
     }
 
     const savedSession = await this.chatSessionRepository.save(session);

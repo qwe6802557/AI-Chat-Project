@@ -133,6 +133,39 @@
         }
       }
 
+      .vault-action-btns {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+
+      .cloud-distill-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        height: 28px;
+        padding: 0 9px;
+        background: var(--erj-surface);
+        color: var(--erj-ink-primary);
+        border: 1px solid var(--erj-border);
+        border-radius: 6px;
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.15s ease;
+
+        &:hover:not(:disabled) {
+          border-color: var(--erj-accent);
+          color: var(--erj-accent);
+        }
+
+        &:disabled {
+          opacity: 0.6;
+          cursor: not-allowed;
+        }
+      }
+
       .distill-btn {
         display: inline-flex;
         align-items: center;

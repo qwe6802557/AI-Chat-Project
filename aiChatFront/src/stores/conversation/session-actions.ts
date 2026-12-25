@@ -412,6 +412,30 @@ export function createConversationSessionActions(deps: ConversationSessionAction
     }
   }
 
+  /** 更新会话是否实时挂载个人云笔记 */
+  const updateConversationCloudNotesMount = async (
+    id: string,
+    useCloudNotes: boolean,
+  ): Promise<boolean> => {
+    const conversation = conversations.value.find((c) => c.id === id)
+    if (!conversation) return false
+
+    conversation.useCloudNotes = Boolean(useCloudNotes)
+    conversation.updatedAt = Date.now()
+    saveConversations()
+
+    if (!conversation.sessionId || conversation.id.startsWith('temp-')) {
+      return true
+    }
+
+    try {
+      const response = await updateSessionTitle({ id, useCloudNotes: Boolean(useCloudNotes) })
+      return response.code === 0
+    } catch {
+      return false
+    }
+  }
+
   return {
     getConversationById,
     cleanupEmptyTemporaryConversations,
@@ -425,5 +449,6 @@ export function createConversationSessionActions(deps: ConversationSessionAction
     deleteConversation,
     updateConversationTitle,
     updateConversationKnowledgeBases,
+    updateConversationCloudNotesMount,
   }
 }

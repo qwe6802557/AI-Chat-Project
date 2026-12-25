@@ -10,6 +10,56 @@ export interface CloudNotesDestinationNotebook {
   isDefault: boolean;
 }
 
+export interface CloudNotesRagCitation {
+  citationIndex: number;
+  chunkId: string;
+  noteId: string;
+  noteTitle: string;
+  notebookName: string;
+  headerPath: string;
+  content: string;
+  similarity: number;
+  score: number;
+}
+
+export interface CloudNotesGraphLinkSummary {
+  id: string;
+  title: string;
+  notebookId?: string | null;
+  notebookName: string;
+  summary?: string;
+  snippet?: string;
+}
+
+export interface CloudNotesGraphContextResponse {
+  note: {
+    id: string;
+    title: string;
+    notebookId: string | null;
+    notebookName: string;
+    content: string;
+    contentVersion: number;
+    updatedAt?: string;
+    outlinkCount: number;
+    backlinkCount: number;
+    unresolvedLinks: string[];
+  };
+  outlinks: CloudNotesGraphLinkSummary[];
+  backlinks: CloudNotesGraphLinkSummary[];
+  unresolvedBacklinks?: CloudNotesGraphLinkSummary[];
+}
+
+export interface CloudNotesUpsertNoteResponse {
+  action: 'created' | 'appended' | 'overwritten';
+  note: {
+    _id?: string;
+    id?: string;
+    title: string;
+  };
+  notebook: { id: string; name: string };
+  folder: { id: string; name: string } | null;
+}
+
 export interface CloudNotesApiEnvelope<T> {
   code?: number;
   message?: string;
@@ -112,6 +162,7 @@ export async function requestCloudNotesApi<T>(params: {
   method: 'GET' | 'POST';
   patToken: string;
   body?: Record<string, unknown>;
+  timeoutMs?: number;
 }): Promise<T> {
   const url = `${params.apiBase.replace(/\/+$/, '')}${params.path}`;
   let response: Response;
@@ -123,7 +174,7 @@ export async function requestCloudNotesApi<T>(params: {
         'Content-Type': 'application/json',
       },
       body: params.body ? JSON.stringify(params.body) : undefined,
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(params.timeoutMs ?? REQUEST_TIMEOUT_MS),
     });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);

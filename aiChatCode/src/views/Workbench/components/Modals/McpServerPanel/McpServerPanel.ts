@@ -6,6 +6,7 @@ import type {
   McpTransportType,
 } from '../../../../../../electron/ipc/protocol'
 import { useEcosystemStore } from '@/stores/ecosystem'
+import { CLOUD_NOTES_MCP_PRESET } from './cloudNotesPreset'
 
 /** 带自动敏感掩码的键值对表单行 */
 export interface SecretKeyValueRow {
@@ -214,6 +215,30 @@ export function useMcpServerPanel() {
     panelMode.value = 'form'
   }
 
+  /** 一键预填囧人云笔记官方第一方 MCP 服务（若已配置则直接进入编辑） */
+  const openCloudNotesPreset = () => {
+    const existing = ecosystemStore.mcpServers.find(
+      (srv) => srv.config.name.toLowerCase() === CLOUD_NOTES_MCP_PRESET.name.toLowerCase(),
+    )
+    if (existing) {
+      openEditForm(existing)
+      return
+    }
+    resetForm()
+    form.name = CLOUD_NOTES_MCP_PRESET.name
+    form.transport = CLOUD_NOTES_MCP_PRESET.transport
+    form.url = CLOUD_NOTES_MCP_PRESET.url
+    form.headerRows = [
+      createKvRow(
+        CLOUD_NOTES_MCP_PRESET.authHeaderKey,
+        CLOUD_NOTES_MCP_PRESET.authHeaderTemplate,
+      ),
+    ]
+    form.autoApproveReadOnly = CLOUD_NOTES_MCP_PRESET.autoApproveReadOnly
+    form.timeoutMs = CLOUD_NOTES_MCP_PRESET.timeoutMs
+    panelMode.value = 'form'
+  }
+
   const openEditForm = (srv: McpServerRuntimeState) => {
     resetForm()
     editingId.value = srv.config.id
@@ -373,6 +398,7 @@ export function useMcpServerPanel() {
     autoDetectRowMask,
     toggleRowMask,
     openCreateForm,
+    openCloudNotesPreset,
     openEditForm,
     toggleMode,
     closeEditor,

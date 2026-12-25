@@ -43,6 +43,27 @@ export class UserCloudNotesBinding {
   @Column({ type: 'boolean', default: true })
   isEnabled: boolean;
 
+  @Column({ type: 'boolean', default: false })
+  distillEnabled: boolean;
+
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  distillNotebookId: string | null;
+
+  @Column({ type: 'varchar', length: 64, default: 'AI 记忆周报' })
+  distillFolderName: string;
+
+  @Column({ type: 'smallint', default: 0 })
+  distillWeekday: number;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  lastDistilledAt: Date | null;
+
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  lastDistilledNoteId: string | null;
+
+  @Column({ type: 'varchar', length: 160, nullable: true })
+  lastDistilledTitle: string | null;
+
   @Column({ type: 'timestamptz', nullable: true })
   lastVerifiedAt: Date | null;
 

@@ -80,6 +80,12 @@ export class ChatSession {
   knowledgeBaseIds: string[];
 
   /**
+   * 是否在该会话实时挂载个人云笔记（1024 维混合检索 + 双链深读）
+   */
+  @Column({ type: 'boolean', default: false })
+  useCloudNotes: boolean;
+
+  /**
    * 会话默认绑定的智能体角色 ID
    */
   @Column({ type: 'uuid', nullable: true })

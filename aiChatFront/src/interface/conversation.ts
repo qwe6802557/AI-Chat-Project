@@ -125,6 +125,7 @@ export interface QueuedMessage {
   model?: string
   webSearch?: boolean
   knowledgeBaseIds?: string[]
+  useCloudNotes?: boolean
   fileIds?: string[]
   serverFiles?: import('@/interface/upload').ServerFileInfo[]
 }
@@ -141,5 +142,6 @@ export interface Conversation {
   updatedAt: number
   sessionId?: string
   knowledgeBaseIds?: string[]
+  useCloudNotes?: boolean
   queuedMessages?: QueuedMessage[]
 }

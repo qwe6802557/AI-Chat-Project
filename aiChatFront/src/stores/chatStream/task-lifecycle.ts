@@ -136,6 +136,7 @@ export function createStreamLifecycleHandlers(
               serverFiles: nextQueued.serverFiles,
               webSearch: nextQueued.webSearch,
               knowledgeBaseIds: nextQueued.knowledgeBaseIds,
+              useCloudNotes: nextQueued.useCloudNotes,
               model: nextQueued.model,
             })
           }, 120)

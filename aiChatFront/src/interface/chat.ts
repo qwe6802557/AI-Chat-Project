@@ -70,6 +70,8 @@ export interface SearchSource {
   icon?: string
   sitename?: string
   isKnowledgeBase?: boolean
+  isCloudNote?: boolean
+  cloudNoteId?: string
   score?: number
   knowledgeBaseId?: string
   documentId?: string
@@ -136,6 +138,7 @@ export interface BackendChatSession {
   updatedAt: string
   chatMessages?: BackendChatMessage[]
   knowledgeBaseIds?: string[]
+  useCloudNotes?: boolean
 }
 
 /**
@@ -153,6 +156,7 @@ export interface SendMessageParams {
   webSearch?: boolean
   enabledTools?: string[]
   knowledgeBaseIds?: string[]
+  useCloudNotes?: boolean
   roleId?: string | null
   workflowId?: string | null
   pptStyle?: PptStylePreference
@@ -410,6 +414,7 @@ export interface UpdateSessionTitleParams {
   title?: string
   isArchived?: boolean
   knowledgeBaseIds?: string[]
+  useCloudNotes?: boolean
 }
 
 /**

@@ -8,6 +8,7 @@ import databaseConfig from './config/database.config';
 import { buildDatabaseCoreOptions } from './config/database-options';
 import { ChatModule } from './modules/chat/chat.module';
 import { AiProviderModule } from './modules/ai-provider/ai-provider.module';
+import { CloudNotesIntegrationModule } from './modules/cloud-notes-integration/cloud-notes-integration.module';
 import { KnowledgeBaseModule } from './modules/knowledge-base/knowledge-base.module';
 
 /**
@@ -43,6 +44,7 @@ import { KnowledgeBaseModule } from './modules/knowledge-base/knowledge-base.mod
     ChatModule,
     AiProviderModule,
     KnowledgeBaseModule,
+    CloudNotesIntegrationModule,
   ],
 })
 export class WorkerModule {}

@@ -10,6 +10,8 @@ export interface SearchSource {
   sitename?: string;
   score?: number;
   isKnowledgeBase?: boolean;
+  isCloudNote?: boolean;
+  cloudNoteId?: string;
   knowledgeBaseId?: string;
   documentId?: string;
   chunkId?: string;

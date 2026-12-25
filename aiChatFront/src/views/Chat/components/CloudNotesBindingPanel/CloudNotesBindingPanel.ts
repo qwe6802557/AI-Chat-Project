@@ -4,9 +4,11 @@ import {
   getCloudNotesBinding,
   listCloudNotesNotebooks,
   saveCloudNotesBinding,
+  triggerCloudNotesDistill,
   unbindCloudNotes,
   type CloudNotesBindingView,
   type CloudNotesNotebookOption,
+  type TriggerCloudNotesDistillResult,
 } from '@/api/cloud-notes'
 import type {
   CloudNotesBindingFormState,
@@ -19,6 +21,10 @@ export function useCloudNotesBindingPanel(props: CloudNotesBindingPanelProps) {
   const saving = ref(false)
   const unbinding = ref(false)
   const notebooksLoading = ref(false)
+  const previewingDistill = ref(false)
+  const submittingDistill = ref(false)
+  const distillPreviewOpen = ref(false)
+  const distillPreviewResult = ref<TriggerCloudNotesDistillResult | null>(null)
   const bound = ref(false)
   const binding = ref<CloudNotesBindingView | null>(null)
   const notebooks = ref<CloudNotesNotebookOption[]>([])
@@ -30,6 +36,9 @@ export function useCloudNotesBindingPanel(props: CloudNotesBindingPanelProps) {
     defaultStorageType: 'permanent',
     defaultNotebookId: undefined,
     isEnabled: true,
+    distillEnabled: false,
+    distillNotebookId: undefined,
+    distillFolderName: 'AI 记忆周报',
   })
 
   const loadNotebooks = async () => {
@@ -60,6 +69,9 @@ export function useCloudNotesBindingPanel(props: CloudNotesBindingPanelProps) {
         form.defaultStorageType = data.binding.defaultStorageType || 'permanent'
         form.defaultNotebookId = data.binding.defaultNotebookId || undefined
         form.isEnabled = data.binding.isEnabled
+        form.distillEnabled = Boolean(data.binding.distillEnabled)
+        form.distillNotebookId = data.binding.distillNotebookId || undefined
+        form.distillFolderName = data.binding.distillFolderName || 'AI 记忆周报'
         void loadNotebooks()
       } else {
         form.baseUrl = suggestedBaseUrl.value
@@ -67,6 +79,9 @@ export function useCloudNotesBindingPanel(props: CloudNotesBindingPanelProps) {
         form.defaultStorageType = 'permanent'
         form.defaultNotebookId = undefined
         form.isEnabled = true
+        form.distillEnabled = false
+        form.distillNotebookId = undefined
+        form.distillFolderName = 'AI 记忆周报'
         notebooks.value = []
       }
     } catch {
@@ -96,6 +111,9 @@ export function useCloudNotesBindingPanel(props: CloudNotesBindingPanelProps) {
         defaultStorageType: form.defaultStorageType,
         defaultNotebookId: form.defaultNotebookId || null,
         isEnabled: form.isEnabled,
+        distillEnabled: form.distillEnabled,
+        distillNotebookId: form.distillNotebookId || null,
+        distillFolderName: form.distillFolderName.trim() || 'AI 记忆周报',
       })
       bound.value = Boolean(res.data?.bound)
       binding.value = res.data?.binding || null
@@ -126,11 +144,66 @@ export function useCloudNotesBindingPanel(props: CloudNotesBindingPanelProps) {
       form.defaultStorageType = 'permanent'
       form.defaultNotebookId = undefined
       form.isEnabled = true
+      form.distillEnabled = false
+      form.distillNotebookId = undefined
+      form.distillFolderName = 'AI 记忆周报'
       message.success('已解除云笔记绑定并清除加密凭据')
     } catch {
       message.error('解除绑定失败，请稍后重试')
     } finally {
       unbinding.value = false
+    }
+  }
+
+  const handlePreviewDistill = async () => {
+    if (previewingDistill.value) return
+    previewingDistill.value = true
+    try {
+      const res = await triggerCloudNotesDistill({
+        days: 7,
+        notebookId: form.distillNotebookId || form.defaultNotebookId,
+        folderName: form.distillFolderName.trim() || 'AI 记忆周报',
+        dryRun: true,
+      })
+      if (res.data?.skipped) {
+        message.info(res.data.reason || '近 7 天暂无可沉淀的记忆与对话')
+        return
+      }
+      distillPreviewResult.value = res.data || null
+      distillPreviewOpen.value = Boolean(res.data)
+    } catch (err: unknown) {
+      message.error(err instanceof Error ? err.message : '生成周报预览失败')
+    } finally {
+      previewingDistill.value = false
+    }
+  }
+
+  const handleConfirmDistillWrite = async () => {
+    if (submittingDistill.value) return
+    submittingDistill.value = true
+    try {
+      const res = await triggerCloudNotesDistill({
+        days: 7,
+        notebookId: form.distillNotebookId || form.defaultNotebookId,
+        folderName: form.distillFolderName.trim() || 'AI 记忆周报',
+        dryRun: false,
+        title: distillPreviewResult.value?.title,
+        markdown: distillPreviewResult.value?.markdown,
+      })
+      if (res.data?.skipped) {
+        message.info(res.data.reason || '近 7 天暂无可沉淀的记忆与对话')
+        distillPreviewOpen.value = false
+        return
+      }
+      distillPreviewOpen.value = false
+      message.success(
+        `已沉淀周报《${res.data?.title || 'AI 记忆周报'}》至云笔记（${res.data?.folderName || 'AI 记忆周报'}）`,
+      )
+      await loadBindingStatus()
+    } catch (err: unknown) {
+      message.error(err instanceof Error ? err.message : '沉淀周报写入云笔记失败')
+    } finally {
+      submittingDistill.value = false
     }
   }
 
@@ -164,6 +237,10 @@ export function useCloudNotesBindingPanel(props: CloudNotesBindingPanelProps) {
     saving,
     unbinding,
     notebooksLoading,
+    previewingDistill,
+    submittingDistill,
+    distillPreviewOpen,
+    distillPreviewResult,
     bound,
     binding,
     notebooks,
@@ -171,6 +248,8 @@ export function useCloudNotesBindingPanel(props: CloudNotesBindingPanelProps) {
     loadBindingStatus,
     handleSaveBinding,
     handleUnbind,
+    handlePreviewDistill,
+    handleConfirmDistillWrite,
     formatDateTime,
   }
 }

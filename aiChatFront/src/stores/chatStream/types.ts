@@ -45,6 +45,7 @@ export interface SendMessageStreamOptions {
   webSearch?: boolean
   enabledTools?: string[]
   knowledgeBaseIds?: string[]
+  useCloudNotes?: boolean
   roleId?: string | null
   workflowId?: string | null
   pptStyle?: PptStylePreference
@@ -54,6 +55,7 @@ export interface SendMessageStreamOptions {
 export interface RetryMessageStreamOptions {
   model?: string
   knowledgeBaseIds?: string[]
+  useCloudNotes?: boolean
   roleId?: string | null
   workflowId?: string | null
 }

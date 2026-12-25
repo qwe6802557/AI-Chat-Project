@@ -42,6 +42,7 @@ export interface ChatAreaSendOptions {
   serverFiles?: ServerFileInfo[]
   webSearch?: boolean
   knowledgeBaseIds?: string[]
+  useCloudNotes?: boolean
   roleId?: string | null
   workflowId?: string | null
   pptStyle?: PptStylePreference
@@ -50,6 +51,7 @@ export interface ChatAreaSendOptions {
 /** 重试消息附带选项 */
 export interface ChatAreaRetryOptions {
   knowledgeBaseIds?: string[]
+  useCloudNotes?: boolean
   roleId?: string | null
   workflowId?: string | null
 }

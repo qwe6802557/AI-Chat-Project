@@ -1,4 +1,5 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
+import { CloudNotesIntegrationModule } from '../cloud-notes-integration/cloud-notes-integration.module';
 import { CreditsModule } from '../credits/credits.module';
 import { FilesModule } from '../files/files.module';
 import { WebSearchModule } from '../web-search/web-search.module';
@@ -14,6 +15,7 @@ import { ClockCalendarPlugin } from './plugins/clock-calendar.plugin';
 import { SpreadsheetInspectorPlugin } from './plugins/spreadsheet-inspector.plugin';
 import { SpreadsheetQueryPlugin } from './plugins/spreadsheet-query.plugin';
 import { PresentationGeneratorPlugin } from './plugins/presentation-generator.plugin';
+import { CloudNotesReadGraphPlugin } from './plugins/cloud-notes-read-graph.plugin';
 import { SpreadsheetWorkspaceService } from './services/spreadsheet-workspace.service';
 import { PresentationRendererService } from './services/presentation-renderer.service';
 import { PresentationVisualService } from './services/presentation/presentation-visual.service';
@@ -23,7 +25,12 @@ import { PresentationRevisualService } from './services/presentation/presentatio
 import { PresentationWorkbenchService } from './services/presentation/presentation-workbench.service';
 
 @Module({
-  imports: [WebSearchModule, FilesModule, CreditsModule],
+  imports: [
+    WebSearchModule,
+    FilesModule,
+    CreditsModule,
+    forwardRef(() => CloudNotesIntegrationModule),
+  ],
   controllers: [ToolsController, PresentationToolsController],
   providers: [
     ToolRegistryService,
@@ -43,6 +50,7 @@ import { PresentationWorkbenchService } from './services/presentation/presentati
     SpreadsheetInspectorPlugin,
     SpreadsheetQueryPlugin,
     PresentationGeneratorPlugin,
+    CloudNotesReadGraphPlugin,
   ],
   exports: [
     ToolRegistryService,

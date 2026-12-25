@@ -117,6 +117,12 @@
               @update:selected-ids="handleKnowledgeBaseUpdate"
             />
 
+            <CloudNotesMountToggle
+              :enabled="useCloudNotesEnabled"
+              :disabled="loading"
+              @update:enabled="handleCloudNotesMountUpdate"
+            />
+
             <MemoryVaultTrigger
               :disabled="loading"
               @open="isMemoryVaultOpen = true"
@@ -210,6 +216,7 @@ import WebSearchToggle from '../WebSearchToggle.vue'
 import ToolQuickCapsules from '../ToolQuickCapsules'
 import PptStylePopover from '../Presentation/PptStylePopover'
 import KnowledgeBaseCapsule from '../KnowledgeBaseCapsule'
+import CloudNotesMountToggle from '../CloudNotesMountToggle'
 import PluginCenterModal from '../PluginCenterModal'
 import MemoryVaultTrigger from '../MemoryVaultTrigger.vue'
 import MemoryVaultDrawer from '../MemoryVaultDrawer'
@@ -248,6 +255,7 @@ const {
   inputMessage,
   webSearchEnabled,
   selectedKnowledgeBaseIds,
+  useCloudNotesEnabled,
   selectedRoleId,
   selectedWorkflowId,
   fileInputRef,
@@ -264,6 +272,7 @@ const {
   showPptStyleCapsule,
   currentQueuedMessages,
   handleKnowledgeBaseUpdate,
+  handleCloudNotesMountUpdate,
   handleModelChange,
   handlePromptClick,
   handleStopClick,

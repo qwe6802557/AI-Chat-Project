@@ -11,6 +11,15 @@
         <button
           type="button"
           class="ghost-btn"
+          title="预填囧人云笔记官方 MCP 服务配置（仅需粘贴 cn_pat_* 令牌）"
+          @click="openCloudNotesPreset"
+        >
+          <BookOpen :size="13" :stroke-width="1.6" />
+          <span>接入云笔记</span>
+        </button>
+        <button
+          type="button"
+          class="ghost-btn"
           @click="toggleMode('import')"
         >
           <FileJson :size="13" :stroke-width="1.6" />
@@ -422,6 +431,7 @@
 
 <script setup lang="ts">
 import {
+  BookOpen,
   ChevronRight,
   Eye,
   EyeOff,
@@ -453,6 +463,7 @@ const {
   autoDetectRowMask,
   toggleRowMask,
   openCreateForm,
+  openCloudNotesPreset,
   openEditForm,
   toggleMode,
   closeEditor,

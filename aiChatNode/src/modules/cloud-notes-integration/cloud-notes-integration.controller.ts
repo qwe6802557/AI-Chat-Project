@@ -14,8 +14,10 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CloudNotesIntegrationService } from './cloud-notes-integration.service';
 import {
   PushToCloudNotesDto,
+  TriggerCloudNotesDistillDto,
   UpsertCloudNotesBindingDto,
 } from './dto/cloud-notes-integration.dto';
+import { CloudNotesMemoryDistillerService } from './services/cloud-notes-memory-distiller.service';
 
 @ApiTags('外部集成 · 囧人云笔记联动')
 @ApiBearerAuth()
@@ -24,6 +26,7 @@ import {
 export class CloudNotesIntegrationController {
   constructor(
     private readonly integrationService: CloudNotesIntegrationService,
+    private readonly distillerService: CloudNotesMemoryDistillerService,
   ) {}
 
   private assertUserId(userId?: string): string {
@@ -73,5 +76,20 @@ export class CloudNotesIntegrationController {
     @CurrentUser('id') userId?: string,
   ) {
     return this.integrationService.pushContent(this.assertUserId(userId), dto);
+  }
+
+  @Post('distill')
+  @ApiOperation({
+    summary:
+      '手动触发将近期 Memory Vault 情境记忆与高价值对话蒸馏为结构化周报并写入云笔记（支持 dryRun 预览）',
+  })
+  async triggerMemoryDistill(
+    @Body() dto: TriggerCloudNotesDistillDto,
+    @CurrentUser('id') userId?: string,
+  ) {
+    return this.distillerService.distillUserMemoryToCloudNotes(
+      this.assertUserId(userId),
+      dto,
+    );
   }
 }

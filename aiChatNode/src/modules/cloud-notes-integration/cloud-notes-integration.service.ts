@@ -20,6 +20,9 @@ import {
 import {
   buildPatMaskedPrefix,
   type CloudNotesDestinationNotebook,
+  type CloudNotesGraphContextResponse,
+  type CloudNotesRagCitation,
+  type CloudNotesUpsertNoteResponse,
   normalizeAndValidateCloudNotesBaseUrl,
   requestCloudNotesApi,
   resolveCloudNotesApiBase,
@@ -36,8 +39,21 @@ export interface CloudNotesBindingView {
   defaultNotebookId: string | null;
   defaultStorageType: CloudNotesStorageType;
   isEnabled: boolean;
+  distillEnabled: boolean;
+  distillNotebookId: string | null;
+  distillFolderName: string;
+  distillWeekday: number;
+  lastDistilledAt: string | null;
+  lastDistilledNoteId: string | null;
+  lastDistilledTitle: string | null;
   lastVerifiedAt: string | null;
   lastSyncedAt: string | null;
+}
+
+export interface CloudNotesSearchForUserResult {
+  baseUrl: string;
+  citations: CloudNotesRagCitation[];
+  warning?: string;
 }
 
 export interface CloudNotesPushResult {
@@ -83,6 +99,20 @@ export class CloudNotesIntegrationService implements OnModuleInit {
           CONSTRAINT "FK_user_cloud_notes_bindings_userId" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE
         );
       `);
+      await this.dataSource.query(`
+        ALTER TABLE "user_cloud_notes_bindings"
+        ADD COLUMN IF NOT EXISTS "distillEnabled" boolean NOT NULL DEFAULT false,
+        ADD COLUMN IF NOT EXISTS "distillNotebookId" varchar(64) NULL,
+        ADD COLUMN IF NOT EXISTS "distillFolderName" varchar(64) NOT NULL DEFAULT 'AI 记忆周报',
+        ADD COLUMN IF NOT EXISTS "distillWeekday" smallint NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS "lastDistilledAt" timestamptz NULL,
+        ADD COLUMN IF NOT EXISTS "lastDistilledNoteId" varchar(64) NULL,
+        ADD COLUMN IF NOT EXISTS "lastDistilledTitle" varchar(160) NULL;
+      `);
+      await this.dataSource.query(`
+        ALTER TABLE "chat_sessions"
+        ADD COLUMN IF NOT EXISTS "useCloudNotes" boolean NOT NULL DEFAULT false;
+      `);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       this.logger.warn(`初始化 user_cloud_notes_bindings 表结构告警: ${msg}`);
@@ -108,6 +138,17 @@ export class CloudNotesIntegrationService implements OnModuleInit {
       defaultNotebookId: entity.defaultNotebookId || null,
       defaultStorageType: entity.defaultStorageType || 'permanent',
       isEnabled: Boolean(entity.isEnabled),
+      distillEnabled: Boolean(entity.distillEnabled),
+      distillNotebookId: entity.distillNotebookId || null,
+      distillFolderName: entity.distillFolderName || 'AI 记忆周报',
+      distillWeekday: Number.isInteger(entity.distillWeekday)
+        ? entity.distillWeekday
+        : 0,
+      lastDistilledAt: entity.lastDistilledAt
+        ? entity.lastDistilledAt.toISOString()
+        : null,
+      lastDistilledNoteId: entity.lastDistilledNoteId || null,
+      lastDistilledTitle: entity.lastDistilledTitle || null,
       lastVerifiedAt: entity.lastVerifiedAt
         ? entity.lastVerifiedAt.toISOString()
         : null,
@@ -182,13 +223,17 @@ export class CloudNotesIntegrationService implements OnModuleInit {
       : [];
 
     const now = new Date();
-    const resolvedNotebookId =
+    const validNotebookIds = new Set(notebooks.map((n) => n.id));
+    const fallbackDefaultNotebookId =
+      notebooks.find((n) => n.isDefault)?.id || notebooks[0]?.id || null;
+    const rawDefaultNotebookId =
       dto.defaultNotebookId !== undefined
         ? dto.defaultNotebookId || null
-        : existing?.defaultNotebookId ||
-          notebooks.find((n) => n.isDefault)?.id ||
-          notebooks[0]?.id ||
-          null;
+        : existing?.defaultNotebookId || null;
+    const resolvedNotebookId =
+      rawDefaultNotebookId && validNotebookIds.has(rawDefaultNotebookId)
+        ? rawDefaultNotebookId
+        : fallbackDefaultNotebookId;
 
     const record = existing || this.bindingRepo.create({ userId });
     record.baseUrl = normalizedBaseUrl;
@@ -201,6 +246,27 @@ export class CloudNotesIntegrationService implements OnModuleInit {
       dto.isEnabled !== undefined
         ? dto.isEnabled
         : (existing?.isEnabled ?? true);
+    if (dto.distillEnabled !== undefined) {
+      record.distillEnabled = dto.distillEnabled;
+    }
+    const rawDistillNotebookId =
+      dto.distillNotebookId !== undefined
+        ? dto.distillNotebookId || null
+        : existing?.distillNotebookId || null;
+    record.distillNotebookId =
+      rawDistillNotebookId && validNotebookIds.has(rawDistillNotebookId)
+        ? rawDistillNotebookId
+        : null;
+    if (dto.distillFolderName !== undefined) {
+      const cleanFolder = dto.distillFolderName.trim();
+      record.distillFolderName = cleanFolder || 'AI 记忆周报';
+    }
+    if (dto.distillWeekday !== undefined) {
+      record.distillWeekday = Math.max(
+        0,
+        Math.min(6, Math.floor(dto.distillWeekday)),
+      );
+    }
     record.lastVerifiedAt = now;
 
     const saved = await this.bindingRepo.save(record);
@@ -346,6 +412,146 @@ export class CloudNotesIntegrationService implements OnModuleInit {
       id: String(noteResp?.note?._id || noteResp?.note?.id || ''),
       title: noteResp?.note?.title || noteTitle,
     };
+  }
+
+  async findActiveBinding(
+    userId: string,
+  ): Promise<UserCloudNotesBinding | null> {
+    const binding = await this.bindingRepo.findOne({ where: { userId } });
+    if (!binding || !binding.isEnabled) {
+      return null;
+    }
+    return binding;
+  }
+
+  /**
+   * 实时调用云笔记 1024 维混合检索（用于对话「挂载我的云笔记」与工具查询）
+   */
+  async searchForUser(
+    userId: string,
+    params: {
+      query: string;
+      notebookId?: string;
+      limit?: number;
+      timeoutMs?: number;
+    },
+  ): Promise<CloudNotesSearchForUserResult> {
+    const binding = await this.findActiveBinding(userId);
+    if (!binding) {
+      return {
+        baseUrl: '',
+        citations: [],
+        warning: '尚未绑定或未启用囧人云笔记',
+      };
+    }
+
+    const cleanQuery = (params.query || '').trim();
+    if (!cleanQuery) {
+      return { baseUrl: binding.baseUrl, citations: [] };
+    }
+
+    const apiBase = resolveCloudNotesApiBase(
+      binding.baseUrl,
+      this.getNetworkRouteOptions(),
+    );
+
+    const resp = await requestCloudNotesApi<{
+      citations?: CloudNotesRagCitation[];
+    }>({
+      apiBase,
+      path: '/ai/rag/search',
+      method: 'POST',
+      patToken: binding.patToken,
+      body: {
+        query: cleanQuery,
+        scope: params.notebookId ? { notebookId: params.notebookId } : {},
+      },
+      timeoutMs: params.timeoutMs ?? 6000,
+    });
+
+    const limit = Math.max(1, Math.min(10, params.limit ?? 5));
+    const list = Array.isArray(resp?.citations)
+      ? resp.citations.slice(0, limit)
+      : [];
+
+    return {
+      baseUrl: binding.baseUrl,
+      citations: list,
+    };
+  }
+
+  /**
+   * 按 noteId 读取云笔记正文与 1-hop 出链/反链图谱上下文（强制服务端隔离加密安全箱）
+   */
+  async readNoteGraphForUser(
+    userId: string,
+    noteId: string,
+    timeoutMs = 6000,
+  ): Promise<CloudNotesGraphContextResponse> {
+    const binding = await this.requireActiveBinding(userId);
+    const cleanId = String(noteId || '').trim();
+    if (!cleanId) {
+      throw new BadRequestException('笔记 ID 不能为空');
+    }
+    const apiBase = resolveCloudNotesApiBase(
+      binding.baseUrl,
+      this.getNetworkRouteOptions(),
+    );
+    return requestCloudNotesApi<CloudNotesGraphContextResponse>({
+      apiBase,
+      path: `/notes/${encodeURIComponent(cleanId)}/graph-context`,
+      method: 'GET',
+      patToken: binding.patToken,
+      timeoutMs,
+    });
+  }
+
+  /**
+   * 通过云笔记 /notes/upsert 幂等创建、追加或覆盖更新正式笔记（供 Memory Vault 周报蒸馏等后台任务使用）
+   */
+  async upsertNoteForUser(
+    userId: string,
+    payload: {
+      notebookId?: string | null;
+      notebook?: string;
+      folder?: string;
+      title: string;
+      content: string;
+      mode?: 'append' | 'create' | 'overwrite';
+      clientId?: string;
+    },
+  ): Promise<CloudNotesUpsertNoteResponse> {
+    const binding = await this.requireActiveBinding(userId);
+    const apiBase = resolveCloudNotesApiBase(
+      binding.baseUrl,
+      this.getNetworkRouteOptions(),
+    );
+
+    const targetNotebookId =
+      (payload.notebookId || '').trim() || binding.defaultNotebookId || '';
+
+    const data = await requestCloudNotesApi<CloudNotesUpsertNoteResponse>({
+      apiBase,
+      path: '/notes/upsert',
+      method: 'POST',
+      patToken: binding.patToken,
+      body: {
+        ...(targetNotebookId ? { notebookId: targetNotebookId } : {}),
+        ...(payload.notebook ? { notebook: payload.notebook } : {}),
+        ...(payload.folder ? { folder: payload.folder } : {}),
+        title: payload.title,
+        content: payload.content,
+        mode: payload.mode || 'append',
+        ...(payload.clientId ? { clientId: payload.clientId } : {}),
+      },
+      timeoutMs: 15000,
+    });
+
+    await this.bindingRepo
+      .update({ id: binding.id }, { lastSyncedAt: new Date() })
+      .catch(() => undefined);
+
+    return data;
   }
 
   /**

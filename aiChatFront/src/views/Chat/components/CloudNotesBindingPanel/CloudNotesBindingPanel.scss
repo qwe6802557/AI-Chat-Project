@@ -121,6 +121,40 @@
   background: var(--erj-surface);
 }
 
+.distill-section-card {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--erj-border);
+  background: var(--erj-surface-subtle);
+  gap: 12px !important;
+
+  .distill-config-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .distill-action-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding-top: 2px;
+  }
+
+  .distill-last-hint {
+    font-size: 11.5px;
+    color: var(--erj-ink-muted);
+  }
+
+  .distill-btn-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+}
+
 .panel-actions-bar {
   display: flex;
   align-items: center;

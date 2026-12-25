@@ -243,6 +243,7 @@ export function createSessionControls(
       webSearch: hadWebSearch,
       fileIds,
       knowledgeBaseIds: overrideOptions?.knowledgeBaseIds ?? conversation.knowledgeBaseIds,
+      useCloudNotes: overrideOptions?.useCloudNotes ?? conversation.useCloudNotes,
       roleId: overrideOptions?.roleId,
       workflowId: overrideOptions?.workflowId,
     })
@@ -283,6 +284,7 @@ export function createSessionControls(
         serverFiles: nextQueued.serverFiles,
         webSearch: nextQueued.webSearch,
         knowledgeBaseIds: nextQueued.knowledgeBaseIds,
+        useCloudNotes: nextQueued.useCloudNotes,
         model: nextQueued.model,
       })
     }

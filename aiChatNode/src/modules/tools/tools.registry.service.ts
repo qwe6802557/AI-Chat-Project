@@ -8,6 +8,7 @@ import { ClockCalendarPlugin } from './plugins/clock-calendar.plugin';
 import { SpreadsheetInspectorPlugin } from './plugins/spreadsheet-inspector.plugin';
 import { SpreadsheetQueryPlugin } from './plugins/spreadsheet-query.plugin';
 import { PresentationGeneratorPlugin } from './plugins/presentation-generator.plugin';
+import { CloudNotesReadGraphPlugin } from './plugins/cloud-notes-read-graph.plugin';
 import type {
   IToolPlugin,
   ToolExecutionContext,
@@ -39,6 +40,8 @@ export class ToolRegistryService {
     private readonly spreadsheetQuery?: SpreadsheetQueryPlugin,
     @Optional()
     private readonly presentationGenerator?: PresentationGeneratorPlugin,
+    @Optional()
+    private readonly cloudNotesReadGraph?: CloudNotesReadGraphPlugin,
   ) {
     this.registerPlugin(this.codeInterpreter);
     this.registerPlugin(this.webSearch);
@@ -54,6 +57,9 @@ export class ToolRegistryService {
     }
     if (this.presentationGenerator) {
       this.registerPlugin(this.presentationGenerator);
+    }
+    if (this.cloudNotesReadGraph) {
+      this.registerPlugin(this.cloudNotesReadGraph);
     }
   }
 

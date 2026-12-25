@@ -64,4 +64,12 @@ export class UpdateSessionBodyDto {
   @IsArray({ message: 'knowledgeBaseIds 必须是数组' })
   @IsUUID('4', { each: true, message: 'knowledgeBaseIds 元素必须是 UUID' })
   knowledgeBaseIds?: string[];
+
+  @ApiProperty({
+    description: '是否开启实时挂载个人云笔记',
+    required: false,
+  })
+  @IsOptional()
+  @IsBoolean({ message: 'useCloudNotes 必须是布尔值' })
+  useCloudNotes?: boolean;
 }

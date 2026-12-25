@@ -5,6 +5,11 @@ import {
   type RagSearchResult,
 } from '../../knowledge-base/services/hybrid-rag.service';
 import { KnowledgeAssetService } from '../../knowledge-base/services/knowledge-asset.service';
+import { CloudNotesIntegrationService } from '../../cloud-notes-integration/cloud-notes-integration.service';
+import type {
+  CloudNotesGraphContextResponse,
+  CloudNotesRagCitation,
+} from '../../cloud-notes-integration/helpers/cloud-notes-client.helper';
 import type { SearchSource } from '../../web-search/types/web-search.types';
 import type { MultimodalContent } from '../types/completion.types';
 
@@ -21,6 +26,8 @@ export class ChatRagHydratorService {
     private readonly ragService: HybridRagService,
     @Optional()
     private readonly knowledgeAssetService?: KnowledgeAssetService,
+    @Optional()
+    private readonly cloudNotesIntegrationService?: CloudNotesIntegrationService,
   ) {}
 
   /** 剥离带过期时间的短期签名 URL，历史回放时基于稳定的 assetId 重新签发 */
@@ -174,6 +181,159 @@ export class ChatRagHydratorService {
       this.logger.warn(`知识库检索执行失败: ${msg}`);
       return { promptText: '', sources: [], visualParts: [] };
     }
+  }
+
+  /**
+   * 实时检索用户绑定的囧人云笔记（1024 维混合检索 + Top 2 笔记 1-hop 双链关联摘要）
+   */
+  async resolveCloudNotesContext(params: {
+    userId: string;
+    message: string;
+    enabled?: boolean;
+    citationOffset?: number;
+  }): Promise<{
+    promptText: string;
+    sources: SearchSource[];
+    rawCitations: CloudNotesRagCitation[];
+    graphMap: Map<string, CloudNotesGraphContextResponse>;
+    warning?: string;
+  }> {
+    if (!params.enabled || !this.cloudNotesIntegrationService) {
+      return {
+        promptText: '',
+        sources: [],
+        rawCitations: [],
+        graphMap: new Map(),
+      };
+    }
+
+    try {
+      const searchRes = await this.cloudNotesIntegrationService.searchForUser(
+        params.userId,
+        {
+          query: params.message,
+          limit: 5,
+          timeoutMs: 4500,
+        },
+      );
+
+      if (!searchRes.citations.length) {
+        return {
+          promptText: '',
+          sources: [],
+          rawCitations: [],
+          graphMap: new Map(),
+          warning: searchRes.warning,
+        };
+      }
+
+      const uniqueTopNoteIds = Array.from(
+        new Set(
+          searchRes.citations.map((c) => String(c.noteId)).filter(Boolean),
+        ),
+      ).slice(0, 2);
+
+      const graphMap = new Map<string, CloudNotesGraphContextResponse>();
+      if (uniqueTopNoteIds.length > 0) {
+        const settled = await Promise.allSettled(
+          uniqueTopNoteIds.map(async (noteId) => {
+            const graph =
+              await this.cloudNotesIntegrationService!.readNoteGraphForUser(
+                params.userId,
+                noteId,
+                2500,
+              );
+            return [noteId, graph] as const;
+          }),
+        );
+        for (const item of settled) {
+          if (item.status === 'fulfilled') {
+            graphMap.set(item.value[0], item.value[1]);
+          }
+        }
+      }
+
+      const offset = Math.max(0, params.citationOffset ?? 0);
+      const baseOrigin = (searchRes.baseUrl || '').replace(/\/+$/, '');
+      const sources: SearchSource[] = searchRes.citations.map((c, idx) => ({
+        id: offset + idx + 1,
+        title: c.noteTitle || '未命名云笔记',
+        url: baseOrigin
+          ? `${baseOrigin}/?noteId=${encodeURIComponent(c.noteId)}`
+          : '',
+        snippet: c.content,
+        sitename: `云笔记 · ${c.notebookName || '默认笔记本'}`,
+        score: c.similarity || c.score,
+        isKnowledgeBase: true,
+        isCloudNote: true,
+        cloudNoteId: String(c.noteId),
+        chunkId: String(c.chunkId || ''),
+        hitSource: 'hybrid',
+      }));
+
+      const promptText = this.buildCloudNotesContextPrompt(
+        searchRes.citations,
+        graphMap,
+        offset,
+      );
+      return {
+        promptText,
+        sources,
+        rawCitations: searchRes.citations,
+        graphMap,
+      };
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`云笔记实时挂载检索失败（已优雅降级）: ${msg}`);
+      return {
+        promptText: '',
+        sources: [],
+        rawCitations: [],
+        graphMap: new Map(),
+        warning: msg,
+      };
+    }
+  }
+
+  /** 构造云笔记实时检索 + 1-hop 双链关联上下文提示词 */
+  buildCloudNotesContextPrompt(
+    citations: CloudNotesRagCitation[],
+    graphMap: Map<string, CloudNotesGraphContextResponse>,
+    citationOffset = 0,
+  ): string {
+    const blocks = citations.map((c, i) => {
+      const indexNum = citationOffset + i + 1;
+      const simPct = Math.round((c.similarity || 0) * 100);
+      const graph = graphMap.get(String(c.noteId));
+      const linkHints: string[] = [];
+      if (graph?.outlinks?.length) {
+        linkHints.push(
+          `出链：${graph.outlinks
+            .slice(0, 4)
+            .map((l) => `[[${l.title}]](id:${l.id})`)
+            .join('、')}`,
+        );
+      }
+      if (graph?.backlinks?.length) {
+        linkHints.push(
+          `反链：${graph.backlinks
+            .slice(0, 4)
+            .map((l) => `[[${l.title}]](id:${l.id})`)
+            .join('、')}`,
+        );
+      }
+      const graphLine =
+        linkHints.length > 0 ? `\n[双链关联] ${linkHints.join(' | ')}` : '';
+      return `[${indexNum}] 《${c.noteTitle}》(noteId: ${c.noteId} | ${c.notebookName} | 路径: ${c.headerPath} | 相似度 ${simPct}%)${graphLine}\n${c.content}`;
+    });
+
+    return `【个人云笔记实时检索资料（含双链关联）】：
+以下是实时检索自用户个人云笔记（非加密区）的最新高相关片段：
+${blocks.join('\n\n')}
+
+【云笔记使用指引】：
+1. 优先结合上述真实笔记片段作答，并在引用论断处使用角标 [${citationOffset + 1}] 等标注来源；
+2. 若切片内容不足或需要展开某个关联双链笔记，可调用工具 cloud_notes_read_graph(noteId) 读取完整正文与 1-hop 图谱上下文。`;
   }
 
   /** 构造 RAG 结构化上下文与防幻觉指令 */

@@ -8,6 +8,10 @@ import {
   deleteDailyMemory,
   triggerDistillMemories,
 } from '@/api/memory'
+import {
+  triggerCloudNotesDistill,
+  type TriggerCloudNotesDistillResult,
+} from '@/api/cloud-notes'
 import type { AgentCoreProfile, AgentDailyMemory, MemoryCategory } from '@/interface/memory'
 import { getErrorMessage } from './MemoryVaultDrawer.types'
 
@@ -32,6 +36,10 @@ export function useMemoryVaultDrawer(
   const profileLoading = ref(false)
   const isSavingProfile = ref(false)
   const isDistilling = ref(false)
+  const isPreviewingCloudDistill = ref(false)
+  const isWritingCloudDistill = ref(false)
+  const cloudDistillPreviewOpen = ref(false)
+  const cloudDistillPreviewResult = ref<TriggerCloudNotesDistillResult | null>(null)
 
   // Layer 2 日常情境记忆状态
   const dailyList = ref<AgentDailyMemory[]>([])
@@ -174,6 +182,50 @@ export function useMemoryVaultDrawer(
     }
   }
 
+  const handleOpenCloudDistillPreview = async () => {
+    if (isPreviewingCloudDistill.value) return
+    isPreviewingCloudDistill.value = true
+    try {
+      const res = await triggerCloudNotesDistill({ days: 7, dryRun: true })
+      if (res.data?.skipped) {
+        message.info(res.data.reason || '近 7 天暂无可沉淀的记忆与对话')
+        return
+      }
+      cloudDistillPreviewResult.value = res.data || null
+      cloudDistillPreviewOpen.value = Boolean(res.data)
+    } catch (err: unknown) {
+      message.error('生成周报预览失败: ' + getErrorMessage(err))
+    } finally {
+      isPreviewingCloudDistill.value = false
+    }
+  }
+
+  const handleConfirmCloudDistillWrite = async () => {
+    if (isWritingCloudDistill.value) return
+    isWritingCloudDistill.value = true
+    try {
+      const res = await triggerCloudNotesDistill({
+        days: 7,
+        dryRun: false,
+        title: cloudDistillPreviewResult.value?.title,
+        markdown: cloudDistillPreviewResult.value?.markdown,
+      })
+      if (res.data?.skipped) {
+        message.info(res.data.reason || '近 7 天暂无可沉淀的记忆与对话')
+        cloudDistillPreviewOpen.value = false
+        return
+      }
+      cloudDistillPreviewOpen.value = false
+      message.success(
+        `已归档周报《${res.data?.title || 'AI 记忆周报'}》至云笔记`,
+      )
+    } catch (err: unknown) {
+      message.error('写入云笔记失败: ' + getErrorMessage(err))
+    } finally {
+      isWritingCloudDistill.value = false
+    }
+  }
+
   watch(searchKeyword, () => {
     if (!visible.value) return
     if (searchDebounceTimer) {
@@ -211,6 +263,10 @@ export function useMemoryVaultDrawer(
     profileLoading,
     isSavingProfile,
     isDistilling,
+    isPreviewingCloudDistill,
+    isWritingCloudDistill,
+    cloudDistillPreviewOpen,
+    cloudDistillPreviewResult,
     dailyList,
     dailyTotal,
     dailyLoading,
@@ -228,5 +284,7 @@ export function useMemoryVaultDrawer(
     handleSaveProfile,
     handleDeleteMemory,
     handleDistill,
+    handleOpenCloudDistillPreview,
+    handleConfirmCloudDistillWrite,
   }
 }

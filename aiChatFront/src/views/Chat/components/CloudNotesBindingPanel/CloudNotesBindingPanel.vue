@@ -97,6 +97,72 @@
             <a-switch v-model:checked="form.isEnabled" />
           </div>
         </div>
+
+        <div class="field-block is-full distill-section-card">
+          <div class="toggle-line">
+            <div>
+              <div class="field-label">热 / 冷记忆周度自动蒸馏（每周日 22:00）</div>
+              <div class="field-hint">
+                由后台 Worker 按周将 Memory Vault 情境记忆与高价值对话提炼为结构化 Markdown 周报，幂等归档至云笔记。
+              </div>
+            </div>
+            <a-switch v-model:checked="form.distillEnabled" :disabled="!bound" />
+          </div>
+
+          <div class="distill-config-grid">
+            <div class="field-block">
+              <label class="field-label">周报目标笔记本</label>
+              <a-select
+                v-model:value="form.distillNotebookId"
+                allow-clear
+                :loading="notebooksLoading"
+                :disabled="!bound && notebooks.length === 0"
+                placeholder="留空则写入上方默认正式笔记本"
+              >
+                <a-select-option
+                  v-for="nb in notebooks"
+                  :key="nb.id"
+                  :value="nb.id"
+                >
+                  {{ nb.name }}{{ nb.isDefault ? '（默认）' : '' }}
+                </a-select-option>
+              </a-select>
+            </div>
+
+            <div class="field-block">
+              <label class="field-label">目标文件夹名称</label>
+              <a-input
+                v-model:value="form.distillFolderName"
+                :maxlength="64"
+                placeholder="AI 记忆周报"
+              />
+            </div>
+          </div>
+
+          <div v-if="bound" class="distill-action-row">
+            <span class="distill-last-hint">
+              最近周报：{{ binding?.lastDistilledTitle ? `${binding.lastDistilledTitle} (${formatDateTime(binding.lastDistilledAt)})` : '尚未生成' }}
+            </span>
+            <div class="distill-btn-group">
+              <a-button
+                size="small"
+                :loading="previewingDistill"
+                @click="handlePreviewDistill"
+              >
+                预览近 7 天周报
+              </a-button>
+              <a-button
+                size="small"
+                type="primary"
+                ghost
+                :loading="submittingDistill"
+                @click="handleConfirmDistillWrite"
+              >
+                立即蒸馏写入
+              </a-button>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div class="panel-actions-bar">
@@ -132,11 +198,20 @@
         <div><code>/note 标题（换行）正文</code> — 直接在默认非加密笔记本创建正式笔记</div>
       </div>
     </div>
+
+    <CloudNotesDistillPreviewModal
+      :open="distillPreviewOpen"
+      :submitting="submittingDistill"
+      :result="distillPreviewResult"
+      @confirm="handleConfirmDistillWrite"
+      @cancel="distillPreviewOpen = false"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { CheckCircle2, Link2 } from 'lucide-vue-next'
+import CloudNotesDistillPreviewModal from '../CloudNotesDistillPreviewModal'
 import { useCloudNotesBindingPanel } from './CloudNotesBindingPanel'
 import type { CloudNotesBindingPanelProps } from './CloudNotesBindingPanel.types'
 
@@ -151,12 +226,18 @@ const {
   saving,
   unbinding,
   notebooksLoading,
+  previewingDistill,
+  submittingDistill,
+  distillPreviewOpen,
+  distillPreviewResult,
   bound,
   binding,
   notebooks,
   form,
   handleSaveBinding,
   handleUnbind,
+  handlePreviewDistill,
+  handleConfirmDistillWrite,
   formatDateTime,
 } = useCloudNotesBindingPanel(props)
 </script>

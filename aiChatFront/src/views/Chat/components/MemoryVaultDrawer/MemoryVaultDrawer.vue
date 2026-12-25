@@ -44,15 +44,29 @@
             </button>
           </div>
 
-          <button
-            type="button"
-            class="distill-btn"
-            :disabled="isDistilling"
-            @click="handleDistill"
-          >
-            <SyncOutlined :spin="isDistilling" class="distill-icon" />
-            <span>{{ isDistilling ? '正在蒸馏...' : '增量蒸馏' }}</span>
-          </button>
+          <div class="vault-action-btns">
+            <button
+              type="button"
+              class="cloud-distill-btn"
+              :disabled="isPreviewingCloudDistill || isWritingCloudDistill"
+              title="将近 7 天记忆与高价值对话蒸馏为周报并归档至囧人云笔记"
+              @click="handleOpenCloudDistillPreview"
+            >
+              <BookOutlined v-if="!isPreviewingCloudDistill" />
+              <LoadingOutlined v-else spin />
+              <span>{{ isPreviewingCloudDistill ? '提炼中...' : '沉淀云笔记' }}</span>
+            </button>
+
+            <button
+              type="button"
+              class="distill-btn"
+              :disabled="isDistilling"
+              @click="handleDistill"
+            >
+              <SyncOutlined :spin="isDistilling" class="distill-icon" />
+              <span>{{ isDistilling ? '正在蒸馏...' : '增量蒸馏' }}</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -267,15 +281,24 @@
         </div>
       </div>
     </div>
+
+    <CloudNotesDistillPreviewModal
+      :open="cloudDistillPreviewOpen"
+      :submitting="isWritingCloudDistill"
+      :result="cloudDistillPreviewResult"
+      @confirm="handleConfirmCloudDistillWrite"
+      @cancel="cloudDistillPreviewOpen = false"
+    />
   </a-drawer>
 </template>
 
 <script setup lang="ts">
 /**
  * 记忆工坊侧边抽屉组件
- * 支持长期核心画像查看与纠偏、日常情境记忆语义检索/手动录入/一键遗忘、手动增量蒸馏
+ * 支持长期核心画像查看与纠偏、日常情境记忆语义检索/手动录入/一键遗忘、手动增量蒸馏与云笔记周报沉淀
  */
 import {
+  BookOutlined,
   CloseOutlined,
   SyncOutlined,
   LoadingOutlined,
@@ -284,6 +307,7 @@ import {
   SearchOutlined,
   PlusOutlined,
 } from '@ant-design/icons-vue'
+import CloudNotesDistillPreviewModal from '../CloudNotesDistillPreviewModal'
 import {
   CREATE_CATEGORY_OPTIONS,
   CATEGORY_OPTIONS,
@@ -313,6 +337,10 @@ const {
   profileLoading,
   isSavingProfile,
   isDistilling,
+  isPreviewingCloudDistill,
+  isWritingCloudDistill,
+  cloudDistillPreviewOpen,
+  cloudDistillPreviewResult,
   dailyList,
   dailyTotal,
   dailyLoading,
@@ -330,6 +358,8 @@ const {
   handleSaveProfile,
   handleDeleteMemory,
   handleDistill,
+  handleOpenCloudDistillPreview,
+  handleConfirmCloudDistillWrite,
 } = useMemoryVaultDrawer(props, (val) => emit('update:open', val))
 </script>
 

@@ -10,4 +10,7 @@ export interface CloudNotesBindingFormState {
   defaultStorageType: CloudNotesStorageType
   defaultNotebookId: string | undefined
   isEnabled: boolean
+  distillEnabled: boolean
+  distillNotebookId: string | undefined
+  distillFolderName: string
 }

@@ -2,10 +2,13 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsBoolean,
   IsIn,
+  IsInt,
   IsObject,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
+  Min,
   MinLength,
 } from 'class-validator';
 import type { CloudNotesStorageType } from '../entities/user-cloud-notes-binding.entity';
@@ -53,6 +56,93 @@ export class UpsertCloudNotesBindingDto {
   @IsOptional()
   @IsBoolean()
   isEnabled?: boolean;
+
+  @ApiPropertyOptional({
+    description: '是否启用每周自动将 Memory Vault 热记忆蒸馏归档至云笔记',
+    default: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  distillEnabled?: boolean;
+
+  @ApiPropertyOptional({
+    description: '自动蒸馏周报的目标笔记本 ID（留空回退默认正式笔记本）',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  distillNotebookId?: string | null;
+
+  @ApiPropertyOptional({
+    description: '自动蒸馏周报的目标文件夹名称（默认 AI 记忆周报）',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  distillFolderName?: string;
+
+  @ApiPropertyOptional({
+    description: '每周触发日（0=周日 .. 6=周六，默认 0）',
+    default: 0,
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(6)
+  distillWeekday?: number;
+}
+
+export class TriggerCloudNotesDistillDto {
+  @ApiPropertyOptional({
+    description: '回溯统计天数（1-30，默认 7 天）',
+    default: 7,
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(30)
+  days?: number;
+
+  @ApiPropertyOptional({
+    description: '覆盖本次写入的目标笔记本 ID',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  notebookId?: string;
+
+  @ApiPropertyOptional({
+    description: '覆盖本次写入的目标文件夹名',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  folderName?: string;
+
+  @ApiPropertyOptional({
+    description: '仅生成预览 Markdown 而不写入云笔记',
+    default: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  dryRun?: boolean;
+
+  @ApiPropertyOptional({
+    description: '直写已确认预览的周报标题（仅在 dryRun=false 时生效）',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  title?: string;
+
+  @ApiPropertyOptional({
+    description:
+      '直写已确认预览的 Markdown 正文（仅在 dryRun=false 时生效，避免重复调用大模型）',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(180000)
+  markdown?: string;
 }
 
 export class PushToCloudNotesDto {
