@@ -30,7 +30,7 @@
 .distill-preview-markdown {
   margin: 0;
   padding: 12px 14px;
-  max-height: 400px;
+  max-height: min(52vh, 400px);
   overflow-y: auto;
   border-radius: 8px;
   border: 1px solid #e2e8f0;

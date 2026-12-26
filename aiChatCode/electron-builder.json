@@ -2,6 +2,12 @@
   "appId": "site.erjchat.code",
   "productName": "ERJ Code",
   "copyright": "Copyright © 2026 ERJ Chat",
+  "protocols": [
+    {
+      "name": "ERJ Code Protocol",
+      "schemes": ["erjcode"]
+    }
+  ],
   "asar": true,
   "npmRebuild": false,
   "compression": "maximum",

@@ -15,6 +15,7 @@ import { useSshStore } from '@/stores/ssh'
 import { useTerminalStore } from '@/stores/terminal'
 import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
+import { useCloudNotesDeepLink } from './composables/useCloudNotesDeepLink'
 
 export type WorkbenchResizeTarget = 'left' | 'bento' | 'splitAgent'
 
@@ -41,6 +42,7 @@ export function useWorkbenchView(agentPanelRef: Ref<AgentPanelExposed | null>) {
   const workspaceStore = useWorkspaceStore()
   const terminalStore = useTerminalStore()
   const layoutStore = useWorkbenchLayoutStore()
+  const { bindDeepLinkListener } = useCloudNotesDeepLink(agentPanelRef)
 
   const leftHubWidth = ref(236)
   const bentoDeckWidth = ref(252)
@@ -71,6 +73,7 @@ export function useWorkbenchView(agentPanelRef: Ref<AgentPanelExposed | null>) {
   let unsubscribeReconnected: (() => void) | null = null
   let unsubscribeRuntimeStatus: (() => void) | null = null
   let unsubscribeUpdateProgress: (() => void) | null = null
+  let unsubscribeDeepLink: (() => void) | null = null
   let silentUpdateTimer: ReturnType<typeof setTimeout> | null = null
 
   const isNarrowViewport = computed(() => viewportWidth.value < 1040)
@@ -345,6 +348,7 @@ export function useWorkbenchView(agentPanelRef: Ref<AgentPanelExposed | null>) {
       void ecosystemStore.syncAll().catch(() => undefined)
       await agentStore.refreshSessions().catch(() => undefined)
       await agentStore.syncActiveRunsFromRuntime().catch(() => undefined)
+      unsubscribeDeepLink = await bindDeepLinkListener()
 
       unsubscribeUpdateProgress = appUpdateStore.bindProgressListener()
       silentUpdateTimer = setTimeout(() => {
@@ -366,6 +370,7 @@ export function useWorkbenchView(agentPanelRef: Ref<AgentPanelExposed | null>) {
     unsubscribeReconnected?.()
     unsubscribeRuntimeStatus?.()
     unsubscribeUpdateProgress?.()
+    unsubscribeDeepLink?.()
     if (silentUpdateTimer) {
       clearTimeout(silentUpdateTimer)
       silentUpdateTimer = null

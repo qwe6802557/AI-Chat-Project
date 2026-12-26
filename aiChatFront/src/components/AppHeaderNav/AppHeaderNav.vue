@@ -13,6 +13,8 @@
         <Menu :size="16" :stroke-width="1.6" aria-hidden="true" />
       </button>
 
+      <AppMatrixSwitcher />
+
       <button type="button" class="brand-title" aria-label="返回对话工作台" @click="router.push('/chat')">
         <BrandLogoMark size="sm" />
         <span class="brand-version-pill">v1.5</span>
@@ -135,6 +137,7 @@ import AccountModal from '@/views/Chat/components/AccountModal'
 import AssistantChannelModal from '../AssistantChannelModal'
 import BrandLogoMark from '../BrandLogoMark.vue'
 import ModelManageModal from '../ModelManageModal'
+import AppMatrixSwitcher from './components/AppMatrixSwitcher'
 import {
   useAppHeaderNav,
   WORKBENCH_NAV_ITEMS,

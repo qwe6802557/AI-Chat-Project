@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
+import type { ErjCodeDeepLinkPayload } from './deep-link.parser'
 import type {
   DesktopUpdateDownloadPayload,
   DesktopUpdateDownloadResult,
@@ -110,6 +111,19 @@ const erjCodeAPI = {
     ipcRenderer.invoke('erj-code:save-markdown-file', payload),
   revealInFolder: (dirPath: string): Promise<{ opened: boolean; error?: string }> =>
     ipcRenderer.invoke('erj-code:reveal-in-folder', dirPath),
+  consumePendingDeepLink: (): Promise<ErjCodeDeepLinkPayload | null> =>
+    ipcRenderer.invoke('erj-code:consume-deep-link'),
+  onDeepLinkTask: (
+    listener: (payload: ErjCodeDeepLinkPayload) => void,
+  ): (() => void) => {
+    const handler = (_ipcEvent: IpcRendererEvent, payload: ErjCodeDeepLinkPayload) => {
+      listener(payload)
+    }
+    ipcRenderer.on('erj-code:deep-link-task', handler)
+    return () => {
+      ipcRenderer.off('erj-code:deep-link-task', handler)
+    }
+  },
   onUpdateProgress: (
     listener: (event: DesktopUpdateProgressEvent) => void,
   ): (() => void) => {

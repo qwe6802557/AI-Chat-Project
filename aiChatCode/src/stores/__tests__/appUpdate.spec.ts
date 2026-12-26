@@ -76,6 +76,8 @@ describe('useAppUpdateStore', () => {
       openExternalUrl: vi.fn().mockResolvedValue(true),
       saveMarkdownFile: vi.fn().mockResolvedValue({ saved: false }),
       revealInFolder: vi.fn().mockResolvedValue({ opened: true }),
+      consumePendingDeepLink: vi.fn().mockResolvedValue(null),
+      onDeepLinkTask: vi.fn(() => () => undefined),
       onUpdateProgress: vi.fn((cb) => {
         progressListener = cb
         return () => {

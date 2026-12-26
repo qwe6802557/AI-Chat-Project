@@ -17,6 +17,11 @@ import {
   type UtilityProcess,
 } from 'electron'
 import {
+  findErjCodeDeepLinkInArgv,
+  parseErjCodeDeepLink,
+  type ErjCodeDeepLinkPayload,
+} from './deep-link.parser'
+import {
   attachSecretCipherHost,
   createSafeStorageCipher,
   EncryptedSecretFileVault,
@@ -44,6 +49,7 @@ const DARK_CHROME_BG = '#111015'
 
 const MAX_RUNTIME_AUTO_RESTARTS = 5
 const CRASH_WINDOW_MS = 30_000
+const DEEP_LINK_SCHEME = 'erjcode'
 
 let mainWindow: BrowserWindow | null = null
 let runtimeProcess: UtilityProcess | null = null
@@ -52,6 +58,67 @@ let currentLogicalZoom = 1
 let isShuttingDown = false
 let runtimeRestartTimer: ReturnType<typeof setTimeout> | null = null
 let runtimeCrashTimestamps: number[] = []
+let pendingDeepLinkTask: ErjCodeDeepLinkPayload | null = findErjCodeDeepLinkInArgv(process.argv)
+let deepLinkRendererReady = false
+
+function focusMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  if (mainWindow.isMinimized()) {
+    mainWindow.restore()
+  }
+  mainWindow.show()
+  mainWindow.focus()
+}
+
+/**
+ * 分发合法的 erjcode:// Deep Link 载荷：窗口未就绪时暂存待消费，已就绪时直接推送
+ */
+function dispatchDeepLinkPayload(payload: ErjCodeDeepLinkPayload | null): void {
+  if (!payload) return
+  focusMainWindow()
+  if (
+    deepLinkRendererReady &&
+    mainWindow &&
+    !mainWindow.isDestroyed() &&
+    !mainWindow.webContents.isLoadingMainFrame()
+  ) {
+    mainWindow.webContents.send('erj-code:deep-link-task', payload)
+    return
+  }
+  pendingDeepLinkTask = payload
+}
+
+function registerProtocolClient(): void {
+  if (process.defaultApp && process.argv.length >= 2) {
+    app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME, process.execPath, [
+      path.resolve(process.argv[1]),
+    ])
+    return
+  }
+  app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME)
+}
+
+const hasSingleInstanceLock = app.requestSingleInstanceLock()
+if (!hasSingleInstanceLock) {
+  app.quit()
+} else {
+  app.on('second-instance', (_event, commandLine) => {
+    const incoming = findErjCodeDeepLinkInArgv(commandLine)
+    if (incoming) {
+      dispatchDeepLinkPayload(incoming)
+      return
+    }
+    focusMainWindow()
+  })
+}
+
+app.on('open-url', (event, rawUrl) => {
+  event.preventDefault()
+  const incoming = parseErjCodeDeepLink(rawUrl)
+  if (incoming) {
+    dispatchDeepLinkPayload(incoming)
+  }
+})
 
 function clampLogicalZoom(value: number): number {
   return Math.min(MAX_LOGICAL_ZOOM, Math.max(MIN_LOGICAL_ZOOM, Math.round(value * 100) / 100))
@@ -276,6 +343,13 @@ function registerIpcHandlers(): void {
       return true
     }
     return false
+  })
+
+  ipcMain.handle('erj-code:consume-deep-link', (): ErjCodeDeepLinkPayload | null => {
+    deepLinkRendererReady = true
+    const current = pendingDeepLinkTask
+    pendingDeepLinkTask = null
+    return current
   })
 
   ipcMain.handle('erj-code:save-credentials', async (_event, token: string) => {
@@ -617,12 +691,19 @@ function createMainWindow(): void {
     void mainWindow.loadFile(path.join(RENDERER_DIST, 'index.html'))
   }
 
+  mainWindow.webContents.on('did-start-loading', () => {
+    deepLinkRendererReady = false
+  })
+
   mainWindow.on('closed', () => {
+    deepLinkRendererReady = false
     mainWindow = null
   })
 }
 
 app.whenReady().then(() => {
+  if (!hasSingleInstanceLock) return
+  registerProtocolClient()
   // 统一修正 file:// 协议下访问本地或线上后端时的 Origin 头
   session.defaultSession.webRequest.onBeforeSendHeaders(
     {

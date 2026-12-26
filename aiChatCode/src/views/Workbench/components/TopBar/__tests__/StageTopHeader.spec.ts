@@ -168,6 +168,8 @@ describe('StageTopHeader', () => {
       openExternalUrl: vi.fn(),
       saveMarkdownFile: vi.fn(),
       revealInFolder: vi.fn(),
+      consumePendingDeepLink: vi.fn().mockResolvedValue(null),
+      onDeepLinkTask: vi.fn(() => () => undefined),
       onUpdateProgress: vi.fn(() => () => undefined),
     }
 

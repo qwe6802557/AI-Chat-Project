@@ -1,5 +1,9 @@
 import type { Logger } from '@nestjs/common';
 import { spawn } from 'child_process';
+import { randomUUID } from 'crypto';
+import * as fs from 'fs/promises';
+import * as os from 'os';
+import * as path from 'path';
 
 /**
  * 格式化 Edge-TTS 异常为友好中文提示，避免暴露 Python 堆栈
@@ -53,13 +57,19 @@ export async function synthesizeWithEdgeTts(params: {
   const chosenVoice =
     voiceId && voiceId.includes('Neural') ? voiceId : 'zh-CN-XiaoxiaoNeural';
 
+  const tempTextPath = path.join(
+    os.tmpdir(),
+    `erj-edge-tts-${randomUUID()}.txt`,
+  );
+  await fs.writeFile(tempTextPath, text, 'utf8');
+
   const executeOnce = (voiceToUse: string): Promise<void> => {
     return new Promise((resolve, reject) => {
       const isWindows = process.platform === 'win32';
       const cmd = isWindows ? 'edge-tts.exe' : 'edge-tts';
       const args = [
-        '--text',
-        text,
+        '--file',
+        tempTextPath,
         '--voice',
         voiceToUse,
         '--rate',
@@ -67,10 +77,16 @@ export async function synthesizeWithEdgeTts(params: {
         '--write-media',
         targetPath,
       ];
+      const spawnEnv = {
+        ...process.env,
+        PYTHONUTF8: '1',
+        PYTHONIOENCODING: 'utf-8',
+      };
 
       const child = spawn(cmd, args, {
         windowsHide: true,
         shell: false,
+        env: spawnEnv,
       });
 
       let stderr = '';
@@ -84,7 +100,10 @@ export async function synthesizeWithEdgeTts(params: {
         );
         const pyCmd = isWindows ? 'python' : 'python3';
         const pyArgs = ['-m', 'edge_tts', ...args];
-        const pyChild = spawn(pyCmd, pyArgs, { windowsHide: true });
+        const pyChild = spawn(pyCmd, pyArgs, {
+          windowsHide: true,
+          env: spawnEnv,
+        });
         let pyStderr = '';
         pyChild.stderr.on('data', (chunk: Buffer) => {
           pyStderr += chunk.toString();
@@ -126,5 +145,7 @@ export async function synthesizeWithEdgeTts(params: {
       return;
     }
     throw err;
+  } finally {
+    await fs.unlink(tempTextPath).catch(() => undefined);
   }
 }
