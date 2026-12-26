@@ -1,4 +1,4 @@
-import { nextTick, type Ref } from 'vue'
+import { nextTick, ref, watch, type Ref } from 'vue'
 import { message } from 'ant-design-vue'
 import type { ErjCodeDeepLinkPayload } from '../../../../electron/deep-link.parser'
 import type { McpServerRuntimeState } from '../../../../electron/ipc/protocol'
@@ -75,6 +75,78 @@ export function buildCloudNotesDeepLinkPrompt(
 export function useCloudNotesDeepLink(agentPanelRef: Ref<AgentPanelExposed | null>) {
   const ecosystemStore = useEcosystemStore()
   const layoutStore = useWorkbenchLayoutStore()
+  const pendingUnboundPayload = ref<ErjCodeDeepLinkPayload | null>(null)
+  let isResumingPending = false
+
+  const applyPromptOnWorkbench = async (prompt: string): Promise<void> => {
+    if (layoutStore.viewMode === 'plugins') {
+      layoutStore.switchToOverview()
+      await nextTick()
+    }
+    agentPanelRef.value?.applyStarterPrompt(prompt)
+  }
+
+  const loadNoteAndFillPrompt = async (
+    server: McpServerRuntimeState,
+    payload: ErjCodeDeepLinkPayload,
+  ): Promise<void> => {
+    if (!payload.noteId) return
+    const resourceUri = `cloudnotes://note/${payload.noteId}`
+    try {
+      const res = await ecosystemStore.readMcpResource(server.config.id, resourceUri)
+      const markdown = res.items
+        .map((item) => item.text || '')
+        .filter(Boolean)
+        .join('\n\n')
+        .trim()
+
+      if (markdown) {
+        await applyPromptOnWorkbench(buildCloudNotesDeepLinkPrompt(payload, markdown))
+        message.success(
+          `已通过云笔记 MCP 自动加载《${payload.title || '需求文档'}》及 1-hop 双链上下文`,
+        )
+        return
+      }
+      await applyPromptOnWorkbench(buildCloudNotesDeepLinkPrompt(payload))
+      message.warning('云笔记 MCP 返回空正文，已回填工具指令以便继续读取')
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : '读取 MCP 笔记资源失败'
+      message.warning(`云笔记 MCP 读取失败（${reason}），已回填工具指令以便重试`)
+      await applyPromptOnWorkbench(buildCloudNotesDeepLinkPrompt(payload))
+    }
+  }
+
+  // 用户在 MCP 面板完成云笔记绑定并连上后，自动续接先前挂起的 Deep Link 任务
+  watch(
+    () => ecosystemStore.mcpServers,
+    (servers) => {
+      const pending = pendingUnboundPayload.value
+      if (!pending || isResumingPending) return
+      const connected = findCloudNotesMcpServer(servers, pending.endpoint)
+      if (!connected || connected.status !== 'connected') return
+      isResumingPending = true
+      pendingUnboundPayload.value = null
+      void loadNoteAndFillPrompt(connected, pending).finally(() => {
+        isResumingPending = false
+      })
+    },
+    { deep: true },
+  )
+
+  // 未完成绑定却手动离开插件页时，在 AgentTaskPanel 重新挂载后回填降级指令防止任务丢失
+  watch(
+    () => layoutStore.viewMode,
+    (mode, prevMode) => {
+      const pending = pendingUnboundPayload.value
+      if (!pending || isResumingPending) return
+      if (prevMode === 'plugins' && mode !== 'plugins') {
+        pendingUnboundPayload.value = null
+        void nextTick().then(() => {
+          agentPanelRef.value?.applyStarterPrompt(buildCloudNotesDeepLinkPrompt(pending))
+        })
+      }
+    },
+  )
 
   const handleDeepLinkPayload = async (payload: ErjCodeDeepLinkPayload): Promise<void> => {
     if (!payload) return
@@ -86,10 +158,7 @@ export function useCloudNotesDeepLink(agentPanelRef: Ref<AgentPanelExposed | nul
     }
     if (payload.action !== 'task' || !payload.noteId) return
 
-    if (layoutStore.viewMode === 'plugins') {
-      layoutStore.switchToOverview()
-      await nextTick()
-    }
+    pendingUnboundPayload.value = null
 
     if (ecosystemStore.mcpServers.length === 0) {
       await ecosystemStore.syncAll().catch(() => undefined)
@@ -103,33 +172,11 @@ export function useCloudNotesDeepLink(agentPanelRef: Ref<AgentPanelExposed | nul
     }
 
     if (server && server.status === 'connected') {
-      const resourceUri = `cloudnotes://note/${payload.noteId}`
-      try {
-        const res = await ecosystemStore.readMcpResource(server.config.id, resourceUri)
-        const markdown = res.items
-          .map((item) => item.text || '')
-          .filter(Boolean)
-          .join('\n\n')
-          .trim()
-
-        if (markdown) {
-          agentPanelRef.value?.applyStarterPrompt(
-            buildCloudNotesDeepLinkPrompt(payload, markdown),
-          )
-          message.success(
-            `已通过云笔记 MCP 自动加载《${payload.title || '需求文档'}》及 1-hop 双链上下文`,
-          )
-          return
-        }
-      } catch (err) {
-        const reason = err instanceof Error ? err.message : '读取 MCP 笔记资源失败'
-        message.warning(`云笔记 MCP 读取失败（${reason}），已回填工具指令以便重试`)
-        agentPanelRef.value?.applyStarterPrompt(buildCloudNotesDeepLinkPrompt(payload))
-        return
-      }
+      await loadNoteAndFillPrompt(server, payload)
+      return
     }
 
-    agentPanelRef.value?.applyStarterPrompt(buildCloudNotesDeepLinkPrompt(payload))
+    pendingUnboundPayload.value = payload
     layoutStore.openMcpModal('mcp')
     message.warning(
       '已接收云笔记派发任务，但尚未连接 cloud-notes MCP 服务；请先在 MCP 面板使用预设完成绑定',

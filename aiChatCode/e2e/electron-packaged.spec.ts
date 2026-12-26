@@ -22,6 +22,11 @@ interface LocalMockServer {
   close: () => Promise<void>
 }
 
+interface CloudNotesMockMcpServer extends LocalMockServer {
+  token: string
+  getReadResourceUris: () => string[]
+}
+
 interface DesktopHarness {
   page: Page
   mode: 'electron' | 'cdp'
@@ -969,6 +974,246 @@ async function startLocalMcpHttpServer(): Promise<LocalMockServer> {
 }
 
 /**
+ * 启动与生产 cloud-notes-node/src/routes/mcp.js 契约一致的无状态 Streamable HTTP MCP 服务端，
+ * 校验 PAT Bearer 鉴权、GET 405 无状态约束、5 工具 + 2 资源模板与 1-hop 双链正文读取
+ */
+async function startCloudNotesMcpServer(
+  expectedToken = 'cn_pat_e2e_token_2026',
+): Promise<CloudNotesMockMcpServer> {
+  const readResourceUris: string[] = []
+  const noteFixtures: Record<string, string> = {
+    '6aa7a4916dabf8ff7ce16740': [
+      '# 全栈架构闭环方案',
+      '',
+      '## 核心需求',
+      '- 严禁 TypeORM 开启 synchronize: true，所有表结构变更均需幂等 Migration。',
+      '- 打通云笔记 /erjcode 与 ERJ Code erjcode://task 双链自动载入。',
+      '',
+      '## 1-hop 关联笔记',
+      '- 出链：[[AI-Chat 重型工具统一网关设计]]',
+      '- 反链：[[ERJ Code 桌面端安全基线]]',
+    ].join('\n'),
+    '6aa7a4916dabf8ff7ce16741': [
+      '# 阶段三真机回归清单',
+      '',
+      '## 验收项',
+      '- 二次热启动 Deep Link 自动切出插件全舞台并更新输入框上下文。',
+      '- 1-hop 反链：[[全栈架构闭环方案]]',
+    ].join('\n'),
+  }
+
+  const readJson = async (req: http.IncomingMessage): Promise<Record<string, unknown>> => {
+    const chunks: Buffer[] = []
+    for await (const chunk of req) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
+    }
+    const raw = Buffer.concat(chunks).toString('utf8')
+    return raw ? (JSON.parse(raw) as Record<string, unknown>) : {}
+  }
+
+  const server: Server = http.createServer(async (req, res) => {
+    if (req.url !== '/api/mcp') {
+      res.writeHead(404).end('not found')
+      return
+    }
+    if (req.headers.authorization !== `Bearer ${expectedToken}`) {
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ code: 401, message: '未授权的云笔记 PAT' }))
+      return
+    }
+    if (req.method === 'GET') {
+      res.writeHead(405, { Allow: 'POST, DELETE', 'Content-Type': 'application/json' })
+      res.end(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id: null,
+          error: { code: -32000, message: 'Stateless MCP server does not support GET SSE' },
+        }),
+      )
+      return
+    }
+    if (req.method === 'DELETE') {
+      res.writeHead(204).end()
+      return
+    }
+    if (req.method !== 'POST') {
+      res.writeHead(405).end()
+      return
+    }
+
+    const msg = await readJson(req)
+    const id = msg.id ?? null
+    const method = String(msg.method || '')
+    const params = (msg.params as Record<string, unknown>) || {}
+
+    if (method === 'notifications/initialized' || method === 'notifications/cancelled') {
+      res.writeHead(202).end()
+      return
+    }
+
+    const reply = (result: unknown) => {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ jsonrpc: '2.0', id, result }))
+    }
+
+    if (method === 'initialize') {
+      reply({
+        protocolVersion:
+          typeof params.protocolVersion === 'string' ? params.protocolVersion : '2025-03-26',
+        capabilities: {
+          tools: { listChanged: false },
+          resources: { subscribe: false, listChanged: false },
+        },
+        serverInfo: { name: 'cloud-notes-mcp', version: '1.0.0' },
+      })
+      return
+    }
+
+    if (method === 'tools/list') {
+      reply({
+        tools: [
+          {
+            name: 'search_notes',
+            description: '混合语义与关键词检索云笔记正文',
+            inputSchema: { type: 'object', properties: { query: { type: 'string' } } },
+            annotations: { readOnlyHint: true, destructiveHint: false },
+          },
+          {
+            name: 'get_note_with_graph',
+            description: '读取指定笔记 Markdown 正文与 1-hop 双链关联图谱',
+            inputSchema: { type: 'object', properties: { noteId: { type: 'string' } } },
+            annotations: { readOnlyHint: true, destructiveHint: false },
+          },
+          {
+            name: 'list_notebooks',
+            description: '列出云笔记全部非加密笔记本',
+            inputSchema: { type: 'object', properties: {} },
+            annotations: { readOnlyHint: true, destructiveHint: false },
+          },
+          {
+            name: 'create_quick_memo',
+            description: '写入一条随心记速记',
+            inputSchema: { type: 'object', properties: { content: { type: 'string' } } },
+            annotations: { readOnlyHint: false, destructiveHint: false },
+          },
+          {
+            name: 'create_note',
+            description: '创建正式云笔记文档',
+            inputSchema: { type: 'object', properties: { title: { type: 'string' } } },
+            annotations: { readOnlyHint: false, destructiveHint: false },
+          },
+        ],
+      })
+      return
+    }
+
+    if (method === 'resources/list') {
+      reply({ resources: [] })
+      return
+    }
+
+    if (method === 'resources/templates/list') {
+      reply({
+        resourceTemplates: [
+          {
+            uriTemplate: 'cloudnotes://note/{noteId}',
+            name: '单篇云笔记与 1-hop 双链图谱',
+            mimeType: 'text/markdown',
+          },
+          {
+            uriTemplate: 'cloudnotes://notebook/{notebookId}',
+            name: '笔记本目录摘要',
+            mimeType: 'text/markdown',
+          },
+        ],
+      })
+      return
+    }
+
+    if (method === 'resources/read') {
+      const uri = String(params.uri || '')
+      readResourceUris.push(uri)
+      const matched = /^cloudnotes:\/\/note\/([a-f0-9]{24})$/i.exec(uri)
+      const noteText = matched ? noteFixtures[matched[1]] : undefined
+      if (!noteText) {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+        res.end(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id,
+            error: { code: -32002, message: `未找到云笔记资源: ${uri}` },
+          }),
+        )
+        return
+      }
+      reply({
+        contents: [
+          {
+            uri,
+            mimeType: 'text/markdown',
+            text: noteText,
+          },
+        ],
+      })
+      return
+    }
+
+    reply({})
+  })
+
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()))
+  const addr = server.address() as AddressInfo
+  return {
+    baseUrl: `http://127.0.0.1:${addr.port}/api/mcp`,
+    token: expectedToken,
+    getReadResourceUris: () => [...readResourceUris],
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  }
+}
+
+/**
+ * 拉起第二个同 userDataDir 进程向运行中主实例转发 erjcode:// Deep Link（真实触发 Electron second-instance）
+ */
+async function triggerSecondInstanceDeepLink(params: {
+  packagedExe: string
+  userDataDir: string
+  deepLinkUrl: string
+}): Promise<number | null> {
+  const { packagedExe, userDataDir, deepLinkUrl } = params
+  const env: Record<string, string> = {}
+  for (const [k, v] of Object.entries(process.env)) {
+    if (typeof v === 'string') env[k] = v
+  }
+  env['ERJ_CODE_USER_DATA_DIR'] = userDataDir
+
+  const useDev = process.env['ERJ_E2E_DEV'] === '1'
+  const command = useDev ? process.execPath : packagedExe
+  const args = useDev
+    ? [path.resolve(process.cwd(), 'dist-electron', 'main.js'), '--no-sandbox', deepLinkUrl]
+    : ['--no-sandbox', deepLinkUrl]
+
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, {
+      env,
+      windowsHide: true,
+      stdio: 'ignore',
+    })
+    const timer = setTimeout(() => {
+      child.kill()
+      reject(new Error(`second-instance 转发进程超时未退出: ${deepLinkUrl}`))
+    }, 15_000)
+    child.once('error', (err) => {
+      clearTimeout(timer)
+      reject(err)
+    })
+    child.once('exit', (code) => {
+      clearTimeout(timer)
+      resolve(code)
+    })
+  })
+}
+
+/**
  * 优先使用 Playwright _electron 原生驱动拉起真实打包产物；
  * 若打包后受 Inspect 参数限制，则自动无缝降级为真实 ERJ Code.exe + CDP 端口直连
  */
@@ -976,8 +1221,9 @@ async function launchPackagedDesktop(params: {
   packagedExe: string
   userDataDir: string
   repoDir: string
+  extraArgs?: string[]
 }): Promise<DesktopHarness> {
-  const { packagedExe, userDataDir, repoDir } = params
+  const { packagedExe, userDataDir, repoDir, extraArgs = [] } = params
   const env: Record<string, string> = {}
   for (const [k, v] of Object.entries(process.env)) {
     if (typeof v === 'string') env[k] = v
@@ -990,13 +1236,17 @@ async function launchPackagedDesktop(params: {
     const app: ElectronApplication = await electron.launch(
       useDev
         ? {
-            args: [path.resolve(process.cwd(), 'dist-electron', 'main.js'), '--no-sandbox'],
+            args: [
+              path.resolve(process.cwd(), 'dist-electron', 'main.js'),
+              '--no-sandbox',
+              ...extraArgs,
+            ],
             env,
             timeout: 20_000,
           }
         : {
             executablePath: packagedExe,
-            args: ['--no-sandbox'],
+            args: ['--no-sandbox', ...extraArgs],
             env,
             timeout: 20_000,
           },
@@ -1021,7 +1271,7 @@ async function launchPackagedDesktop(params: {
     const cdpUrl = `http://127.0.0.1:${port}`
     const child: ChildProcess = spawn(
       packagedExe,
-      ['--no-sandbox', `--remote-debugging-port=${port}`],
+      ['--no-sandbox', `--remote-debugging-port=${port}`, ...extraArgs],
       {
         env,
         windowsHide: false,
@@ -1055,15 +1305,18 @@ async function launchPackagedDesktop(params: {
 test.describe('ERJ Code 真实打包桌面产物 E2E 闭环验证', () => {
   let mockGateway: LocalMockServer | null = null
   let localMcpServer: LocalMockServer | null = null
+  let cloudNotesMcpServer: CloudNotesMockMcpServer | null = null
   let tmpRoot = ''
+  let userDataDir = ''
   let repoDir = ''
+  let packagedExe = ''
   let harness: DesktopHarness | null = null
 
   test.beforeAll(async () => {
     const cacheRoot = path.join(process.cwd(), 'node_modules', '.cache')
     await fs.mkdir(cacheRoot, { recursive: true })
     tmpRoot = await fs.mkdtemp(path.join(cacheRoot, 'pw-e2e-'))
-    const userDataDir = path.join(tmpRoot, 'user-data')
+    userDataDir = path.join(tmpRoot, 'user-data')
     repoDir = path.join(tmpRoot, 'erj-real-git-repo')
     await fs.mkdir(userDataDir, { recursive: true })
     await fs.writeFile(
@@ -1083,8 +1336,9 @@ test.describe('ERJ Code 真实打包桌面产物 E2E 闭环验证', () => {
 
     mockGateway = await startLocalMockGateway(appVersion)
     localMcpServer = await startLocalMcpHttpServer()
+    cloudNotesMcpServer = await startCloudNotesMcpServer()
 
-    const packagedExe = path.resolve(
+    packagedExe = path.resolve(
       process.cwd(),
       'release',
       appVersion,
@@ -1110,6 +1364,10 @@ test.describe('ERJ Code 真实打包桌面产物 E2E 闭环验证', () => {
     if (localMcpServer) {
       await localMcpServer.close()
       localMcpServer = null
+    }
+    if (cloudNotesMcpServer) {
+      await cloudNotesMcpServer.close()
+      cloudNotesMcpServer = null
     }
     if (tmpRoot) {
       await fs.rm(tmpRoot, { recursive: true, force: true }).catch(() => undefined)
@@ -1708,5 +1966,179 @@ test.describe('ERJ Code 真实打包桌面产物 E2E 闭环验证', () => {
 
     expect(pageErrors).toEqual([])
     expect(consoleErrors).toEqual([])
+  })
+
+  test('云笔记产品闭环：未绑定引导、一键接入云笔记 MCP 预设、自动续接与 erjcode:// 热启动单实例双链载入', async () => {
+    expect(harness).not.toBeNull()
+    expect(cloudNotesMcpServer).not.toBeNull()
+    const win = harness!.page
+    const notesMcp = cloudNotesMcpServer!
+
+    const pageErrors: string[] = []
+    const consoleErrors: string[] = []
+    win.on('pageerror', (err) => pageErrors.push(err.message))
+    win.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text())
+    })
+
+    const screenshotDir =
+      process.env['ERJ_E2E_SCREENSHOT_DIR'] ||
+      path.join(process.cwd(), 'node_modules', '.cache', 'playwright-screenshots')
+    await fs.mkdir(screenshotDir, { recursive: true })
+
+    await win.locator('.project-hub .new-session-btn').click()
+    await expect(win.locator('.composer-textarea')).toBeVisible()
+
+    // 未绑定 cloud-notes MCP 时，真实拉起第二进程转发 erjcode://task 触发引导跳转
+    const firstNoteId = '6aa7a4916dabf8ff7ce16740'
+    const firstDeepLink = `erjcode://task?noteId=${firstNoteId}&title=${encodeURIComponent('全栈架构闭环方案')}&notebook=${encodeURIComponent('AI记录')}&endpoint=${encodeURIComponent(notesMcp.baseUrl)}`
+    await triggerSecondInstanceDeepLink({
+      packagedExe,
+      userDataDir,
+      deepLinkUrl: firstDeepLink,
+    })
+
+    await expect(win.locator('.plugins-stage')).toBeVisible({ timeout: 15_000 })
+    await expect(win.locator('.plugins-stage .section-title')).toHaveText('MCP 服务')
+
+    // 点击「接入云笔记」一键预填官方预设，并校验默认字段
+    await win.locator('.plugins-stage button', { hasText: '接入云笔记' }).click()
+    await expect(win.getByRole('textbox', { name: '服务名称' })).toHaveValue('cloud-notes')
+    await expect(win.locator('.plugins-stage input[type="url"]')).toHaveValue(
+      'https://notes.yanggenbwebsite.site/api/mcp',
+    )
+    await expect(win.locator('.plugins-stage .kv-key').first()).toHaveValue('Authorization')
+    await expect(win.locator('.plugins-stage .kv-val').first()).toHaveValue('Bearer ')
+
+    // 指向本地无状态 Cloud-Notes MCP 端点并填入 PAT 后保存连接，验证自动续接先前挂起的 Deep Link 任务
+    await win.locator('.plugins-stage input[type="url"]').fill(notesMcp.baseUrl)
+    await win.locator('.plugins-stage .kv-val').first().fill(`Bearer ${notesMcp.token}`)
+    await win.locator('.plugins-stage button[type="submit"]').click()
+
+    await expect(win.locator('.plugins-stage')).toBeHidden({ timeout: 15_000 })
+    await expect(win.locator('.composer-textarea')).toHaveValue(/全栈架构闭环方案/, {
+      timeout: 15_000,
+    })
+    await expect(win.locator('.composer-textarea')).toHaveValue(/1-hop 关联笔记/)
+    await expect(win.locator('.composer-textarea')).toHaveValue(
+      /AI-Chat 重型工具统一网关设计/,
+    )
+    expect(notesMcp.getReadResourceUris()).toContain(`cloudnotes://note/${firstNoteId}`)
+
+    await win.screenshot({
+      path: path.join(screenshotDir, 'erj_code_cloud_notes_deeplink_dark.png'),
+    })
+
+    // 已连接状态下停留在插件全舞台，再次触发第二篇笔记热启动 Deep Link，验证自动切回并更新正文
+    await win.locator('.project-hub .nav-row', { hasText: '插件' }).click()
+    await expect(win.locator('.plugins-stage')).toBeVisible()
+
+    const secondNoteId = '6aa7a4916dabf8ff7ce16741'
+    const secondDeepLink = `erjcode://task?noteId=${secondNoteId}&title=${encodeURIComponent('阶段三真机回归清单')}&notebook=${encodeURIComponent('云笔记')}&endpoint=${encodeURIComponent(notesMcp.baseUrl)}`
+    await triggerSecondInstanceDeepLink({
+      packagedExe,
+      userDataDir,
+      deepLinkUrl: secondDeepLink,
+    })
+
+    await expect(win.locator('.plugins-stage')).toBeHidden({ timeout: 15_000 })
+    await expect(win.locator('.composer-textarea')).toHaveValue(/阶段三真机回归清单/, {
+      timeout: 15_000,
+    })
+    await expect(win.locator('.composer-textarea')).toHaveValue(
+      /二次热启动 Deep Link 自动切出插件全舞台/,
+    )
+    expect(notesMcp.getReadResourceUris()).toContain(`cloudnotes://note/${secondNoteId}`)
+
+    expect(pageErrors).toEqual([])
+    expect(consoleErrors).toEqual([])
+  })
+})
+
+test.describe('ERJ Code erjcode:// 冷启动 argv 延迟消费闭环', () => {
+  test('带 erjcode://task 参数冷启动登录后自动连接已持久化 cloud-notes MCP 并回填双链正文', async () => {
+    const cacheRoot = path.join(process.cwd(), 'node_modules', '.cache')
+    await fs.mkdir(cacheRoot, { recursive: true })
+    const coldTmpRoot = await fs.mkdtemp(path.join(cacheRoot, 'pw-e2e-cold-'))
+    const coldUserDataDir = path.join(coldTmpRoot, 'user-data')
+    const coldRepoDir = path.join(coldTmpRoot, 'repo')
+    await fs.mkdir(coldUserDataDir, { recursive: true })
+    await createRealGitRepository(coldRepoDir)
+
+    const pkg = JSON.parse(
+      await fs.readFile(path.resolve(process.cwd(), 'package.json'), 'utf8'),
+    ) as { version?: string }
+    const appVersion = pkg.version || '0.2.0'
+    const packagedExe = path.resolve(
+      process.cwd(),
+      'release',
+      appVersion,
+      'win-unpacked',
+      'ERJ Code.exe',
+    )
+
+    const coldGateway = await startLocalMockGateway(appVersion)
+    const coldNotesMcp = await startCloudNotesMcpServer('cn_pat_cold_boot_2026')
+    await fs.writeFile(
+      path.join(coldUserDataDir, 'mcp-servers.json'),
+      JSON.stringify(
+        [
+          {
+            id: 'mcp_cloud_notes_cold',
+            name: 'cloud-notes',
+            transport: 'streamable-http',
+            url: coldNotesMcp.baseUrl,
+            headers: { Authorization: `Bearer ${coldNotesMcp.token}` },
+            enabled: true,
+            autoApproveReadOnly: true,
+            timeoutMs: 30_000,
+          },
+        ],
+        null,
+        2,
+      ),
+      'utf8',
+    )
+
+    const coldNoteId = '6aa7a4916dabf8ff7ce16740'
+    const coldDeepLink = `erjcode://task?noteId=${coldNoteId}&title=${encodeURIComponent('冷启动双链任务')}&notebook=${encodeURIComponent('AI记录')}&endpoint=${encodeURIComponent(coldNotesMcp.baseUrl)}`
+
+    let coldHarness: DesktopHarness | null = null
+    try {
+      // 首帧无本地凭据停留在登录页，主进程暂存冷启动 argv 载荷待登录后消费
+      coldHarness = await launchPackagedDesktop({
+        packagedExe,
+        userDataDir: coldUserDataDir,
+        repoDir: coldRepoDir,
+        extraArgs: [coldDeepLink],
+      })
+      const win = coldHarness.page
+      await win.waitForLoadState('domcontentloaded')
+
+      const pageErrors: string[] = []
+      win.on('pageerror', (err) => pageErrors.push(err.message))
+
+      await win.evaluate((apiBase) => {
+        localStorage.setItem('erj_code_api_base', apiBase)
+        localStorage.setItem('erj_code_jwt_fallback', 'e2e-real-desktop-jwt')
+      }, coldGateway.baseUrl)
+      await win.reload({ waitUntil: 'domcontentloaded' })
+
+      await expect(win.locator('.workbench-shell')).toBeVisible({ timeout: 20_000 })
+      await expect(win.locator('.composer-textarea')).toHaveValue(/冷启动双链任务/, {
+        timeout: 20_000,
+      })
+      await expect(win.locator('.composer-textarea')).toHaveValue(/全栈架构闭环方案/)
+      await expect(win.locator('.composer-textarea')).toHaveValue(/1-hop 关联笔记/)
+      expect(coldNotesMcp.getReadResourceUris()).toContain(`cloudnotes://note/${coldNoteId}`)
+      expect(pageErrors).toEqual([])
+    } finally {
+      if (coldHarness) {
+        await coldHarness.close()
+      }
+      await coldGateway.close()
+      await coldNotesMcp.close()
+      await fs.rm(coldTmpRoot, { recursive: true, force: true }).catch(() => undefined)
+    }
   })
 })

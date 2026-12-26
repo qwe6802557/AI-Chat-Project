@@ -224,19 +224,19 @@ export class AppVersionService {
   ): AppVersionInfo {
     if (platformKey === 'windows-code') {
       return {
-        latestVersion: '0.3.3',
-        latestVersionCode: 303,
+        latestVersion: '0.3.4',
+        latestVersionCode: 304,
         minSupportedVersion: '0.1.0',
-        fileName: 'ERJ-Code-0.3.3-Setup.exe',
-        downloadUrl: `${baseUrl}/downloads/ERJ-Code-0.3.3-Setup.exe`,
-        packageSize: '89.30 MB',
+        fileName: 'ERJ-Code-0.3.4-Setup.exe',
+        downloadUrl: `${baseUrl}/downloads/ERJ-Code-0.3.4-Setup.exe`,
+        packageSize: '89.49 MB',
         releaseNotes: [
-          'Phase 2 桌面端全栈模块化重构：完成 Wave C-B1/C-B2 后端运行时（MCP、文档解析、SSH）与 Wave C-F1~C-F3 工作台、审查舞台及 7 大生态遥测面板拆分，显著提升可维护性与首屏响应速度',
-          '界面细节修复：修复知识库分屏预览顶栏在窄屏下的元素重叠、PPT 品牌套件表单排版错位及插件子页面重复标题问题',
-          '质量基线加固：通过 vue-tsc、零警告 ESLint、Vitest 83 套件（260 用例）与真实打包产物 Playwright Electron E2E 全量回归',
+          '云笔记生态深度闭环：MCP 面板新增「接入云笔记」一键官方预设，原生适配无状态 Streamable HTTP MCP 工具与 1-hop 双链资源读取',
+          'erjcode:// 自定义协议与 Deep Link 冷热分发：支持从囧人云笔记 /erjcode 一键唤起 ERJ Code 并自动载入正文与双链上下文，未绑定 MCP 时自动引导配置并在连接成功后无缝续接任务',
+          '发版级 E2E 回归加固：新增打包态云笔记 MCP 预设与 erjcode:// 冷/热启动双链路 E2E 自动化验证（5/5 全绿）',
         ],
         forceUpdate: false,
-        publishedAt: '2026-12-25T03:00:00.000Z',
+        publishedAt: '2026-12-26T08:00:00.000Z',
       };
     }
 
