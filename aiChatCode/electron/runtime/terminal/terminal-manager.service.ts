@@ -4,6 +4,7 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { pathToFileURL } from 'node:url'
+import { BackgroundTaskManagerService } from './background-task.manager'
 import type {
   CommandExecResult,
   ITerminalBackend,
@@ -234,6 +235,7 @@ class SpawnTerminalBackend implements ITerminalBackend {
  * 终端会话与单次受控命令执行管理器
  */
 export class TerminalManagerService {
+  readonly backgroundTasks = new BackgroundTaskManagerService()
   private readonly primaryBackend: ITerminalBackend = new NodePtyBackend()
   private readonly fallbackBackend: ITerminalBackend = new SpawnTerminalBackend()
   private readonly instances = new Map<string, ITerminalInstance>()
@@ -304,11 +306,12 @@ export class TerminalManagerService {
     for (const terminalId of matchedIds) {
       this.kill(terminalId)
     }
+    const bgKilled = this.backgroundTasks.disposeTasksInDirectory(dirPath)
 
-    if (matchedIds.length > 0 && process.platform === 'win32') {
+    if ((matchedIds.length > 0 || bgKilled > 0) && process.platform === 'win32') {
       await new Promise((resolve) => setTimeout(resolve, 180))
     }
-    return matchedIds.length
+    return matchedIds.length + bgKilled
   }
 
   disposeAll(): void {
@@ -317,6 +320,7 @@ export class TerminalManagerService {
     }
     this.instances.clear()
     this.instanceCwds.clear()
+    this.backgroundTasks.disposeAll()
   }
 
   /**

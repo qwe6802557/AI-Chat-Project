@@ -1,6 +1,7 @@
 import type {
   ChatCreditChargeSummary,
   CodeCompletionUsage,
+  CodeReasoningEffort,
   SharedMemoryCategory,
   SharedMemorySource,
   SharedPptStylePreference,
@@ -173,6 +174,8 @@ export type AgentTerminalRuntimeRequest =
       modelId: string
       /** 所选模型的上下文窗口上限（用于滞回压缩与自动压缩水位计算） */
       contextLength?: number
+      /** 推理思考力度档位（auto 跟随模型原生默认） */
+      reasoningEffort?: CodeReasoningEffort
       mode: AgentExecutionMode
       apiBaseUrl: string
       jwtToken: string
@@ -327,6 +330,7 @@ export type AgentTerminalRuntimeRequest =
       rows: number
     }
   | { id: string; type: 'terminal:kill'; terminalId: string }
+  | { id: string; type: 'terminal:kill-background-task'; taskId: string }
 
 /**
  * MCP / Skills / Rules / Hooks 生态能力 RPC 请求子集
@@ -662,6 +666,15 @@ export type RuntimeEvent =
       sessionId: string
       messageId: string
       step: LocalToolStep
+    }
+  | {
+      kind: 'event'
+      type: 'agent:tool-output-delta'
+      sessionId: string
+      messageId: string
+      stepId: string
+      chunk: string
+      backgroundTaskId?: string
     }
   | {
       kind: 'event'

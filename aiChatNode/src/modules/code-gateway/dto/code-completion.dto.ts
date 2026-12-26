@@ -113,4 +113,22 @@ export class CreateCodeCompletionDto {
   @Min(1)
   @Max(65536)
   maxTokens?: number;
+
+  @ApiPropertyOptional({
+    description: '推理思考力度档位（auto 跟随模型默认）',
+    enum: ['auto', 'low', 'medium', 'high', 'max'],
+  })
+  @IsOptional()
+  @IsIn(['auto', 'low', 'medium', 'high', 'max'])
+  reasoningEffort?: 'auto' | 'low' | 'medium' | 'high' | 'max';
+
+  @ApiPropertyOptional({ description: '显式 Prompt Cache 断点提示' })
+  @IsOptional()
+  @Transform(({ obj }) => (obj as Record<string, unknown>)?.promptCacheHint, {
+    toClassOnly: true,
+  })
+  promptCacheHint?: {
+    enabled?: boolean;
+    stablePrefixEndIndex?: number;
+  };
 }

@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process'
+import crypto from 'node:crypto'
 import fs from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 import { killProcessTree } from '../terminal/terminal-manager.service'
 
@@ -20,6 +22,7 @@ interface CommandAttemptResult {
   exitCode: number
   timedOut: boolean
   output: string
+  spawnErrorCode?: string
 }
 
 async function pathExists(target: string): Promise<boolean> {
@@ -60,13 +63,14 @@ function runBoundedProcess(
     let combined = ''
     let settled = false
     let timedOut = false
+    let spawnErrorCode: string | undefined
 
     const finish = (exitCode: number) => {
       if (settled) return
       settled = true
       clearTimeout(timer)
       options.abortSignal?.removeEventListener('abort', onAbort)
-      resolve({ exitCode, timedOut, output: combined.trim() })
+      resolve({ exitCode, timedOut, output: combined.trim(), spawnErrorCode })
     }
 
     const onAbort = () => {
@@ -89,6 +93,7 @@ function runBoundedProcess(
       if (combined.length < 24_000) combined += chunk.toString('utf8')
     })
     child.on('error', (err) => {
+      spawnErrorCode = (err as NodeJS.ErrnoException).code
       combined += `\n${err.message}`
       finish(1)
     })
@@ -99,6 +104,19 @@ function runBoundedProcess(
 }
 
 const ANSI_ESCAPE_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*[a-zA-Z]`, 'g')
+
+/**
+ * 跨平台识别外部诊断 CLI 未安装特征（覆盖 POSIX ENOENT、Windows 中英文 cmd/PowerShell 与 Store Python 占位别名）
+ */
+function isMissingCliBinaryResult(res: CommandAttemptResult): boolean {
+  if (res.exitCode === 0) return false
+  if (res.spawnErrorCode === 'ENOENT' || res.exitCode === 9009 || res.exitCode === 127) {
+    return true
+  }
+  return /ENOENT|not recognized|command not found|不是内部或外部命令|无法将.+项识别|Python was not found|Microsoft Store|找不到\s*Python/i.test(
+    res.output,
+  )
+}
 
 function focusDiagnosticsOutput(
   raw: string,
@@ -160,7 +178,10 @@ export class DiagnosticsGateService {
       if (rel.startsWith('..') || path.isAbsolute(rel)) break
       if (
         (await pathExists(path.join(cursor, 'package.json'))) ||
-        (await pathExists(path.join(cursor, 'tsconfig.json')))
+        (await pathExists(path.join(cursor, 'tsconfig.json'))) ||
+        (await pathExists(path.join(cursor, 'go.mod'))) ||
+        (await pathExists(path.join(cursor, 'Cargo.toml'))) ||
+        (await pathExists(path.join(cursor, 'pyproject.toml')))
       ) {
         return cursor
       }
@@ -367,12 +388,50 @@ export class DiagnosticsGateService {
           : null
 
       if (chosenBin) {
-        const label = `${path.basename(chosenBin)} --noEmit`
-        const res = await runBoundedProcess(chosenBin, ['--noEmit'], {
-          cwd: pkgDir,
-          shell: process.platform === 'win32',
-          abortSignal,
-        })
+        const isPureTsc = path.basename(chosenBin).toLowerCase().startsWith('tsc')
+        let label = `${path.basename(chosenBin)} --noEmit`
+        let res: CommandAttemptResult
+
+        if (isPureTsc) {
+          // 为纯 tsc 启用临时目录增量 tsBuildInfoFile，二次及后续写后诊断显著提速且不污染项目 Git 工作树
+          const cacheDir = path.join(os.tmpdir(), 'erj-diag-cache')
+          await fs.mkdir(cacheDir, { recursive: true }).catch(() => undefined)
+          const pkgHash = crypto
+            .createHash('sha1')
+            .update(path.resolve(pkgDir).toLowerCase())
+            .digest('hex')
+            .slice(0, 12)
+          const buildInfoFile = path.join(cacheDir, `${pkgHash}.tsbuildinfo`)
+          label = `${path.basename(chosenBin)} --noEmit --incremental`
+          res = await runBoundedProcess(
+            chosenBin,
+            ['--noEmit', '--incremental', '--tsBuildInfoFile', buildInfoFile],
+            {
+              cwd: pkgDir,
+              shell: process.platform === 'win32',
+              abortSignal,
+            },
+          )
+          // 部分项目 tsconfig 开启 composite/incompatible flags 拒绝 CLI --incremental，静默降级普通 --noEmit
+          if (
+            res.exitCode !== 0 &&
+            /TS5069|TS5074|tsBuildInfoFile|incremental/i.test(res.output)
+          ) {
+            label = `${path.basename(chosenBin)} --noEmit`
+            res = await runBoundedProcess(chosenBin, ['--noEmit'], {
+              cwd: pkgDir,
+              shell: process.platform === 'win32',
+              abortSignal,
+            })
+          }
+        } else {
+          res = await runBoundedProcess(chosenBin, ['--noEmit'], {
+            cwd: pkgDir,
+            shell: process.platform === 'win32',
+            abortSignal,
+          })
+        }
+
         const durationMs = Date.now() - startedAt
         if (res.exitCode === 0) {
           return {
@@ -388,6 +447,124 @@ export class DiagnosticsGateService {
           commandLabel: label,
           summary: res.timedOut ? '静态类型校验超时' : '检测到静态类型错误',
           errorOutput: focusDiagnosticsOutput(res.output, editedRelativePaths),
+          durationMs,
+        }
+      }
+    }
+
+    const pyFiles = editedRelativePaths.filter((p) => /\.py$/i.test(p))
+    if (pyFiles.length > 0) {
+      const absPyFiles = pyFiles.map((rel) => path.resolve(workspaceRoot, rel))
+      const ruffRes = await runBoundedProcess('ruff', ['check', ...absPyFiles], {
+        cwd: pkgDir,
+        shell: false,
+        abortSignal,
+        timeoutMs: 15_000,
+      })
+      if (!isMissingCliBinaryResult(ruffRes)) {
+        const durationMs = Date.now() - startedAt
+        if (ruffRes.exitCode === 0) {
+          return {
+            passed: true,
+            commandLabel: `ruff check (${pyFiles.length} 文件)`,
+            summary: `Python 静态校验通过 (${pyFiles.length} 个文件 · ${durationMs}ms)`,
+            errorOutput: '',
+            durationMs,
+          }
+        }
+        return {
+          passed: false,
+          commandLabel: 'ruff check',
+          summary: '检测到 Python 静态检查问题',
+          errorOutput: focusDiagnosticsOutput(ruffRes.output, pyFiles),
+          durationMs,
+        }
+      }
+
+      const pyBins = process.platform === 'win32' ? ['python', 'py'] : ['python3', 'python']
+      for (const pyBin of pyBins) {
+        const pyRes = await runBoundedProcess(pyBin, ['-m', 'py_compile', ...absPyFiles], {
+          cwd: pkgDir,
+          shell: false,
+          abortSignal,
+          timeoutMs: 12_000,
+        })
+        if (isMissingCliBinaryResult(pyRes)) continue
+        const durationMs = Date.now() - startedAt
+        if (pyRes.exitCode === 0) {
+          return {
+            passed: true,
+            commandLabel: `${pyBin} -m py_compile (${pyFiles.length} 文件)`,
+            summary: `Python 语法校验通过 (${pyFiles.length} 个文件 · ${durationMs}ms)`,
+            errorOutput: '',
+            durationMs,
+          }
+        }
+        return {
+          passed: false,
+          commandLabel: `${pyBin} -m py_compile`,
+          summary: '检测到 Python 语法错误',
+          errorOutput: focusDiagnosticsOutput(pyRes.output, pyFiles),
+          durationMs,
+        }
+      }
+    }
+
+    const goFiles = editedRelativePaths.filter((p) => /\.go$/i.test(p))
+    if (goFiles.length > 0 && (await pathExists(path.join(pkgDir, 'go.mod')))) {
+      const goRes = await runBoundedProcess('go', ['vet', './...'], {
+        cwd: pkgDir,
+        shell: false,
+        abortSignal,
+      })
+      if (!isMissingCliBinaryResult(goRes)) {
+        const durationMs = Date.now() - startedAt
+        if (goRes.exitCode === 0) {
+          return {
+            passed: true,
+            commandLabel: 'go vet ./...',
+            summary: `Go 静态检查通过 (0 错误 · ${durationMs}ms)`,
+            errorOutput: '',
+            durationMs,
+          }
+        }
+        return {
+          passed: false,
+          commandLabel: 'go vet ./...',
+          summary: '检测到 Go 静态诊断错误',
+          errorOutput: focusDiagnosticsOutput(goRes.output, goFiles),
+          durationMs,
+        }
+      }
+    }
+
+    const rustFiles = editedRelativePaths.filter((p) => /\.rs$/i.test(p))
+    if (rustFiles.length > 0 && (await pathExists(path.join(pkgDir, 'Cargo.toml')))) {
+      const cargoRes = await runBoundedProcess(
+        'cargo',
+        ['check', '--message-format=short'],
+        {
+          cwd: pkgDir,
+          shell: false,
+          abortSignal,
+        },
+      )
+      if (!isMissingCliBinaryResult(cargoRes)) {
+        const durationMs = Date.now() - startedAt
+        if (cargoRes.exitCode === 0) {
+          return {
+            passed: true,
+            commandLabel: 'cargo check',
+            summary: `Rust 静态编译检查通过 (0 错误 · ${durationMs}ms)`,
+            errorOutput: '',
+            durationMs,
+          }
+        }
+        return {
+          passed: false,
+          commandLabel: 'cargo check',
+          summary: '检测到 Rust 编译检查错误',
+          errorOutput: focusDiagnosticsOutput(cargoRes.output, rustFiles),
           durationMs,
         }
       }

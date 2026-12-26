@@ -4,11 +4,14 @@ import { delegateSubagentTool } from './delegate-subagent.tool'
 import { discoverMcpToolsTool } from './discover-mcp-tools.tool'
 import { editFileTool } from './edit-file.tool'
 import { exportFileArtifactTool } from './export-file-artifact.tool'
+import { fileOutlineTool } from './file-outline.tool'
+import { findReferencesTool } from './find-references.tool'
 import { generatePresentationTool } from './generate-presentation.tool'
 import { gitInspectTool } from './git-inspect.tool'
 import { grepSearchTool } from './grep-search.tool'
 import { listDirTool } from './list-dir.tool'
 import { loadSkillTool } from './load-skill.tool'
+import { manageTaskTool } from './manage-task.tool'
 import { readAttachmentFileTool } from './read-attachment-file.tool'
 import { readFileTool } from './read-file.tool'
 import { readKnowledgeChunkContextTool } from './read-knowledge-chunk-context.tool'
@@ -44,10 +47,13 @@ export class ToolRegistryService {
     const builtIns: ILocalTool[] = [
       listDirTool,
       readFileTool,
+      fileOutlineTool,
+      findReferencesTool,
       grepSearchTool,
       editFileTool,
       writeFileTool,
       runCommandTool,
+      manageTaskTool,
       gitInspectTool,
       loadSkillTool,
       readAttachmentFileTool,

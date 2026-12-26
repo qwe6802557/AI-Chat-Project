@@ -185,6 +185,8 @@ export class CodeGatewayService {
           maxTokens: outputTokenBudget,
           tools: dto.tools,
           toolChoice: dto.toolChoice,
+          reasoningEffort: dto.reasoningEffort,
+          promptCacheHint: dto.promptCacheHint,
           abortSignal,
         },
       );

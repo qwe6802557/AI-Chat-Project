@@ -17,6 +17,15 @@
 
       <span class="trace-right">
         <button
+          v-if="step.backgroundTaskId && step.backgroundTaskRunning && !bgKilledLocally"
+          type="button"
+          class="bg-kill-btn"
+          title="终止该后台运行中的进程树"
+          @click.stop="handleKillBackgroundTask"
+        >
+          终止后台
+        </button>
+        <button
           v-if="step.changedFilePath"
           type="button"
           class="diff-text-link"
@@ -33,6 +42,11 @@
         <ChevronRight :size="13" :stroke-width="1.5" :class="['chevron', { rotated: expanded }]" />
       </span>
     </div>
+
+    <pre
+      v-if="showLiveTerminalTail"
+      class="live-terminal-tail mono-num"
+    >{{ liveTerminalTailText }}</pre>
 
     <div v-if="expanded" class="trace-detail">
       <SubagentTraceDetail
@@ -75,6 +89,7 @@ import {
 } from 'lucide-vue-next'
 import type { LocalToolStep } from '../../../../../electron/ipc/protocol'
 import { isSshWorkspaceUri, parseSshWorkspaceUri } from '../../../../../electron/ipc/workspace-uri'
+import { runtimeBridge } from '@/services/runtime-bridge'
 import { useAgentTaskStore } from '@/stores/agentTask'
 import { useAppearanceStore } from '@/stores/appearance'
 import { useSshStore } from '@/stores/ssh'
@@ -100,6 +115,36 @@ const expanded = ref(
     Boolean(props.step.subagent) ||
     Boolean(props.step.cloudCitations?.length),
 )
+const bgKilledLocally = ref(false)
+
+const showLiveTerminalTail = computed(
+  () =>
+    !expanded.value &&
+    props.step.name === 'run_command' &&
+    props.step.status === 'executing' &&
+    Boolean(props.step.outputPreview?.trim()),
+)
+
+const liveTerminalTailText = computed(() => {
+  const raw = props.step.outputPreview?.trim() || ''
+  if (!raw) return ''
+  return raw.split(/\r?\n/).slice(-6).join('\n')
+})
+
+const handleKillBackgroundTask = async () => {
+  const taskId = props.step.backgroundTaskId
+  if (!taskId || !runtimeBridge.isElectronRuntimeAvailable()) return
+  try {
+    await runtimeBridge.invoke({
+      type: 'terminal:kill-background-task',
+      taskId,
+    })
+    bgKilledLocally.value = true
+    message.success(`已终止后台任务 ${taskId}`)
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '终止后台任务失败')
+  }
+}
 
 watch(
   () => props.step.cloudCitations?.length ?? 0,
@@ -195,10 +240,14 @@ const stepIcon = computed(() => {
       return FilePenLine
     case 'grep_search':
     case 'list_dir':
+    case 'find_references':
       return FolderSearch
+    case 'file_outline':
+      return FileCode2
     case 'git_inspect':
       return GitBranch
     case 'run_command':
+    case 'manage_task':
       return Terminal
     case 'diagnostics_gate':
       return ShieldCheck
@@ -355,6 +404,36 @@ const formattedArgs = computed(() => {
 
 .diff-text-link:hover {
   text-decoration: underline;
+}
+
+.bg-kill-btn {
+  border: 1px solid var(--erj-border-default);
+  background: var(--erj-coral-soft);
+  color: var(--erj-coral);
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.bg-kill-btn:hover {
+  border-color: var(--erj-coral);
+}
+
+.live-terminal-tail {
+  margin: 3px 0 4px 18px;
+  padding: 6px 9px;
+  border-radius: var(--erj-radius-sm);
+  border: 1px solid var(--erj-border-subtle);
+  background: var(--erj-bg-well);
+  color: var(--erj-ink-muted);
+  font-size: 11.5px;
+  line-height: 1.48;
+  max-height: 116px;
+  overflow: hidden;
+  white-space: pre-wrap;
+  word-break: break-all;
 }
 
 .trace-ms {

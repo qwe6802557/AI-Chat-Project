@@ -1,6 +1,10 @@
 import crypto from 'node:crypto'
 import fsp from 'node:fs/promises'
-import type { CodeCompletionMessage, CodeCompletionUsage } from '@erj/shared'
+import type {
+  CodeCompletionMessage,
+  CodeCompletionUsage,
+  CodeReasoningEffort,
+} from '@erj/shared'
 import {
   appendAnswerToSegments,
   appendReasoningToSegments,
@@ -113,6 +117,8 @@ export interface AgentRunParams {
   modelId: string
   /** 当前模型上下文窗口上限（用于滞回批量压缩与 85% 自动压缩判定） */
   contextLength?: number
+  /** 推理思考力度档位（auto 跟随模型原生默认） */
+  reasoningEffort?: CodeReasoningEffort
   /** 可选覆盖外部 MCP 工具延迟加载阈值（默认 15） */
   deferredMcpThreshold?: number
   mode: AgentExecutionMode
@@ -888,6 +894,15 @@ export class AgentLoopEngine {
             messages: compacted,
             tools,
             toolChoice: tools.length > 0 ? 'auto' : undefined,
+            ...(params.reasoningEffort && params.reasoningEffort !== 'auto'
+              ? { reasoningEffort: params.reasoningEffort }
+              : {}),
+            promptCacheHint: {
+              enabled: true,
+              ...(prep.stablePrefixEndIndex !== undefined
+                ? { stablePrefixEndIndex: prep.stablePrefixEndIndex }
+                : {}),
+            },
           },
           callbacks: {
             onReasoningDelta: (delta) => {

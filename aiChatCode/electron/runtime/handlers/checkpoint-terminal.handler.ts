@@ -174,6 +174,9 @@ export function handleCheckpointTerminalRequest(
       ctx.terminalManager.kill(req.terminalId)
       return Promise.resolve({ ok: true })
 
+    case 'terminal:kill-background-task':
+      return Promise.resolve(ctx.terminalManager.backgroundTasks.killTask(req.taskId))
+
     default:
       return NOT_HANDLED
   }

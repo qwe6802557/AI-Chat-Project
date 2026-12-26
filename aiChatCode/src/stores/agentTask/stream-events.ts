@@ -170,6 +170,7 @@ export function createAgentRunAndEventActions(deps: AgentRunAndEventDeps) {
         prompt,
         modelId: resolvedModelId,
         contextLength: selectedModel.value?.contextLength || 128_000,
+        reasoningEffort: layoutStore.reasoningEffort,
         mode: mode.value,
         apiBaseUrl: authStore.apiBaseUrl,
         jwtToken: authStore.token || '',
@@ -580,6 +581,28 @@ export function createAgentRunAndEventActions(deps: AgentRunAndEventDeps) {
           else list[idx] = event.step
           target.toolSteps = list
           target.segments = registerToolStepInSegments(target.segments || [], event.step.id)
+        }
+        break
+      }
+      case 'agent:tool-output-delta': {
+        const target = bucket.messages.find((m) => m.id === event.messageId)
+        if (target?.toolSteps) {
+          const maxLivePreviewChars = 4_000
+          target.toolSteps = target.toolSteps.map((step) => {
+            if (step.id !== event.stepId) return step
+            const combined = `${step.outputPreview || ''}${event.chunk}`
+            const trimmed =
+              combined.length > maxLivePreviewChars
+                ? combined.slice(-maxLivePreviewChars)
+                : combined
+            return {
+              ...step,
+              outputPreview: trimmed,
+              ...(event.backgroundTaskId
+                ? { backgroundTaskId: event.backgroundTaskId }
+                : {}),
+            }
+          })
         }
         break
       }

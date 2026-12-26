@@ -137,6 +137,10 @@ export interface LocalToolStep {
   changedFilePath?: string
   additions?: number
   deletions?: number
+  /** 当 run_command 转为后台异步/守护任务时绑定的任务 ID */
+  backgroundTaskId?: string
+  /** 后台任务是否仍处于运行态（用于 UI 展示实时状态与一键终止入口） */
+  backgroundTaskRunning?: boolean
   source?: 'builtin' | 'mcp' | 'skill' | 'subagent' | 'hook' | 'cloud'
   serverId?: string
   serverName?: string

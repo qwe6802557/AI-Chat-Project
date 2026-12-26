@@ -961,4 +961,85 @@ describe('useAgentTaskStore', () => {
     expect(agentStore.messages[0]?.compactedMeta?.focus).toBe('保留认证与路由守卫细节')
     expect(agentStore.messages[0]?.content).toContain('保留认证与路由守卫细节')
   })
+
+  it('执行引擎 v3: 持久化并透传 reasoningEffort 思考力度，实时归约 agent:tool-output-delta 终端流输出', async () => {
+    const authStore = useAuthStore()
+    const layoutStore = useWorkbenchLayoutStore()
+    const agentStore = useAgentTaskStore()
+
+    authStore.token = 'jwt-v3-token'
+    agentStore.models = [
+      {
+        id: 'm1',
+        modelId: 'z-ai/glm-5.4',
+        modelName: 'GLM 5.4',
+        supportsVision: true,
+        isActive: true,
+      },
+    ]
+    agentStore.selectedModelId = 'z-ai/glm-5.4'
+    layoutStore.setReasoningEffort('high')
+    expect(layoutStore.reasoningEffort).toBe('high')
+
+    const invokeSpy = vi.spyOn(runtimeBridge, 'invoke').mockResolvedValue({ started: true })
+    await agentStore.startTask('验证思考力度透传')
+    expect(invokeSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'agent:start-run',
+        reasoningEffort: 'high',
+      }),
+    )
+
+    const sid = agentStore.activeSessionId
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:run-started',
+      sessionId: sid,
+      turnId: 't-stream-cmd',
+      userMessage: {
+        id: 'u-sc',
+        turnId: 't-stream-cmd',
+        role: 'user',
+        content: '运行测试',
+        timestamp: 1,
+      },
+      assistantMessageId: 'a-sc',
+    })
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:tool-step',
+      sessionId: sid,
+      messageId: 'a-sc',
+      step: {
+        id: 'cmd-1',
+        name: 'run_command',
+        title: '执行终端命令',
+        status: 'executing',
+        args: { command: 'npm test', background: true },
+      },
+    })
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:tool-output-delta',
+      sessionId: sid,
+      messageId: 'a-sc',
+      stepId: 'cmd-1',
+      chunk: 'RUN vitest...\n',
+      backgroundTaskId: 'bg_demo123',
+    })
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:tool-output-delta',
+      sessionId: sid,
+      messageId: 'a-sc',
+      stepId: 'cmd-1',
+      chunk: 'PASS 10 tests\n',
+    })
+
+    const assistantMsg = agentStore.messages.find((m) => m.id === 'a-sc')
+    expect(assistantMsg?.toolSteps?.[0]?.outputPreview).toBe('RUN vitest...\nPASS 10 tests\n')
+    expect(assistantMsg?.toolSteps?.[0]?.backgroundTaskId).toBe('bg_demo123')
+
+    invokeSpy.mockRestore()
+  })
 })

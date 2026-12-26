@@ -65,10 +65,13 @@ export interface RemoteRpcEvent {
 const ALLOWED_REMOTE_TOOLS = new Set([
   'list_dir',
   'read_file',
+  'file_outline',
+  'find_references',
   'grep_search',
   'edit_file',
   'write_file',
   'run_command',
+  'manage_task',
   'git_inspect',
 ])
 
@@ -420,6 +423,8 @@ export function createRemoteRuntimeDispatcher(options: {
           workspaceGuard: guard,
           checkpointService,
           terminalManager,
+          backgroundTaskManager: terminalManager.backgroundTasks,
+          runtimeSessionId: turnId,
           abortSignal,
           onFileChanged: (diff) => {
             diffs.push(diff)

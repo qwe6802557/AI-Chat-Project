@@ -1,12 +1,18 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { message } from 'ant-design-vue'
+import type { CodeReasoningEffort } from '@erj/shared'
 import {
+  Brain,
   Code2,
   Compass,
+  Flame,
+  Gauge,
   Lock,
   MessageSquare,
   Shield,
   ShieldAlert,
+  Sparkles,
+  Zap,
 } from 'lucide-vue-next'
 import type {
   ContextMentionKind,
@@ -84,6 +90,20 @@ export const PERMISSION_OPTIONS: Array<{
   { value: 'turbo', label: '完全访问', desc: '无限制自动运行常规命令与写入。', icon: ShieldAlert },
 ]
 
+export const EFFORT_OPTIONS: Array<{
+  value: CodeReasoningEffort
+  label: string
+  shortLabel: string
+  desc: string
+  icon: typeof Brain
+}> = [
+  { value: 'auto', label: '自动', shortLabel: '自动', desc: '跟随当前模型原生默认思考深度。', icon: Sparkles },
+  { value: 'low', label: '低', shortLabel: '低', desc: '极速低开销，适合简单改写与查询。', icon: Zap },
+  { value: 'medium', label: '中', shortLabel: '中', desc: '速度与推理深度均衡，适合日常开发。', icon: Gauge },
+  { value: 'high', label: '高', shortLabel: '高', desc: '深度推理，适合多模块重构与疑难排障。', icon: Brain },
+  { value: 'max', label: '极深', shortLabel: '极深', desc: '拉满推理上限，用于复杂架构攻坚。', icon: Flame },
+]
+
 const TEXTAREA_MIN_HEIGHT = 28
 const TEXTAREA_MAX_HEIGHT = 280
 const TEXTAREA_COMPACT_MAX_HEIGHT = 200
@@ -108,6 +128,7 @@ export function useAgentComposerBar(
   const plusMenuOpen = ref(false)
   const plusActiveKey = ref('')
   const modeMenuOpen = ref(false)
+  const effortMenuOpen = ref(false)
   const policyMenuOpen = ref(false)
   const activePopoverIndex = ref(0)
   const popoverDismissed = ref(false)
@@ -272,6 +293,17 @@ export function useAgentComposerBar(
   const activeModeOption = computed(
     () => MODE_OPTIONS.find((item) => item.value === agentStore.mode) || MODE_OPTIONS[0],
   )
+
+  const activeEffortOption = computed(
+    () =>
+      EFFORT_OPTIONS.find((item) => item.value === layoutStore.reasoningEffort) ||
+      EFFORT_OPTIONS[0],
+  )
+
+  const selectEffortOption = (effort: CodeReasoningEffort) => {
+    layoutStore.setReasoningEffort(effort)
+    effortMenuOpen.value = false
+  }
 
   const modelOptions = computed(() =>
     agentStore.models.map((m) => ({
@@ -543,6 +575,7 @@ export function useAgentComposerBar(
       return
     }
     modeMenuOpen.value = false
+    effortMenuOpen.value = false
     policyMenuOpen.value = false
     plusMenuOpen.value = true
   }
@@ -784,6 +817,7 @@ export function useAgentComposerBar(
   return {
     UNIVERSAL_FILE_ACCEPT,
     MODE_OPTIONS,
+    EFFORT_OPTIONS,
     PERMISSION_OPTIONS,
     appearanceStore,
     agentStore,
@@ -793,6 +827,7 @@ export function useAgentComposerBar(
     plusMenuOpen,
     plusActiveKey,
     modeMenuOpen,
+    effortMenuOpen,
     policyMenuOpen,
     activePopoverIndex,
     contextMentions,
@@ -807,6 +842,7 @@ export function useAgentComposerBar(
     effectiveContextPercent,
     canSend,
     activeModeOption,
+    activeEffortOption,
     modelOptions,
     activeModelLabel,
     dualRoleHint,
@@ -825,6 +861,7 @@ export function useAgentComposerBar(
     restoreDraft,
     attachContextMention,
     selectModeOption,
+    selectEffortOption,
     selectPermissionOption,
     openTerminalPermissionSettings,
     togglePlusMenu,

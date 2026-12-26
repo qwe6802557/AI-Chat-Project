@@ -168,6 +168,7 @@ export function handleAgentSessionRequest(
           prompt: req.prompt,
           modelId: effectiveModelId,
           contextLength: req.contextLength,
+          reasoningEffort: req.reasoningEffort,
           mode: req.mode,
           provider,
           workspaceGuard: runGuard,
@@ -280,8 +281,12 @@ export function handleAgentSessionRequest(
         return { compacted: true, messages: nextMessages }
       })()
 
-    case 'agent:stop-run':
-      return Promise.resolve({ stopped: ctx.agentEngine.stopRun(req.sessionId) })
+    case 'agent:stop-run': {
+      const stopped = ctx.agentEngine.stopRun(req.sessionId)
+      // 停止当前执行轮次时仅清理非守护后台长任务，保留 isDaemon 守护服务供用户继续验机
+      ctx.terminalManager.backgroundTasks.disposeSessionTasks(req.sessionId, false)
+      return Promise.resolve({ stopped })
+    }
 
     case 'agent:steer-run':
       return Promise.resolve({ steered: ctx.agentEngine.steerRun(req.sessionId, req.message) })
@@ -385,6 +390,7 @@ export function handleAgentSessionRequest(
       )
 
     case 'agent:delete-session':
+      ctx.terminalManager.backgroundTasks.disposeSessionTasks(req.sessionId, true)
       return ctx.sessionStore
         .deleteSession(ctx.resolveSessionStorageRoot(req.workspaceRoot), req.sessionId)
         .then(() => ({ deleted: true }))

@@ -396,6 +396,8 @@ export interface HysteresisCompactionResult {
   estimatedTokens: number
   occupancyRatio: number
   estimatedSavedChars: number
+  /** 建议注入第 3 个显式 Prompt Cache 断点的稳定前缀末尾下标 */
+  stablePrefixEndIndex?: number
 }
 
 /**
@@ -466,6 +468,12 @@ export class HysteresisContextCompactor {
 
     const occupancyRatio = estimatedTokens / this.maxContextTokens
     const triggerTokens = Math.floor(this.maxContextTokens * this.triggerRatio)
+    const resolveStablePrefixEndIndex = (list: CodeCompletionMessage[]): number | undefined => {
+      if (this.pinnedPrefix && this.pinnedPrefix.length >= 2 && this.pinnedPrefix.length < list.length) {
+        return this.pinnedPrefix.length - 1
+      }
+      return list.length >= 3 ? list.length - 2 : undefined
+    }
 
     if (estimatedTokens < triggerTokens) {
       return {
@@ -475,6 +483,7 @@ export class HysteresisContextCompactor {
         estimatedTokens,
         occupancyRatio,
         estimatedSavedChars: 0,
+        stablePrefixEndIndex: resolveStablePrefixEndIndex(effective),
       }
     }
 
@@ -487,6 +496,7 @@ export class HysteresisContextCompactor {
         estimatedTokens,
         occupancyRatio,
         estimatedSavedChars: 0,
+        stablePrefixEndIndex: resolveStablePrefixEndIndex(effective),
       }
     }
 
@@ -517,6 +527,7 @@ export class HysteresisContextCompactor {
       estimatedTokens: postTokens,
       occupancyRatio: postRatio,
       estimatedSavedChars: Math.max(0, beforeChars - afterChars),
+      stablePrefixEndIndex: compacted.length >= 3 ? compacted.length - 2 : undefined,
     }
   }
 

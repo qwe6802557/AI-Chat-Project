@@ -26,6 +26,8 @@ export interface ToolPolicyMetadata {
 const READONLY_TOOLS = new Set([
   'list_dir',
   'read_file',
+  'file_outline',
+  'find_references',
   'read_attachment_file',
   'grep_search',
   'git_inspect',
@@ -87,6 +89,29 @@ export class PermissionPolicyEngine {
     }
 
     const mode = options.permissionMode
+
+    if (toolName === 'manage_task') {
+      const action = typeof args.action === 'string' ? args.action.trim() : ''
+      if (action === 'list' || action === 'status') {
+        return {
+          level: 'low',
+          decision: 'auto',
+          reason: '查询本会话后台任务状态与增量日志，默认自动放行',
+        }
+      }
+      if (mode === 'strict') {
+        return {
+          level: 'medium',
+          decision: 'ask',
+          reason: `严格确认模式下，向后台进程执行 ${action || '控制'} 操作需人工确认`,
+        }
+      }
+      return {
+        level: 'low',
+        decision: 'auto',
+        reason: `受控操作本会话自启后台任务 (${action || 'control'})`,
+      }
+    }
 
     if (toolName === 'save_coding_memory') {
       if (mode === 'turbo') {

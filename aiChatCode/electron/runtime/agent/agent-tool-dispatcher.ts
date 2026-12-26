@@ -305,6 +305,45 @@ async function executeSingleToolCall(
   ctx.upsertToolStep(assistantMsg, stepItem)
 
   const startedAt = Date.now()
+  let pendingOutputDelta = ''
+  let pendingOutputBgTaskId: string | undefined
+  let outputFlushTimer: ReturnType<typeof setTimeout> | null = null
+  const flushCommandOutputDelta = () => {
+    if (outputFlushTimer) {
+      clearTimeout(outputFlushTimer)
+      outputFlushTimer = null
+    }
+    if (!pendingOutputDelta) return
+    const chunk = pendingOutputDelta
+    const bgId = pendingOutputBgTaskId
+    pendingOutputDelta = ''
+    const nextPreview = `${stepItem.outputPreview || ''}${chunk}`
+    stepItem.outputPreview =
+      nextPreview.length > 4_000 ? nextPreview.slice(-4_000) : nextPreview
+    if (bgId) stepItem.backgroundTaskId = bgId
+    ctx.emitEvent({
+      kind: 'event',
+      type: 'agent:tool-output-delta',
+      sessionId,
+      messageId: assistantMsg.id,
+      stepId: stepItem.id,
+      chunk,
+      ...(bgId ? { backgroundTaskId: bgId } : {}),
+    })
+  }
+  const scheduleCommandOutputDelta = (chunk: string, backgroundTaskId?: string) => {
+    if (!chunk) return
+    pendingOutputDelta += chunk
+    if (backgroundTaskId) pendingOutputBgTaskId = backgroundTaskId
+    if (pendingOutputDelta.length >= 512) {
+      flushCommandOutputDelta()
+      return
+    }
+    if (!outputFlushTimer) {
+      outputFlushTimer = setTimeout(flushCommandOutputDelta, 120)
+    }
+  }
+
   try {
     const shouldRunRemotely =
       Boolean(remoteWorkspace) &&
@@ -341,6 +380,7 @@ async function executeSingleToolCall(
           workspaceGuard,
           checkpointService: ctx.checkpointService,
           terminalManager: ctx.terminalManager,
+          backgroundTaskManager: ctx.terminalManager.backgroundTasks,
           skillRegistry: ctx.skillRegistry,
           cloudSyncClient: ctx.cloudSyncClient,
           fileAttachmentService: ctx.fileAttachmentService,
@@ -351,9 +391,11 @@ async function executeSingleToolCall(
           workspaceKey: ctx.workspaceKey,
           includeGlobalChatMemory: ctx.cloudPrefs?.includeGlobalChatMemory,
           sessionId: ctx.uuidSessionId,
+          runtimeSessionId: sessionId,
           toolCallId: stepItem.id,
           pptStyle: ctx.pluginPrefs?.pptStyle,
           abortSignal,
+          onCommandOutput: scheduleCommandOutputDelta,
           onPresentationGenerated: (presentation) => {
             ctx.emitEvent({
               kind: 'event',
@@ -423,6 +465,7 @@ async function executeSingleToolCall(
               : undefined,
         })
 
+    flushCommandOutputDelta()
     stepItem.durationMs = Date.now() - startedAt
     stepItem.status = toolResult.ok ? 'success' : 'error'
     stepItem.summary = toolResult.summary
@@ -430,6 +473,12 @@ async function executeSingleToolCall(
     stepItem.changedFilePath = toolResult.changedFilePath
     stepItem.additions = toolResult.additions
     stepItem.deletions = toolResult.deletions
+    if (toolResult.backgroundTaskId) {
+      stepItem.backgroundTaskId = toolResult.backgroundTaskId
+    }
+    if (toolResult.backgroundTaskRunning !== undefined) {
+      stepItem.backgroundTaskRunning = toolResult.backgroundTaskRunning
+    }
     if (toolResult.subagent) {
       stepItem.subagent = toolResult.subagent
     }
@@ -543,6 +592,7 @@ async function executeSingleToolCall(
       },
     }
   } catch (toolErr) {
+    flushCommandOutputDelta()
     const errMsg = toolErr instanceof Error ? toolErr.message : String(toolErr)
     stepItem.durationMs = Date.now() - startedAt
     stepItem.status = 'error'

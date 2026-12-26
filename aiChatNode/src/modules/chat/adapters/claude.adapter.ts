@@ -11,6 +11,10 @@ import {
   CompletionResponse,
   CompletionChunk,
 } from '../types/completion.types';
+import {
+  buildPromptCacheAndEffortEnhancement,
+  isPromptCacheOrEffortRejectedError,
+} from '../utils/prompt-cache-and-effort.util';
 
 interface ProviderUsageLike {
   prompt_tokens?: number;
@@ -76,6 +80,7 @@ export class ClaudeAdapter implements IProviderAdapter {
   private readonly logger = new Logger(ClaudeAdapter.name);
   private client: OpenAI | null = null;
   private enabled = false;
+  private readonly unsupportedEnhancementModels = new Set<string>();
 
   get isConfigured(): boolean {
     return this.enabled;
@@ -150,25 +155,63 @@ export class ClaudeAdapter implements IProviderAdapter {
     model: string,
     options?: CompletionOptions,
   ): Promise<AsyncIterable<CompletionChunk>> {
+    const modelKey = model.trim().toLowerCase();
+    const enhanced = buildPromptCacheAndEffortEnhancement({
+      model,
+      messages,
+      options,
+      skipEnhancements: this.unsupportedEnhancementModels.has(modelKey),
+    });
+    const buildPayload = (
+      useEnhanced: boolean,
+      includeUsageOption: boolean,
+    ): Record<string, unknown> => ({
+      model,
+      messages: (useEnhanced ? enhanced.messages : messages) as OpenAI.Chat.ChatCompletionMessageParam[],
+      temperature: options?.temperature ?? 0.7,
+      max_tokens: options?.maxTokens ?? 4096,
+      stream: true,
+      ...(includeUsageOption ? { stream_options: { include_usage: true } } : {}),
+      ...((useEnhanced ? enhanced.tools : options?.tools)?.length
+        ? { tools: useEnhanced ? enhanced.tools : options?.tools }
+        : {}),
+      ...(options?.toolChoice ? { tool_choice: options.toolChoice } : {}),
+      ...(useEnhanced && enhanced.reasoningEffort
+        ? { reasoning_effort: enhanced.reasoningEffort }
+        : {}),
+    });
+
     try {
       this.logger.log(`调用 ${this.providerName} 流式 API - 模型: ${model}`);
 
       const stream = await this.getClient().chat.completions.create(
-        {
-          model,
-          messages: messages as OpenAI.Chat.ChatCompletionMessageParam[],
-          temperature: options?.temperature ?? 0.7,
-          max_tokens: options?.maxTokens ?? 4096,
-          stream: true,
-          stream_options: {
-            include_usage: true,
-          },
-        },
+        buildPayload(
+          enhanced.hasEnhancements,
+          true,
+        ) as unknown as OpenAI.Chat.ChatCompletionCreateParamsStreaming,
         options?.abortSignal ? { signal: options.abortSignal } : undefined,
       );
 
       return this.transformStream(stream);
     } catch (error) {
+      if (
+        enhanced.hasEnhancements &&
+        error instanceof OpenAI.APIError &&
+        isPromptCacheOrEffortRejectedError(error.status, error.message)
+      ) {
+        this.unsupportedEnhancementModels.add(modelKey);
+        this.logger.warn(
+          `${this.providerName} 模型 ${model} 不兼容 cache_control/reasoning_effort，自动剥离重试`,
+        );
+        const fallbackStream = await this.getClient().chat.completions.create(
+          buildPayload(
+            false,
+            true,
+          ) as unknown as OpenAI.Chat.ChatCompletionCreateParamsStreaming,
+          options?.abortSignal ? { signal: options.abortSignal } : undefined,
+        );
+        return this.transformStream(fallbackStream);
+      }
       if (
         error instanceof OpenAI.APIError &&
         error.status === 400 &&
@@ -179,13 +222,10 @@ export class ClaudeAdapter implements IProviderAdapter {
         );
 
         const fallbackStream = await this.getClient().chat.completions.create(
-          {
-            model,
-            messages: messages as OpenAI.Chat.ChatCompletionMessageParam[],
-            temperature: options?.temperature ?? 0.7,
-            max_tokens: options?.maxTokens ?? 4096,
-            stream: true,
-          },
+          buildPayload(
+            enhanced.hasEnhancements && !this.unsupportedEnhancementModels.has(modelKey),
+            false,
+          ) as unknown as OpenAI.Chat.ChatCompletionCreateParamsStreaming,
           options?.abortSignal ? { signal: options.abortSignal } : undefined,
         );
 

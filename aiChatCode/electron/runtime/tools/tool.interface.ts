@@ -13,6 +13,7 @@ import type { CheckpointService } from '../checkpoint/checkpoint.service'
 import type { CloudSyncClient } from '../cloud/cloud-sync.client'
 import type { WorkspaceGuard } from '../security/workspace-guard'
 import type { SkillRegistryService } from '../skills/skill-registry.service'
+import type { BackgroundTaskManagerService } from '../terminal/background-task.manager'
 import type { TerminalManagerService } from '../terminal/terminal-manager.service'
 
 /**
@@ -102,6 +103,7 @@ export interface LocalToolContext {
   workspaceGuard?: WorkspaceGuard
   checkpointService: CheckpointService
   terminalManager: TerminalManagerService
+  backgroundTaskManager?: BackgroundTaskManagerService
   skillRegistry?: SkillRegistryService
   cloudSyncClient?: CloudSyncClient
   fileAttachmentService?: ILocalFileAttachmentService
@@ -112,11 +114,13 @@ export interface LocalToolContext {
   workspaceKey?: string
   includeGlobalChatMemory?: boolean
   sessionId?: string
+  /** 当前运行会话 ID（不要求 UUID 格式，供后台任务隔离归属） */
+  runtimeSessionId?: string
   toolCallId?: string
   pptStyle?: SharedPptStylePreference
   abortSignal: AbortSignal
   onFileChanged?: (diff: FileDiffRecord) => void
-  onCommandOutput?: (chunk: string) => void
+  onCommandOutput?: (chunk: string, backgroundTaskId?: string) => void
   onPresentationGenerated?: (presentation: SharedPresentationSummary) => void
   onArtifactCreated?: (artifact: LocalGeneratedArtifact) => void
   delegateSubagent?: (input: SubagentDelegateInput) => Promise<SubagentDelegateResult>
@@ -142,6 +146,8 @@ export interface LocalToolResult {
   changedFilePath?: string
   additions?: number
   deletions?: number
+  backgroundTaskId?: string
+  backgroundTaskRunning?: boolean
   subagent?: SubagentExecutionSnapshot
   cloudCitations?: CloudRagCitationItem[]
 }

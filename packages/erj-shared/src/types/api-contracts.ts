@@ -149,6 +149,14 @@ export interface CodeToolDefinition {
   }
 }
 
+export type CodeReasoningEffort = 'auto' | 'low' | 'medium' | 'high' | 'max'
+
+export interface CodePromptCacheHint {
+  enabled?: boolean
+  /** 滞回压缩冻结前缀的末尾消息下标（用于网关注入显式缓存断点） */
+  stablePrefixEndIndex?: number
+}
+
 export interface CodeCompletionRequest {
   model: string
   clientRequestId: string
@@ -158,6 +166,8 @@ export interface CodeCompletionRequest {
   toolChoice?: 'auto' | 'none' | 'required' | Record<string, unknown>
   temperature?: number
   maxTokens?: number
+  reasoningEffort?: CodeReasoningEffort
+  promptCacheHint?: CodePromptCacheHint
 }
 
 export interface CodeCompletionUsage {

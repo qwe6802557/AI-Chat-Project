@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
+import type { CodeReasoningEffort } from '@erj/shared'
 import type { AgentExecutionMode, ByokProviderConfig } from '../../electron/ipc/protocol'
 
 export type WorkbenchViewMode = 'overview' | 'split' | 'plugins'
@@ -74,6 +75,18 @@ export const BUILTIN_RUNTIME_TOOLS: BuiltinToolDescriptor[] = [
     description: '按行范围精准读取源码内容，避免无关上下文污染。',
   },
   {
+    name: 'file_outline',
+    title: '文件符号大纲',
+    category: 'readonly',
+    description: '提取类、接口、函数、方法及精确行号骨架，阅读大文件前先定位目标区间。',
+  },
+  {
+    name: 'find_references',
+    title: '符号定义与引用',
+    category: 'readonly',
+    description: '按词边界跨文件追踪符号的定义处与引用调用点，快速评估重构影响面。',
+  },
+  {
     name: 'grep_search',
     title: '正则与符号检索',
     category: 'readonly',
@@ -89,7 +102,7 @@ export const BUILTIN_RUNTIME_TOOLS: BuiltinToolDescriptor[] = [
     name: 'edit_file',
     title: '精准块级补丁',
     category: 'write',
-    description: '自动建立 Checkpoint 基线后执行最小范围精准替换。',
+    description: '自动建立 Checkpoint 基线后执行单处或同文件多处原子块替换。',
   },
   {
     name: 'write_file',
@@ -101,7 +114,13 @@ export const BUILTIN_RUNTIME_TOOLS: BuiltinToolDescriptor[] = [
     name: 'run_command',
     title: '终端受控执行',
     category: 'terminal',
-    description: '经 HITL 三级权限引擎审批后运行测试、构建或脚本。',
+    description: '经 HITL 三级权限引擎审批后运行测试、构建或后台守护服务，支持实时流式日志。',
+  },
+  {
+    name: 'manage_task',
+    title: '后台进程任务管理',
+    category: 'terminal',
+    description: '查询后台异步任务增量输出、向交互式进程发送标准输入或安全终止进程树。',
   },
   {
     name: 'load_skill',
@@ -192,25 +211,43 @@ const DEFAULT_BYOK: ByokSettingsState = {
   modelId: 'deepseek-chat',
 }
 
+function parseReasoningEffort(raw: unknown): CodeReasoningEffort {
+  if (raw === 'low' || raw === 'medium' || raw === 'high' || raw === 'max') {
+    return raw
+  }
+  return 'auto'
+}
+
 function loadLayoutPrefs(): {
   defaultViewMode: WorkbenchViewMode
   postEditDiagnosticsEnabled: boolean
+  reasoningEffort: CodeReasoningEffort
 } {
   try {
     const raw = localStorage.getItem(LAYOUT_STORAGE_KEY)
     if (!raw) {
-      return { defaultViewMode: 'overview', postEditDiagnosticsEnabled: true }
+      return {
+        defaultViewMode: 'overview',
+        postEditDiagnosticsEnabled: true,
+        reasoningEffort: 'auto',
+      }
     }
     const parsed = JSON.parse(raw) as {
       defaultViewMode?: string
       postEditDiagnosticsEnabled?: boolean
+      reasoningEffort?: unknown
     }
     return {
       defaultViewMode: parsed.defaultViewMode === 'split' ? 'split' : 'overview',
       postEditDiagnosticsEnabled: parsed.postEditDiagnosticsEnabled !== false,
+      reasoningEffort: parseReasoningEffort(parsed.reasoningEffort),
     }
   } catch {
-    return { defaultViewMode: 'overview', postEditDiagnosticsEnabled: true }
+    return {
+      defaultViewMode: 'overview',
+      postEditDiagnosticsEnabled: true,
+      reasoningEffort: 'auto',
+    }
   }
 }
 
@@ -314,6 +351,7 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
   const postEditDiagnosticsEnabled = ref<boolean>(
     initialPrefs.postEditDiagnosticsEnabled,
   )
+  const reasoningEffort = ref<CodeReasoningEffort>(initialPrefs.reasoningEffort)
   const viewMode = ref<WorkbenchViewMode>(defaultViewMode.value)
   const overviewDrawer = ref<OverviewDrawerTab>('none')
   const splitRightTab = ref<SplitRightTab>('changes')
@@ -353,6 +391,7 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
         JSON.stringify({
           defaultViewMode: defaultViewMode.value,
           postEditDiagnosticsEnabled: postEditDiagnosticsEnabled.value,
+          reasoningEffort: reasoningEffort.value,
         }),
       )
     } catch {
@@ -481,6 +520,11 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
 
   const setPostEditDiagnosticsEnabled = (enabled: boolean) => {
     postEditDiagnosticsEnabled.value = enabled
+    persistLayout()
+  }
+
+  const setReasoningEffort = (next: CodeReasoningEffort) => {
+    reasoningEffort.value = parseReasoningEffort(next)
     persistLayout()
   }
 
@@ -636,6 +680,7 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
   return {
     defaultViewMode,
     postEditDiagnosticsEnabled,
+    reasoningEffort,
     viewMode,
     overviewDrawer,
     splitRightTab,
@@ -663,6 +708,7 @@ export const useWorkbenchLayoutStore = defineStore('workbenchLayout', () => {
     closePluginsView,
     setDefaultViewMode,
     setPostEditDiagnosticsEnabled,
+    setReasoningEffort,
     toggleOverviewDrawer,
     toggleLeftHubCollapsed,
     toggleRightOverview,

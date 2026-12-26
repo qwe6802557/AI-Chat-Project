@@ -38,9 +38,11 @@ interface OpenAiStreamChunk {
 }
 
 const unsupportedStreamOptionsEndpoints = new Set<string>()
+const unsupportedReasoningEffortEndpoints = new Set<string>()
 
 export function clearByokCompatibilityCache(): void {
   unsupportedStreamOptionsEndpoints.clear()
+  unsupportedReasoningEffortEndpoints.clear()
 }
 
 function isStreamOptionsRejectedError(status: number, errMsg: string): boolean {
@@ -48,6 +50,20 @@ function isStreamOptionsRejectedError(status: number, errMsg: string): boolean {
   return /stream_options|include_usage|unknown parameter|extra_forbidden|unrecognized request argument/i.test(
     errMsg,
   )
+}
+
+function isReasoningEffortRejectedError(status: number, errMsg: string): boolean {
+  if (status !== 400 && status !== 422) return false
+  return /reasoning_effort|thinking|unknown parameter|extra_forbidden|unrecognized request argument/i.test(
+    errMsg,
+  )
+}
+
+function mapByokReasoningEffort(
+  effort?: CodeCompletionRequest['reasoningEffort'],
+): 'low' | 'medium' | 'high' | undefined {
+  if (!effort || effort === 'auto') return undefined
+  return effort === 'max' ? 'high' : effort
 }
 
 /**
@@ -79,7 +95,11 @@ export class OpenAiByokProvider implements ILlmProvider {
     }
 
     const endpoint = this.buildEndpoint()
-    const buildPayload = (includeStreamOptions: boolean): Record<string, unknown> => {
+    const mappedEffort = mapByokReasoningEffort(request.reasoningEffort)
+    const buildPayload = (
+      includeStreamOptions: boolean,
+      includeReasoningEffort: boolean,
+    ): Record<string, unknown> => {
       const body: Record<string, unknown> = {
         model: request.model,
         messages: request.messages,
@@ -87,6 +107,9 @@ export class OpenAiByokProvider implements ILlmProvider {
       }
       if (includeStreamOptions) {
         body.stream_options = { include_usage: true }
+      }
+      if (includeReasoningEffort && mappedEffort) {
+        body.reasoning_effort = mappedEffort
       }
       if (
         typeof request.maxTokens === 'number' &&
@@ -102,7 +125,10 @@ export class OpenAiByokProvider implements ILlmProvider {
       return body
     }
 
-    const sendRequest = async (includeStreamOptions: boolean): Promise<Response> =>
+    const sendRequest = async (
+      includeStreamOptions: boolean,
+      includeReasoningEffort: boolean,
+    ): Promise<Response> =>
       fetch(endpoint, {
         method: 'POST',
         headers: {
@@ -110,7 +136,7 @@ export class OpenAiByokProvider implements ILlmProvider {
           Accept: 'text/event-stream',
           Authorization: `Bearer ${this.apiKey.trim()}`,
         },
-        body: JSON.stringify(buildPayload(includeStreamOptions)),
+        body: JSON.stringify(buildPayload(includeStreamOptions, includeReasoningEffort)),
         signal: abortSignal,
       })
 
@@ -127,15 +153,36 @@ export class OpenAiByokProvider implements ILlmProvider {
     }
 
     let sentStreamOptions = !unsupportedStreamOptionsEndpoints.has(endpoint)
-    let response = await sendRequest(sentStreamOptions)
+    let sentReasoningEffort =
+      Boolean(mappedEffort) && !unsupportedReasoningEffortEndpoints.has(endpoint)
+    let response = await sendRequest(sentStreamOptions, sentReasoningEffort)
 
     if (!response.ok) {
       const firstErrMsg = await parseErrorMessage(response)
-      // 部分 OpenAI 兼容网关拒绝 stream_options，缓存不兼容端点后自动无参重试一次
-      if (sentStreamOptions && isStreamOptionsRejectedError(response.status, firstErrMsg)) {
+      if (
+        sentReasoningEffort &&
+        isReasoningEffortRejectedError(response.status, firstErrMsg)
+      ) {
+        unsupportedReasoningEffortEndpoints.add(endpoint)
+        sentReasoningEffort = false
+        response = await sendRequest(sentStreamOptions, false)
+        if (!response.ok) {
+          const secondErrMsg = await parseErrorMessage(response)
+          if (sentStreamOptions && isStreamOptionsRejectedError(response.status, secondErrMsg)) {
+            unsupportedStreamOptionsEndpoints.add(endpoint)
+            sentStreamOptions = false
+            response = await sendRequest(false, false)
+            if (!response.ok) {
+              throw new Error(await parseErrorMessage(response))
+            }
+          } else {
+            throw new Error(secondErrMsg)
+          }
+        }
+      } else if (sentStreamOptions && isStreamOptionsRejectedError(response.status, firstErrMsg)) {
         unsupportedStreamOptionsEndpoints.add(endpoint)
         sentStreamOptions = false
-        response = await sendRequest(false)
+        response = await sendRequest(false, sentReasoningEffort)
         if (!response.ok) {
           throw new Error(await parseErrorMessage(response))
         }

@@ -415,6 +415,69 @@
                 </button>
               </ErjPopover>
 
+              <!-- 思考力度选择器：按需动态调节推理预算 -->
+              <ErjPopover
+                v-model:open="effortMenuOpen"
+                placement="top-start"
+                :min-width="248"
+                :max-width="280"
+                :disabled="agentStore.isRunning"
+                plain
+              >
+                <template #trigger>
+                  <button
+                    type="button"
+                    :class="[
+                      'ghost-effort-btn',
+                      `effort-${layoutStore.reasoningEffort}`,
+                      { 'is-open': effortMenuOpen },
+                    ]"
+                    :disabled="agentStore.isRunning"
+                    :title="`思考力度：${activeEffortOption.label}（点击切换自动/低/中/高/极深）`"
+                  >
+                    <component
+                      :is="activeEffortOption.icon"
+                      :size="12.5"
+                      :stroke-width="1.5"
+                      class="effort-icon"
+                    />
+                    <span v-if="!isTightBar" class="effort-word">{{ activeEffortOption.shortLabel }}</span>
+                    <ChevronDown :size="10.5" :stroke-width="1.5" class="caret" />
+                  </button>
+                </template>
+                <div class="erj-stacked-menu is-effort-menu" role="menu" aria-label="思考力度">
+                  <div class="erj-sm-head">思考力度</div>
+                  <div class="erj-sm-list">
+                    <button
+                      v-for="item in EFFORT_OPTIONS"
+                      :key="`effort-${item.value}`"
+                      type="button"
+                      :class="['erj-sm-item', { active: layoutStore.reasoningEffort === item.value }]"
+                      role="menuitemradio"
+                      :aria-checked="layoutStore.reasoningEffort === item.value"
+                      @click="selectEffortOption(item.value)"
+                    >
+                      <component
+                        :is="item.icon"
+                        :size="15"
+                        :stroke-width="1.5"
+                        class="erj-sm-icon"
+                      />
+                      <span class="erj-sm-copy">
+                        <span class="erj-sm-title">{{ item.label }}</span>
+                        <span class="erj-sm-desc">{{ item.desc }}</span>
+                      </span>
+                      <Check
+                        v-if="layoutStore.reasoningEffort === item.value"
+                        :size="14"
+                        :stroke-width="1.5"
+                        class="erj-sm-check"
+                      />
+                    </button>
+                  </div>
+                </div>
+              </ErjPopover>
+
               <ContextRingMeter
                 :percent="effectiveContextPercent"
                 :estimated-tokens="effectiveContextTokens"
@@ -607,6 +670,7 @@ const plusBtnRef = ref<HTMLButtonElement | null>(null)
 const {
   UNIVERSAL_FILE_ACCEPT,
   MODE_OPTIONS,
+  EFFORT_OPTIONS,
   PERMISSION_OPTIONS,
   appearanceStore,
   agentStore,
@@ -616,6 +680,7 @@ const {
   plusMenuOpen,
   plusActiveKey,
   modeMenuOpen,
+  effortMenuOpen,
   policyMenuOpen,
   activePopoverIndex,
   contextMentions,
@@ -630,6 +695,7 @@ const {
   effectiveContextPercent,
   canSend,
   activeModeOption,
+  activeEffortOption,
   modelOptions,
   activeModelLabel,
   dualRoleHint,
@@ -663,6 +729,7 @@ const {
   restoreDraft,
   attachContextMention,
   selectModeOption,
+  selectEffortOption,
   selectPermissionOption,
   openTerminalPermissionSettings,
   togglePlusMenu,

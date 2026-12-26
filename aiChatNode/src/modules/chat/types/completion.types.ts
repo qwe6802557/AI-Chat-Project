@@ -79,6 +79,11 @@ export interface CompletionOptions {
   abortSignal?: AbortSignal;
   tools?: any[];
   toolChoice?: any;
+  reasoningEffort?: 'auto' | 'low' | 'medium' | 'high' | 'max';
+  promptCacheHint?: {
+    enabled?: boolean;
+    stablePrefixEndIndex?: number;
+  };
 }
 
 /**

@@ -13,6 +13,10 @@ import type {
   CompletionOptions,
   CompletionResponse,
 } from '../types/completion.types';
+import {
+  buildPromptCacheAndEffortEnhancement,
+  isPromptCacheOrEffortRejectedError,
+} from '../utils/prompt-cache-and-effort.util';
 
 export interface UpstreamModelDescriptor {
   id: string;
@@ -92,6 +96,8 @@ export class OpenAICompatibleAdapter implements IProviderAdapter {
   readonly isConfigured: boolean;
   private readonly logger: Logger;
   private readonly client: OpenAI;
+  /** 记录对显式 cache_control / reasoning_effort 返回 400 的模型键，避免重复试错 */
+  private readonly unsupportedEnhancementModels = new Set<string>();
 
   constructor(options: {
     providerName: string;
@@ -115,25 +121,55 @@ export class OpenAICompatibleAdapter implements IProviderAdapter {
     model: string,
     options?: CompletionOptions,
   ): Promise<CompletionResponse> {
+    const modelKey = model.trim().toLowerCase();
+    const skipEnhancements = this.unsupportedEnhancementModels.has(modelKey);
+    const enhanced = buildPromptCacheAndEffortEnhancement({
+      model,
+      messages,
+      options,
+      skipEnhancements,
+    });
+    const buildBody = (useEnhanced: boolean): Record<string, unknown> => ({
+      model,
+      messages: (useEnhanced ? enhanced.messages : messages) as OpenAI.Chat.ChatCompletionMessageParam[],
+      ...(!shouldOmitTemperature(model)
+        ? { temperature: options?.temperature ?? 0.7 }
+        : {}),
+      max_tokens: options?.maxTokens ?? 8192,
+      stream: false,
+      ...((useEnhanced ? enhanced.tools : options?.tools)?.length
+        ? { tools: useEnhanced ? enhanced.tools : options?.tools }
+        : {}),
+      ...(options?.toolChoice ? { tool_choice: options.toolChoice } : {}),
+      ...(useEnhanced && enhanced.reasoningEffort
+        ? { reasoning_effort: enhanced.reasoningEffort }
+        : {}),
+    });
+
     try {
       this.logger.log(`调用 ${this.providerName} 模型: ${model}`);
       const completion = await this.client.chat.completions.create(
-        {
-          model,
-          messages: messages as OpenAI.Chat.ChatCompletionMessageParam[],
-          ...(!shouldOmitTemperature(model)
-            ? { temperature: options?.temperature ?? 0.7 }
-            : {}),
-          max_tokens: options?.maxTokens ?? 8192,
-          stream: false,
-          ...(options?.tools?.length ? { tools: options.tools } : {}),
-          ...(options?.toolChoice ? { tool_choice: options.toolChoice } : {}),
-        },
+        buildBody(enhanced.hasEnhancements) as unknown as OpenAI.Chat.ChatCompletionCreateParamsNonStreaming,
         options?.abortSignal ? { signal: options.abortSignal } : undefined,
       );
 
       return this.transformResponse(completion, model);
     } catch (error) {
+      if (
+        enhanced.hasEnhancements &&
+        error instanceof OpenAI.APIError &&
+        isPromptCacheOrEffortRejectedError(error.status, error.message)
+      ) {
+        this.unsupportedEnhancementModels.add(modelKey);
+        this.logger.warn(
+          `${this.providerName} 模型 ${model} 不兼容 cache_control/reasoning_effort，自动剥离重试`,
+        );
+        const completion = await this.client.chat.completions.create(
+          buildBody(false) as unknown as OpenAI.Chat.ChatCompletionCreateParamsNonStreaming,
+          options?.abortSignal ? { signal: options.abortSignal } : undefined,
+        );
+        return this.transformResponse(completion, model);
+      }
       throw normalizeOpenAiError(this.providerName, error, 'request');
     }
   }
@@ -143,37 +179,74 @@ export class OpenAICompatibleAdapter implements IProviderAdapter {
     model: string,
     options?: CompletionOptions,
   ): Promise<AsyncIterable<CompletionChunk>> {
-    const basePayload: OpenAI.Chat.ChatCompletionCreateParamsStreaming = {
+    const modelKey = model.trim().toLowerCase();
+    const skipEnhancements = this.unsupportedEnhancementModels.has(modelKey);
+    const enhanced = buildPromptCacheAndEffortEnhancement({
       model,
-      messages: messages as OpenAI.Chat.ChatCompletionMessageParam[],
+      messages,
+      options,
+      skipEnhancements,
+    });
+    const buildStreamPayload = (
+      useEnhanced: boolean,
+      includeUsageOption: boolean,
+    ): Record<string, unknown> => ({
+      model,
+      messages: (useEnhanced ? enhanced.messages : messages) as OpenAI.Chat.ChatCompletionMessageParam[],
       ...(!shouldOmitTemperature(model)
         ? { temperature: options?.temperature ?? 0.7 }
         : {}),
       max_tokens: options?.maxTokens ?? 8192,
       stream: true,
-      stream_options: {
-        include_usage: true,
-      },
-      ...(options?.tools?.length ? { tools: options.tools } : {}),
+      ...(includeUsageOption ? { stream_options: { include_usage: true } } : {}),
+      ...((useEnhanced ? enhanced.tools : options?.tools)?.length
+        ? { tools: useEnhanced ? enhanced.tools : options?.tools }
+        : {}),
       ...(options?.toolChoice ? { tool_choice: options.toolChoice } : {}),
-    };
+      ...(useEnhanced && enhanced.reasoningEffort
+        ? { reasoning_effort: enhanced.reasoningEffort }
+        : {}),
+    });
 
     try {
       this.logger.log(`调用 ${this.providerName} 流式模型: ${model}`);
       const stream = await this.client.chat.completions.create(
-        basePayload,
+        buildStreamPayload(
+          enhanced.hasEnhancements,
+          true,
+        ) as unknown as OpenAI.Chat.ChatCompletionCreateParamsStreaming,
         options?.abortSignal ? { signal: options.abortSignal } : undefined,
       );
       return this.transformStream(stream);
     } catch (error) {
       if (
+        enhanced.hasEnhancements &&
+        error instanceof OpenAI.APIError &&
+        isPromptCacheOrEffortRejectedError(error.status, error.message)
+      ) {
+        this.unsupportedEnhancementModels.add(modelKey);
+        this.logger.warn(
+          `${this.providerName} 流式模型 ${model} 不兼容 cache_control/reasoning_effort，自动剥离重试`,
+        );
+        const fallbackStream = await this.client.chat.completions.create(
+          buildStreamPayload(
+            false,
+            true,
+          ) as unknown as OpenAI.Chat.ChatCompletionCreateParamsStreaming,
+          options?.abortSignal ? { signal: options.abortSignal } : undefined,
+        );
+        return this.transformStream(fallbackStream);
+      }
+      if (
         error instanceof OpenAI.APIError &&
         error.status === 400 &&
         /stream_options|include_usage/i.test(error.message)
       ) {
-        const { stream_options: _ignored, ...payloadWithoutUsageOption } = basePayload;
         const stream = await this.client.chat.completions.create(
-          payloadWithoutUsageOption,
+          buildStreamPayload(
+            enhanced.hasEnhancements && !this.unsupportedEnhancementModels.has(modelKey),
+            false,
+          ) as unknown as OpenAI.Chat.ChatCompletionCreateParamsStreaming,
           options?.abortSignal ? { signal: options.abortSignal } : undefined,
         );
         return this.transformStream(stream);
