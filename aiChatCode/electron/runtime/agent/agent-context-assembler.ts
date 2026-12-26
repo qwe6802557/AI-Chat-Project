@@ -534,6 +534,14 @@ export function createSessionFileAttachmentService(params: {
     isStructuredDocumentPath,
     readAttachmentSlice: async (sliceParams) => {
       const queryKey = sliceParams.fileId.trim()
+      if (queryKey.startsWith('spill:')) {
+        const spillName = queryKey.slice('spill:'.length).trim()
+        return sessionStore.readToolSpillSlice(sessionStorageRoot, sessionId, spillName, {
+          startLine: sliceParams.startLine,
+          endLine: sliceParams.endLine,
+          query: sliceParams.query,
+        })
+      }
       let matched = sessionFilesById.get(queryKey)
       if (!matched) {
         const lower = queryKey.toLowerCase()

@@ -30,6 +30,7 @@ const READONLY_TOOLS = new Set([
   'grep_search',
   'git_inspect',
   'load_skill',
+  'discover_mcp_tools',
   'search_knowledge_base',
   'read_knowledge_chunk_context',
   'recall_cloud_memory',

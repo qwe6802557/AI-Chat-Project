@@ -282,6 +282,7 @@ export function useAgentMessageList(
   const runStartedAt = ref<number>(0)
   const stickToBottom = ref(true)
   const expandedToolGroups = ref<Record<string, boolean>>({})
+  const expandedCompactedDigests = ref<Record<string, boolean>>({})
   const lightboxOpen = ref(false)
   const lightboxItems = ref<LightboxImageItem[]>([])
   const lightboxIndex = ref(0)
@@ -328,6 +329,30 @@ export function useAgentMessageList(
       ...expandedToolGroups.value,
       [segKey]: !expandedToolGroups.value[segKey],
     }
+  }
+
+  const isCompactedDigestExpanded = (msgId: string): boolean =>
+    Boolean(expandedCompactedDigests.value[msgId])
+
+  const toggleCompactedDigest = (msgId: string) => {
+    expandedCompactedDigests.value = {
+      ...expandedCompactedDigests.value,
+      [msgId]: !expandedCompactedDigests.value[msgId],
+    }
+  }
+
+  const formatCompactedDigestTitle = (msg: LocalAgentMessage): string => {
+    const meta = msg.compactedMeta
+    const modeLabel = meta?.reason === 'auto' ? '自动压缩检查点' : '上下文压缩检查点'
+    const parts: string[] = [modeLabel]
+    if (meta?.compressedMessageCount) {
+      parts.push(`已压缩 ${meta.compressedMessageCount} 条`)
+    }
+    if (meta?.focus) {
+      const clean = meta.focus.trim()
+      parts.push(`聚焦：${clean.length > 36 ? `${clean.slice(0, 36)}…` : clean}`)
+    }
+    return parts.join(' · ')
   }
 
   /** 折叠状态下仍保持正在执行或等待审批的工具步骤可见，避免遮挡实时进度与人工确认 */
@@ -758,6 +783,9 @@ export function useAgentMessageList(
     shouldShowToolGroupToggle,
     isToolGroupCollapsed,
     toggleToolGroup,
+    isCompactedDigestExpanded,
+    toggleCompactedDigest,
+    formatCompactedDigestTitle,
     getVisibleToolSteps,
     formatToolGroupSummary,
     handleMarkdownClick,

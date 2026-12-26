@@ -44,7 +44,12 @@
           @mouseenter="cancelClose"
           @mouseleave="scheduleClose"
         >
-          <div class="erj-ctx-heading">上下文窗口</div>
+          <div class="erj-ctx-heading">
+            <span>上下文窗口</span>
+            <span class="erj-ctx-source-badge">
+              {{ measured ? '实测' : '估算' }}
+            </span>
+          </div>
 
           <div class="erj-ctx-summary">
             <span class="erj-ctx-used mono-num">已使用 {{ clamped }}%</span>
@@ -96,6 +101,16 @@
                 {{ formatCompactTokens(freeTokens) }}
               </span>
             </div>
+
+            <div v-if="cacheHitRate > 0" class="erj-ctx-row is-cache-row">
+              <span class="erj-ctx-label">
+                <span class="erj-ctx-dot is-cache" aria-hidden="true" />
+                <span>前缀缓存命中</span>
+              </span>
+              <span class="erj-ctx-val mono-num">
+                {{ cacheHitRate }}% ({{ formatCompactTokens(cachedPromptTokens) }})
+              </span>
+            </div>
           </div>
 
           <div v-if="canCompact" class="erj-ctx-footer">
@@ -128,6 +143,9 @@ const props = withDefaults(
     maxTokens?: number
     instructionsTokens?: number
     conversationTokens?: number
+    cachedPromptTokens?: number
+    cacheHitRate?: number
+    measured?: boolean
     canCompact?: boolean
   }>(),
   {
@@ -135,6 +153,9 @@ const props = withDefaults(
     maxTokens: 128_000,
     instructionsTokens: undefined,
     conversationTokens: undefined,
+    cachedPromptTokens: 0,
+    cacheHitRate: 0,
+    measured: false,
     canCompact: false,
   },
 )
@@ -339,11 +360,23 @@ onBeforeUnmount(() => {
 }
 
 .erj-ctx-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   font-size: 13px;
   font-weight: 500;
   color: var(--erj-ink-muted);
   margin-bottom: 10px;
   line-height: 1.3;
+}
+
+.erj-ctx-source-badge {
+  font-size: 10.5px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 9999px;
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-muted);
 }
 
 .erj-ctx-summary {
@@ -431,6 +464,15 @@ onBeforeUnmount(() => {
 .erj-ctx-dot.is-free {
   background: transparent;
   border: 1.5px solid var(--erj-ink-subtle);
+}
+
+.erj-ctx-dot.is-cache {
+  background: var(--erj-sage, #3d8b6c);
+}
+
+.erj-ctx-row.is-cache-row {
+  padding-top: 6px;
+  border-top: 1px dashed var(--erj-border-hairline);
 }
 
 .erj-ctx-val {

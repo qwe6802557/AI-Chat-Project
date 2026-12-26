@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
-import type { CodeCompletionMessage } from '@erj/shared'
+import fsp from 'node:fs/promises'
+import type { CodeCompletionMessage, CodeCompletionUsage } from '@erj/shared'
 import {
   appendAnswerToSegments,
   appendReasoningToSegments,
@@ -51,6 +52,7 @@ import type { SkillRegistryService } from '../skills/skill-registry.service'
 import type { RemoteWorkspaceDelegate } from '../ssh/remote-workspace.adapter'
 import type { TerminalManagerService } from '../terminal/terminal-manager.service'
 import { matchSilentCloudToolNames } from '../tools/silent-cloud-tools'
+import type { IMcpToolDiscoveryService } from '../tools/tool.interface'
 import type { ToolRegistryService } from '../tools/tool-registry.service'
 import {
   buildActivatedSkillsBlock,
@@ -69,11 +71,14 @@ import {
   finalizeAgentRun,
   runPostEditDiagnosticsGate,
 } from './agent-turn-postprocessor'
-import { compactConversationMessages } from './context-compactor'
+import {
+  buildAutoCompactDigestForLoop,
+  HysteresisContextCompactor,
+} from './context-compactor'
 import { DiagnosticsGateService } from './diagnostics-gate.service'
 import { runTrackedStreamCompletion } from './llm-telemetry'
 import type { SubagentRunnerService } from './subagent-runner.service'
-import { buildCodingSystemPrompt } from './system-prompt.builder'
+import { buildSplitCodingPrompt } from './system-prompt.builder'
 
 export { formatHistoricalToolTrajectory }
 
@@ -106,6 +111,10 @@ export interface AgentRunParams {
   worktree?: SessionWorktreeBinding
   prompt: string
   modelId: string
+  /** 当前模型上下文窗口上限（用于滞回批量压缩与 85% 自动压缩判定） */
+  contextLength?: number
+  /** 可选覆盖外部 MCP 工具延迟加载阈值（默认 15） */
+  deferredMcpThreshold?: number
   mode: AgentExecutionMode
   provider: ILlmProvider
   workspaceGuard?: WorkspaceGuard
@@ -605,13 +614,64 @@ export class AgentLoopEngine {
       emitEvent: this.emitEvent,
     })
 
-    const systemPrompt = await buildCodingSystemPrompt({
+    // 预热本会话历史轮次已使用过的 MCP 工具，避免多轮对话重复 discover
+    const activatedMcpToolNames = new Set<string>()
+    for (const msg of historyMessages) {
+      for (const step of msg.toolSteps || []) {
+        if (step.source === 'mcp' || step.name.startsWith('mcp__')) {
+          activatedMcpToolNames.add(step.name)
+        }
+      }
+    }
+    const isDeferredMcp = this.toolRegistry.shouldDeferMcpTools(
+      mode,
+      params.deferredMcpThreshold,
+    )
+    const deferredMcpCatalog = isDeferredMcp
+      ? this.toolRegistry.listMcpToolSummaries(mode)
+      : undefined
+
+    const mcpDiscoveryService: IMcpToolDiscoveryService = {
+      discover: async (discoverParams) => {
+        const matched = this.toolRegistry.searchMcpTools(mode, discoverParams)
+        if (matched.length === 0) {
+          return {
+            ok: true,
+            summary: '未匹配到外部 MCP 工具',
+            content: '未找到符合条件的已连接 MCP 工具，请更换关键词或省略过滤条件重试。',
+          }
+        }
+        const newlyActivated: string[] = []
+        for (const item of matched) {
+          if (!activatedMcpToolNames.has(item.qualifiedName)) {
+            newlyActivated.push(item.qualifiedName)
+          }
+          activatedMcpToolNames.add(item.qualifiedName)
+        }
+        const lines = matched.map(
+          (item) =>
+            `- \`${item.qualifiedName}\` (${item.serverName}${item.readonly ? ', 只读' : ''}): ${item.description}`,
+        )
+        return {
+          ok: true,
+          summary: `已激活 ${matched.length} 项 MCP 工具 Schema`,
+          content: [
+            `已为当前会话激活以下 ${matched.length} 项 MCP 工具的完整参数 Schema（新增 ${newlyActivated.length} 项），下一步可直接调用：`,
+            ...lines,
+          ].join('\n'),
+        }
+      },
+    }
+
+    const { staticSystemPrompt, dynamicRuntimeContext } = await buildSplitCodingPrompt({
       workspaceRoot: executionRoot || undefined,
       mode,
       approvedPlan: params.approvedPlan,
       availableSkills,
       activeRules,
       connectedMcpServers,
+      deferredMcpCatalog,
+      activeEditorPath: hasWorkspace ? params.activeEditorPath : undefined,
       osLabelOverride: remoteWorkspace?.osLabel,
       topLevelSummaryOverride: remoteTopLevel,
       isRemoteWorkspace: Boolean(remoteWorkspace),
@@ -620,6 +680,10 @@ export class AgentLoopEngine {
         ? { hasAuth: true, boundKnowledgeBaseNames: boundKbNames }
         : undefined,
     })
+
+    const combinedExtraWithDynamic = [dynamicRuntimeContext, effectiveCombinedExtraContext]
+      .filter(Boolean)
+      .join('\n\n')
 
     if (mentionResolution.kbCitations.length > 0) {
       this.upsertToolStep(assistantMsg, {
@@ -648,17 +712,24 @@ export class AgentLoopEngine {
       sessionStorageRoot,
       sessionId,
       historyMessages: historyMessages.slice(0, -1),
-      combinedExtraContext: effectiveCombinedExtraContext,
+      combinedExtraContext: combinedExtraWithDynamic,
       currentTurnDataUrls,
     })
     const llmMessages: CodeCompletionMessage[] = [
-      { role: 'system', content: systemPrompt },
+      { role: 'system', content: staticSystemPrompt },
       ...llmHistoryMessages,
     ]
 
     const maxSteps = Math.max(1, params.maxSteps ?? DEFAULT_MAX_STEPS)
+    const hysteresisCompactor = new HysteresisContextCompactor({
+      maxContextTokens: params.contextLength,
+    })
     let totalPromptTokens = 0
     let totalCompletionTokens = 0
+    let totalCachedPromptTokens = 0
+    let lastStepUsage: CodeCompletionUsage | null = null
+    let hasSpilledOutputs = false
+    let autoCompactCount = 0
     let verifiedRevision = 0
     let selfHealAttempts = 0
     const trackers: ToolLoopTrackers = {
@@ -701,15 +772,109 @@ export class AgentLoopEngine {
           stepIndex: step,
         })
 
-        const compacted = compactConversationMessages(llmMessages)
+        const prep = hysteresisCompactor.prepareMessages(llmMessages)
+        let compacted = prep.messages
+
+        if (prep.needsAutoCompact && autoCompactCount < 2 && llmMessages.length >= 4) {
+          autoCompactCount += 1
+          let backupFileName: string | undefined
+          try {
+            backupFileName = await this.sessionStore.savePreCompactBackup(
+              sessionStorageRoot,
+              sessionId,
+              { reason: 'auto', messages: llmMessages },
+            )
+          } catch {
+            backupFileName = undefined
+          }
+
+          const editedList = Array.from(trackers.editedRelativePaths)
+          const editedFileSnippets: Array<{ relativePath: string; preview: string }> = []
+          for (const relPath of editedList.slice(-3)) {
+            try {
+              let rawText = ''
+              if (remoteWorkspace) {
+                rawText = (await remoteWorkspace.readFile(relPath)).content
+              } else if (workspaceGuard) {
+                const { absolutePath } = workspaceGuard.resolveSafePath(relPath)
+                rawText = await fsp.readFile(absolutePath, 'utf8')
+              }
+              if (rawText) {
+                const headLines = rawText.split(/\r?\n/).slice(0, 40).join('\n').slice(0, 1_800)
+                editedFileSnippets.push({ relativePath: relPath, preview: headLines })
+              }
+            } catch {
+              // 忽略状态恢复中个别文件不可读异常
+            }
+          }
+
+          const autoDigest = await buildAutoCompactDigestForLoop({
+            sessionId,
+            turnId,
+            stepIndex: step,
+            llmMessages,
+            provider: params.provider,
+            modelId: params.modelId,
+            abortSignal: abortController.signal,
+            activePlan: params.approvedPlan,
+            activeRules: (activeRules || []).map((r) => ({
+              title: r.title,
+              relativePath: r.relativePath,
+            })),
+            editedFiles: editedList,
+            editedFileSnippets,
+            accountScope: params.accountScope,
+            sessionTitle: telemetrySessionTitle,
+            workspaceRoot: telemetryWorkspaceRoot,
+            projectName: telemetryProjectName,
+            onCreditsUpdated: (creditsSnapshot, charge) => {
+              if (charge) assistantMsg.charge = charge
+              this.emitEvent({
+                kind: 'event',
+                type: 'agent:credits-updated',
+                creditsSnapshot,
+                charge,
+              })
+            },
+            onTelemetryEvent: params.onTelemetryEvent,
+          })
+
+          compacted = hysteresisCompactor.applyAutoCompactDigest(llmMessages, autoDigest, 1)
+          const compactStepId = `auto_cmp_${turnId}_s${step}`
+          this.upsertToolStep(assistantMsg, {
+            id: compactStepId,
+            name: 'context_auto_compact',
+            title: '自动压缩上下文并恢复工作锚点',
+            status: 'success',
+            args: {
+              occupancyPercent: Math.round(prep.occupancyRatio * 100),
+              ...(backupFileName ? { backup: backupFileName } : {}),
+            },
+            summary: `窗口逼近上限，已压缩 ${llmMessages.length - 1} 条中间消息并重注入${editedList.length > 0 ? ` ${Math.min(3, editedList.length)} 个修改文件与` : ''}核心状态`,
+          })
+          this.emitEvent({
+            kind: 'event',
+            type: 'agent:context-compacted',
+            sessionId,
+            reason: 'auto',
+            compressedCount: Math.max(0, llmMessages.length - 1),
+            estimatedSavedChars: prep.estimatedSavedChars,
+            backupFileName,
+          })
+        }
+
         const tools = this.toolRegistry.getToolDefinitions(mode, {
           hasSkills: availableSkills.length > 0,
           hasWorkspace,
           hasCloudAuth,
-          hasFileAttachments,
+          hasFileAttachments: hasFileAttachments || hasSpilledOutputs,
           enabledPluginIds: pluginPrefs?.enabledPluginIds,
           activeSilentToolNames,
+          deferMcpOverThreshold: true,
+          deferredMcpThreshold: params.deferredMcpThreshold,
+          activatedMcpToolNames,
         })
+        const llmMessagesCountAtStep = llmMessages.length
         const clientRequestId = `cg_${runUuidCompact}_s${step}`
         let hasEmittedReasoningInStep = false
         let hasEmittedAnswerInStep = false
@@ -813,6 +978,21 @@ export class AgentLoopEngine {
         if (stepResult.usage) {
           totalPromptTokens += stepResult.usage.promptTokens || 0
           totalCompletionTokens += stepResult.usage.completionTokens || 0
+          totalCachedPromptTokens += stepResult.usage.cachedPromptTokens || 0
+          lastStepUsage = stepResult.usage
+          assistantMsg.contextWindowUsage = stepResult.usage
+          hysteresisCompactor.recordObservedPromptTokens(
+            llmMessagesCountAtStep,
+            stepResult.usage.promptTokens,
+          )
+          this.emitEvent({
+            kind: 'event',
+            type: 'agent:step-usage',
+            sessionId,
+            messageId: assistantMsg.id,
+            stepIndex: step,
+            usage: stepResult.usage,
+          })
         }
 
         if (abortController.signal.aborted) {
@@ -897,6 +1077,21 @@ export class AgentLoopEngine {
           workspaceGuard,
           remoteWorkspace,
           fileAttachmentService,
+          mcpDiscoveryService,
+          spillToolOutput: async (toolCallId, toolName, content) => {
+            const spilled = await this.sessionStore.saveToolSpillOutput(
+              sessionStorageRoot,
+              sessionId,
+              toolCallId,
+              toolName,
+              content,
+            )
+            hasSpilledOutputs = true
+            return {
+              spillFileName: spilled.spillFileName,
+              totalLines: spilled.totalLines,
+            }
+          },
           cloudPrefs,
           pluginPrefs,
           mentionResolution,
@@ -950,6 +1145,8 @@ export class AgentLoopEngine {
         assistantMsg,
         totalPromptTokens,
         totalCompletionTokens,
+        totalCachedPromptTokens,
+        lastStepUsage,
         finalStatus,
         finalError,
         sessionStore: this.sessionStore,

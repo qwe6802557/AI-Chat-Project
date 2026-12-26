@@ -7,6 +7,8 @@ import { requireWorkspaceGuard, type ILocalTool } from './tool.interface'
 
 const MAX_GREP_MATCHES = 80
 const MAX_GREP_BYTES = 24 * 1024
+/** 单条命中行最大字符护栏，避免压缩包或 minified 文件单行污染检索输出 */
+const MAX_GREP_LINE_CHARS = 360
 
 function resolveRipgrepLineWorkspacePath(
   line: string,
@@ -203,6 +205,11 @@ export const grepSearchTool: ILocalTool = {
             return relPath !== null && !guard.isBlockedOrSensitivePath(relPath)
           })
           .slice(0, MAX_GREP_MATCHES)
+          .map((line) =>
+            line.length > MAX_GREP_LINE_CHARS
+              ? `${line.slice(0, MAX_GREP_LINE_CHARS)} ... [行过长已截断]`
+              : line,
+          )
       } catch {
         lines = await fallbackNodeGrep(
           resolved.absolutePath,

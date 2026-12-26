@@ -26,13 +26,22 @@ import type { WorkspaceGuard } from '../security/workspace-guard'
 import type { SkillRegistryService } from '../skills/skill-registry.service'
 import type { RemoteWorkspaceDelegate } from '../ssh/remote-workspace.adapter'
 import type { TerminalManagerService } from '../terminal/terminal-manager.service'
-import type { ILocalFileAttachmentService } from '../tools/tool.interface'
+import type {
+  ILocalFileAttachmentService,
+  IMcpToolDiscoveryService,
+} from '../tools/tool.interface'
 import type { ToolRegistryService } from '../tools/tool-registry.service'
 import type { ContextMentionsResolution } from './agent-context-assembler'
+import {
+  formatToolOutputWithHeadTail,
+  TOOL_OUTPUT_SPILL_THRESHOLD_CHARS,
+} from './context-compactor'
 import type { SubagentRunnerService } from './subagent-runner.service'
 
 const MAX_IDENTICAL_ERROR_RETRIES = 3
 const MAX_PARALLEL_SUBAGENTS = 3
+/** 连续只读且免审批工具调用受控并发扇出上限 */
+const MAX_PARALLEL_READONLY_TOOLS = 6
 
 export interface ToolCallDescriptor {
   id: string
@@ -81,6 +90,12 @@ export interface ToolBatchDispatchContext {
   workspaceGuard?: WorkspaceGuard
   remoteWorkspace?: RemoteWorkspaceDelegate
   fileAttachmentService: ILocalFileAttachmentService
+  mcpDiscoveryService?: IMcpToolDiscoveryService
+  spillToolOutput?: (
+    toolCallId: string,
+    toolName: string,
+    content: string,
+  ) => Promise<{ spillFileName: string; totalLines: number } | null>
   cloudPrefs?: WorkspaceCloudPrefs
   pluginPrefs?: PluginPrefsState
   mentionResolution: ContextMentionsResolution
@@ -295,6 +310,7 @@ async function executeSingleToolCall(
       Boolean(remoteWorkspace) &&
       (!tool.source || tool.source === 'builtin') &&
       tool.name !== 'load_skill' &&
+      tool.name !== 'discover_mcp_tools' &&
       tool.name !== 'delegate_subagent' &&
       tool.name !== 'read_attachment_file' &&
       tool.name !== 'export_file_artifact'
@@ -328,6 +344,7 @@ async function executeSingleToolCall(
           skillRegistry: ctx.skillRegistry,
           cloudSyncClient: ctx.cloudSyncClient,
           fileAttachmentService: ctx.fileAttachmentService,
+          mcpDiscoveryService: ctx.mcpDiscoveryService,
           boundKnowledgeBaseIds: ctx.cloudPrefs?.boundKnowledgeBaseIds,
           explicitMentionKbIds: ctx.mentionResolution.mentionKbIds,
           explicitMentionDocIds: ctx.mentionResolution.mentionDocIds,
@@ -500,6 +517,22 @@ async function executeSingleToolCall(
       }
     }
 
+    // 超长工具输出在入队前一次性溢写至会话隔离目录并按头尾保真裁剪，既保住末尾错误栈又避免后续破坏前缀缓存
+    if (enrichedToolContent.length > TOOL_OUTPUT_SPILL_THRESHOLD_CHARS) {
+      let spillInfo: { spillFileName: string; totalLines: number } | null = null
+      if (ctx.spillToolOutput) {
+        try {
+          spillInfo = await ctx.spillToolOutput(call.id, tool.name, enrichedToolContent)
+        } catch {
+          spillInfo = null
+        }
+      }
+      enrichedToolContent = formatToolOutputWithHeadTail(enrichedToolContent, {
+        spillFileName: spillInfo?.spillFileName,
+        totalLines: spillInfo?.totalLines,
+      }).content
+    }
+
     return {
       aborted: false,
       message: {
@@ -528,7 +561,68 @@ async function executeSingleToolCall(
 }
 
 /**
- * 编排单轮工具调用批：全为子代理委派且多于 1 项时受控并发扇出（上限 3），普通工具保持有序执行
+ * 预判单条工具调用是否满足「纯只读、免人工审批、无写副作用」并发执行条件
+ */
+function canRunInReadonlyParallelBatch(
+  call: ToolCallDescriptor,
+  ctx: ToolBatchDispatchContext,
+): boolean {
+  const tool = ctx.toolRegistry.getTool(call.name)
+  if (!tool || !tool.readonly || tool.name === 'delegate_subagent') {
+    return false
+  }
+  if (!ctx.hasWorkspace && ctx.toolRegistry.requiresWorkspace(tool)) {
+    return false
+  }
+  let parsedArgs: Record<string, unknown> = {}
+  try {
+    parsedArgs = call.arguments ? JSON.parse(call.arguments) : {}
+  } catch {
+    return false
+  }
+  const policy = ctx.permissionPolicy.evaluate(tool.name, parsedArgs, ctx.policyOptions, {
+    source: tool.source,
+    mcpMeta: tool.mcpMeta,
+  })
+  return policy.decision === 'auto'
+}
+
+/**
+ * 通用受控并发工作池：按原始索引收集结果，保证回写消息顺序与模型 tool_calls 完全一致
+ */
+async function runOrderedConcurrentSlice(
+  slice: ToolCallDescriptor[],
+  concurrencyLimit: number,
+  ctx: ToolBatchDispatchContext,
+): Promise<{ messages: CodeCompletionMessage[]; aborted: boolean }> {
+  const orderedResults: Array<{ message: CodeCompletionMessage | null; aborted: boolean }> =
+    new Array(slice.length).fill({ message: null, aborted: false })
+  let cursor = 0
+  const workerCount = Math.min(concurrencyLimit, slice.length)
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (cursor < slice.length) {
+        if (ctx.abortSignal.aborted) break
+        const idx = cursor
+        cursor += 1
+        orderedResults[idx] = await executeSingleToolCall(slice[idx], ctx)
+      }
+    }),
+  )
+  const messages: CodeCompletionMessage[] = []
+  let aborted = ctx.abortSignal.aborted
+  for (const item of orderedResults) {
+    if (item.aborted) aborted = true
+    if (item.message) messages.push(item.message)
+  }
+  return { messages, aborted }
+}
+
+/**
+ * 编排单轮工具调用批：
+ * - 全为子代理委派且多于 1 项时受控并发扇出（上限 3）
+ * - 连续 2 项及以上「纯只读且免审批」工具按并发池加速（上限 6），并保持原始 tool_calls 返回顺序
+ * - 遇到任何写入或需审批工具时自动建立同步屏障串行执行，避免写竞态与审批弹窗冲突
  */
 export async function dispatchToolCallBatch(
   toolCalls: ToolCallDescriptor[],
@@ -538,38 +632,43 @@ export async function dispatchToolCallBatch(
     toolCalls.length > 1 && toolCalls.every((c) => c.name === 'delegate_subagent')
 
   if (allSubagentCalls) {
-    const orderedResults: Array<{ message: CodeCompletionMessage | null; aborted: boolean }> =
-      new Array(toolCalls.length).fill({ message: null, aborted: false })
-    let cursor = 0
-    const workerCount = Math.min(MAX_PARALLEL_SUBAGENTS, toolCalls.length)
-    await Promise.all(
-      Array.from({ length: workerCount }, async () => {
-        while (cursor < toolCalls.length) {
-          const idx = cursor
-          cursor += 1
-          orderedResults[idx] = await executeSingleToolCall(toolCalls[idx], ctx)
-        }
-      }),
-    )
-    const messages: CodeCompletionMessage[] = []
-    let aborted = false
-    for (const item of orderedResults) {
-      if (item.aborted) aborted = true
-      if (item.message) messages.push(item.message)
-    }
-    return { messages, aborted }
+    return runOrderedConcurrentSlice(toolCalls, MAX_PARALLEL_SUBAGENTS, ctx)
   }
 
   const messages: CodeCompletionMessage[] = []
-  for (const call of toolCalls) {
+  let cursor = 0
+  while (cursor < toolCalls.length) {
     if (ctx.abortSignal.aborted) {
       return { messages, aborted: true }
     }
-    const res = await executeSingleToolCall(call, ctx)
+
+    if (canRunInReadonlyParallelBatch(toolCalls[cursor], ctx)) {
+      let end = cursor + 1
+      while (end < toolCalls.length && canRunInReadonlyParallelBatch(toolCalls[end], ctx)) {
+        end += 1
+      }
+      const readonlySlice = toolCalls.slice(cursor, end)
+      if (readonlySlice.length > 1) {
+        const batchRes = await runOrderedConcurrentSlice(
+          readonlySlice,
+          MAX_PARALLEL_READONLY_TOOLS,
+          ctx,
+        )
+        messages.push(...batchRes.messages)
+        if (batchRes.aborted) {
+          return { messages, aborted: true }
+        }
+        cursor = end
+        continue
+      }
+    }
+
+    const res = await executeSingleToolCall(toolCalls[cursor], ctx)
     if (res.message) messages.push(res.message)
     if (res.aborted) {
       return { messages, aborted: true }
     }
+    cursor += 1
   }
   return { messages, aborted: false }
 }

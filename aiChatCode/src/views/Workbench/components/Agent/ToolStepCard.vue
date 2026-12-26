@@ -60,6 +60,7 @@ import {
   BookOpen,
   Brain,
   ChevronRight,
+  ChevronsDownUp,
   Database,
   FileCode2,
   FilePenLine,
@@ -203,6 +204,10 @@ const stepIcon = computed(() => {
       return ShieldCheck
     case 'load_skill':
       return BookOpen
+    case 'discover_mcp_tools':
+      return Plug
+    case 'context_auto_compact':
+      return ChevronsDownUp
     default:
       return Terminal
   }

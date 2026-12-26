@@ -903,4 +903,62 @@ describe('useAgentTaskStore', () => {
     availSpy.mockRestore()
     invokeSpy.mockRestore()
   })
+
+  it('上下文工程 v2: 多轮对话按最新单步 contextWindowUsage 精准计量防累加通胀，并透传 /compact focus', async () => {
+    const authStore = useAuthStore()
+    authStore.enterUiPreview()
+    const agentStore = useAgentTaskStore()
+    const sid = agentStore.activeSessionId
+
+    // 模拟 3 轮对话：每轮都有累计 usage（若旧版求和会虚高到 15000+），但真实单步窗口仅 4200
+    agentStore.messages = [
+      { id: 'u1', turnId: 't1', role: 'user', content: '第一轮', timestamp: 1, status: 'done' },
+      {
+        id: 'a1',
+        turnId: 't1',
+        role: 'assistant',
+        content: '第一轮回复',
+        usage: { promptTokens: 4000, completionTokens: 500, totalTokens: 4500 },
+        contextWindowUsage: { promptTokens: 2000, completionTokens: 200, totalTokens: 2200, cachedPromptTokens: 1200 },
+        timestamp: 2,
+        status: 'done',
+      },
+      { id: 'u2', turnId: 't2', role: 'user', content: '第二轮', timestamp: 3, status: 'done' },
+      {
+        id: 'a2',
+        turnId: 't2',
+        role: 'assistant',
+        content: '第二轮回复',
+        usage: { promptTokens: 9000, completionTokens: 800, totalTokens: 9800 },
+        contextWindowUsage: { promptTokens: 3800, completionTokens: 400, totalTokens: 4200, cachedPromptTokens: 3040 },
+        timestamp: 4,
+        status: 'done',
+      },
+    ]
+
+    expect(agentStore.contextBreakdown.source).toBe('measured')
+    // 严格等于最新单步窗口 4200，绝不会把 4500 + 9800 累加
+    expect(agentStore.contextBreakdown.totalUsedTokens).toBe(4200)
+    expect(agentStore.contextBreakdown.cachedPromptTokens).toBe(3040)
+    expect(agentStore.contextBreakdown.cacheHitRate).toBe(80)
+
+    // 流式 step-usage 实时刷新最新窗口占用与缓存命中率
+    agentStore.handleRuntimeEvent({
+      kind: 'event',
+      type: 'agent:step-usage',
+      sessionId: sid,
+      messageId: 'a2',
+      stepIndex: 2,
+      usage: { promptTokens: 5000, completionTokens: 300, totalTokens: 5300, cachedPromptTokens: 4500 },
+    })
+    expect(agentStore.contextBreakdown.totalUsedTokens).toBe(5300)
+    expect(agentStore.contextBreakdown.cacheHitRate).toBe(90)
+
+    // 支持带聚焦指令的 /compact <focus>
+    const ok = await agentStore.compactActiveSession('保留认证与路由守卫细节')
+    expect(ok).toBe(true)
+    expect(agentStore.messages[0]?.compactedDigest).toBe(true)
+    expect(agentStore.messages[0]?.compactedMeta?.focus).toBe('保留认证与路由守卫细节')
+    expect(agentStore.messages[0]?.content).toContain('保留认证与路由守卫细节')
+  })
 })

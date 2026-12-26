@@ -169,6 +169,7 @@ export function createAgentRunAndEventActions(deps: AgentRunAndEventDeps) {
         worktree: standaloneRun ? undefined : bucket.worktree || undefined,
         prompt,
         modelId: resolvedModelId,
+        contextLength: selectedModel.value?.contextLength || 128_000,
         mode: mode.value,
         apiBaseUrl: authStore.apiBaseUrl,
         jwtToken: authStore.token || '',
@@ -318,10 +319,11 @@ export function createAgentRunAndEventActions(deps: AgentRunAndEventDeps) {
     })
   }
 
-  const compactActiveSession = async (): Promise<boolean> => {
+  const compactActiveSession = async (focus?: string): Promise<boolean> => {
     if (messages.value.length <= 2) return false
     const authStore = useAuthStore()
     const layoutStore = useWorkbenchLayoutStore()
+    const cleanFocus = focus?.trim() || undefined
 
     if (authStore.isUiPreviewMode || !runtimeBridge.isElectronRuntimeAvailable()) {
       const keepTail = messages.value.slice(-1)
@@ -339,13 +341,22 @@ export function createAgentRunAndEventActions(deps: AgentRunAndEventDeps) {
         turnId: `turn_cmp_${Date.now()}`,
         role: 'assistant',
         compactedDigest: true,
+        compactedMeta: {
+          reason: 'manual',
+          focus: cleanFocus,
+          compressedMessageCount: head.length,
+          restoredFiles: touched.slice(0, 3),
+        },
         content: [
           '### 会话上下文压缩摘要',
           `- 已压缩较早轮次共 ${head.length} 条消息，显著释放上下文窗口占用；`,
+          cleanFocus ? `- **指定聚焦保留**：${cleanFocus}` : '',
           touched.length > 0
             ? `- 保留已修改文件锚点：${touched.join(', ')}`
             : '- 保留核心任务目标与架构约束。',
-        ].join('\n'),
+        ]
+          .filter(Boolean)
+          .join('\n'),
         timestamp: Date.now(),
         status: 'done',
       }
@@ -369,6 +380,7 @@ export function createAgentRunAndEventActions(deps: AgentRunAndEventDeps) {
       jwtToken: authStore.token || '',
       userId: authStore.user?.id,
       modelId: effectiveModelId.value,
+      focus: cleanFocus,
       byokConfig: layoutStore.byokConfig.enabled
         ? {
             enabled: true,
@@ -521,6 +533,17 @@ export function createAgentRunAndEventActions(deps: AgentRunAndEventDeps) {
         bucket.currentStepIndex = event.stepIndex
         break
       }
+      case 'agent:step-usage': {
+        const target = bucket.messages.find((m) => m.id === event.messageId)
+        if (target) {
+          target.contextWindowUsage = event.usage
+        }
+        break
+      }
+      case 'agent:context-compacted': {
+        // 自动压缩事件由工具步骤卡片记录，此处无需打断当前流式消息队列
+        break
+      }
       case 'agent:reasoning-delta': {
         const target = bucket.messages.find((m) => m.id === event.messageId)
         if (target) {
@@ -599,6 +622,9 @@ export function createAgentRunAndEventActions(deps: AgentRunAndEventDeps) {
         if (target) {
           target.status = event.status === 'max_steps_reached' ? 'done' : event.status
           target.usage = event.usage ?? target.usage
+          if (event.contextWindowUsage !== undefined) {
+            target.contextWindowUsage = event.contextWindowUsage
+          }
           target.error = event.error
           if (typeof event.cleanedContent === 'string') {
             target.content = event.cleanedContent

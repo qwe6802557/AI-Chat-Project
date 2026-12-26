@@ -167,6 +167,7 @@ export function handleAgentSessionRequest(
           worktree: isStandalone ? undefined : req.worktree,
           prompt: req.prompt,
           modelId: effectiveModelId,
+          contextLength: req.contextLength,
           mode: req.mode,
           provider,
           workspaceGuard: runGuard,
@@ -217,11 +218,35 @@ export function handleAgentSessionRequest(
           ? extractWorkspaceDisplayInfo(compactWorkspaceRoot).name || '未归属项目'
           : '未归属项目'
         const compactAccountScope = buildTelemetryAccountScope(req.apiBaseUrl, req.userId)
+        let backupFileName: string | undefined
+        try {
+          backupFileName = await ctx.sessionStore.savePreCompactBackup(
+            storageRoot,
+            req.sessionId,
+            {
+              reason: 'manual',
+              focus: req.focus?.trim() || undefined,
+              messages: existing.messages,
+            },
+          )
+        } catch {
+          backupFileName = undefined
+        }
+        const activeRulesForCompact = ctx.ruleRegistry
+          .resolveRulesForContext({
+            hasWorkspace: Boolean(compactWorkspaceRoot),
+            includeAlwaysOn: true,
+          })
+          .map((r) => ({ title: r.title, relativePath: r.relativePath }))
         const nextMessages = await compactSessionHistory({
           sessionId: req.sessionId,
           messages: existing.messages,
           provider,
           modelId: effectiveModelId,
+          focus: req.focus,
+          reason: 'manual',
+          backupFileName,
+          activeRules: activeRulesForCompact,
           accountScope: compactAccountScope,
           sessionTitle: existing.title,
           workspaceRoot: compactWorkspaceRoot,
@@ -241,6 +266,16 @@ export function handleAgentSessionRequest(
           updatedAt: Date.now(),
           messageCount: nextMessages.length,
           messages: nextMessages,
+        })
+        ctx.emitEvent({
+          kind: 'event',
+          type: 'agent:context-compacted',
+          sessionId: req.sessionId,
+          reason: 'manual',
+          focus: req.focus?.trim() || undefined,
+          compressedCount: Math.max(0, existing.messages.length - nextMessages.length + 1),
+          estimatedSavedChars: 0,
+          backupFileName,
         })
         return { compacted: true, messages: nextMessages }
       })()

@@ -82,6 +82,18 @@ export interface ILocalFileAttachmentService {
 }
 
 /**
+ * 工具层注入的 MCP 工具按需延迟发现服务抽象
+ */
+export interface IMcpToolDiscoveryService {
+  discover(params: {
+    query?: string
+    serverName?: string
+    toolNames?: string[]
+    limit?: number
+  }): Promise<{ ok: boolean; summary: string; content: string }>
+}
+
+/**
  * 本地工具执行上下文
  */
 export interface LocalToolContext {
@@ -93,6 +105,7 @@ export interface LocalToolContext {
   skillRegistry?: SkillRegistryService
   cloudSyncClient?: CloudSyncClient
   fileAttachmentService?: ILocalFileAttachmentService
+  mcpDiscoveryService?: IMcpToolDiscoveryService
   boundKnowledgeBaseIds?: string[]
   explicitMentionKbIds?: string[]
   explicitMentionDocIds?: string[]

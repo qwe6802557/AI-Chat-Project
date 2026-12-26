@@ -171,6 +171,8 @@ export type AgentTerminalRuntimeRequest =
       worktree?: SessionWorktreeBinding
       prompt: string
       modelId: string
+      /** 所选模型的上下文窗口上限（用于滞回压缩与自动压缩水位计算） */
+      contextLength?: number
       mode: AgentExecutionMode
       apiBaseUrl: string
       jwtToken: string
@@ -200,6 +202,8 @@ export type AgentTerminalRuntimeRequest =
       jwtToken: string
       userId?: string
       modelId: string
+      /** 可选自定义压缩聚焦指令（来自 /compact <focus>） */
+      focus?: string
       byokConfig?: ByokProviderConfig
     }
   | { id: string; type: 'agent:stop-run'; sessionId: string }
@@ -616,6 +620,24 @@ export type RuntimeEvent =
     }
   | {
       kind: 'event'
+      type: 'agent:step-usage'
+      sessionId: string
+      messageId: string
+      stepIndex: number
+      usage: CodeCompletionUsage
+    }
+  | {
+      kind: 'event'
+      type: 'agent:context-compacted'
+      sessionId: string
+      reason: 'auto' | 'manual'
+      focus?: string
+      compressedCount: number
+      estimatedSavedChars: number
+      backupFileName?: string
+    }
+  | {
+      kind: 'event'
       type: 'agent:reasoning-delta'
       sessionId: string
       messageId: string
@@ -677,6 +699,7 @@ export type RuntimeEvent =
       status: 'done' | 'stopped' | 'error' | 'max_steps_reached'
       error?: string
       usage?: CodeCompletionUsage | null
+      contextWindowUsage?: CodeCompletionUsage | null
       proposedPlan?: ProposedExecutionPlan | null
       cleanedContent?: string
       segments?: LocalAgentSegment[]

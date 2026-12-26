@@ -92,11 +92,31 @@ export const editFileTool: ILocalTool = {
     }
 
     if (matchPositions.length === 0) {
-      const totalLines = normalizedContent.split('\n').length
+      const lines = normalizedContent.split('\n')
+      const totalLines = lines.length
+      // 根据 target 首个非空关键行定位最接近位置，附带附近 ±8 行上下文减少盲猜重试
+      const firstAnchorLine = normalizedTarget
+        .split('\n')
+        .map((l) => l.trim())
+        .find((l) => l.length >= 4)
+      let nearbyHint = ''
+      if (firstAnchorLine) {
+        const probe = firstAnchorLine.slice(0, 60)
+        const hitIdx = lines.findIndex((l) => l.includes(probe))
+        if (hitIdx !== -1) {
+          const from = Math.max(0, hitIdx - 8)
+          const to = Math.min(totalLines, hitIdx + 12)
+          const snippet = lines
+            .slice(from, to)
+            .map((l, i) => `${from + i + 1} | ${l.slice(0, 300)}`)
+            .join('\n')
+          nearbyHint = `\n\n最接近锚点（第 ${from + 1}-${to} 行）：\n${snippet}`
+        }
+      }
       return {
         ok: false,
         summary: `未找到目标片段 ${relativePath}`,
-        content: `在 ${relativePath}（共 ${totalLines} 行）中未找到完全匹配的 target 片段，请先调用 read_file 核对最新源码后重试。`,
+        content: `在 ${relativePath}（共 ${totalLines} 行）中未找到完全匹配的 target 片段，请核对最新源码后重试。${nearbyHint}`,
       }
     }
 

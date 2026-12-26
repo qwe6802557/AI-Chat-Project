@@ -190,6 +190,8 @@ export async function finalizeAgentRun(params: {
   assistantMsg: LocalAgentMessage
   totalPromptTokens: number
   totalCompletionTokens: number
+  totalCachedPromptTokens?: number
+  lastStepUsage?: CodeCompletionUsage | null
   finalStatus: 'done' | 'stopped' | 'error' | 'max_steps_reached'
   finalError?: string
   sessionStore: SessionStoreService
@@ -210,6 +212,8 @@ export async function finalizeAgentRun(params: {
     assistantMsg,
     totalPromptTokens,
     totalCompletionTokens,
+    totalCachedPromptTokens = 0,
+    lastStepUsage = null,
     finalStatus,
     finalError,
     sessionStore,
@@ -223,10 +227,12 @@ export async function finalizeAgentRun(params: {
           promptTokens: totalPromptTokens,
           completionTokens: totalCompletionTokens,
           totalTokens: totalPromptTokens + totalCompletionTokens,
+          ...(totalCachedPromptTokens > 0 ? { cachedPromptTokens: totalCachedPromptTokens } : {}),
         }
       : null
 
   assistantMsg.usage = totalUsage
+  assistantMsg.contextWindowUsage = lastStepUsage ?? totalUsage
   assistantMsg.status = finalStatus === 'max_steps_reached' ? 'done' : finalStatus
   assistantMsg.error = finalError
   const reasoningEndStatus = finalStatus === 'stopped' ? 'stopped' : 'done'
@@ -303,6 +309,7 @@ export async function finalizeAgentRun(params: {
     status: finalStatus,
     error: finalError,
     usage: totalUsage,
+    contextWindowUsage: assistantMsg.contextWindowUsage ?? null,
     proposedPlan: extractedPlan,
     cleanedContent: cleanedPlanContent,
     segments: assistantMsg.segments,

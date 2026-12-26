@@ -357,6 +357,18 @@ export interface LocalGeneratedArtifact {
 }
 
 /**
+ * 上下文压缩摘要元数据（记录触发方式、自定义聚焦指令与压缩前原始备份定位）
+ */
+export interface CompactedDigestMeta {
+  reason: 'manual' | 'auto'
+  focus?: string
+  compressedMessageCount: number
+  backupFileName?: string
+  restoredFiles?: string[]
+  restoredPlanSummary?: string
+}
+
+/**
  * 会话轮次消息（用于本地持久化与 UI 渲染）
  */
 export interface LocalAgentMessage {
@@ -371,12 +383,16 @@ export interface LocalAgentMessage {
   reasoningStatus?: 'thinking' | 'done' | 'stopped'
   toolSteps?: LocalToolStep[]
   segments?: LocalAgentSegment[]
+  /** 本轮累计计费 Token 用量（跨步总和，供成本与遥测展示） */
   usage?: CodeCompletionUsage | null
+  /** 本轮最后一次 LLM 调用的真实上下文窗口快照（防跨轮累加虚高） */
+  contextWindowUsage?: CodeCompletionUsage | null
   charge?: ChatCreditChargeSummary | null
   mode?: AgentExecutionMode
   modelId?: string
   proposedPlan?: ProposedExecutionPlan | null
   compactedDigest?: boolean
+  compactedMeta?: CompactedDigestMeta
   timestamp: number
   status?: 'streaming' | 'done' | 'stopped' | 'error'
   error?: string

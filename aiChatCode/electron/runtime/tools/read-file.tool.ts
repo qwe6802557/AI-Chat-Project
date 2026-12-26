@@ -8,6 +8,8 @@ import { requireWorkspaceGuard, type ILocalTool } from './tool.interface'
 const MAX_READ_LINES = 400
 const DEFAULT_READ_LINES = 250
 const MAX_READ_BYTES = 32 * 1024
+/** 单行最大字符护栏，防止读取 minified JS/JSON 单行瞬间耗尽整个字节预算 */
+const MAX_SINGLE_LINE_CHARS = 2_000
 
 export const readFileTool: ILocalTool = {
   name: 'read_file',
@@ -86,7 +88,12 @@ export const readFileTool: ILocalTool = {
     let byteTruncated = false
 
     for (let lineNo = startLine; lineNo <= endLine; lineNo += 1) {
-      const formatted = `${lineNo} | ${allLines[lineNo - 1] ?? ''}`
+      const rawLine = allLines[lineNo - 1] ?? ''
+      const displayLine =
+        rawLine.length > MAX_SINGLE_LINE_CHARS
+          ? `${rawLine.slice(0, MAX_SINGLE_LINE_CHARS)} ... [单行共 ${rawLine.length} 字符，已截断]`
+          : rawLine
+      const formatted = `${lineNo} | ${displayLine}`
       const lineBytes = Buffer.byteLength(formatted, 'utf8') + 1
       if (byteCount + lineBytes > MAX_READ_BYTES && outputLines.length > 0) {
         byteTruncated = true

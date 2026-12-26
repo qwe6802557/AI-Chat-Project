@@ -6,8 +6,37 @@ import type {
   ProposedExecutionPlan,
 } from '../../ipc/protocol'
 import type { ResolvedActiveRule } from '../rules/rule-registry.service'
+import type { McpToolCatalogEntry } from '../tools/tool-registry.service'
 
 const MAX_PROJECT_GUIDE_CHARS = 8000
+
+export interface CodingSystemPromptParams {
+  workspaceRoot?: string
+  mode: AgentExecutionMode
+  approvedPlan?: ProposedExecutionPlan
+  availableSkills?: DiscoveredSkillSummary[]
+  activeRules?: ResolvedActiveRule[]
+  connectedMcpServers?: Array<{ name: string; toolCount: number }>
+  /** 延迟加载模式下注入的轻量外部 MCP 工具目录 */
+  deferredMcpCatalog?: McpToolCatalogEntry[]
+  /** 当前用户在编辑器聚焦的相对文件路径（放入动态运行态上下文，避免破坏 System 缓存前缀） */
+  activeEditorPath?: string
+  osLabelOverride?: string
+  topLevelSummaryOverride?: string
+  isRemoteWorkspace?: boolean
+  hasFileAttachments?: boolean
+  cloudCapabilities?: {
+    hasAuth: boolean
+    boundKnowledgeBaseNames?: string[]
+  }
+}
+
+export interface SplitCodingPromptResult {
+  /** 严格静态的系统提示词（跨轮跨步稳定，最大化 KV / Prefix Prompt Cache 命中） */
+  staticSystemPrompt: string
+  /** 易变运行态上下文块（顶层目录快照、活动文件、已批准蓝图、MCP 延迟目录），随用户轮次注入 */
+  dynamicRuntimeContext: string
+}
 
 function formatActiveRulesBlock(activeRules?: ResolvedActiveRule[]): string {
   if (!activeRules || activeRules.length === 0) return ''
@@ -20,25 +49,13 @@ function formatActiveRulesBlock(activeRules?: ResolvedActiveRule[]): string {
 }
 
 /**
- * 构造本地编码 Agent 的系统提示词
- * 自动注入工作区根目录、OS/Shell 环境、顶层目录结构、分层作用域规则、渐进式技能索引与已批准蓝图
+ * 构造动静分离的编码 Agent 提示词：
+ * - staticSystemPrompt 仅包含稳定指令、工作区路径、静态规范与技能索引，最大化前缀缓存命中率
+ * - dynamicRuntimeContext 承载顶层目录快照、活动编辑器路径、已批准蓝图与延迟加载 MCP 目录
  */
-export async function buildCodingSystemPrompt(params: {
-  workspaceRoot?: string
-  mode: AgentExecutionMode
-  approvedPlan?: ProposedExecutionPlan
-  availableSkills?: DiscoveredSkillSummary[]
-  activeRules?: ResolvedActiveRule[]
-  connectedMcpServers?: Array<{ name: string; toolCount: number }>
-  osLabelOverride?: string
-  topLevelSummaryOverride?: string
-  isRemoteWorkspace?: boolean
-  hasFileAttachments?: boolean
-  cloudCapabilities?: {
-    hasAuth: boolean
-    boundKnowledgeBaseNames?: string[]
-  }
-}): Promise<string> {
+export async function buildSplitCodingPrompt(
+  params: CodingSystemPromptParams,
+): Promise<SplitCodingPromptResult> {
   const {
     workspaceRoot,
     mode,
@@ -46,6 +63,8 @@ export async function buildCodingSystemPrompt(params: {
     availableSkills,
     activeRules,
     connectedMcpServers,
+    deferredMcpCatalog,
+    activeEditorPath,
     osLabelOverride,
     topLevelSummaryOverride,
     isRemoteWorkspace,
@@ -73,12 +92,36 @@ export async function buildCodingSystemPrompt(params: {
         ].join('\n')
       : ''
 
+  const hasDeferredMcp = Boolean(deferredMcpCatalog && deferredMcpCatalog.length > 0)
   const mcpSummaryBlock =
     connectedMcpServers && connectedMcpServers.length > 0
-      ? `\n## 已挂载外部 MCP 能力\n${connectedMcpServers
-          .map((srv) => `- ${srv.name}: 已注册 ${srv.toolCount} 项工具（以 mcp__ 前缀暴露）`)
-          .join('\n')}`
+      ? hasDeferredMcp
+        ? [
+            '\n## 已挂载外部 MCP 能力（按需延迟加载模式）',
+            ...connectedMcpServers.map(
+              (srv) => `- ${srv.name}: ${srv.toolCount} 项工具（已启用延迟 Schema 加载）`,
+            ),
+            '- 调用外部 MCP 工具前，先从 `<runtime_context>` 目录确认目标名称，再调用 `discover_mcp_tools` 按关键词或工具名加载完整参数 Schema。',
+          ].join('\n')
+        : `\n## 已挂载外部 MCP 能力\n${connectedMcpServers
+            .map((srv) => `- ${srv.name}: 已注册 ${srv.toolCount} 项工具（以 mcp__ 前缀暴露）`)
+            .join('\n')}`
       : ''
+
+  const deferredMcpCatalogBlock = hasDeferredMcp
+    ? [
+        '### 延迟加载 MCP 工具轻量目录（调用 `discover_mcp_tools` 按需展开完整 Schema）',
+        ...deferredMcpCatalog!.slice(0, 80).map((item) => {
+          const shortDesc = item.description.replace(/\s+/g, ' ').slice(0, 72)
+          return `- \`${item.qualifiedName}\` (${item.serverName}${item.readonly ? ', 只读' : ''}): ${shortDesc}`
+        }),
+        deferredMcpCatalog!.length > 80
+          ? `- ... 其余 ${deferredMcpCatalog!.length - 80} 项工具请通过 \`discover_mcp_tools(query=...)\` 检索`
+          : '',
+      ]
+        .filter(Boolean)
+        .join('\n')
+    : ''
 
   const rulesBlock = formatActiveRulesBlock(activeRules)
   const cloudGuideBlock = cloudCapabilities?.hasAuth
@@ -94,8 +137,8 @@ export async function buildCodingSystemPrompt(params: {
 
   const fileAttachmentGuideBlock = hasFileAttachments
     ? [
-        '\n## 本地附件文件读取与处理协作',
-        '- 若用户附带了大型表格、PDF、Word、PPT 或日志（标记 `mode="outline"`），切勿臆造省略行或页的内容，应调用 `read_attachment_file` 按工作表、行区间、页码或关键词精准深读，也可用 `summarizeColumn` 做全量统计。',
+        '\n## 本地附件与溢写日志读取协作',
+        '- 若用户附带了大型表格、PDF、Word、PPT、日志（标记 `mode="outline"`），或工具大输出溢写为 `fileId="spill:..."`，切勿臆造省略行或页的内容，应调用 `read_attachment_file` 按工作表、行区间、页码或关键词精准深读，也可用 `summarizeColumn` 做全量统计。',
         '- 当用户要求清洗、汇总、转换并输出新文件时，可调用 `export_file_artifact` 直接导出 `.xlsx`（多 Sheet）、`.csv`、`.txt`、`.md` 或 `.json` 产物卡片供用户一键预览与打开。',
       ].join('\n')
     : ''
@@ -110,7 +153,7 @@ export async function buildCodingSystemPrompt(params: {
           ].join('\n')
         : '当前处于【不关联项目 · 自由对话模式】：当前会话未挂载本地项目工作区，可直接解答技术与架构问题、分析用户上传的图片与各类文件（Excel/CSV/PDF/Word/PPT/文本/代码）、调用 `export_file_artifact` 导出处理后的新文件，并按需调用全局技能或已连接的外部 MCP 工具。'
 
-    return [
+    const staticSystemPrompt = [
       '你是 ERJ Code 桌面端专业全栈智能体，始终使用简洁、专业、准确的中文回复。',
       standaloneModeRule,
       '核心工作纪律：',
@@ -126,6 +169,12 @@ export async function buildCodingSystemPrompt(params: {
     ]
       .filter(Boolean)
       .join('\n')
+
+    const dynamicRuntimeContext = deferredMcpCatalogBlock
+      ? `<runtime_context>\n${deferredMcpCatalogBlock}\n</runtime_context>`
+      : ''
+
+    return { staticSystemPrompt, dynamicRuntimeContext }
   }
 
   let topLevelSummary = topLevelSummaryOverride ?? '(无法读取目录)'
@@ -175,7 +224,7 @@ export async function buildCodingSystemPrompt(params: {
   const approvedPlanBlock =
     mode === 'agent' && approvedPlan
       ? [
-          '\n## 已批准的架构实施蓝图（请严格按步骤落地）',
+          '### 已批准的架构实施蓝图（请严格按步骤落地）',
           `- 目标摘要：${approvedPlan.summary}`,
           approvedPlan.targetFiles.length > 0
             ? `- 涉及文件：${approvedPlan.targetFiles.join(', ')}`
@@ -189,11 +238,12 @@ export async function buildCodingSystemPrompt(params: {
           .join('\n')
       : ''
 
-  return [
+  const staticSystemPrompt = [
     '你是 ERJ Code 桌面端专业全栈编程智能体，始终使用简洁、专业、准确的中文回复。',
     modeRule,
     '核心工作纪律：',
     '- 修改前先用 grep_search / read_file 核实真实源码，切忌臆造文件路径或符号名。',
+    '- 可在单步中并行发起多个独立只读工具调用（如同时读取多个关联文件或并行搜索），系统会自动并发加速。',
     '- 仅在需要跨多个目录大范围调研或拆分子模块独立修改时调用 `delegate_subagent`（默认 `mode="research"` 只读探索，不污染主上下文；`mode="worker"` 会创建独立 Git Worktree 隔离写入）；简单单文件检索请直接用 `grep_search` / `read_file`。',
     '- 多步工具调用之间可用一两句简短旁白同步阶段进展；引用源码位置时优先使用工作区相对路径加行号（如 `src/views/Login/LoginView.vue:142`），便于直接点击定位编辑器。',
     '- 保留必要的简洁注释并清理修改引入的未使用导入变量；代码改动紧扣用户目标。',
@@ -203,14 +253,34 @@ export async function buildCodingSystemPrompt(params: {
       : '',
     `当前运行环境：${osLabel}`,
     `当前授权工作区根目录：${normalizedRoot}`,
-    `工作区顶层结构：${topLevelSummary}`,
     projectGuide,
     fileAttachmentGuideBlock,
     skillsIndexBlock,
     mcpSummaryBlock,
     cloudGuideBlock,
-    approvedPlanBlock,
   ]
     .filter(Boolean)
     .join('\n')
+
+  const dynamicSections = [
+    `工作区顶层结构：${topLevelSummary}`,
+    activeEditorPath?.trim() ? `当前编辑器活动文件：${activeEditorPath.trim()}` : '',
+    approvedPlanBlock,
+    deferredMcpCatalogBlock,
+  ].filter(Boolean)
+
+  const dynamicRuntimeContext =
+    dynamicSections.length > 0
+      ? `<runtime_context>\n${dynamicSections.join('\n\n')}\n</runtime_context>`
+      : ''
+
+  return { staticSystemPrompt, dynamicRuntimeContext }
+}
+
+/**
+ * 构造本地编码 Agent 的完整系统提示词（向下兼容聚合入口，复用动静分离实现）
+ */
+export async function buildCodingSystemPrompt(params: CodingSystemPromptParams): Promise<string> {
+  const { staticSystemPrompt, dynamicRuntimeContext } = await buildSplitCodingPrompt(params)
+  return [staticSystemPrompt, dynamicRuntimeContext].filter(Boolean).join('\n\n')
 }

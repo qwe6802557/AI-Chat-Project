@@ -398,16 +398,21 @@ export function useAgentComposerBar(
     plusMenuOpen.value = false
   }
 
-  const handleCompactSession = async () => {
+  const handleCompactSession = async (focus?: string) => {
     if (agentStore.isRunning) return
     if (agentStore.messages.length <= 2) {
       message.info('当前会话较短，暂无需压缩上下文')
       return
     }
     try {
-      const ok = await agentStore.compactActiveSession()
+      const cleanFocus = focus?.trim() || undefined
+      const ok = await agentStore.compactActiveSession(cleanFocus)
       if (ok) {
-        message.success('已完成会话上下文结构化压缩')
+        message.success(
+          cleanFocus
+            ? `已完成会话上下文压缩（已聚焦保留：${cleanFocus.slice(0, 32)}）`
+            : '已完成会话上下文结构化压缩',
+        )
       } else {
         message.info('当前会话暂无需压缩')
       }
@@ -611,9 +616,13 @@ export function useAgentComposerBar(
       message.warning('当前模型不支持图像视觉输入，请先点击切换视觉模型或移除图片')
       return
     }
-    if (text === '/compact' && attachedDrafts.length === 0 && attachedFileDrafts.length === 0) {
+    const compactCmdMatch =
+      attachedDrafts.length === 0 && attachedFileDrafts.length === 0
+        ? text.match(/^\/compact(?:\s+([\s\S]+))?$/i)
+        : null
+    if (compactCmdMatch) {
       draft.value = ''
-      await handleCompactSession()
+      await handleCompactSession(compactCmdMatch[1])
       return
     }
     const exactBuiltin =

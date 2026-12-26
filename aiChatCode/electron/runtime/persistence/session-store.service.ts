@@ -345,6 +345,156 @@ export class SessionStoreService {
     }
   }
 
+  /**
+   * 将超长工具原始输出原子溢写至当前会话隔离 spills 目录，避免污染工作区 Git 状态并支持按需翻阅
+   */
+  async saveToolSpillOutput(
+    workspaceRoot: string,
+    sessionId: string,
+    toolCallId: string,
+    toolName: string,
+    content: string,
+  ): Promise<{
+    spillFileName: string
+    absolutePath: string
+    totalChars: number
+    totalLines: number
+  }> {
+    const dir = path.join(this.getSessionAttachmentsDir(workspaceRoot, sessionId), 'spills')
+    await fs.mkdir(dir, { recursive: true })
+    const safeCall = this.sanitizeSafeId(toolCallId).slice(0, 28) || crypto.randomUUID().slice(0, 10)
+    const safeTool = this.sanitizeSafeId(toolName).slice(0, 24) || 'tool'
+    const spillFileName = `${safeCall}_${safeTool}.log`
+    const targetPath = path.join(dir, spillFileName)
+    const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`
+    await fs.writeFile(tmpPath, content, 'utf8')
+    await fs.rename(tmpPath, targetPath)
+    const totalLines = content ? content.split(/\r?\n/).length : 0
+    return {
+      spillFileName,
+      absolutePath: targetPath,
+      totalChars: content.length,
+      totalLines,
+    }
+  }
+
+  /**
+   * 安全分页或按关键词检索当前会话 spills 目录中的工具溢写日志（防目录穿越）
+   */
+  async readToolSpillSlice(
+    workspaceRoot: string,
+    sessionId: string,
+    spillFileName: string,
+    options?: { startLine?: number; endLine?: number; query?: string },
+  ): Promise<{ ok: boolean; summary: string; content: string }> {
+    const safeName = this.sanitizeAttachmentFileName(spillFileName)
+    if (!safeName) {
+      return {
+        ok: false,
+        summary: `溢写文件名无效: ${spillFileName}`,
+        content: `无效的溢写日志文件名: ${spillFileName}`,
+      }
+    }
+    const dir = path.join(this.getSessionAttachmentsDir(workspaceRoot, sessionId), 'spills')
+    const resolvedDir = path.resolve(dir)
+    const resolvedTarget = path.resolve(path.join(dir, safeName))
+    if (!resolvedTarget.startsWith(`${resolvedDir}${path.sep}`)) {
+      return {
+        ok: false,
+        summary: '溢写文件路径越界',
+        content: '拒绝访问会话溢写目录之外的文件。',
+      }
+    }
+
+    let raw: string
+    try {
+      raw = await fs.readFile(resolvedTarget, 'utf8')
+    } catch {
+      return {
+        ok: false,
+        summary: `未找到溢写日志 ${safeName}`,
+        content: `当前会话未找到溢写日志文件 ${safeName}。`,
+      }
+    }
+
+    const lines = raw.split(/\r?\n/)
+    const totalLines = lines.length
+    const query = options?.query?.trim()
+    if (query) {
+      const lowerQ = query.toLowerCase()
+      const hits: string[] = []
+      for (let i = 0; i < lines.length; i += 1) {
+        if ((lines[i] ?? '').toLowerCase().includes(lowerQ)) {
+          const lineText = (lines[i] ?? '').slice(0, 800)
+          hits.push(`${i + 1} | ${lineText}`)
+          if (hits.length >= 120) break
+        }
+      }
+      return {
+        ok: true,
+        summary: `spill:${safeName} 关键词 "${query}" 命中 ${hits.length} 行`,
+        content:
+          hits.length > 0
+            ? `溢写日志: ${safeName}（共 ${totalLines} 行，关键词 "${query}" 命中 ${hits.length} 行）\n${hits.join('\n')}`
+            : `溢写日志 ${safeName}（共 ${totalLines} 行）中未命中关键词 "${query}"。`,
+      }
+    }
+
+    const startLine = Math.max(1, Math.trunc(options?.startLine ?? 1))
+    const requestedEnd =
+      options?.endLine !== undefined ? Math.trunc(options.endLine) : startLine + 149
+    const endLine = Math.min(totalLines, Math.max(startLine, Math.min(requestedEnd, startLine + 249)))
+    const sliced = lines
+      .slice(startLine - 1, endLine)
+      .map((line, idx) => `${startLine + idx} | ${line.slice(0, 1200)}`)
+      .join('\n')
+    return {
+      ok: true,
+      summary: `spill:${safeName} L${startLine}-${endLine}/${totalLines}`,
+      content: `溢写日志: ${safeName}（显示第 ${startLine}-${endLine} 行 / 共 ${totalLines} 行）\n${sliced}`,
+    }
+  }
+
+  /**
+   * 压缩前将完整原始会话快照原子备份至会话隔离目录，确保压缩结果可回溯不丢数据
+   */
+  async savePreCompactBackup(
+    workspaceRoot: string,
+    sessionId: string,
+    payload: {
+      reason: 'manual' | 'auto'
+      focus?: string
+      messages: unknown[]
+    },
+  ): Promise<string> {
+    const dir = path.join(
+      this.getSessionAttachmentsDir(workspaceRoot, sessionId),
+      'compaction-backups',
+    )
+    await fs.mkdir(dir, { recursive: true })
+    const backupFileName = `compact_${payload.reason}_${Date.now()}_${crypto.randomUUID().slice(0, 6)}.json`
+    const targetPath = path.join(dir, backupFileName)
+    const tmpPath = `${targetPath}.${process.pid}.tmp`
+    await fs.writeFile(
+      tmpPath,
+      JSON.stringify(
+        {
+          sessionId,
+          createdAt: Date.now(),
+          reason: payload.reason,
+          ...(payload.focus ? { focus: payload.focus } : {}),
+          messageCount: payload.messages.length,
+          messages: payload.messages,
+        },
+        null,
+        2,
+      ),
+      'utf8',
+    )
+    await fs.rename(tmpPath, targetPath)
+    return backupFileName
+  }
+
   async saveSession(detail: LocalSessionDetail): Promise<void> {
     const dir = this.getWorkspaceDir(detail.workspaceRoot)
     await fs.mkdir(dir, { recursive: true })

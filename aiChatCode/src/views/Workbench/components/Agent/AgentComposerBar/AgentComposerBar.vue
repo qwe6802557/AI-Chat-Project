@@ -421,6 +421,9 @@
                 :instructions-tokens="agentStore.contextBreakdown.instructionsTokens"
                 :conversation-tokens="agentStore.contextBreakdown.conversationTokens + draftFilesEstimatedTokens"
                 :max-tokens="agentStore.contextBreakdown.maxTokens"
+                :cached-prompt-tokens="agentStore.contextBreakdown.cachedPromptTokens"
+                :cache-hit-rate="agentStore.contextBreakdown.cacheHitRate"
+                :measured="agentStore.contextBreakdown.source === 'measured'"
                 :can-compact="agentStore.messages.length > 2 && !agentStore.isRunning"
                 @compact="handleCompactSession"
               />

@@ -323,9 +323,14 @@ export function createAgentContextMetrics(deps: AgentContextMetricsDeps) {
     const builtinToolCount = isActiveSessionStandalone.value ? 0 : mode.value === 'agent' ? 8 : 4
     let total = (isActiveSessionStandalone.value ? 320 : 480) + builtinToolCount * 165
 
-    for (const srv of ecosystemStore.mcpServers) {
-      if (srv.status !== 'connected') continue
-      for (const tool of srv.tools) {
+    const connectedMcpTools = ecosystemStore.mcpServers
+      .filter((srv) => srv.status === 'connected')
+      .flatMap((srv) => srv.tools)
+    // MCP 工具总数超过延迟加载阈值（15）时仅按轻量目录摘要 + 发现元工具计入基线占用
+    if (connectedMcpTools.length > 15) {
+      total += 220 + connectedMcpTools.length * 18
+    } else {
+      for (const tool of connectedMcpTools) {
         const schemaChars = JSON.stringify(tool.inputSchema || {}).length
         const chars = tool.qualifiedName.length + (tool.description?.length || 0) + schemaChars
         total += Math.ceil(chars / 3.5)
@@ -346,40 +351,131 @@ export function createAgentContextMetrics(deps: AgentContextMetricsDeps) {
     return total
   })
 
-  const conversationContextTokens = computed(() => {
-    if (messages.value.length === 0) return 0
-    let total = 0
-    for (const msg of messages.value) {
-      if (msg.usage?.totalTokens) {
-        total += msg.usage.totalTokens
-      } else {
-        const stepsLen = (msg.toolSteps || []).reduce(
-          (sum, s) => sum + (s.summary?.length || 0) + (s.outputPreview?.length || 0),
-          0,
-        )
-        const rawChars = msg.content.length + (msg.reasoning?.length || 0) + stepsLen
-        const imageTokens = (msg.images?.length || 0) * 1200
-        total += Math.ceil(rawChars / 3.5) + imageTokens
-      }
-    }
-    return total
-  })
+  const estimateSingleMessageHeuristicTokens = (msg: LocalAgentMessage): number => {
+    const stepsLen = (msg.toolSteps || []).reduce(
+      (sum, s) => sum + (s.summary?.length || 0) + Math.min(s.outputPreview?.length || 0, 600),
+      0,
+    )
+    const rawChars = msg.content.length + Math.min(msg.reasoning?.length || 0, 1200) + stepsLen
+    const imageTokens = (msg.images?.length || 0) * 1200
+    return Math.ceil(rawChars / 3.5) + imageTokens
+  }
 
   const contextBreakdown = computed<ContextWindowBreakdown>(() => {
     const maxTokens = maxContextWindow.value
-    const instructionsTokens = instructionsContextTokens.value
-    const conversationTokens = conversationContextTokens.value
-    const totalUsedTokens = instructionsTokens + conversationTokens
+    const baseInstructions = instructionsContextTokens.value
+    const list = messages.value
+
+    if (list.length === 0) {
+      const totalUsedTokens = baseInstructions
+      const freeTokens = Math.max(0, maxTokens - totalUsedTokens)
+      const rawPct = maxTokens > 0 ? Math.round((totalUsedTokens / maxTokens) * 100) : 0
+      const percent = totalUsedTokens === 0 ? 0 : Math.min(100, Math.max(1, rawPct))
+      return {
+        instructionsTokens: baseInstructions,
+        conversationTokens: 0,
+        totalUsedTokens,
+        freeTokens,
+        maxTokens,
+        percent,
+        source: 'estimated',
+        cachedPromptTokens: 0,
+        cacheHitRate: 0,
+      }
+    }
+
+    // 优先定位最新一条带单步真实窗口快照（contextWindowUsage）的助手消息，彻底避免跨轮次累计虚高
+    let measuredIdx = -1
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      const w = list[i]?.contextWindowUsage
+      if (w && (w.promptTokens > 0 || w.totalTokens > 0)) {
+        measuredIdx = i
+        break
+      }
+    }
+
+    if (measuredIdx !== -1) {
+      const anchor = list[measuredIdx].contextWindowUsage!
+      const anchorWindow =
+        anchor.promptTokens > 0
+          ? anchor.promptTokens + (anchor.completionTokens || 0)
+          : anchor.totalTokens || 0
+      let deltaTokens = 0
+      for (let i = measuredIdx + 1; i < list.length; i += 1) {
+        deltaTokens += estimateSingleMessageHeuristicTokens(list[i])
+      }
+      const totalUsedTokens = Math.max(0, anchorWindow + deltaTokens)
+      const effectiveInstructions =
+        totalUsedTokens >= baseInstructions
+          ? baseInstructions
+          : Math.min(baseInstructions, Math.round(totalUsedTokens * 0.5))
+      const conversationTokens = Math.max(0, totalUsedTokens - effectiveInstructions)
+      const freeTokens = Math.max(0, maxTokens - totalUsedTokens)
+      const rawPct = maxTokens > 0 ? Math.round((totalUsedTokens / maxTokens) * 100) : 0
+      const percent = totalUsedTokens === 0 ? 0 : Math.min(100, Math.max(1, rawPct))
+      const cachedPromptTokens = Math.max(0, anchor.cachedPromptTokens || 0)
+      const cacheHitRate =
+        anchor.promptTokens > 0 && cachedPromptTokens > 0
+          ? Math.min(100, Math.round((cachedPromptTokens / anchor.promptTokens) * 100))
+          : 0
+      return {
+        instructionsTokens: effectiveInstructions,
+        conversationTokens,
+        totalUsedTokens,
+        freeTokens,
+        maxTokens,
+        percent,
+        source: 'measured',
+        cachedPromptTokens,
+        cacheHitRate,
+      }
+    }
+
+    // 兼容历史会话与预览沙盒：仅取最近一条带 usage 的消息估算当前窗口，避免多轮累加爆炸
+    let latestUsageIdx = -1
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      if (list[i]?.usage?.totalTokens) {
+        latestUsageIdx = i
+        break
+      }
+    }
+
+    let conversationTokens = 0
+    if (latestUsageIdx !== -1) {
+      const u = list[latestUsageIdx].usage!
+      conversationTokens = u.promptTokens > 0 ? u.promptTokens + (u.completionTokens || 0) : u.totalTokens
+      for (let i = latestUsageIdx + 1; i < list.length; i += 1) {
+        conversationTokens += estimateSingleMessageHeuristicTokens(list[i])
+      }
+    } else {
+      for (const msg of list) {
+        conversationTokens += estimateSingleMessageHeuristicTokens(msg)
+      }
+    }
+
+    const totalUsedTokens = baseInstructions + conversationTokens
     const freeTokens = Math.max(0, maxTokens - totalUsedTokens)
     const rawPct = maxTokens > 0 ? Math.round((totalUsedTokens / maxTokens) * 100) : 0
     const percent = totalUsedTokens === 0 ? 0 : Math.min(100, Math.max(1, rawPct))
+    const latestCached =
+      latestUsageIdx !== -1 ? Math.max(0, list[latestUsageIdx]?.usage?.cachedPromptTokens || 0) : 0
+    const latestPrompt =
+      latestUsageIdx !== -1 ? Math.max(0, list[latestUsageIdx]?.usage?.promptTokens || 0) : 0
+    const cacheHitRate =
+      latestPrompt > 0 && latestCached > 0
+        ? Math.min(100, Math.round((latestCached / latestPrompt) * 100))
+        : 0
+
     return {
-      instructionsTokens,
+      instructionsTokens: baseInstructions,
       conversationTokens,
       totalUsedTokens,
       freeTokens,
       maxTokens,
       percent,
+      source: 'estimated',
+      cachedPromptTokens: latestCached,
+      cacheHitRate,
     }
   })
 

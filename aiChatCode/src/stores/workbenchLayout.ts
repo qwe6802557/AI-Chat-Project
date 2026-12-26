@@ -173,7 +173,7 @@ export const BUILTIN_SLASH_SKILLS: SlashSkillItem[] = [
   {
     command: '/compact',
     title: '压缩会话上下文',
-    description: '将较早轮次对话与工具输出提炼为结构化检查点摘要，降低 Token 占用',
+    description: '提炼较早轮次为结构化工程交接摘要，支持 /compact <焦点> 指定重点保留内容',
     template: '/compact',
   },
 ]

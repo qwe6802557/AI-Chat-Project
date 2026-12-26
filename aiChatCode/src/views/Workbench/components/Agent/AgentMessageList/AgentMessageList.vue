@@ -92,6 +92,34 @@
           />
         </div>
 
+        <div v-else-if="msg.compactedDigest" class="compacted-digest-card">
+          <button
+            type="button"
+            class="compacted-digest-head"
+            :aria-expanded="isCompactedDigestExpanded(msg.id)"
+            @click="toggleCompactedDigest(msg.id)"
+          >
+            <ChevronsDownUp :size="13.5" :stroke-width="1.6" class="compacted-icon" />
+            <span class="compacted-title">{{ formatCompactedDigestTitle(msg) }}</span>
+            <span class="compacted-toggle-label">
+              {{ isCompactedDigestExpanded(msg.id) ? '收起摘要' : '查看摘要' }}
+            </span>
+            <ChevronRight
+              :size="13"
+              :stroke-width="1.6"
+              :class="['group-chevron', { rotated: isCompactedDigestExpanded(msg.id) }]"
+            />
+          </button>
+          <div v-if="isCompactedDigestExpanded(msg.id)" class="compacted-digest-body">
+            <MarkdownSegmentView
+              :content="msg.content"
+              :streaming="false"
+              @click="handleMarkdownClick($event, msg)"
+              @keydown="handleMarkdownKeydown($event, msg)"
+            />
+          </div>
+        </div>
+
         <div v-else class="assistant-block">
           <template v-for="(seg, segIdx) in getRenderSegments(msg)" :key="seg.key">
             <ReasoningCollapseCard
@@ -214,7 +242,7 @@
 </template>
 
 <script setup lang="ts">
-import { Check, ChevronRight, Copy } from 'lucide-vue-next'
+import { Check, ChevronRight, ChevronsDownUp, Copy } from 'lucide-vue-next'
 import brandLogoUrl from '@/assets/logo.png'
 import type {
   LocalAgentMessage,
@@ -299,6 +327,9 @@ const {
   shouldShowToolGroupToggle,
   isToolGroupCollapsed,
   toggleToolGroup,
+  isCompactedDigestExpanded,
+  toggleCompactedDigest,
+  formatCompactedDigestTitle,
   getVisibleToolSteps,
   formatToolGroupSummary,
   handleMarkdownClick,

@@ -90,6 +90,12 @@ export interface ContextWindowBreakdown {
   freeTokens: number
   maxTokens: number
   percent: number
+  /** 指标来源：measured 表示基于最新单步上游实测 promptTokens，estimated 表示本地估算 */
+  source: 'measured' | 'estimated'
+  /** 最新单步命中 Prefix Prompt Cache 的 Token 数 */
+  cachedPromptTokens: number
+  /** 前缀缓存命中率（0-100 整数百分比） */
+  cacheHitRate: number
 }
 
 export const PERMISSION_POLICY_STORAGE_KEY = 'erj_code_permission_policy_v1'
