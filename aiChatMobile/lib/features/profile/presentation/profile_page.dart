@@ -7,6 +7,7 @@ import '../../../shared/widgets/site_icp_footer.dart';
 import '../../../shared/widgets/cyber_button.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../chat/providers/chat_provider.dart';
+import '../../code_control/providers/code_control_provider.dart';
 import '../../upgrade/services/shorebird_update_service.dart';
 import '../../upgrade/services/update_coordinator.dart';
 import '../../../core/constants/api_constants.dart';
@@ -19,6 +20,7 @@ class ProfilePage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final authState = ref.watch(authProvider);
     final chatState = ref.watch(chatProvider);
+    final codeControlState = ref.watch(codeControlProvider);
     final patchInfo = ref.watch(shorebirdPatchInfoProvider).valueOrNull;
     final user = authState.user;
 
@@ -139,6 +141,22 @@ class ProfilePage extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(height: 10.0),
+                    _buildFeatureEntry(
+                      context,
+                      icon: Icons.terminal_rounded,
+                      iconColor: codeControlState.pendingApprovalCount > 0
+                          ? const Color(0xFFB45309)
+                          : StitchTokens.primary,
+                      iconBg: codeControlState.pendingApprovalCount > 0
+                          ? const Color(0xFFFFFBEB)
+                          : const Color(0xFFEFF6FF),
+                      title: 'ERJ Code 远程控制面',
+                      subtitle: codeControlState.pendingApprovalCount > 0
+                          ? '当前有 ${codeControlState.pendingApprovalCount} 项高危操作或蓝图待审批'
+                          : '桌面长任务观测、高危命令与蓝图离位审批',
+                      onTap: () => context.push('/code-control'),
+                    ),
+                    const Divider(height: 16.0, color: Color(0xFFF1F5F9)),
                     _buildFeatureEntry(
                       context,
                       icon: Icons.account_tree_outlined,

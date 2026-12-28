@@ -25,6 +25,7 @@ export class WeixinDriver implements IChannelDriver {
   private lastError: string | null = null;
   private connectedAt: string | null = null;
   private updatesBuf = '';
+  private readonly latestContextTokens = new Map<string, string>();
   private boundModelId: string | null = null;
   private systemPrompt: string | null = null;
 
@@ -133,6 +134,8 @@ export class WeixinDriver implements IChannelDriver {
       this.logger.warn('微信未就绪或未授权 Token，取消发送');
       return false;
     }
+    const effectiveContextToken =
+      contextToken || this.latestContextTokens.get(to) || '';
 
     try {
       const resp = await fetch(`${this.baseUrl}/ilink/bot/sendmessage`, {
@@ -146,7 +149,7 @@ export class WeixinDriver implements IChannelDriver {
             message_type: 2,
             message_state: 2,
             item_list: [{ type: 1, text_item: { text: content } }],
-            context_token: contextToken || '',
+            context_token: effectiveContextToken,
           },
           base_info: { channel_version: CHANNEL_VERSION },
         }),
@@ -252,6 +255,18 @@ export class WeixinDriver implements IChannelDriver {
                 const userText = item.text_item.text.trim();
                 const fromUser = msg.from_user_id;
                 const ctxToken = msg.context_token;
+                if (fromUser && ctxToken) {
+                  if (
+                    this.latestContextTokens.size >= 500 &&
+                    !this.latestContextTokens.has(fromUser)
+                  ) {
+                    const oldestKey = this.latestContextTokens.keys().next().value;
+                    if (oldestKey) {
+                      this.latestContextTokens.delete(oldestKey);
+                    }
+                  }
+                  this.latestContextTokens.set(fromUser, ctxToken);
+                }
 
                 this.inboundHandler('weixin', fromUser, userText, ctxToken)
                   .then((reply) => {

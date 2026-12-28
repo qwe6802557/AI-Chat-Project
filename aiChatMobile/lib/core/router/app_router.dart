@@ -17,6 +17,9 @@ import '../../features/orchestration/presentation/channel_console_page.dart';
 import '../../features/orchestration/presentation/trace_center_page.dart';
 import '../../features/orchestration/presentation/trace_detail_page.dart';
 import '../../features/orchestration/presentation/workflow_directory_page.dart';
+import '../../features/code_control/presentation/code_control_hub_page.dart';
+import '../../features/code_control/presentation/code_session_detail_page.dart';
+import '../../features/code_control/providers/code_control_provider.dart';
 import '../../features/chat/providers/chat_provider.dart';
 import '../../features/knowledge_base/providers/knowledge_base_providers.dart';
 import '../../features/memory/providers/memory_providers.dart';
@@ -40,6 +43,10 @@ class RouterNotifier extends ChangeNotifier {
         if (prev != next) {
           _ref.invalidate(knowledgeBasesProvider);
           _ref.invalidate(memoryVaultProvider);
+          // 仅在真正切号或登出时重置控制面，避免冷启动 null -> userId 回填时误清已拉取的待批角标
+          if (prev != null) {
+            _ref.invalidate(codeControlProvider);
+          }
         }
       },
     );
@@ -145,6 +152,17 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/channels',
         builder: (context, state) => const ChannelConsolePage(),
+      ),
+      GoRoute(
+        path: '/code-control',
+        builder: (context, state) => const CodeControlHubPage(),
+      ),
+      GoRoute(
+        path: '/code-control/sessions/:id',
+        builder: (context, state) {
+          final id = state.pathParameters['id'] ?? '';
+          return CodeSessionDetailPage(sessionId: id);
+        },
       ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) {

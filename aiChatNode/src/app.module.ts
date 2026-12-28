@@ -22,6 +22,7 @@ import { MemoryModule } from './modules/memory/memory.module';
 import { ObservabilityModule } from './modules/observability/observability.module';
 import { WorkflowModule } from './modules/workflow/workflow.module';
 import { CodeGatewayModule } from './modules/code-gateway/code-gateway.module';
+import { CodeControlModule } from './modules/code-control/code-control.module';
 import { ApiKeysModule } from './modules/api-keys/api-keys.module';
 import { CloudNotesIntegrationModule } from './modules/cloud-notes-integration/cloud-notes-integration.module';
 import { DatabaseSeederService } from './common/services/database-seeder.service';
@@ -81,6 +82,7 @@ import { buildDatabaseCoreOptions } from './config/database-options';
     ObservabilityModule,
     WorkflowModule,
     CodeGatewayModule,
+    CodeControlModule,
     ApiKeysModule,
     CloudNotesIntegrationModule,
   ],

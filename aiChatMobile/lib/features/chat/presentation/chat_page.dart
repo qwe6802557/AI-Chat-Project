@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme/stitch_tokens.dart';
+import '../../code_control/providers/code_control_provider.dart';
 import '../../orchestration/providers/orchestration_provider.dart';
 import '../providers/chat_provider.dart';
 import 'widgets/chat_assistant_message_bubble.dart';
@@ -34,6 +35,10 @@ class _ChatPageState extends ConsumerState<ChatPage> with AutomaticKeepAliveClie
     super.initState();
     // 首次进入会话时立即吸底，并多帧校准 Markdown 动态排版尺寸
     _scrollToBottom(animate: false, retries: 5);
+    Future.microtask(() {
+      if (!mounted) return;
+      ref.read(codeControlProvider.notifier).ensureSummaryLoadedSilently();
+    });
   }
 
   @override
@@ -256,6 +261,7 @@ class _ChatPageState extends ConsumerState<ChatPage> with AutomaticKeepAliveClie
               selectedModel: chatState.selectedModel,
               onModelTap: _openModelSwitcher,
               onProfileTap: () => context.push('/profile'),
+              onCodeControlTap: () => context.push('/code-control'),
             ),
             const StitchOfflineBanner(),
             if (chatState.errorMessage != null)

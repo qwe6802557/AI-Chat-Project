@@ -20,6 +20,7 @@ import {
 import { TraceContextService } from '../../observability/services/trace-context.service';
 import { WorkflowService } from '../../workflow/services/workflow.service';
 import { CloudNotesIntegrationService } from '../../cloud-notes-integration/cloud-notes-integration.service';
+import { CodeControlImService } from '../../code-control/services/code-control-im.service';
 import { ChannelMetricsService } from '../channel-metrics.service';
 import { AgentRole } from '../entities/agent-role.entity';
 import { ChannelConfig } from '../entities/channel-config.entity';
@@ -58,6 +59,9 @@ export class ChannelInboundPipelineService {
     private readonly traceContext?: TraceContextService,
     @Optional()
     private readonly cloudNotesIntegrationService?: CloudNotesIntegrationService,
+    @Optional()
+    @Inject(forwardRef(() => CodeControlImService))
+    private readonly codeControlImService?: CodeControlImService,
   ) {}
 
   private getErrorMessage(err: unknown): string {
@@ -132,6 +136,23 @@ export class ChannelInboundPipelineService {
         });
       if (commandReply !== null) {
         return commandReply;
+      }
+    }
+
+    // 拦截 ERJ Code 远程控制与审批指令（零积分消耗，未配对会话直接提示授权步骤）
+    if (this.codeControlImService) {
+      const codeReply = await this.codeControlImService.tryHandleChannelCommand(
+        {
+          userId,
+          channelType,
+          instanceId,
+          instanceName: config.instanceName || config.name,
+          fromId,
+          content,
+        },
+      );
+      if (codeReply !== null) {
+        return codeReply;
       }
     }
 

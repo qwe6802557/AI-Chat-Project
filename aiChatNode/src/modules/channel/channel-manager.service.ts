@@ -18,6 +18,7 @@ import { CreditsService } from '../credits/credits.service';
 import { HybridRagService } from '../knowledge-base/services/hybrid-rag.service';
 import { TraceContextService } from '../observability/services/trace-context.service';
 import { WorkflowService } from '../workflow/services/workflow.service';
+import { CodeControlImService } from '../code-control/services/code-control-im.service';
 import {
   ChannelMetricsService,
   type ChannelMetrics,
@@ -89,6 +90,9 @@ export class ChannelManagerService implements OnModuleInit {
     @Optional() schemaMigratorService?: ChannelSchemaMigratorService,
     @Optional() driverPoolService?: ChannelDriverPoolService,
     @Optional() instanceService?: ChannelInstanceService,
+    @Optional()
+    @Inject(forwardRef(() => CodeControlImService))
+    codeControlImService?: CodeControlImService,
   ) {
     this.sessionMemoryService =
       sessionMemoryService ??
@@ -114,6 +118,8 @@ export class ChannelManagerService implements OnModuleInit {
         this.swarmOrchestratorService,
         this.workflowService,
         this.traceContext,
+        undefined,
+        codeControlImService,
       );
     this.schemaMigratorService =
       schemaMigratorService ??
@@ -350,6 +356,50 @@ export class ChannelManagerService implements OnModuleInit {
     });
     if (!config) throw new NotFoundException('通道实例不存在或无权限');
     return this.channelMetricsService.getMetrics(instanceId);
+  }
+
+  /**
+   * 通过指定已启用通道实例向已授权 IM 会话主动推送系统通知并留存零积分审计记录
+   */
+  async sendProactiveMessage(params: {
+    userId: string;
+    instanceId: string;
+    targetFromId: string;
+    content: string;
+  }): Promise<boolean> {
+    const config = await this.channelRepo.findOne({
+      where: { id: params.instanceId, userId: params.userId },
+    });
+    if (!config || !config.isEnabled) {
+      return false;
+    }
+    const driver = this.driverPoolService.getDriver(params.instanceId);
+    if (!driver) {
+      return false;
+    }
+    const sent = await driver.sendMessage(params.targetFromId, params.content);
+    if (sent) {
+      await this.messageRepo
+        .save(
+          this.messageRepo.create({
+            userId: params.userId,
+            instanceId: params.instanceId,
+            channelType: config.channelType,
+            fromId: params.targetFromId,
+            senderName: 'ERJ Code 远程控制面',
+            roleId: null,
+            roleName: null,
+            modelId: null,
+            senderType: 'system',
+            content: params.content,
+            costCredits: 0,
+            ragSources: null,
+            metadata: { source: 'code_control' },
+          }),
+        )
+        .catch(() => undefined);
+    }
+    return sent;
   }
 
   private handleInboundMessage(

@@ -117,9 +117,13 @@ export class QqDriver implements IChannelDriver {
   ): Promise<boolean> {
     if (!this.accessToken) return false;
     try {
-      const url = isGroup
-        ? `${QQ_API_BASE}/v2/groups/${encodeURIComponent(to)}/messages`
-        : `${QQ_API_BASE}/v2/users/${encodeURIComponent(to)}/messages`;
+      // 兼容群聊入站保存的 group_openid:member_openid 复合标识，主动推送自动路由到群端点
+      const hasCompositeGroup = to.includes(':');
+      const resolvedIsGroup = isGroup ?? hasCompositeGroup;
+      const resolvedTarget = hasCompositeGroup ? to.split(':')[0] : to;
+      const url = resolvedIsGroup
+        ? `${QQ_API_BASE}/v2/groups/${encodeURIComponent(resolvedTarget)}/messages`
+        : `${QQ_API_BASE}/v2/users/${encodeURIComponent(resolvedTarget)}/messages`;
 
       const bodyPayload: Record<string, any> = {
         content,

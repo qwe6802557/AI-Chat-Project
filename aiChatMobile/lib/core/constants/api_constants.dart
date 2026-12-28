@@ -60,6 +60,22 @@ class ApiConstants {
   static const String channelRoles = '/channels/roles';
   static const String channelInstances = '/channels/instances';
 
+  // ERJ Code 跨端远程控制面与离位审批中枢
+  static const String codeControlOverview = '/code-control/overview';
+  static const String codeControlEventsStream = '/code-control/events/stream';
+  static String codeControlSessionDetail(String id) =>
+      '/code-control/sessions/$id';
+  static String codeControlApprovalDecide(String id) =>
+      '/code-control/approvals/$id/decide';
+  static String codeControlSessionSteer(String id) =>
+      '/code-control/sessions/$id/steer';
+  static String codeControlSessionStop(String id) =>
+      '/code-control/sessions/$id/stop';
+  static const String codeControlImPairCode =
+      '/code-control/im-targets/pair-code';
+  static String codeControlImTarget(String id) =>
+      '/code-control/im-targets/$id';
+
   // 积分账本与模型配置
   static const String creditsBalance = '/credits/balance';
   static const String creditsRecords = '/credits/records';
