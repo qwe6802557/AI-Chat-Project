@@ -1,4 +1,5 @@
 import type { FileDiffRecord, RuntimeRequest } from '../../ipc/protocol'
+import { probeOsSandboxCapabilities } from '../security/os-sandbox.service'
 import { shellQuotePosix } from '../ssh/ssh-utils'
 import { NOT_HANDLED, type RuntimeContext } from './runtime-context'
 
@@ -176,6 +177,63 @@ export function handleCheckpointTerminalRequest(
 
     case 'terminal:kill-background-task':
       return Promise.resolve(ctx.terminalManager.backgroundTasks.killTask(req.taskId))
+
+    case 'browser:set-window-visible':
+      if (!ctx.browserController) {
+        return Promise.resolve({ visible: false, active: false })
+      }
+      return ctx.browserController.setWindowVisible(req.sessionId, req.visible)
+
+    case 'browser:close-session':
+      if (!ctx.browserController) {
+        return Promise.resolve({ closed: false })
+      }
+      return ctx.browserController.closeSession(req.sessionId)
+
+    case 'permissions:list-rules':
+      return (async () => {
+        const root = ctx.resolveSessionStorageRoot(req.workspaceRoot)
+        const meta = ctx.permissionRulesStore.resolveRulesFilePath(root)
+        const rules = await ctx.permissionRulesStore.loadRules(root)
+        return {
+          scope: meta.scope,
+          displayPath: meta.displayPath,
+          allow: rules.allow,
+          deny: rules.deny,
+          updatedAt: rules.updatedAt,
+        }
+      })()
+
+    case 'permissions:add-rule':
+      return (async () => {
+        const root = ctx.resolveSessionStorageRoot(req.workspaceRoot)
+        const meta = ctx.permissionRulesStore.resolveRulesFilePath(root)
+        const rules = await ctx.permissionRulesStore.addRule(root, req.list, req.rule)
+        return {
+          scope: meta.scope,
+          displayPath: meta.displayPath,
+          allow: rules.allow,
+          deny: rules.deny,
+          updatedAt: rules.updatedAt,
+        }
+      })()
+
+    case 'permissions:remove-rule':
+      return (async () => {
+        const root = ctx.resolveSessionStorageRoot(req.workspaceRoot)
+        const meta = ctx.permissionRulesStore.resolveRulesFilePath(root)
+        const rules = await ctx.permissionRulesStore.removeRule(root, req.list, req.rule)
+        return {
+          scope: meta.scope,
+          displayPath: meta.displayPath,
+          allow: rules.allow,
+          deny: rules.deny,
+          updatedAt: rules.updatedAt,
+        }
+      })()
+
+    case 'security:probe-sandbox':
+      return Promise.resolve(probeOsSandboxCapabilities())
 
     default:
       return NOT_HANDLED

@@ -6,6 +6,7 @@ import type {
 } from '../ipc/protocol'
 import { AgentLoopEngine } from './agent/agent-loop.engine'
 import { SubagentRunnerService } from './agent/subagent-runner.service'
+import { createParentPortBrowserClient } from './browser/parent-port-browser.client'
 import { CheckpointService } from './checkpoint/checkpoint.service'
 import { CloudSyncClient } from './cloud/cloud-sync.client'
 import { PluginPrefsStore } from './cloud/plugin-prefs.store'
@@ -32,6 +33,7 @@ import { McpClientManager } from './mcp/mcp-client.manager'
 import { SessionStoreService } from './persistence/session-store.service'
 import { TelemetryStoreService } from './persistence/telemetry-store.service'
 import { RuleRegistryService } from './rules/rule-registry.service'
+import { PermissionRulesStore } from './security/permission-rules.store'
 import { createParentPortSecretCipher } from './security/secret-cipher'
 import { SkillRegistryService } from './skills/skill-registry.service'
 import { SshConnectionManager } from './ssh/ssh-connection.manager'
@@ -89,6 +91,8 @@ const hookRunner = new HookRunnerService(hookStore, (entries) => {
 })
 
 const runtimeSecretCipher = createParentPortSecretCipher(process.parentPort)
+const browserController = createParentPortBrowserClient(process.parentPort)
+const permissionRulesStore = new PermissionRulesStore(storageBaseDir)
 
 const mcpManager = new McpClientManager(
   storageBaseDir,
@@ -128,6 +132,8 @@ const agentEngine = new AgentLoopEngine(
   workspaceCloudPrefsStore,
   pluginPrefsStore,
   documentParser,
+  browserController,
+  permissionRulesStore,
 )
 
 let persistRemoteCheckpointIndexFn: () => void = () => undefined
@@ -175,6 +181,8 @@ const runtimeContext = createRuntimeContext({
   checkpointsDir,
   checkpointService,
   terminalManager,
+  browserController,
+  permissionRulesStore,
   sessionStore,
   telemetryStore,
   skillRegistry,
@@ -250,15 +258,15 @@ if (process.parentPort) {
       rendererPort.start()
     } else if (data?.type === 'shutdown') {
       runtimeContext.stopWorkspaceWatcher()
-      void mcpManager
-        .disposeAll()
-        .catch(() => undefined)
-        .finally(() => {
-          agentEngine.disposeCloudTimers()
-          sshManager.disposeAll()
-          terminalManager.disposeAll()
-          process.exit(0)
-        })
+      void Promise.allSettled([
+        mcpManager.disposeAll(),
+        browserController?.disposeAll() ?? Promise.resolve(),
+      ]).finally(() => {
+        agentEngine.disposeCloudTimers()
+        sshManager.disposeAll()
+        terminalManager.disposeAll()
+        process.exit(0)
+      })
     }
   })
 }

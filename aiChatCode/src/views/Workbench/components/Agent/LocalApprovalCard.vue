@@ -25,6 +25,16 @@
           拒绝
         </button>
         <button
+          v-if="step.suggestedAllowRule"
+          type="button"
+          class="action-btn always"
+          :disabled="submitting"
+          :title="`允许本次并将规则写入 .erj/permissions.local.json：${step.suggestedAllowRule}`"
+          @click="handleAlwaysAllow"
+        >
+          始终允许 {{ shortSuggestedRuleLabel }}
+        </button>
+        <button
           type="button"
           class="action-btn approve"
           :disabled="submitting"
@@ -67,6 +77,7 @@ const emit = defineEmits<{
     decision: 'approved' | 'rejected',
     trustReadonly: boolean,
     trustMcpServerId?: string,
+    alwaysAllowRule?: string,
   ]
 }>()
 
@@ -97,9 +108,23 @@ const toolIcon = computed(() => {
 
 const approveLabel = computed(() => {
   if (isFileWriteTool.value) return '允许写入'
-  if (isMcpTool.value) return '允许调用'
-  return '允许运行'
+  if (isMcpTool.value) return props.step.suggestedAllowRule ? '仅本次允许' : '允许调用'
+  return props.step.suggestedAllowRule ? '仅本次允许' : '允许运行'
 })
+
+const shortSuggestedRuleLabel = computed(() => {
+  const rule = props.step.suggestedAllowRule?.trim() || ''
+  if (!rule) return ''
+  const match = rule.match(/^[a-z_]+\((.+)\)$/i)
+  const inner = (match?.[1] || rule).replace(/^https?:\/\//i, '')
+  return inner.length > 22 ? `${inner.slice(0, 21)}…` : inner
+})
+
+const handleAlwaysAllow = () => {
+  const rule = props.step.suggestedAllowRule?.trim()
+  if (!rule) return
+  emit('decide', 'approved', false, undefined, rule)
+}
 
 const previewText = computed(() => {
   if (props.step.name === 'run_command' && typeof props.step.args.command === 'string') {
@@ -247,6 +272,20 @@ const handleDecide = (decision: 'approved' | 'rejected') => {
 
 .action-btn.approve:hover:not(:disabled) {
   background: var(--erj-cta-hover);
+}
+
+.action-btn.always {
+  border: 1px solid var(--erj-accent);
+  background: var(--erj-surface-subtle);
+  color: var(--erj-accent);
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.action-btn.always:hover:not(:disabled) {
+  background: var(--erj-accent);
+  color: #ffffff;
 }
 
 .action-btn.reject {

@@ -46,6 +46,40 @@ export type AgentExecutionMode = 'agent' | 'plan' | 'ask'
 export type ExecutionPermissionMode = 'strict' | 'balanced' | 'turbo'
 
 /**
+ * OS 级命令执行沙箱模式
+ */
+export type SandboxExecutionMode = 'off' | 'workspace-write' | 'docker'
+
+/**
+ * 项目持久化权限规则快照（对应 <workspaceRoot>/.erj/permissions.local.json）
+ */
+export interface PersistedPermissionRulesSnapshot {
+  scope: 'workspace' | 'global'
+  displayPath: string
+  allow: string[]
+  deny: string[]
+  updatedAt?: number
+}
+
+/**
+ * 宿主机 OS 沙箱与 Docker 隔离能力探活结果
+ */
+export interface OsSandboxCapabilitiesView {
+  platform: string
+  recommendedBackend:
+    | 'windows-job-isolation'
+    | 'macos-seatbelt'
+    | 'linux-bwrap'
+    | 'docker'
+    | 'none'
+  workspaceWriteAvailable: boolean
+  workspaceWriteBackendLabel: string
+  dockerAvailable: boolean
+  defaultDockerImage: string
+  notes: string[]
+}
+
+/**
  * 用户自有 OpenAI 兼容 API Key (BYOK) 推理路由配置
  */
 export interface ByokProviderConfig {
@@ -113,6 +147,20 @@ export interface ActiveAgentRunSnapshot {
 }
 
 /**
+ * 内置调试浏览器截屏元数据（previewDataUrl 仅在运行态存在，会话落盘自动剥离）
+ */
+export interface LocalBrowserScreenshotMeta {
+  attachmentFileName: string
+  name: string
+  mimeType: LocalImageMimeType
+  sizeBytes: number
+  width: number
+  height: number
+  url?: string
+  previewDataUrl?: string
+}
+
+/**
  * 本地工具调用进度项
  */
 export interface LocalToolStep {
@@ -134,6 +182,10 @@ export interface LocalToolStep {
   riskLevel?: ToolRiskLevel
   riskReason?: string
   approvalId?: string
+  /** 待审批步骤可一键持久化至 .erj/permissions.local.json 的推荐允许规则 */
+  suggestedAllowRule?: string
+  /** 工具输出经 SecretRedactor 自动打码的敏感项数量 */
+  redactedSecretCount?: number
   changedFilePath?: string
   additions?: number
   deletions?: number
@@ -141,6 +193,12 @@ export interface LocalToolStep {
   backgroundTaskId?: string
   /** 后台任务是否仍处于运行态（用于 UI 展示实时状态与一键终止入口） */
   backgroundTaskRunning?: boolean
+  /** 当前会话内置受控调试浏览器是否处于活跃状态 */
+  browserSessionActive?: boolean
+  /** 内置受控调试浏览器窗口当前是否可见 */
+  browserWindowVisible?: boolean
+  /** browser_screenshot 捕获并落盘的页面截图元数据 */
+  browserScreenshot?: LocalBrowserScreenshotMeta
   source?: 'builtin' | 'mcp' | 'skill' | 'subagent' | 'hook' | 'cloud'
   serverId?: string
   serverName?: string

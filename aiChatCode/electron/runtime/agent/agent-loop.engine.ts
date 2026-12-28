@@ -33,6 +33,7 @@ import {
   isSshWorkspaceUri,
   parseSshWorkspaceUri,
 } from '../../ipc/workspace-uri'
+import type { IBrowserController } from '../browser/browser-bridge.types'
 import type { CheckpointService } from '../checkpoint/checkpoint.service'
 import type { CloudSyncClient } from '../cloud/cloud-sync.client'
 import { buildSanitizedMemoryDigestMessages } from '../cloud/coding-memory.sanitizer'
@@ -50,7 +51,9 @@ import type {
 import type { ILlmProvider } from '../llm/provider.interface'
 import type { SessionStoreService } from '../persistence/session-store.service'
 import type { RuleRegistryService } from '../rules/rule-registry.service'
+import type { SandboxExecutionConfig, SandboxExecutionMode } from '../security/os-sandbox.service'
 import { PermissionPolicyEngine, type PolicyOptions } from '../security/permission-policy'
+import type { PermissionRulesStore } from '../security/permission-rules.store'
 import type { WorkspaceGuard } from '../security/workspace-guard'
 import type { SkillRegistryService } from '../skills/skill-registry.service'
 import type { RemoteWorkspaceDelegate } from '../ssh/remote-workspace.adapter'
@@ -109,6 +112,51 @@ interface ActiveRunState {
   policyOptions: PolicyOptions
 }
 
+export const BROWSER_VISION_OBS_PREFIX = '[内置浏览器截图观察'
+const MAX_LIVE_BROWSER_VISION_MESSAGES = 2
+
+/**
+ * 衰减较早的内置浏览器截图视觉观察消息，单轮多步循环内仅保留最近 N 张真实 image_url 防超限
+ */
+export function decayHistoricalBrowserVisionMessages(
+  messages: CodeCompletionMessage[],
+  maxRetained = MAX_LIVE_BROWSER_VISION_MESSAGES,
+): void {
+  const visionIndices: number[] = []
+  for (let i = 0; i < messages.length; i += 1) {
+    const msg = messages[i]
+    if (msg.role !== 'user' || !Array.isArray(msg.content)) continue
+    const hasMarker = msg.content.some(
+      (part) =>
+        part &&
+        typeof part === 'object' &&
+        part.type === 'text' &&
+        typeof part.text === 'string' &&
+        part.text.startsWith(BROWSER_VISION_OBS_PREFIX),
+    )
+    const hasImage = msg.content.some(
+      (part) => part && typeof part === 'object' && part.type === 'image_url',
+    )
+    if (hasMarker && hasImage) {
+      visionIndices.push(i)
+    }
+  }
+  if (visionIndices.length <= maxRetained) return
+  const staleIndices = visionIndices.slice(0, visionIndices.length - maxRetained)
+  for (const idx of staleIndices) {
+    const msg = messages[idx]
+    if (!Array.isArray(msg.content)) continue
+    const headerPart = msg.content.find(
+      (p) => p && typeof p === 'object' && p.type === 'text' && typeof p.text === 'string',
+    ) as { text?: string } | undefined
+    const firstLine = (headerPart?.text || BROWSER_VISION_OBS_PREFIX).split(/\r?\n/)[0]
+    messages[idx] = {
+      role: 'user',
+      content: `${firstLine} · 历史截图帧已自动省略，如需复查当前画面可再次调用 browser_screenshot`,
+    }
+  }
+}
+
 export interface AgentRunParams {
   sessionId: string
   sessionWorkspaceRoot?: string
@@ -117,6 +165,8 @@ export interface AgentRunParams {
   modelId: string
   /** 当前模型上下文窗口上限（用于滞回批量压缩与 85% 自动压缩判定） */
   contextLength?: number
+  /** 所选模型是否支持图像视觉输入（false 时跳过 browser_screenshot 视觉直喂防 400） */
+  modelSupportsVision?: boolean
   /** 推理思考力度档位（auto 跟随模型原生默认） */
   reasoningEffort?: CodeReasoningEffort
   /** 可选覆盖外部 MCP 工具延迟加载阈值（默认 15） */
@@ -137,6 +187,10 @@ export interface AgentRunParams {
   permissionMode?: ExecutionPermissionMode
   requireEditApproval?: boolean
   trustReadonlyCommands?: boolean
+  secretRedactionEnabled?: boolean
+  sandboxMode?: SandboxExecutionMode
+  sandboxAllowNetwork?: boolean
+  sandboxDockerImage?: string
   maxSteps?: number
   accountScope?: string
   /** 可选单步 LLM 遥测采集回调（内部异常被隔离，不影响主执行流） */
@@ -180,6 +234,8 @@ export class AgentLoopEngine {
     private readonly workspacePrefsStore?: WorkspaceCloudPrefsStore,
     private readonly pluginPrefsStore?: PluginPrefsStore,
     documentParser?: DocumentParserService,
+    private readonly browserController?: IBrowserController,
+    private readonly permissionRulesStore?: PermissionRulesStore,
   ) {
     this.diagnosticsGate = diagnosticsGate ?? new DiagnosticsGateService()
     this.documentParser = documentParser ?? new DocumentParserService()
@@ -293,11 +349,17 @@ export class AgentLoopEngine {
     decision: 'approved' | 'rejected',
     trustReadonlyCommands?: boolean,
     trustMcpServerId?: string,
+    alwaysAllowRule?: string,
   ): boolean {
     const pending = this.pendingApprovals.get(approvalId)
     if (!pending) return false
     this.pendingApprovals.delete(approvalId)
-    pending.resolve({ decision, trustReadonlyCommands, trustMcpServerId })
+    pending.resolve({
+      decision,
+      trustReadonlyCommands,
+      trustMcpServerId,
+      alwaysAllowRule,
+    })
     return true
   }
 
@@ -348,6 +410,18 @@ export class AgentLoopEngine {
     const turnId = `turn_${crypto.randomUUID().slice(0, 12)}`
     const runUuidCompact = crypto.randomUUID().replace(/-/g, '').slice(0, 24)
     const abortController = new AbortController()
+    const persistedRulesRoot = hasWorkspace ? sessionStorageRoot || executionRoot : ''
+    const persistedRules = this.permissionRulesStore
+      ? await this.permissionRulesStore.loadRules(persistedRulesRoot)
+      : undefined
+    const sandboxConfig: SandboxExecutionConfig | undefined =
+      params.sandboxMode && params.sandboxMode !== 'off'
+        ? {
+            mode: params.sandboxMode,
+            allowNetwork: params.sandboxAllowNetwork,
+            dockerImage: params.sandboxDockerImage,
+          }
+        : undefined
     const runState: ActiveRunState = {
       sessionId,
       turnId,
@@ -364,6 +438,8 @@ export class AgentLoopEngine {
         requireEditApproval: params.requireEditApproval,
         trustReadonlyCommands: params.trustReadonlyCommands,
         trustedMcpServerIds: [],
+        persistedRules,
+        secretRedactionEnabled: params.secretRedactionEnabled !== false,
       },
     }
     this.activeRuns.set(sessionId, runState)
@@ -874,6 +950,7 @@ export class AgentLoopEngine {
           hasWorkspace,
           hasCloudAuth,
           hasFileAttachments: hasFileAttachments || hasSpilledOutputs,
+          hasEmbeddedBrowser: Boolean(this.browserController),
           enabledPluginIds: pluginPrefs?.enabledPluginIds,
           activeSilentToolNames,
           deferMcpOverThreshold: true,
@@ -1085,6 +1162,41 @@ export class AgentLoopEngine {
           permissionPolicy: this.permissionPolicy,
           checkpointService: this.checkpointService,
           terminalManager: this.terminalManager,
+          browserController: this.browserController,
+          modelSupportsVision: params.modelSupportsVision,
+          sandboxConfig,
+          onAlwaysAllowRule: async (rule) => {
+            if (!this.permissionRulesStore) return
+            try {
+              const updated = await this.permissionRulesStore.addRule(
+                persistedRulesRoot,
+                'allow',
+                rule,
+              )
+              runState.policyOptions.persistedRules = updated
+            } catch {
+              // 持久化写入失败不阻断当前已批准的单次执行
+            }
+          },
+          saveBrowserScreenshot: async (input) => {
+            const saved = await this.sessionStore.saveImageAttachments(
+              sessionStorageRoot,
+              sessionId,
+              [
+                {
+                  id: `bshot_${crypto.randomUUID().slice(0, 8)}`,
+                  name: input.name,
+                  mimeType: input.mimeType,
+                  dataBase64: input.dataBase64,
+                  sizeBytes: Buffer.byteLength(input.dataBase64, 'base64'),
+                  width: input.width,
+                  height: input.height,
+                  source: 'picker',
+                },
+              ],
+            )
+            return saved[0] ? { attachmentFileName: saved[0].attachmentFileName } : null
+          },
           skillRegistry: this.skillRegistry,
           ruleRegistry: this.ruleRegistry,
           cloudSyncClient: this.cloudSyncClient,
@@ -1123,6 +1235,30 @@ export class AgentLoopEngine {
 
         for (const toolMsg of dispatchRes.messages) {
           llmMessages.push(toolMsg)
+        }
+        if (
+          params.modelSupportsVision !== false &&
+          dispatchRes.visionImages.length > 0
+        ) {
+          for (const img of dispatchRes.visionImages) {
+            llmMessages.push({
+              role: 'user',
+              content: [
+                {
+                  type: 'text',
+                  text: `${BROWSER_VISION_OBS_PREFIX} · ${img.url} (${img.width}×${img.height})]\n请结合此页面真实渲染截图核对布局排版、样式、文案与视觉状态，并继续推进任务。`,
+                },
+                {
+                  type: 'image_url',
+                  image_url: { url: img.dataUrl, detail: 'auto' },
+                },
+              ],
+            })
+          }
+          decayHistoricalBrowserVisionMessages(
+            llmMessages,
+            MAX_LIVE_BROWSER_VISION_MESSAGES,
+          )
         }
         if (dispatchRes.aborted) {
           finalStatus = 'stopped'

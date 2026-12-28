@@ -1,8 +1,13 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
-import type { ExecutionPermissionMode } from '../../../../../../electron/ipc/protocol'
+import type {
+  ExecutionPermissionMode,
+  OsSandboxCapabilitiesView,
+  PersistedPermissionRulesSnapshot,
+} from '../../../../../../electron/ipc/protocol'
 import { quickCreatePersonalApiKey } from '@/api/apiKeys'
 import { DEFAULT_CLOUD_API_BASE, DEFAULT_LOCAL_API_BASE } from '@/api/request'
+import { runtimeBridge } from '@/services/runtime-bridge'
 import { useAgentTaskStore } from '@/stores/agentTask'
 import {
   type CodeFontSize,
@@ -187,6 +192,75 @@ export function useAppearanceSettingsModal() {
     openMenu.value = null
   }
 
+  const persistedRules = ref<PersistedPermissionRulesSnapshot>({
+    scope: 'workspace',
+    displayPath: '.erj/permissions.local.json',
+    allow: [],
+    deny: [],
+  })
+  const sandboxCapabilities = ref<OsSandboxCapabilitiesView | null>(null)
+  const securityLoading = ref(false)
+  const newRuleList = ref<'allow' | 'deny'>('allow')
+  const newRuleInput = ref('')
+
+  const refreshTerminalSecurityState = async () => {
+    if (!runtimeBridge.isElectronRuntimeAvailable()) return
+    securityLoading.value = true
+    try {
+      const targetRoot = workspaceStore.primaryProjectRoot || workspaceStore.workspaceRoot || ''
+      const [rulesRes, sandboxRes] = await Promise.all([
+        runtimeBridge.invoke<PersistedPermissionRulesSnapshot>({
+          type: 'permissions:list-rules',
+          workspaceRoot: targetRoot,
+        }),
+        runtimeBridge.invoke<OsSandboxCapabilitiesView>({
+          type: 'security:probe-sandbox',
+        }),
+      ])
+      if (rulesRes) persistedRules.value = rulesRes
+      if (sandboxRes) sandboxCapabilities.value = sandboxRes
+    } catch {
+      // 忽略预览模式或未就绪异常
+    } finally {
+      securityLoading.value = false
+    }
+  }
+
+  const handleAddPermissionRule = async () => {
+    const raw = newRuleInput.value.trim()
+    if (!raw || !runtimeBridge.isElectronRuntimeAvailable()) return
+    try {
+      const targetRoot = workspaceStore.primaryProjectRoot || workspaceStore.workspaceRoot || ''
+      const updated = await runtimeBridge.invoke<PersistedPermissionRulesSnapshot>({
+        type: 'permissions:add-rule',
+        workspaceRoot: targetRoot,
+        list: newRuleList.value,
+        rule: raw,
+      })
+      persistedRules.value = updated
+      newRuleInput.value = ''
+      message.success(`已保存${newRuleList.value === 'allow' ? '允许' : '拒绝'}规则`)
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : '添加权限规则失败')
+    }
+  }
+
+  const handleRemovePermissionRule = async (list: 'allow' | 'deny', rule: string) => {
+    if (!runtimeBridge.isElectronRuntimeAvailable()) return
+    try {
+      const targetRoot = workspaceStore.primaryProjectRoot || workspaceStore.workspaceRoot || ''
+      const updated = await runtimeBridge.invoke<PersistedPermissionRulesSnapshot>({
+        type: 'permissions:remove-rule',
+        workspaceRoot: targetRoot,
+        list,
+        rule,
+      })
+      persistedRules.value = updated
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : '移除权限规则失败')
+    }
+  }
+
   const projectItems = computed(() => workspaceStore.knownWorkspaces.slice(0, 4))
 
   const handleSelectProjectFromRail = async (rootPath: string) => {
@@ -266,8 +340,11 @@ export function useAppearanceSettingsModal() {
 
   watch(
     () => [appearanceStore.settingsOpen, appearanceStore.activeSettingsSection],
-    async ([, section]) => {
+    async ([isOpen, section]) => {
       openMenu.value = null
+      if (isOpen && section === 'terminal') {
+        void refreshTerminalSecurityState()
+      }
       if (section === 'models' && issuedByokNotice.value) {
         await nextTick()
         issuedBannerRef.value?.scrollIntoView({ block: 'center', behavior: 'instant' })
@@ -372,6 +449,11 @@ export function useAppearanceSettingsModal() {
     downloadProgressSummary,
     activePermissionLabel,
     activePermissionDesc,
+    persistedRules,
+    sandboxCapabilities,
+    securityLoading,
+    newRuleList,
+    newRuleInput,
     projectItems,
     cloudModelOptions,
     plannerModelLabel,
@@ -382,6 +464,9 @@ export function useAppearanceSettingsModal() {
     handleInstallUpdate,
     handleOpenInstallerDownload,
     pickPermissionMode,
+    refreshTerminalSecurityState,
+    handleAddPermissionRule,
+    handleRemovePermissionRule,
     handleSelectProjectFromRail,
     handleSwitchGatewayNode,
     handleQuickIssueByokKey,

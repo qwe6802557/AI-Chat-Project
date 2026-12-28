@@ -45,7 +45,7 @@ export interface DualModelConfig {
 export interface BuiltinToolDescriptor {
   name: string
   title: string
-  category: 'readonly' | 'write' | 'terminal'
+  category: 'readonly' | 'write' | 'terminal' | 'browser'
   description: string
 }
 
@@ -121,6 +121,36 @@ export const BUILTIN_RUNTIME_TOOLS: BuiltinToolDescriptor[] = [
     title: '后台进程任务管理',
     category: 'terminal',
     description: '查询后台异步任务增量输出、向交互式进程发送标准输入或安全终止进程树。',
+  },
+  {
+    name: 'browser_open',
+    title: '内置浏览器导航',
+    category: 'browser',
+    description: '在隔离受控 Chromium 中打开或刷新页面，自动捕获初始 Console 与 Network 报错。',
+  },
+  {
+    name: 'browser_snapshot',
+    title: '页面语义快照',
+    category: 'browser',
+    description: '提取紧凑语义 DOM + ARIA 树与 @eN 交互短句柄，大幅降低前端验收 Token 消耗。',
+  },
+  {
+    name: 'browser_act',
+    title: '页面交互操作',
+    category: 'browser',
+    description: '通过原生 CDP 派发真实点击、表单输入、按键、滚动与等待，并即时回报新增报错。',
+  },
+  {
+    name: 'browser_console_network',
+    title: '控制台与网络日志',
+    category: 'browser',
+    description: '查看控制台日志、页面异常与网络请求状态，支持按 requestId 钻取脱敏响应体。',
+  },
+  {
+    name: 'browser_screenshot',
+    title: '页面视觉截屏',
+    category: 'browser',
+    description: '截取视口、整页或局部元素渲染画面，自动直喂视觉模型自检并在卡片展示缩略图。',
   },
   {
     name: 'load_skill',

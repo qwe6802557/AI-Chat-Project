@@ -2,6 +2,10 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import crypto from 'node:crypto'
 import path from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
+import {
+  buildSandboxedSpawnSpec,
+  type SandboxExecutionConfig,
+} from '../security/os-sandbox.service'
 import { killProcessTree, truncateCommandOutput } from './terminal-manager.service'
 
 const MAX_ACTIVE_TASKS_PER_SESSION = 6
@@ -35,11 +39,13 @@ export interface StartBackgroundCommandParams {
   sessionId: string
   command: string
   cwd: string
+  workspaceRoot?: string
   isDaemon?: boolean
   /** 初始等待毫秒数；若在该时间内结束则直接返回完成结果，否则转后台返回 taskId */
   waitMsBeforeAsync?: number
   /** 非守护进程的最大运行超时（毫秒） */
   timeoutMs?: number
+  sandbox?: SandboxExecutionConfig
   abortSignal?: AbortSignal
   onOutput?: (chunk: string, taskId: string) => void
 }
@@ -177,30 +183,20 @@ export class BackgroundTaskManagerService {
       15_000,
       Math.max(200, Math.trunc(params.waitMsBeforeAsync ?? DEFAULT_BG_INITIAL_WAIT_MS)),
     )
-    const shell = process.platform === 'win32' ? 'powershell.exe' : '/bin/bash'
-    // 后台/交互任务省略 -NonInteractive/-OutputFormat 且不修改 [Console]::InputEncoding，确保 piped stdin 透传给子进程
-    const shellArgs =
-      process.platform === 'win32'
-        ? [
-            '-NoLogo',
-            '-NoProfile',
-            '-EncodedCommand',
-            Buffer.from(
-              `$ProgressPreference = 'SilentlyContinue'; $OutputEncoding = [System.Text.UTF8Encoding]::new($false); try { [Console]::OutputEncoding = $OutputEncoding } catch {}; ${params.command}`,
-              'utf16le',
-            ).toString('base64'),
-          ]
-        : ['-lc', params.command]
-
-    const child = spawn(shell, shellArgs, {
+    const spawnSpec = buildSandboxedSpawnSpec({
+      command: params.command,
       cwd: params.cwd,
-      env: {
-        ...process.env,
-        PYTHONIOENCODING: process.env.PYTHONIOENCODING || 'utf-8',
-      },
+      workspaceRoot: params.workspaceRoot,
+      interactive: true,
+      sandbox: params.sandbox,
+    })
+
+    const child = spawn(spawnSpec.command, spawnSpec.args, {
+      cwd: spawnSpec.cwd,
+      env: spawnSpec.env,
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
-      detached: process.platform !== 'win32',
+      detached: spawnSpec.detached,
     })
 
     const task: ManagedBackgroundTask = {

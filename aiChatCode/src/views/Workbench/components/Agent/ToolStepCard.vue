@@ -16,6 +16,31 @@
       </span>
 
       <span class="trace-right">
+        <span
+          v-if="step.redactedSecretCount && step.redactedSecretCount > 0"
+          class="redacted-badge mono-num"
+          :title="`输出中已自动脱敏 ${step.redactedSecretCount} 处疑似密钥或令牌`"
+        >
+          已脱敏 {{ step.redactedSecretCount }}
+        </span>
+        <button
+          v-if="showBrowserWindowControls"
+          type="button"
+          class="browser-act-btn"
+          :title="browserVisibleLocal ? '隐藏内置调试浏览器窗口' : '弹出显示内置调试浏览器窗口'"
+          @click.stop="handleToggleBrowserWindow"
+        >
+          {{ browserVisibleLocal ? '隐藏窗口' : '查看窗口' }}
+        </button>
+        <button
+          v-if="showBrowserWindowControls"
+          type="button"
+          class="bg-kill-btn"
+          title="关闭当前会话的内置调试浏览器窗口"
+          @click.stop="handleCloseBrowserSession"
+        >
+          关闭浏览器
+        </button>
         <button
           v-if="step.backgroundTaskId && step.backgroundTaskRunning && !bgKilledLocally"
           type="button"
@@ -48,6 +73,35 @@
       class="live-terminal-tail mono-num"
     >{{ liveTerminalTailText }}</pre>
 
+    <div
+      v-if="step.browserScreenshot"
+      class="browser-shot-strip"
+    >
+      <button
+        v-if="browserScreenshotSrc"
+        type="button"
+        class="browser-shot-thumb-btn"
+        :title="`点击放大查看截图 (${step.browserScreenshot.width}×${step.browserScreenshot.height})`"
+        @click.stop="handlePreviewBrowserScreenshot"
+      >
+        <img
+          :src="browserScreenshotSrc"
+          :alt="step.browserScreenshot.name"
+          class="browser-shot-thumb"
+          draggable="false"
+        />
+        <span class="browser-shot-meta mono-num">
+          {{ step.browserScreenshot.width }}×{{ step.browserScreenshot.height }}
+          <template v-if="step.browserScreenshot.url">
+            · {{ step.browserScreenshot.url }}
+          </template>
+        </span>
+      </button>
+      <span v-else class="browser-shot-placeholder mono-num">
+        正在加载页面截图 ({{ step.browserScreenshot.width }}×{{ step.browserScreenshot.height }})…
+      </span>
+    </div>
+
     <div v-if="expanded" class="trace-detail">
       <SubagentTraceDetail
         v-if="step.subagent"
@@ -73,6 +127,7 @@ import { message } from 'ant-design-vue'
 import {
   BookOpen,
   Brain,
+  Camera,
   ChevronRight,
   ChevronsDownUp,
   Database,
@@ -81,6 +136,8 @@ import {
   FolderSearch,
   GitBranch,
   GitFork,
+  Globe,
+  MousePointerClick,
   Plug,
   ShieldAlert,
   ShieldCheck,
@@ -96,14 +153,17 @@ import { useSshStore } from '@/stores/ssh'
 import { useWorkbenchLayoutStore } from '@/stores/workbenchLayout'
 import { useWorkspaceStore } from '@/stores/workspace'
 import CloudRagTraceDetail from './CloudRagTraceDetail.vue'
+import type { LightboxImageItem } from './MessageImageGallery.vue'
 import SubagentTraceDetail from './SubagentTraceDetail.vue'
 
 const props = defineProps<{
   step: LocalToolStep
+  sessionId?: string
 }>()
 
 const emit = defineEmits<{
   'open-diff': [relativePath: string]
+  'preview-image': [item: LightboxImageItem]
 }>()
 
 const appearanceStore = useAppearanceStore()
@@ -116,6 +176,106 @@ const expanded = ref(
     Boolean(props.step.cloudCitations?.length),
 )
 const bgKilledLocally = ref(false)
+const browserClosedLocally = ref(false)
+const browserVisibleLocal = ref(Boolean(props.step.browserWindowVisible))
+const hydratedBrowserShotUrl = ref<string | null>(null)
+
+const effectiveSessionId = computed(
+  () => props.sessionId || agentStore.activeSessionId || 'default',
+)
+
+const showBrowserWindowControls = computed(
+  () =>
+    !browserClosedLocally.value &&
+    props.step.browserSessionActive === true &&
+    (props.step.name === 'browser_open' || props.step.name === 'browser_screenshot'),
+)
+
+const browserScreenshotSrc = computed(
+  () => props.step.browserScreenshot?.previewDataUrl || hydratedBrowserShotUrl.value,
+)
+
+watch(
+  () => props.step.browserWindowVisible,
+  (val) => {
+    if (typeof val === 'boolean') {
+      browserVisibleLocal.value = val
+    }
+  },
+)
+
+watch(
+  () => props.step.browserScreenshot?.attachmentFileName,
+  (fileName) => {
+    const shot = props.step.browserScreenshot
+    if (!fileName || !shot || shot.previewDataUrl || !runtimeBridge.isElectronRuntimeAvailable()) {
+      return
+    }
+    void runtimeBridge
+      .invoke<{ dataUrl: string | null }>({
+        type: 'session:read-attachment',
+        sessionId: effectiveSessionId.value,
+        attachmentFileName: fileName,
+        mimeType: shot.mimeType,
+      })
+      .then((res) => {
+        if (res?.dataUrl) {
+          hydratedBrowserShotUrl.value = res.dataUrl
+        }
+      })
+      .catch(() => undefined)
+  },
+  { immediate: true },
+)
+
+const handleToggleBrowserWindow = async () => {
+  if (!runtimeBridge.isElectronRuntimeAvailable()) return
+  const nextVisible = !browserVisibleLocal.value
+  try {
+    const res = await runtimeBridge.invoke<{ visible: boolean; active: boolean }>({
+      type: 'browser:set-window-visible',
+      sessionId: effectiveSessionId.value,
+      visible: nextVisible,
+    })
+    if (!res.active) {
+      browserClosedLocally.value = true
+      message.info('当前会话的内置调试浏览器已关闭')
+      return
+    }
+    browserVisibleLocal.value = res.visible
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '切换调试浏览器窗口状态失败')
+  }
+}
+
+const handleCloseBrowserSession = async () => {
+  if (!runtimeBridge.isElectronRuntimeAvailable()) return
+  try {
+    await runtimeBridge.invoke({
+      type: 'browser:close-session',
+      sessionId: effectiveSessionId.value,
+    })
+    browserClosedLocally.value = true
+    browserVisibleLocal.value = false
+    message.success('已关闭内置调试浏览器窗口')
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '关闭调试浏览器失败')
+  }
+}
+
+const handlePreviewBrowserScreenshot = () => {
+  const shot = props.step.browserScreenshot
+  const src = browserScreenshotSrc.value
+  if (!shot || !src) return
+  emit('preview-image', {
+    id: `${props.step.id}-shot`,
+    name: shot.name,
+    src,
+    width: shot.width,
+    height: shot.height,
+    sizeBytes: shot.sizeBytes,
+  })
+}
 
 const showLiveTerminalTail = computed(
   () =>
@@ -249,6 +409,14 @@ const stepIcon = computed(() => {
     case 'run_command':
     case 'manage_task':
       return Terminal
+    case 'browser_open':
+    case 'browser_snapshot':
+    case 'browser_console_network':
+      return Globe
+    case 'browser_act':
+      return MousePointerClick
+    case 'browser_screenshot':
+      return Camera
     case 'diagnostics_gate':
       return ShieldCheck
     case 'load_skill':
@@ -419,6 +587,82 @@ const formattedArgs = computed(() => {
 
 .bg-kill-btn:hover {
   border-color: var(--erj-coral);
+}
+
+.browser-act-btn {
+  border: 1px solid var(--erj-border-default);
+  background: var(--erj-surface-subtle);
+  color: var(--erj-ink-secondary);
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.browser-act-btn:hover {
+  border-color: var(--erj-accent);
+  color: var(--erj-accent);
+}
+
+.redacted-badge {
+  border: 1px solid var(--erj-border-subtle);
+  background: var(--erj-surface-subtle);
+  color: var(--erj-mint, #059669);
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.browser-shot-strip {
+  margin: 4px 0 4px 18px;
+  display: flex;
+  align-items: center;
+}
+
+.browser-shot-thumb-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 4px;
+  max-width: 320px;
+  border-radius: var(--erj-radius-sm);
+  border: 1px solid var(--erj-border-subtle);
+  background: var(--erj-bg-well);
+  cursor: zoom-in;
+  transition: border-color 0.14s ease, transform 0.14s ease;
+}
+
+.browser-shot-thumb-btn:hover {
+  border-color: var(--erj-accent);
+}
+
+.browser-shot-thumb {
+  display: block;
+  max-width: 310px;
+  max-height: 152px;
+  width: auto;
+  height: auto;
+  border-radius: 3px;
+  object-fit: contain;
+  background: #ffffff;
+}
+
+.browser-shot-meta {
+  max-width: 310px;
+  font-size: 11px;
+  color: var(--erj-ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.browser-shot-placeholder {
+  font-size: 11.5px;
+  color: var(--erj-ink-subtle);
 }
 
 .live-terminal-tail {

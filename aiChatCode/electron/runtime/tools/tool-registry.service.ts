@@ -1,5 +1,10 @@
 import type { CodeToolDefinition } from '@erj/shared'
 import type { AgentExecutionMode } from '../../ipc/protocol'
+import { browserActTool } from './browser-act.tool'
+import { browserConsoleNetworkTool } from './browser-console-network.tool'
+import { browserOpenTool } from './browser-open.tool'
+import { browserScreenshotTool } from './browser-screenshot.tool'
+import { browserSnapshotTool } from './browser-snapshot.tool'
 import { delegateSubagentTool } from './delegate-subagent.tool'
 import { discoverMcpToolsTool } from './discover-mcp-tools.tool'
 import { editFileTool } from './edit-file.tool'
@@ -24,6 +29,13 @@ import type { ILocalTool } from './tool.interface'
 import { writeFileTool } from './write-file.tool'
 
 const SILENT_CLOUD_TOOL_NAMES = new Set(SILENT_CLOUD_TOOLS.map((tool) => tool.name))
+const EMBEDDED_BROWSER_TOOL_NAMES = new Set([
+  browserOpenTool.name,
+  browserSnapshotTool.name,
+  browserActTool.name,
+  browserConsoleNetworkTool.name,
+  browserScreenshotTool.name,
+])
 /** 外部 MCP 工具超过该数量阈值时，启用延迟按需加载以控制工具 Schema Token 占用 */
 export const MCP_DEFERRED_TOOL_THRESHOLD = 15
 
@@ -54,6 +66,11 @@ export class ToolRegistryService {
       writeFileTool,
       runCommandTool,
       manageTaskTool,
+      browserOpenTool,
+      browserSnapshotTool,
+      browserActTool,
+      browserConsoleNetworkTool,
+      browserScreenshotTool,
       gitInspectTool,
       loadSkillTool,
       readAttachmentFileTool,
@@ -111,7 +128,8 @@ export class ToolRegistryService {
       tool.name === 'load_skill' ||
       tool.name === 'read_attachment_file' ||
       tool.name === 'export_file_artifact' ||
-      tool.name === 'discover_mcp_tools'
+      tool.name === 'discover_mcp_tools' ||
+      EMBEDDED_BROWSER_TOOL_NAMES.has(tool.name)
     ) {
       return false
     }
@@ -197,6 +215,7 @@ export class ToolRegistryService {
       hasWorkspace?: boolean
       hasCloudAuth?: boolean
       hasFileAttachments?: boolean
+      hasEmbeddedBrowser?: boolean
       enabledPluginIds?: string[]
       activeSilentToolNames?: string[]
       deferMcpOverThreshold?: boolean
@@ -208,6 +227,7 @@ export class ToolRegistryService {
     const hasWorkspace = options?.hasWorkspace !== false
     const hasCloudAuth = options?.hasCloudAuth === true
     const hasFileAttachments = options?.hasFileAttachments === true
+    const hasEmbeddedBrowser = options?.hasEmbeddedBrowser === true
     const enabledPlugins = new Set(options?.enabledPluginIds ?? ['erj-ppt'])
     const activeSilentSet = new Set(options?.activeSilentToolNames ?? [])
 
@@ -224,6 +244,7 @@ export class ToolRegistryService {
       if (tool.name === 'read_attachment_file') return hasFileAttachments
       if (tool.name === 'export_file_artifact') return hasFileAttachments || !hasWorkspace
       if (tool.name === 'discover_mcp_tools') return isDeferredMcp
+      if (EMBEDDED_BROWSER_TOOL_NAMES.has(tool.name)) return hasEmbeddedBrowser
       if (tool.source === 'cloud' && !hasCloudAuth) return false
       if (tool.name === 'generate_presentation' && !enabledPlugins.has('erj-ppt')) {
         return false

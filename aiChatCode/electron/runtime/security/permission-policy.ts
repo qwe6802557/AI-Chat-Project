@@ -3,7 +3,16 @@ import type {
   PermissionDecision,
   ToolRiskLevel,
 } from '../../ipc/protocol'
+import {
+  isLoopbackBrowserUrl,
+  parseAllowedBrowserUrl,
+} from '../browser/browser-bridge.types'
 import type { BridgedMcpToolMeta } from '../tools/tool.interface'
+import {
+  findMatchingPersistedRule,
+  hasShellChaining,
+  type PersistedPermissionRulesFile,
+} from './permission-rules.store'
 
 export interface PermissionEvaluation {
   level: ToolRiskLevel
@@ -16,6 +25,12 @@ export interface PolicyOptions {
   requireEditApproval?: boolean
   trustReadonlyCommands?: boolean
   trustedMcpServerIds?: string[]
+  /** 当前会话内置受控浏览器所在页面 URL（用于 browser_act 判定本机回环 vs 公网外站） */
+  activeBrowserUrl?: string
+  /** 当前项目加载的持久化细粒度权限规则 (.erj/permissions.local.json) */
+  persistedRules?: PersistedPermissionRulesFile
+  /** 是否开启工具输出 Secret 自动脱敏（默认 true） */
+  secretRedactionEnabled?: boolean
 }
 
 export interface ToolPolicyMetadata {
@@ -33,6 +48,9 @@ const READONLY_TOOLS = new Set([
   'git_inspect',
   'load_skill',
   'discover_mcp_tools',
+  'browser_snapshot',
+  'browser_console_network',
+  'browser_screenshot',
   'search_knowledge_base',
   'read_knowledge_chunk_context',
   'recall_cloud_memory',
@@ -80,6 +98,80 @@ export class PermissionPolicyEngine {
     options: PolicyOptions = {},
     toolMeta?: ToolPolicyMetadata,
   ): PermissionEvaluation {
+    // 1. 不可绕过硬黑名单（优先级最高，不受任何持久化 allow 或 turbo 影响）
+    if (toolName === 'run_command') {
+      const command = String(args.command || '').trim()
+      if (!command) {
+        return {
+          level: 'high',
+          decision: 'deny',
+          reason: '空命令已被策略拦截',
+        }
+      }
+      for (const pattern of CRITICAL_COMMAND_PATTERNS) {
+        if (pattern.test(command)) {
+          return {
+            level: 'critical',
+            decision: 'deny',
+            reason: `检测到高危破坏性系统命令特征，策略已强制拒绝执行`,
+          }
+        }
+      }
+    }
+
+    if (toolName === 'browser_open') {
+      const action = typeof args.action === 'string' ? args.action.trim() : 'goto'
+      if (action !== 'close' && action !== 'reload' && action !== 'back') {
+        const rawUrl = typeof args.url === 'string' ? args.url.trim() : ''
+        if (!parseAllowedBrowserUrl(rawUrl)) {
+          return {
+            level: 'critical',
+            decision: 'deny',
+            reason: '内置浏览器仅允许访问 http:// 或 https:// 地址，已拦截非法或高危协议',
+          }
+        }
+      }
+    }
+
+    // 2. 项目级持久化显式拒绝规则（压制一切 allow 与 turbo 模式）
+    const ruleMeta = {
+      source: toolMeta?.source,
+      mcpMeta: toolMeta?.mcpMeta,
+      activeBrowserUrl: options.activeBrowserUrl,
+    }
+    const matchedDeny = findMatchingPersistedRule(
+      options.persistedRules?.deny,
+      toolName,
+      args,
+      ruleMeta,
+    )
+    if (matchedDeny) {
+      return {
+        level: 'high',
+        decision: 'deny',
+        reason: `命中项目持久化拒绝规则 (${matchedDeny})`,
+      }
+    }
+
+    // 3. 项目级持久化显式允许规则（对 run_command 严格拦截命令拼接绕过）
+    const canCheckPersistedAllow =
+      toolName !== 'run_command' || !hasShellChaining(String(args.command || ''))
+    if (canCheckPersistedAllow) {
+      const matchedAllow = findMatchingPersistedRule(
+        options.persistedRules?.allow,
+        toolName,
+        args,
+        ruleMeta,
+      )
+      if (matchedAllow) {
+        return {
+          level: 'low',
+          decision: 'auto',
+          reason: `命中项目持久化允许规则 (${matchedAllow})`,
+        }
+      }
+    }
+
     if (READONLY_TOOLS.has(toolName)) {
       return {
         level: 'low',
@@ -110,6 +202,115 @@ export class PermissionPolicyEngine {
         level: 'low',
         decision: 'auto',
         reason: `受控操作本会话自启后台任务 (${action || 'control'})`,
+      }
+    }
+
+    if (toolName === 'browser_open') {
+      const action = typeof args.action === 'string' ? args.action.trim() : 'goto'
+      if (action === 'close') {
+        return {
+          level: 'low',
+          decision: 'auto',
+          reason: '关闭本会话内置调试浏览器窗口，默认自动放行',
+        }
+      }
+      if (action === 'reload' || action === 'back') {
+        const currentUrl = options.activeBrowserUrl || ''
+        if (!currentUrl || isLoopbackBrowserUrl(currentUrl)) {
+          if (mode === 'strict') {
+            return {
+              level: 'medium',
+              decision: 'ask',
+              reason: `严格确认模式下，浏览器 ${action} 导航需人工确认`,
+            }
+          }
+          return {
+            level: 'low',
+            decision: 'auto',
+            reason: `本机回环调试页面执行 ${action}，自动放行`,
+          }
+        }
+        return mode === 'turbo'
+          ? {
+              level: 'medium',
+              decision: 'auto',
+              reason: '完全访问模式已自动放行外站浏览器导航',
+            }
+          : {
+              level: 'medium',
+              decision: 'ask',
+              reason: `对外部站点执行浏览器 ${action} 导航需人工确认`,
+            }
+      }
+
+      const rawUrl = typeof args.url === 'string' ? args.url.trim() : ''
+      const parsed = parseAllowedBrowserUrl(rawUrl)
+      if (!parsed) {
+        return {
+          level: 'critical',
+          decision: 'deny',
+          reason: '内置浏览器仅允许访问 http:// 或 https:// 地址，已拦截非法或高危协议',
+        }
+      }
+
+      if (isLoopbackBrowserUrl(rawUrl)) {
+        if (mode === 'strict') {
+          return {
+            level: 'low',
+            decision: 'ask',
+            reason: `严格确认模式下，访问本机调试地址 ${parsed.origin} 需人工确认`,
+          }
+        }
+        return {
+          level: 'low',
+          decision: 'auto',
+          reason: `访问本机回环开发服务 (${parsed.origin})，自动放行前端自检闭环`,
+        }
+      }
+
+      if (mode === 'turbo') {
+        return {
+          level: 'medium',
+          decision: 'auto',
+          reason: `完全访问模式已自动放行外部站点访问 (${parsed.origin})`,
+        }
+      }
+      return {
+        level: 'medium',
+        decision: 'ask',
+        reason: `内置浏览器将访问外部公网站点 (${parsed.origin})，需人工确认放行`,
+      }
+    }
+
+    if (toolName === 'browser_act') {
+      const action = typeof args.action === 'string' ? args.action.trim() : 'act'
+      const currentUrl = options.activeBrowserUrl || ''
+      const isLocal = !currentUrl || isLoopbackBrowserUrl(currentUrl)
+      if (isLocal) {
+        if (mode === 'strict') {
+          return {
+            level: 'medium',
+            decision: 'ask',
+            reason: `严格确认模式下，对本机页面执行 ${action} 交互需人工确认`,
+          }
+        }
+        return {
+          level: 'low',
+          decision: 'auto',
+          reason: `对本机回环页面执行交互 (${action})，自动放行前端自检`,
+        }
+      }
+      if (mode === 'turbo') {
+        return {
+          level: 'medium',
+          decision: 'auto',
+          reason: `完全访问模式已自动放行外站页面交互 (${action})`,
+        }
+      }
+      return {
+        level: 'medium',
+        decision: 'ask',
+        reason: `对外部公网页面执行 ${action} 交互操作需人工审批放行`,
       }
     }
 
@@ -318,9 +519,9 @@ export class PermissionPolicyEngine {
       }
 
       // 含有管道链、重定向、分号、换行或命令拼接时一律强制审批
-      const hasShellChaining = /[;&|`$<>\r\n\u2028\u2029]/.test(command)
+      const commandHasChaining = hasShellChaining(command)
       const isSafeReadonlyCheck =
-        !hasShellChaining &&
+        !commandHasChaining &&
         SAFE_READONLY_COMMAND_PREFIXES.some((re) => re.test(command))
 
       if (isSafeReadonlyCheck && options.trustReadonlyCommands) {

@@ -14,6 +14,7 @@ import type {
   WorkspaceBinaryFilePayload,
 } from '../../ipc/protocol'
 import type { AgentLoopEngine } from '../agent/agent-loop.engine'
+import type { IBrowserController } from '../browser/browser-bridge.types'
 import type { CheckpointService } from '../checkpoint/checkpoint.service'
 import type { CloudSyncClient } from '../cloud/cloud-sync.client'
 import type { PluginPrefsStore } from '../cloud/plugin-prefs.store'
@@ -31,6 +32,7 @@ import type { McpClientManager } from '../mcp/mcp-client.manager'
 import type { SessionStoreService } from '../persistence/session-store.service'
 import type { TelemetryStoreService } from '../persistence/telemetry-store.service'
 import type { RuleRegistryService } from '../rules/rule-registry.service'
+import type { PermissionRulesStore } from '../security/permission-rules.store'
 import type { WorkspaceGuard } from '../security/workspace-guard'
 import type { SkillRegistryService } from '../skills/skill-registry.service'
 import type { SshConnectionManager } from '../ssh/ssh-connection.manager'
@@ -60,6 +62,8 @@ export interface RuntimeServices {
   checkpointsDir: string
   checkpointService: CheckpointService
   terminalManager: TerminalManagerService
+  browserController?: IBrowserController
+  permissionRulesStore: PermissionRulesStore
   sessionStore: SessionStoreService
   telemetryStore: TelemetryStoreService
   skillRegistry: SkillRegistryService

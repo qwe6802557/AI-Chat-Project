@@ -921,13 +921,237 @@
                         </button>
                       </div>
                     </div>
+
+                    <div class="setting-row is-column">
+                      <div class="row-copy full-width">
+                        <div class="row-title">
+                          持久化细粒度规则
+                          <span class="mono-num rule-path-tag">{{ persistedRules.displayPath }}</span>
+                        </div>
+                        <div class="row-desc">
+                          重启与新会话自动生效；拒绝规则压制一切允许与完全访问模式，Agent 无法篡改此文件。
+                        </div>
+                      </div>
+
+                      <div class="rule-tags-wrap">
+                        <span
+                          v-for="rule in persistedRules.allow"
+                          :key="`allow-${rule}`"
+                          class="perm-rule-chip is-allow mono-num"
+                        >
+                          <span class="chip-kind">允许</span>
+                          <span>{{ rule }}</span>
+                          <button
+                            type="button"
+                            class="chip-del-btn"
+                            title="移除该规则"
+                            @click="handleRemovePermissionRule('allow', rule)"
+                          >
+                            ×
+                          </button>
+                        </span>
+                        <span
+                          v-for="rule in persistedRules.deny"
+                          :key="`deny-${rule}`"
+                          class="perm-rule-chip is-deny mono-num"
+                        >
+                          <span class="chip-kind">拒绝</span>
+                          <span>{{ rule }}</span>
+                          <button
+                            type="button"
+                            class="chip-del-btn"
+                            title="移除该规则"
+                            @click="handleRemovePermissionRule('deny', rule)"
+                          >
+                            ×
+                          </button>
+                        </span>
+                        <span
+                          v-if="persistedRules.allow.length === 0 && persistedRules.deny.length === 0"
+                          class="empty-rules-hint"
+                        >
+                          {{ securityLoading ? '正在加载规则…' : '暂无持久化规则，可在审批卡片点击「始终允许」或在下方手工添加' }}
+                        </span>
+                      </div>
+
+                      <div class="rule-add-bar">
+                        <div class="seg-pill-group">
+                          <button
+                            type="button"
+                            :class="['seg-pill', { active: newRuleList === 'allow' }]"
+                            @click="newRuleList = 'allow'"
+                          >
+                            允许
+                          </button>
+                          <button
+                            type="button"
+                            :class="['seg-pill', { active: newRuleList === 'deny' }]"
+                            @click="newRuleList = 'deny'"
+                          >
+                            拒绝
+                          </button>
+                        </div>
+                        <input
+                          v-model="newRuleInput"
+                          type="text"
+                          class="rule-text-input mono-num"
+                          placeholder="如 run_command(npx vitest*) 或 run_command(git push --force*)"
+                          @keydown.enter="handleAddPermissionRule"
+                        />
+                        <button
+                          type="button"
+                          class="token-pill clickable"
+                          :disabled="!newRuleInput.trim()"
+                          @click="handleAddPermissionRule"
+                        >
+                          添加
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  v-if="matchesFilter('终端 安全 脱敏 secret 密钥 沙箱 sandbox docker 隔离 离线 网络')"
+                  class="settings-group"
+                >
+                  <div class="group-title">脱敏与执行沙箱</div>
+                  <div class="settings-card">
+                    <div class="setting-row">
+                      <div class="row-copy">
+                        <div class="row-title">工具输出 Secret 自动脱敏</div>
+                        <div class="row-desc">
+                          在流式终端、步骤卡片、溢写落盘、LLM 上下文与浏览器日志出口自动打码私钥、sk-*、ghp_*、Bearer/JWT 与数据库密码。
+                        </div>
+                      </div>
+                      <div class="seg-pill-group">
+                        <button
+                          type="button"
+                          :class="['seg-pill', { active: agentStore.secretRedactionEnabled }]"
+                          @click="agentStore.setSecretRedactionEnabled(true)"
+                        >
+                          开启
+                        </button>
+                        <button
+                          type="button"
+                          :class="['seg-pill', { active: !agentStore.secretRedactionEnabled }]"
+                          @click="agentStore.setSecretRedactionEnabled(false)"
+                        >
+                          关闭
+                        </button>
+                      </div>
+                    </div>
+
+                    <div class="setting-row is-column">
+                      <div class="setting-row-inline">
+                        <div class="row-copy">
+                          <div class="row-title">OS 级命令执行沙箱</div>
+                          <div class="row-desc">
+                            隔离 run_command 子进程环境与写入边界；显式启用但后端不可用时采用 Fail-Closed 拒绝裸机降级。
+                          </div>
+                        </div>
+                        <div class="seg-pill-group">
+                          <button
+                            type="button"
+                            :class="['seg-pill', { active: agentStore.sandboxMode === 'off' }]"
+                            @click="agentStore.setSandboxMode('off')"
+                          >
+                            关闭
+                          </button>
+                          <button
+                            type="button"
+                            :class="['seg-pill', { active: agentStore.sandboxMode === 'workspace-write' }]"
+                            @click="agentStore.setSandboxMode('workspace-write')"
+                          >
+                            工作区沙箱
+                          </button>
+                          <button
+                            type="button"
+                            :class="['seg-pill', { active: agentStore.sandboxMode === 'docker' }]"
+                            @click="agentStore.setSandboxMode('docker')"
+                          >
+                            Docker 隔离
+                          </button>
+                        </div>
+                      </div>
+
+                      <div v-if="sandboxCapabilities" class="sandbox-probe-box">
+                        <div class="sandbox-probe-badges">
+                          <span
+                            :class="[
+                              'probe-pill',
+                              sandboxCapabilities.workspaceWriteAvailable ? 'is-ok' : 'is-warn',
+                            ]"
+                          >
+                            本机：{{ sandboxCapabilities.workspaceWriteBackendLabel }}
+                          </span>
+                          <span
+                            :class="[
+                              'probe-pill',
+                              sandboxCapabilities.dockerAvailable ? 'is-ok' : 'is-muted',
+                            ]"
+                          >
+                            Docker：{{ sandboxCapabilities.dockerAvailable ? '守护进程就绪' : '未运行' }}
+                          </span>
+                        </div>
+                        <p
+                          v-for="(note, idx) in sandboxCapabilities.notes"
+                          :key="idx"
+                          class="sandbox-probe-note"
+                        >
+                          {{ note }}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div v-if="agentStore.sandboxMode !== 'off'" class="setting-row">
+                      <div class="row-copy">
+                        <div class="row-title">沙箱内网络访问</div>
+                        <div class="row-desc">
+                          macOS Seatbelt / Linux bwrap / Docker 模式下可关闭网络彻底阻断数据外发。
+                        </div>
+                      </div>
+                      <div class="seg-pill-group">
+                        <button
+                          type="button"
+                          :class="['seg-pill', { active: agentStore.sandboxAllowNetwork }]"
+                          @click="agentStore.setSandboxAllowNetwork(true)"
+                        >
+                          允许联网
+                        </button>
+                        <button
+                          type="button"
+                          :class="['seg-pill', { active: !agentStore.sandboxAllowNetwork }]"
+                          @click="agentStore.setSandboxAllowNetwork(false)"
+                        >
+                          离线隔离
+                        </button>
+                      </div>
+                    </div>
+
+                    <div v-if="agentStore.sandboxMode === 'docker'" class="setting-row">
+                      <div class="row-copy">
+                        <div class="row-title">Docker 沙箱基础镜像</div>
+                        <div class="row-desc">
+                          以只挂载当前工作区为 /workspace、2G 内存与 128 PID 上限运行命令。
+                        </div>
+                      </div>
+                      <input
+                        :value="agentStore.sandboxDockerImage"
+                        type="text"
+                        class="rule-text-input mono-num docker-image-input"
+                        placeholder="node:22-alpine"
+                        @change="agentStore.setSandboxDockerImage(($event.target as HTMLInputElement).value)"
+                      />
+                    </div>
                   </div>
                 </div>
                 <div
                   v-if="
                     searchKeyword.trim() &&
                     !matchesFilter('终端 安全 诊断 静态 自愈 type-check 语法') &&
-                    !matchesFilter('终端 安全 权限 审批 严格 受控 完全访问 写入 只读 命令')
+                    !matchesFilter('终端 安全 权限 审批 严格 受控 完全访问 写入 只读 命令') &&
+                    !matchesFilter('终端 安全 脱敏 secret 密钥 沙箱 sandbox docker 隔离 离线 网络')
                   "
                   class="empty-filter-hint"
                 >
@@ -974,6 +1198,11 @@ const {
   downloadProgressSummary,
   activePermissionLabel,
   activePermissionDesc,
+  persistedRules,
+  sandboxCapabilities,
+  securityLoading,
+  newRuleList,
+  newRuleInput,
   projectItems,
   cloudModelOptions,
   plannerModelLabel,
@@ -984,6 +1213,8 @@ const {
   handleInstallUpdate,
   handleOpenInstallerDownload,
   pickPermissionMode,
+  handleAddPermissionRule,
+  handleRemovePermissionRule,
   handleSelectProjectFromRail,
   handleSwitchGatewayNode,
   handleQuickIssueByokKey,

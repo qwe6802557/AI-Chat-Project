@@ -11,6 +11,7 @@ import type {
   TelemetryEventRecord,
   WorkspaceCloudPrefs,
 } from '../../ipc/protocol'
+import type { IBrowserController } from '../browser/browser-bridge.types'
 import type { CheckpointService } from '../checkpoint/checkpoint.service'
 import type { CloudSyncClient } from '../cloud/cloud-sync.client'
 import type {
@@ -21,7 +22,10 @@ import type {
 import type { ILlmProvider } from '../llm/provider.interface'
 import { normalizePosixPath } from '../rules/glob-matcher'
 import type { RuleRegistryService } from '../rules/rule-registry.service'
+import type { SandboxExecutionConfig } from '../security/os-sandbox.service'
 import type { PermissionPolicyEngine, PolicyOptions } from '../security/permission-policy'
+import { suggestPersistentRuleForStep } from '../security/permission-rules.store'
+import { redactSecrets } from '../security/secret-redactor'
 import type { WorkspaceGuard } from '../security/workspace-guard'
 import type { SkillRegistryService } from '../skills/skill-registry.service'
 import type { RemoteWorkspaceDelegate } from '../ssh/remote-workspace.adapter'
@@ -29,6 +33,8 @@ import type { TerminalManagerService } from '../terminal/terminal-manager.servic
 import type {
   ILocalFileAttachmentService,
   IMcpToolDiscoveryService,
+  LocalToolContext,
+  LocalToolVisionImagePayload,
 } from '../tools/tool.interface'
 import type { ToolRegistryService } from '../tools/tool-registry.service'
 import type { ContextMentionsResolution } from './agent-context-assembler'
@@ -61,6 +67,7 @@ export interface ApprovalVerdict {
   decision: 'approved' | 'rejected'
   trustReadonlyCommands?: boolean
   trustMcpServerId?: string
+  alwaysAllowRule?: string
 }
 
 export interface ToolBatchDispatchContext {
@@ -83,6 +90,11 @@ export interface ToolBatchDispatchContext {
   permissionPolicy: PermissionPolicyEngine
   checkpointService: CheckpointService
   terminalManager: TerminalManagerService
+  browserController?: IBrowserController
+  modelSupportsVision?: boolean
+  sandboxConfig?: SandboxExecutionConfig
+  onAlwaysAllowRule?: (rule: string) => Promise<void>
+  saveBrowserScreenshot?: LocalToolContext['saveBrowserScreenshot']
   skillRegistry?: SkillRegistryService
   ruleRegistry?: RuleRegistryService
   cloudSyncClient?: CloudSyncClient
@@ -117,7 +129,11 @@ export interface ToolBatchDispatchContext {
 async function executeSingleToolCall(
   call: ToolCallDescriptor,
   ctx: ToolBatchDispatchContext,
-): Promise<{ message: CodeCompletionMessage | null; aborted: boolean }> {
+): Promise<{
+  message: CodeCompletionMessage | null
+  visionImage?: LocalToolVisionImagePayload
+  aborted: boolean
+}> {
   const {
     sessionId,
     turnId,
@@ -194,6 +210,10 @@ async function executeSingleToolCall(
     }
   }
 
+  const activeBrowserUrl = ctx.browserController?.getLastKnownUrl?.(sessionId)
+  if (activeBrowserUrl) {
+    policyOptions.activeBrowserUrl = activeBrowserUrl
+  }
   const policy = permissionPolicy.evaluate(tool.name, parsedArgs, policyOptions, {
     source: tool.source,
     mcpMeta: tool.mcpMeta,
@@ -262,6 +282,11 @@ async function executeSingleToolCall(
     const approvalId = `apr_${crypto.randomUUID().slice(0, 10)}`
     stepItem.status = 'pending_approval'
     stepItem.approvalId = approvalId
+    stepItem.suggestedAllowRule = suggestPersistentRuleForStep(tool.name, parsedArgs, {
+      source: tool.source,
+      mcpMeta: tool.mcpMeta,
+      activeBrowserUrl: policyOptions.activeBrowserUrl,
+    })
     ctx.setPendingApproval(true)
     ctx.upsertToolStep(assistantMsg, stepItem)
     const approvalPromise = ctx.waitForApproval(approvalId, sessionId, abortSignal)
@@ -284,6 +309,9 @@ async function executeSingleToolCall(
         policyOptions.trustedMcpServerIds = [...current, verdict.trustMcpServerId]
       }
     }
+    if (verdict.decision === 'approved' && verdict.alwaysAllowRule) {
+      await ctx.onAlwaysAllowRule?.(verdict.alwaysAllowRule)
+    }
     if (verdict.decision !== 'approved') {
       stepItem.status = 'rejected'
       stepItem.error = '用户拒绝了本次工具执行授权'
@@ -305,6 +333,7 @@ async function executeSingleToolCall(
   ctx.upsertToolStep(assistantMsg, stepItem)
 
   const startedAt = Date.now()
+  const redactionEnabled = policyOptions.secretRedactionEnabled !== false
   let pendingOutputDelta = ''
   let pendingOutputBgTaskId: string | undefined
   let outputFlushTimer: ReturnType<typeof setTimeout> | null = null
@@ -314,9 +343,10 @@ async function executeSingleToolCall(
       outputFlushTimer = null
     }
     if (!pendingOutputDelta) return
-    const chunk = pendingOutputDelta
+    const rawChunk = pendingOutputDelta
     const bgId = pendingOutputBgTaskId
     pendingOutputDelta = ''
+    const chunk = redactSecrets(rawChunk, { enabled: redactionEnabled }).text
     const nextPreview = `${stepItem.outputPreview || ''}${chunk}`
     stepItem.outputPreview =
       nextPreview.length > 4_000 ? nextPreview.slice(-4_000) : nextPreview
@@ -352,7 +382,8 @@ async function executeSingleToolCall(
       tool.name !== 'discover_mcp_tools' &&
       tool.name !== 'delegate_subagent' &&
       tool.name !== 'read_attachment_file' &&
-      tool.name !== 'export_file_artifact'
+      tool.name !== 'export_file_artifact' &&
+      !tool.name.startsWith('browser_')
 
     const toolResult = shouldRunRemotely
       ? await (async () => {
@@ -381,6 +412,9 @@ async function executeSingleToolCall(
           checkpointService: ctx.checkpointService,
           terminalManager: ctx.terminalManager,
           backgroundTaskManager: ctx.terminalManager.backgroundTasks,
+          browserController: ctx.browserController,
+          modelSupportsVision: ctx.modelSupportsVision,
+          saveBrowserScreenshot: ctx.saveBrowserScreenshot,
           skillRegistry: ctx.skillRegistry,
           cloudSyncClient: ctx.cloudSyncClient,
           fileAttachmentService: ctx.fileAttachmentService,
@@ -393,6 +427,7 @@ async function executeSingleToolCall(
           sessionId: ctx.uuidSessionId,
           runtimeSessionId: sessionId,
           toolCallId: stepItem.id,
+          sandboxConfig: ctx.sandboxConfig,
           pptStyle: ctx.pluginPrefs?.pptStyle,
           abortSignal,
           onCommandOutput: scheduleCommandOutputDelta,
@@ -466,10 +501,19 @@ async function executeSingleToolCall(
         })
 
     flushCommandOutputDelta()
+    const redactedSummary = redactSecrets(toolResult.summary, {
+      enabled: redactionEnabled,
+    }).text
+    const redactedContentRes = redactSecrets(toolResult.content, {
+      enabled: redactionEnabled,
+    })
     stepItem.durationMs = Date.now() - startedAt
     stepItem.status = toolResult.ok ? 'success' : 'error'
-    stepItem.summary = toolResult.summary
-    stepItem.outputPreview = toolResult.content.slice(0, 1200)
+    stepItem.summary = redactedSummary
+    stepItem.outputPreview = redactedContentRes.text.slice(0, 1200)
+    if (redactedContentRes.redactedCount > 0) {
+      stepItem.redactedSecretCount = redactedContentRes.redactedCount
+    }
     stepItem.changedFilePath = toolResult.changedFilePath
     stepItem.additions = toolResult.additions
     stepItem.deletions = toolResult.deletions
@@ -478,6 +522,15 @@ async function executeSingleToolCall(
     }
     if (toolResult.backgroundTaskRunning !== undefined) {
       stepItem.backgroundTaskRunning = toolResult.backgroundTaskRunning
+    }
+    if (toolResult.browserSessionActive !== undefined) {
+      stepItem.browserSessionActive = toolResult.browserSessionActive
+    }
+    if (toolResult.browserWindowVisible !== undefined) {
+      stepItem.browserWindowVisible = toolResult.browserWindowVisible
+    }
+    if (toolResult.browserScreenshot) {
+      stepItem.browserScreenshot = toolResult.browserScreenshot
     }
     if (toolResult.subagent) {
       stepItem.subagent = toolResult.subagent
@@ -490,7 +543,7 @@ async function executeSingleToolCall(
       trackers.editedRelativePaths.add(toolResult.changedFilePath)
     }
     if (!toolResult.ok) {
-      stepItem.error = toolResult.summary
+      stepItem.error = redactedSummary
     }
     ctx.upsertToolStep(assistantMsg, stepItem)
 
@@ -512,7 +565,10 @@ async function executeSingleToolCall(
       trackers.identicalErrorCount = 0
     }
 
-    let enrichedToolContent = toolResult.content
+    let enrichedToolContent = redactedContentRes.text
+    if (redactedContentRes.redactedCount > 0) {
+      enrichedToolContent = `${enrichedToolContent}\n\n[安全脱敏: 已自动打码 ${redactedContentRes.redactedCount} 处疑似密钥/令牌 (${redactedContentRes.categories.join(', ')})，未送入模型或写入会话日志]`
+    }
 
     // 多步运行中动态按触及路径增量激活新命中的 Glob 作用域规则
     if (ctx.ruleRegistry) {
@@ -584,6 +640,9 @@ async function executeSingleToolCall(
 
     return {
       aborted: false,
+      ...(toolResult.ok && toolResult.visionImage
+        ? { visionImage: toolResult.visionImage }
+        : {}),
       message: {
         role: 'tool',
         tool_call_id: call.id,
@@ -644,9 +703,16 @@ async function runOrderedConcurrentSlice(
   slice: ToolCallDescriptor[],
   concurrencyLimit: number,
   ctx: ToolBatchDispatchContext,
-): Promise<{ messages: CodeCompletionMessage[]; aborted: boolean }> {
-  const orderedResults: Array<{ message: CodeCompletionMessage | null; aborted: boolean }> =
-    new Array(slice.length).fill({ message: null, aborted: false })
+): Promise<{
+  messages: CodeCompletionMessage[]
+  visionImages: LocalToolVisionImagePayload[]
+  aborted: boolean
+}> {
+  const orderedResults: Array<{
+    message: CodeCompletionMessage | null
+    visionImage?: LocalToolVisionImagePayload
+    aborted: boolean
+  }> = new Array(slice.length).fill({ message: null, aborted: false })
   let cursor = 0
   const workerCount = Math.min(concurrencyLimit, slice.length)
   await Promise.all(
@@ -660,12 +726,14 @@ async function runOrderedConcurrentSlice(
     }),
   )
   const messages: CodeCompletionMessage[] = []
+  const visionImages: LocalToolVisionImagePayload[] = []
   let aborted = ctx.abortSignal.aborted
   for (const item of orderedResults) {
     if (item.aborted) aborted = true
     if (item.message) messages.push(item.message)
+    if (item.visionImage) visionImages.push(item.visionImage)
   }
-  return { messages, aborted }
+  return { messages, visionImages, aborted }
 }
 
 /**
@@ -677,7 +745,11 @@ async function runOrderedConcurrentSlice(
 export async function dispatchToolCallBatch(
   toolCalls: ToolCallDescriptor[],
   ctx: ToolBatchDispatchContext,
-): Promise<{ messages: CodeCompletionMessage[]; aborted: boolean }> {
+): Promise<{
+  messages: CodeCompletionMessage[]
+  visionImages: LocalToolVisionImagePayload[]
+  aborted: boolean
+}> {
   const allSubagentCalls =
     toolCalls.length > 1 && toolCalls.every((c) => c.name === 'delegate_subagent')
 
@@ -686,10 +758,11 @@ export async function dispatchToolCallBatch(
   }
 
   const messages: CodeCompletionMessage[] = []
+  const visionImages: LocalToolVisionImagePayload[] = []
   let cursor = 0
   while (cursor < toolCalls.length) {
     if (ctx.abortSignal.aborted) {
-      return { messages, aborted: true }
+      return { messages, visionImages, aborted: true }
     }
 
     if (canRunInReadonlyParallelBatch(toolCalls[cursor], ctx)) {
@@ -705,8 +778,9 @@ export async function dispatchToolCallBatch(
           ctx,
         )
         messages.push(...batchRes.messages)
+        visionImages.push(...batchRes.visionImages)
         if (batchRes.aborted) {
-          return { messages, aborted: true }
+          return { messages, visionImages, aborted: true }
         }
         cursor = end
         continue
@@ -715,10 +789,11 @@ export async function dispatchToolCallBatch(
 
     const res = await executeSingleToolCall(toolCalls[cursor], ctx)
     if (res.message) messages.push(res.message)
+    if (res.visionImage) visionImages.push(res.visionImage)
     if (res.aborted) {
-      return { messages, aborted: true }
+      return { messages, visionImages, aborted: true }
     }
     cursor += 1
   }
-  return { messages, aborted: false }
+  return { messages, visionImages, aborted: false }
 }

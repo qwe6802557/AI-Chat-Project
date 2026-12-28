@@ -70,4 +70,34 @@ describe('LocalApprovalCard', () => {
 
     expect(wrapper.emitted('decide')?.[0]).toEqual(['approved', false, 'srv-ctx7'])
   })
+
+  it('存在 suggestedAllowRule 时展示三键决策并回传 alwaysAllowRule', async () => {
+    const wrapper = mount(LocalApprovalCard, {
+      props: {
+        step: {
+          id: 'call-rule-1',
+          name: 'run_command',
+          title: '执行终端命令',
+          status: 'pending_approval',
+          args: { command: 'npx vitest run a.spec.ts' },
+          suggestedAllowRule: 'run_command(npx vitest*)',
+          approvalId: 'apr-rule-01',
+        },
+      },
+    })
+
+    expect(wrapper.find('.action-btn.approve').text()).toBe('仅本次允许')
+    const alwaysBtn = wrapper.find('.action-btn.always')
+    expect(alwaysBtn.exists()).toBe(true)
+    expect(alwaysBtn.text()).toContain('始终允许')
+    expect(alwaysBtn.text()).toContain('npx vitest*')
+
+    await alwaysBtn.trigger('click')
+    expect(wrapper.emitted('decide')?.[0]).toEqual([
+      'approved',
+      false,
+      undefined,
+      'run_command(npx vitest*)',
+    ])
+  })
 })

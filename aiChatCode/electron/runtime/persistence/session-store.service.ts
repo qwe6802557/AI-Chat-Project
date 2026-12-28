@@ -16,6 +16,7 @@ import {
   MAX_FILE_ATTACHMENT_BYTES,
 } from '../files/document-parser.service'
 import { isSshWorkspaceUri, normalizeWorkspaceKey } from '../../ipc/workspace-uri'
+import { redactSecrets } from '../security/secret-redactor'
 
 const MIME_TO_EXT: Record<LocalImageMimeType, string> = {
   'image/png': 'png',
@@ -498,14 +499,55 @@ export class SessionStoreService {
   async saveSession(detail: LocalSessionDetail): Promise<void> {
     const dir = this.getWorkspaceDir(detail.workspaceRoot)
     await fs.mkdir(dir, { recursive: true })
-    // 落盘前剥离仅用于运行态渲染的 previewDataUrl，避免会话 JSON 体积膨胀
+    // 落盘前剥离仅用于运行态渲染的 previewDataUrl，并对工具步骤中的高置信度密钥做落盘脱敏兜底
+    const redactArgsValue = (val: unknown): unknown => {
+      if (typeof val === 'string') return redactSecrets(val).text
+      if (Array.isArray(val)) return val.map(redactArgsValue)
+      if (val && typeof val === 'object') {
+        const out: Record<string, unknown> = {}
+        for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+          out[k] = redactArgsValue(v)
+        }
+        return out
+      }
+      return val
+    }
     const sanitizedDetail: LocalSessionDetail = {
       ...detail,
       messages: detail.messages.map((msg) => {
-        if (!msg.images?.length) return msg
+        const hasImages = Boolean(msg.images?.length)
+        const hasToolSteps = Boolean(msg.toolSteps?.length)
+        if (!hasImages && !hasToolSteps) return msg
         return {
           ...msg,
-          images: msg.images.map(({ previewDataUrl: _omit, ...meta }) => meta),
+          ...(hasImages && msg.images
+            ? {
+                images: msg.images.map(({ previewDataUrl: _omit, ...meta }) => meta),
+              }
+            : {}),
+          ...(hasToolSteps && msg.toolSteps
+            ? {
+                toolSteps: msg.toolSteps.map((step) => {
+                  const nextShot = step.browserScreenshot
+                    ? (() => {
+                        const { previewDataUrl: _omit, ...shotMeta } = step.browserScreenshot
+                        return shotMeta
+                      })()
+                    : undefined
+                  return {
+                    ...step,
+                    args: redactArgsValue(step.args) as Record<string, unknown>,
+                    ...(typeof step.summary === 'string'
+                      ? { summary: redactSecrets(step.summary).text }
+                      : {}),
+                    ...(typeof step.outputPreview === 'string'
+                      ? { outputPreview: redactSecrets(step.outputPreview).text }
+                      : {}),
+                    ...(nextShot ? { browserScreenshot: nextShot } : {}),
+                  }
+                }),
+              }
+            : {}),
         }
       }),
     }

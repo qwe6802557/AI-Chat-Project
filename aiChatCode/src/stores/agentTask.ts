@@ -6,6 +6,7 @@ import type {
   ExecutionPermissionMode,
   LocalAgentMessage,
   LocalSessionSummary,
+  SandboxExecutionMode,
   SessionWorktreeBinding,
 } from '../../electron/ipc/protocol'
 import { createAgentContextMetrics } from './agentTask/context-metrics'
@@ -48,6 +49,10 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
   const permissionMode = ref<ExecutionPermissionMode>(initialPolicy.permissionMode)
   const requireEditApproval = ref(initialPolicy.requireEditApproval)
   const trustReadonlyCommands = ref(initialPolicy.trustReadonlyCommands)
+  const secretRedactionEnabled = ref(initialPolicy.secretRedactionEnabled)
+  const sandboxMode = ref<SandboxExecutionMode>(initialPolicy.sandboxMode)
+  const sandboxAllowNetwork = ref(initialPolicy.sandboxAllowNetwork)
+  const sandboxDockerImage = ref(initialPolicy.sandboxDockerImage)
 
   const persistPermissionPolicy = () => {
     try {
@@ -57,6 +62,10 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
           permissionMode: permissionMode.value,
           requireEditApproval: requireEditApproval.value,
           trustReadonlyCommands: trustReadonlyCommands.value,
+          secretRedactionEnabled: secretRedactionEnabled.value,
+          sandboxMode: sandboxMode.value,
+          sandboxAllowNetwork: sandboxAllowNetwork.value,
+          sandboxDockerImage: sandboxDockerImage.value,
         }),
       )
     } catch {
@@ -93,6 +102,26 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     } else if (permissionMode.value === 'turbo' && !enabled) {
       permissionMode.value = 'balanced'
     }
+    persistPermissionPolicy()
+  }
+
+  const setSecretRedactionEnabled = (enabled: boolean) => {
+    secretRedactionEnabled.value = enabled
+    persistPermissionPolicy()
+  }
+
+  const setSandboxMode = (nextMode: SandboxExecutionMode) => {
+    sandboxMode.value = nextMode
+    persistPermissionPolicy()
+  }
+
+  const setSandboxAllowNetwork = (enabled: boolean) => {
+    sandboxAllowNetwork.value = enabled
+    persistPermissionPolicy()
+  }
+
+  const setSandboxDockerImage = (image: string) => {
+    sandboxDockerImage.value = image.trim() || 'node:22-alpine'
     persistPermissionPolicy()
   }
 
@@ -296,6 +325,10 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     permissionMode,
     requireEditApproval,
     trustReadonlyCommands,
+    secretRedactionEnabled,
+    sandboxMode,
+    sandboxAllowNetwork,
+    sandboxDockerImage,
     sessions,
     activeSessionId,
     activeWorktree,
@@ -352,9 +385,17 @@ export const useAgentTaskStore = defineStore('agentTask', () => {
     permissionMode,
     requireEditApproval,
     trustReadonlyCommands,
+    secretRedactionEnabled,
+    sandboxMode,
+    sandboxAllowNetwork,
+    sandboxDockerImage,
     setPermissionMode,
     setRequireEditApproval,
     setTrustReadonlyCommands,
+    setSecretRedactionEnabled,
+    setSandboxMode,
+    setSandboxAllowNetwork,
+    setSandboxDockerImage,
     sessions,
     sessionStates,
     pinnedSessions,

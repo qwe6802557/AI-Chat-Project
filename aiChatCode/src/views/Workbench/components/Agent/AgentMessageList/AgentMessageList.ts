@@ -355,14 +355,15 @@ export function useAgentMessageList(
     return parts.join(' · ')
   }
 
-  /** 折叠状态下仍保持正在执行或等待审批的工具步骤可见，避免遮挡实时进度与人工确认 */
+  /** 折叠状态下仍保持正在执行、等待审批或含浏览器视觉截屏成果的步骤可见，避免遮挡实时进度与可视化结果 */
   const getVisibleToolSteps = (segKey: string, steps: LocalToolStep[]): LocalToolStep[] => {
     if (!isToolGroupCollapsed(segKey, steps)) return steps
     return steps.filter(
       (s) =>
         s.status === 'calling' ||
         s.status === 'executing' ||
-        s.status === 'pending_approval',
+        s.status === 'pending_approval' ||
+        Boolean(s.browserScreenshot),
     )
   }
 

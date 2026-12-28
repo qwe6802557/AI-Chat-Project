@@ -168,6 +168,7 @@ export function handleAgentSessionRequest(
           prompt: req.prompt,
           modelId: effectiveModelId,
           contextLength: req.contextLength,
+          modelSupportsVision: req.modelSupportsVision,
           reasoningEffort: req.reasoningEffort,
           mode: req.mode,
           provider,
@@ -185,6 +186,10 @@ export function handleAgentSessionRequest(
           permissionMode: req.permissionMode,
           requireEditApproval: req.requireEditApproval,
           trustReadonlyCommands: req.trustReadonlyCommands,
+          secretRedactionEnabled: req.secretRedactionEnabled,
+          sandboxMode: req.sandboxMode,
+          sandboxAllowNetwork: req.sandboxAllowNetwork,
+          sandboxDockerImage: req.sandboxDockerImage,
           accountScope,
           onTelemetryEvent: ctx.recordAndBroadcastTelemetry,
         })
@@ -298,6 +303,7 @@ export function handleAgentSessionRequest(
           req.decision,
           req.trustReadonlyCommands,
           req.trustMcpServerId,
+          req.alwaysAllowRule,
         ),
       })
 
@@ -391,6 +397,7 @@ export function handleAgentSessionRequest(
 
     case 'agent:delete-session':
       ctx.terminalManager.backgroundTasks.disposeSessionTasks(req.sessionId, true)
+      void ctx.browserController?.closeSession(req.sessionId).catch(() => undefined)
       return ctx.sessionStore
         .deleteSession(ctx.resolveSessionStorageRoot(req.workspaceRoot), req.sessionId)
         .then(() => ({ deleted: true }))

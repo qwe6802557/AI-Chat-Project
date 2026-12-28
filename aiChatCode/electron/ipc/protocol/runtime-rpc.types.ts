@@ -23,6 +23,7 @@ import type {
   LocalImageMimeType,
   LocalToolStep,
   ProposedExecutionPlan,
+  SandboxExecutionMode,
   SubagentExecutionSnapshot,
 } from './agent-session.types'
 import type {
@@ -174,6 +175,8 @@ export type AgentTerminalRuntimeRequest =
       modelId: string
       /** 所选模型的上下文窗口上限（用于滞回压缩与自动压缩水位计算） */
       contextLength?: number
+      /** 所选模型是否支持图像视觉输入（用于控制 browser_screenshot 视觉直喂降级） */
+      modelSupportsVision?: boolean
       /** 推理思考力度档位（auto 跟随模型原生默认） */
       reasoningEffort?: CodeReasoningEffort
       mode: AgentExecutionMode
@@ -194,6 +197,14 @@ export type AgentTerminalRuntimeRequest =
       permissionMode?: ExecutionPermissionMode
       requireEditApproval?: boolean
       trustReadonlyCommands?: boolean
+      /** 工具输出 Secret 自动脱敏开关（默认 true） */
+      secretRedactionEnabled?: boolean
+      /** OS 级命令执行沙箱档位（默认 off） */
+      sandboxMode?: SandboxExecutionMode
+      /** 沙箱内是否允许网络访问（默认 true） */
+      sandboxAllowNetwork?: boolean
+      /** Docker 沙箱模式镜像（默认 node:22-alpine） */
+      sandboxDockerImage?: string
     }
   | { id: string; type: 'agent:list-active-runs' }
   | {
@@ -218,6 +229,8 @@ export type AgentTerminalRuntimeRequest =
       decision: 'approved' | 'rejected'
       trustReadonlyCommands?: boolean
       trustMcpServerId?: string
+      /** 可选：点击「始终允许该前缀」时一并持久化至 .erj/permissions.local.json 的规则 */
+      alwaysAllowRule?: string
     }
   | { id: string; type: 'agent:list-sessions' }
   | { id: string; type: 'agent:list-all-sessions'; workspaceRoots: string[] }
@@ -331,6 +344,29 @@ export type AgentTerminalRuntimeRequest =
     }
   | { id: string; type: 'terminal:kill'; terminalId: string }
   | { id: string; type: 'terminal:kill-background-task'; taskId: string }
+  | {
+      id: string
+      type: 'browser:set-window-visible'
+      sessionId: string
+      visible: boolean
+    }
+  | { id: string; type: 'browser:close-session'; sessionId: string }
+  | { id: string; type: 'permissions:list-rules'; workspaceRoot?: string }
+  | {
+      id: string
+      type: 'permissions:add-rule'
+      workspaceRoot?: string
+      list: 'allow' | 'deny'
+      rule: string
+    }
+  | {
+      id: string
+      type: 'permissions:remove-rule'
+      workspaceRoot?: string
+      list: 'allow' | 'deny'
+      rule: string
+    }
+  | { id: string; type: 'security:probe-sandbox' }
 
 /**
  * MCP / Skills / Rules / Hooks 生态能力 RPC 请求子集

@@ -4,6 +4,10 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { pathToFileURL } from 'node:url'
+import {
+  buildSandboxedSpawnSpec,
+  type SandboxExecutionConfig,
+} from '../security/os-sandbox.service'
 import { BackgroundTaskManagerService } from './background-task.manager'
 import type {
   CommandExecResult,
@@ -329,41 +333,42 @@ export class TerminalManagerService {
   async execCommandOnce(params: {
     command: string
     cwd: string
+    workspaceRoot?: string
     timeoutMs?: number
     abortSignal?: AbortSignal
+    sandbox?: SandboxExecutionConfig
     onOutput?: (chunk: string) => void
   }): Promise<CommandExecResult> {
     const startTime = Date.now()
     const timeoutMs = params.timeoutMs ?? DEFAULT_EXEC_TIMEOUT_MS
 
-    return new Promise<CommandExecResult>((resolve) => {
-      const shell = process.platform === 'win32' ? 'powershell.exe' : '/bin/bash'
-      // Windows PowerShell 非交互命令默认走系统 OEM 代码页，注入 UTF-8 输出编码避免中文乱码
-      const shellArgs =
-        process.platform === 'win32'
-          ? [
-              '-NoLogo',
-              '-NoProfile',
-              '-NonInteractive',
-              '-OutputFormat',
-              'Text',
-              '-EncodedCommand',
-              Buffer.from(
-                `$ProgressPreference = 'SilentlyContinue'; [Console]::InputEncoding = [Console]::OutputEncoding = $OutputEncoding = [System.Text.UTF8Encoding]::new($false); ${params.command}`,
-                'utf16le',
-              ).toString('base64'),
-            ]
-          : ['-lc', params.command]
-
-      const child = spawn(shell, shellArgs, {
+    let spawnSpec: ReturnType<typeof buildSandboxedSpawnSpec>
+    try {
+      spawnSpec = buildSandboxedSpawnSpec({
+        command: params.command,
         cwd: params.cwd,
-        env: {
-          ...process.env,
-          PYTHONIOENCODING: process.env.PYTHONIOENCODING || 'utf-8',
-        },
+        workspaceRoot: params.workspaceRoot,
+        interactive: false,
+        sandbox: params.sandbox,
+      })
+    } catch (sandboxErr) {
+      const msg = sandboxErr instanceof Error ? sandboxErr.message : String(sandboxErr)
+      return {
+        exitCode: 126,
+        durationMs: Date.now() - startTime,
+        output: msg,
+        truncated: false,
+        timedOut: false,
+      }
+    }
+
+    return new Promise<CommandExecResult>((resolve) => {
+      const child = spawn(spawnSpec.command, spawnSpec.args, {
+        cwd: spawnSpec.cwd,
+        env: spawnSpec.env,
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
-        detached: process.platform !== 'win32',
+        detached: spawnSpec.detached,
       })
 
       const stdoutDecoder = new StringDecoder('utf8')

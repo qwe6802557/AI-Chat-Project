@@ -9,6 +9,7 @@ const BLOCKED_SEGMENTS = [
   '.git/hooks',
   '.git/credentials',
   '.ssh',
+  '.erj/permissions.local.json',
 ]
 
 const SENSITIVE_BASENAMES = new Set([

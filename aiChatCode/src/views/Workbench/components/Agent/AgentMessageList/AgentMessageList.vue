@@ -150,7 +150,9 @@
                 v-for="step in getVisibleToolSteps(seg.key, seg.steps)"
                 :key="step.id"
                 :step="step"
+                :session-id="sessionId"
                 @open-diff="(p) => emit('open-diff', p)"
+                @preview-image="(item) => openLightbox([item], 0)"
               />
             </div>
 

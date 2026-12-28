@@ -4,6 +4,7 @@ import type {
   LocalAgentMessage,
   LocalSessionSummary,
   LocalToolStep,
+  SandboxExecutionMode,
   SessionWorktreeBinding,
 } from '../../../electron/ipc/protocol'
 import {
@@ -104,6 +105,10 @@ export interface PersistedPermissionPolicy {
   permissionMode: ExecutionPermissionMode
   requireEditApproval: boolean
   trustReadonlyCommands: boolean
+  secretRedactionEnabled: boolean
+  sandboxMode: SandboxExecutionMode
+  sandboxAllowNetwork: boolean
+  sandboxDockerImage: string
 }
 
 export function normalizeWorkspacePathKey(raw: string): string {
@@ -146,15 +151,18 @@ export function createUuid(): string {
 }
 
 export function loadPermissionPolicy(): PersistedPermissionPolicy {
+  const defaults: PersistedPermissionPolicy = {
+    permissionMode: 'balanced',
+    requireEditApproval: false,
+    trustReadonlyCommands: false,
+    secretRedactionEnabled: true,
+    sandboxMode: 'off',
+    sandboxAllowNetwork: true,
+    sandboxDockerImage: 'node:22-alpine',
+  }
   try {
     const raw = localStorage.getItem(PERMISSION_POLICY_STORAGE_KEY)
-    if (!raw) {
-      return {
-        permissionMode: 'balanced',
-        requireEditApproval: false,
-        trustReadonlyCommands: false,
-      }
-    }
+    if (!raw) return defaults
     const parsed = JSON.parse(raw) as Partial<PersistedPermissionPolicy>
     const mode: ExecutionPermissionMode =
       parsed.permissionMode === 'strict' ||
@@ -162,17 +170,24 @@ export function loadPermissionPolicy(): PersistedPermissionPolicy {
       parsed.permissionMode === 'turbo'
         ? parsed.permissionMode
         : 'balanced'
+    const sandboxMode: SandboxExecutionMode =
+      parsed.sandboxMode === 'workspace-write' || parsed.sandboxMode === 'docker'
+        ? parsed.sandboxMode
+        : 'off'
     return {
       permissionMode: mode,
       requireEditApproval: Boolean(parsed.requireEditApproval),
       trustReadonlyCommands: Boolean(parsed.trustReadonlyCommands),
+      secretRedactionEnabled: parsed.secretRedactionEnabled !== false,
+      sandboxMode,
+      sandboxAllowNetwork: parsed.sandboxAllowNetwork !== false,
+      sandboxDockerImage:
+        typeof parsed.sandboxDockerImage === 'string' && parsed.sandboxDockerImage.trim()
+          ? parsed.sandboxDockerImage.trim()
+          : 'node:22-alpine',
     }
   } catch {
-    return {
-      permissionMode: 'balanced',
-      requireEditApproval: false,
-      trustReadonlyCommands: false,
-    }
+    return defaults
   }
 }
 

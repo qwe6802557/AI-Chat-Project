@@ -49,7 +49,13 @@ export const runCommandTool: ILocalTool = {
     }
 
     const relCwd = typeof args.cwd === 'string' && args.cwd.trim() ? args.cwd.trim() : '.'
-    const { absolutePath: cwd } = requireWorkspaceGuard(ctx).resolveSafeDir(relCwd)
+    const guard = requireWorkspaceGuard(ctx)
+    const { absolutePath: cwd } = guard.resolveSafeDir(relCwd)
+    const workspaceRoot = guard.getRoot()
+    const sandboxTag =
+      ctx.sandboxConfig && ctx.sandboxConfig.mode !== 'off'
+        ? ` [${ctx.sandboxConfig.mode === 'docker' ? 'docker' : 'sandbox'}]`
+        : ''
     const isDaemon = Boolean(args.isDaemon)
     const wantsBackground =
       Boolean(args.background) || isDaemon || typeof args.waitMsBeforeAsync === 'number'
@@ -66,9 +72,11 @@ export const runCommandTool: ILocalTool = {
         sessionId: ctx.runtimeSessionId || ctx.sessionId || 'default',
         command,
         cwd,
+        workspaceRoot,
         isDaemon,
         waitMsBeforeAsync: waitMs,
         timeoutMs: bgTimeoutMs,
+        sandbox: ctx.sandboxConfig,
         abortSignal: ctx.abortSignal,
         onOutput: ctx.onCommandOutput,
       })
@@ -77,11 +85,11 @@ export const runCommandTool: ILocalTool = {
         const modeHint = bgRes.isDaemon ? '后台守护服务' : '后台异步任务'
         return {
           ok: true,
-          summary: `${command.slice(0, 42)} · 已转${modeHint} (${bgRes.taskId})`,
+          summary: `${command.slice(0, 42)} · 已转${modeHint}${sandboxTag} (${bgRes.taskId})`,
           content: [
             `命令已转入${modeHint}运行：`,
             `- taskId: ${bgRes.taskId}`,
-            `- 状态: running${bgRes.isDaemon ? ' (daemon)' : ''}`,
+            `- 状态: running${bgRes.isDaemon ? ' (daemon)' : ''}${sandboxTag}`,
             `- 后续可用 manage_task(action="status", taskId="${bgRes.taskId}", waitMs=2000) 拉取增量日志、send_input 发送交互输入或 kill 终止进程。`,
             '--- 初始输出 ---',
             bgRes.output || '(暂无初始输出)',
@@ -99,8 +107,8 @@ export const runCommandTool: ILocalTool = {
           : `退出码 ${bgRes.exitCode ?? 1} (${bgRes.durationMs}ms)`
       return {
         ok,
-        summary: `${command.slice(0, 48)} · ${statusLabel}`,
-        content: `命令: ${command}\n状态: ${statusLabel}\n--- 输出 ---\n${bgRes.output || '(无输出)'}`,
+        summary: `${command.slice(0, 48)} · ${statusLabel}${sandboxTag}`,
+        content: `命令: ${command}\n状态: ${statusLabel}${sandboxTag}\n--- 输出 ---\n${bgRes.output || '(无输出)'}`,
         backgroundTaskId: bgRes.taskId,
         backgroundTaskRunning: false,
       }
@@ -111,7 +119,9 @@ export const runCommandTool: ILocalTool = {
     const result = await ctx.terminalManager.execCommandOnce({
       command,
       cwd,
+      workspaceRoot,
       timeoutMs: timeoutSec * 1000,
+      sandbox: ctx.sandboxConfig,
       abortSignal: ctx.abortSignal,
       onOutput: (chunk) => ctx.onCommandOutput?.(chunk),
     })
@@ -125,8 +135,8 @@ export const runCommandTool: ILocalTool = {
 
     return {
       ok,
-      summary: `${command.slice(0, 48)} · ${statusLabel}`,
-      content: `命令: ${command}\n状态: ${statusLabel}\n--- 输出 ---\n${result.output || '(无输出)'}`,
+      summary: `${command.slice(0, 48)} · ${statusLabel}${sandboxTag}`,
+      content: `命令: ${command}\n状态: ${statusLabel}${sandboxTag}\n--- 输出 ---\n${result.output || '(无输出)'}`,
     }
   },
 }

@@ -3,14 +3,18 @@ import type {
   AgentExecutionMode,
   CloudRagCitationItem,
   FileDiffRecord,
+  LocalBrowserScreenshotMeta,
   LocalGeneratedArtifact,
+  LocalImageMimeType,
   SharedPptStylePreference,
   SharedPresentationSummary,
   SubagentExecutionSnapshot,
   SubagentMode,
 } from '../../ipc/protocol'
+import type { IBrowserController } from '../browser/browser-bridge.types'
 import type { CheckpointService } from '../checkpoint/checkpoint.service'
 import type { CloudSyncClient } from '../cloud/cloud-sync.client'
+import type { SandboxExecutionConfig } from '../security/os-sandbox.service'
 import type { WorkspaceGuard } from '../security/workspace-guard'
 import type { SkillRegistryService } from '../skills/skill-registry.service'
 import type { BackgroundTaskManagerService } from '../terminal/background-task.manager'
@@ -95,6 +99,19 @@ export interface IMcpToolDiscoveryService {
 }
 
 /**
+ * 工具捕获并回流给视觉模型的图像观察载荷
+ */
+export interface LocalToolVisionImagePayload {
+  dataUrl: string
+  mimeType: LocalImageMimeType
+  width: number
+  height: number
+  url: string
+  title?: string
+  name: string
+}
+
+/**
  * 本地工具执行上下文
  */
 export interface LocalToolContext {
@@ -104,6 +121,16 @@ export interface LocalToolContext {
   checkpointService: CheckpointService
   terminalManager: TerminalManagerService
   backgroundTaskManager?: BackgroundTaskManagerService
+  browserController?: IBrowserController
+  modelSupportsVision?: boolean
+  saveBrowserScreenshot?: (input: {
+    name: string
+    mimeType: LocalImageMimeType
+    dataBase64: string
+    width: number
+    height: number
+    url: string
+  }) => Promise<{ attachmentFileName: string } | null>
   skillRegistry?: SkillRegistryService
   cloudSyncClient?: CloudSyncClient
   fileAttachmentService?: ILocalFileAttachmentService
@@ -117,6 +144,7 @@ export interface LocalToolContext {
   /** 当前运行会话 ID（不要求 UUID 格式，供后台任务隔离归属） */
   runtimeSessionId?: string
   toolCallId?: string
+  sandboxConfig?: SandboxExecutionConfig
   pptStyle?: SharedPptStylePreference
   abortSignal: AbortSignal
   onFileChanged?: (diff: FileDiffRecord) => void
@@ -148,6 +176,10 @@ export interface LocalToolResult {
   deletions?: number
   backgroundTaskId?: string
   backgroundTaskRunning?: boolean
+  browserSessionActive?: boolean
+  browserWindowVisible?: boolean
+  browserScreenshot?: LocalBrowserScreenshotMeta
+  visionImage?: LocalToolVisionImagePayload
   subagent?: SubagentExecutionSnapshot
   cloudCitations?: CloudRagCitationItem[]
 }

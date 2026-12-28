@@ -26,6 +26,8 @@ import {
   createSafeStorageCipher,
   EncryptedSecretFileVault,
 } from './runtime/security/secret-cipher'
+import { EmbeddedBrowserService } from './browser/embedded-browser.service'
+import { attachBrowserHost } from './runtime/browser/parent-port-browser.client'
 import {
   DesktopUpdaterService,
   type DesktopUpdateDownloadPayload,
@@ -142,6 +144,7 @@ function getCredentialsFilePath(): string {
 }
 
 const mainSecretCipher = createSafeStorageCipher(safeStorage)
+const embeddedBrowserService = new EmbeddedBrowserService()
 let byokSecretVault: EncryptedSecretFileVault | null = null
 
 function getByokSecretVault(): EncryptedSecretFileVault {
@@ -213,6 +216,7 @@ function ensureRuntimeProcess(): UtilityProcess {
   })
   runtimeProcess = proc
   attachSecretCipherHost(proc, mainSecretCipher)
+  attachBrowserHost(proc, embeddedBrowserService)
   proc.on('exit', (code) => {
     if (runtimeProcess === proc) {
       runtimeProcess = null
@@ -698,6 +702,8 @@ function createMainWindow(): void {
   mainWindow.on('closed', () => {
     deepLinkRendererReady = false
     mainWindow = null
+    // 同步销毁所有隐藏受控调试窗口，防止主窗关闭后阻塞 Electron 退出
+    void embeddedBrowserService.disposeAll()
   })
 }
 
@@ -748,5 +754,6 @@ app.on('before-quit', () => {
     clearTimeout(runtimeRestartTimer)
     runtimeRestartTimer = null
   }
+  void embeddedBrowserService.disposeAll()
   runtimeProcess?.postMessage({ type: 'shutdown' })
 })

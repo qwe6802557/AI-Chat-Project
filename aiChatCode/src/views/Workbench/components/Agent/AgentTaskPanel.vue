@@ -187,11 +187,18 @@ const handleApprovalDecide = async (
   decision: 'approved' | 'rejected',
   trustReadonly: boolean,
   trustMcpServerId?: string,
+  alwaysAllowRule?: string,
 ) => {
   if (approvalSubmitting.value) return
   approvalSubmitting.value = true
   try {
-    await agentStore.decideApproval(decision, trustReadonly, trustMcpServerId)
+    await agentStore.decideApproval(
+      decision,
+      trustReadonly,
+      trustMcpServerId,
+      undefined,
+      alwaysAllowRule,
+    )
   } catch (err) {
     message.error(err instanceof Error ? err.message : '提交审批失败')
   } finally {

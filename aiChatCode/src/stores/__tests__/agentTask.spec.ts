@@ -987,6 +987,27 @@ describe('useAgentTaskStore', () => {
       expect.objectContaining({
         type: 'agent:start-run',
         reasoningEffort: 'high',
+        modelSupportsVision: true,
+      }),
+    )
+
+    // 切换至纯文本模型时应将 modelSupportsVision=false 透传给 Runtime，防止 browser_screenshot 触发网关 400
+    agentStore.models = [
+      {
+        id: 'm2',
+        modelId: 'deepseek-reasoner',
+        modelName: 'DeepSeek Reasoner',
+        supportsVision: false,
+        isActive: true,
+      },
+    ]
+    agentStore.selectedModelId = 'deepseek-reasoner'
+    await agentStore.startTask('验证纯文本模型视觉标志透传')
+    expect(invokeSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        type: 'agent:start-run',
+        modelId: 'deepseek-reasoner',
+        modelSupportsVision: false,
       }),
     )
 
@@ -1039,6 +1060,22 @@ describe('useAgentTaskStore', () => {
     const assistantMsg = agentStore.messages.find((m) => m.id === 'a-sc')
     expect(assistantMsg?.toolSteps?.[0]?.outputPreview).toBe('RUN vitest...\nPASS 10 tests\n')
     expect(assistantMsg?.toolSteps?.[0]?.backgroundTaskId).toBe('bg_demo123')
+
+    // P1-2: 持久化脱敏开关与 OS 沙箱模式并透传至 agent:start-run 与 agent:decide-approval
+    agentStore.setSecretRedactionEnabled(false)
+    agentStore.setSandboxMode('workspace-write')
+    agentStore.setSandboxAllowNetwork(false)
+    expect(agentStore.secretRedactionEnabled).toBe(false)
+    expect(agentStore.sandboxMode).toBe('workspace-write')
+    await agentStore.startTask('验证脱敏与沙箱参数透传')
+    expect(invokeSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        type: 'agent:start-run',
+        secretRedactionEnabled: false,
+        sandboxMode: 'workspace-write',
+        sandboxAllowNetwork: false,
+      }),
+    )
 
     invokeSpy.mockRestore()
   })

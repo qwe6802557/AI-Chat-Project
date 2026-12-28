@@ -326,9 +326,10 @@ const handleApplyMcpPrompt = (promptText: string, promptName: string) => {
   message.success(`已载入 MCP 提示词 ${promptName}`)
 }
 
-const categoryLabel = (cat: 'readonly' | 'write' | 'terminal') => {
+const categoryLabel = (cat: 'readonly' | 'write' | 'terminal' | 'browser') => {
   if (cat === 'readonly') return '只读安全'
   if (cat === 'write') return '快照保护写入'
+  if (cat === 'browser') return '内置调试浏览器'
   return '人工审批终端'
 }
 
@@ -628,6 +629,10 @@ onMounted(() => {
 
 .cat-terminal::before {
   background: var(--erj-amber);
+}
+
+.cat-browser::before {
+  background: var(--erj-link-ink, #3b82f6);
 }
 
 @media (max-width: 768px) {

@@ -16,6 +16,7 @@ import type {
   LocalSessionSummary,
   ProposedExecutionPlan,
   RuntimeEvent,
+  SandboxExecutionMode,
   SessionWorktreeBinding,
 } from '../../../electron/ipc/protocol'
 import { runtimeBridge } from '@/services/runtime-bridge'
@@ -39,6 +40,10 @@ export interface AgentRunAndEventDeps {
   permissionMode: Ref<ExecutionPermissionMode>
   requireEditApproval: Ref<boolean>
   trustReadonlyCommands: Ref<boolean>
+  secretRedactionEnabled: Ref<boolean>
+  sandboxMode: Ref<SandboxExecutionMode>
+  sandboxAllowNetwork: Ref<boolean>
+  sandboxDockerImage: Ref<string>
   sessions: Ref<LocalSessionSummary[]>
   activeSessionId: Ref<string>
   activeWorktree: WritableComputedRef<SessionWorktreeBinding | null>
@@ -62,6 +67,10 @@ export function createAgentRunAndEventActions(deps: AgentRunAndEventDeps) {
     permissionMode,
     requireEditApproval,
     trustReadonlyCommands,
+    secretRedactionEnabled,
+    sandboxMode,
+    sandboxAllowNetwork,
+    sandboxDockerImage,
     sessions,
     activeSessionId,
     activeWorktree,
@@ -170,6 +179,7 @@ export function createAgentRunAndEventActions(deps: AgentRunAndEventDeps) {
         prompt,
         modelId: resolvedModelId,
         contextLength: selectedModel.value?.contextLength || 128_000,
+        modelSupportsVision: useByok ? true : activeModelSupportsVision.value,
         reasoningEffort: layoutStore.reasoningEffort,
         mode: mode.value,
         apiBaseUrl: authStore.apiBaseUrl,
@@ -203,6 +213,10 @@ export function createAgentRunAndEventActions(deps: AgentRunAndEventDeps) {
         permissionMode: permissionMode.value,
         requireEditApproval: requireEditApproval.value,
         trustReadonlyCommands: trustReadonlyCommands.value,
+        secretRedactionEnabled: secretRedactionEnabled.value,
+        sandboxMode: sandboxMode.value,
+        sandboxAllowNetwork: sandboxAllowNetwork.value,
+        sandboxDockerImage: sandboxDockerImage.value,
       })
     } catch (err) {
       bucket.runStatus = 'idle'
@@ -423,6 +437,7 @@ export function createAgentRunAndEventActions(deps: AgentRunAndEventDeps) {
     trustReadonly = false,
     trustMcpServerId?: string,
     targetSessionId?: string,
+    alwaysAllowRule?: string,
   ) => {
     const sid = targetSessionId || activeSessionId.value
     const bucket = ensureBucket(sid)
@@ -430,6 +445,10 @@ export function createAgentRunAndEventActions(deps: AgentRunAndEventDeps) {
     if (!pending?.step.approvalId) return
     const effectiveTrustReadonly = decision === 'approved' && trustReadonly
     const effectiveTrustMcpServerId = decision === 'approved' ? trustMcpServerId : undefined
+    const effectiveAlwaysAllowRule =
+      decision === 'approved' && alwaysAllowRule?.trim()
+        ? alwaysAllowRule.trim()
+        : undefined
     if (effectiveTrustReadonly) {
       trustReadonlyCommands.value = true
     }
@@ -463,6 +482,7 @@ export function createAgentRunAndEventActions(deps: AgentRunAndEventDeps) {
       decision,
       trustReadonlyCommands: effectiveTrustReadonly,
       trustMcpServerId: effectiveTrustMcpServerId,
+      alwaysAllowRule: effectiveAlwaysAllowRule,
     })
     bucket.pendingApproval = null
     bucket.runStatus = 'running'
